@@ -10,8 +10,8 @@
 
 | 问题/改动关键词 | 必须读取的功能规则 | 代码、联动与验收入口 |
 |---|---|---|
-| 建议与反馈、Issue、中转、About 技术详情 | [页面](rules/WEB_UI.md)、[反馈设计](../FEEDBACK_DESIGN.md) | 本页“2026-11-19 应用内建议与反馈” |
-| 税务计算器、公司绑定、规则包、政策来源、征期与申报表映射、D0—D5 | [税务设计](rules/TAX_WORKBENCH.md) | [税务计算器与公司资料设计入口（2026-09-11）](#task-tax) |
+| 建议与反馈、Issue、中转、About 技术详情、关于页升级/隐私/致谢/诊断脱敏（`WS-14`） | [页面](rules/WEB_UI.md)、[反馈设计](../FEEDBACK_DESIGN.md)、[设置与关于架构设计](../SETTINGS_ARCHITECTURE_DESIGN.md#ws-14-about-design) | 本页“2026-11-19 应用内建议与反馈”、[8. 设置、偏好、诊断与 WebUI 关闭](#task-settings)、[13.1 About、更新 Feed 与平台安装](#task-release) |
+| 税务计算器、公司绑定、规则包、政策来源、征期与申报表映射、D0—D5、公开知识库、12366 问答、税务 MCP | [税务设计](rules/TAX_WORKBENCH.md) | [税务计算器与公司资料设计入口（2026-09-11）](#task-tax) |
 | PDF/OFD/XML/OCR、金额异常、购销方错位 | [提取与分类](rules/INVOICE_EXTRACTION.md) | [3. 发票提取与金额准确性](#task-extraction) |
 | 票种、大类、业务样式、同票格式冲突 | [提取与分类](rules/INVOICE_EXTRACTION.md) | [4. 发票分类与同票家族](#task-classification) |
 | 成本明细、均价、税额校验、加价与已开数量 | [成本](rules/COST_ANALYSIS.md)、[页面/单据/预览/皮肤](rules/WEB_UI.md) | [5. 成本明细、均价和开票参考](#task-costs) |
@@ -65,11 +65,13 @@
 | 导航项 | 内容 |
 |---|---|
 | 状态 | 完整政策引擎仍为设计与合成原型；B8 已有独立公司记录/显式手工假设基础，不代表 D0—D5 完成；旧 MVP 不在 main，拟议路径不可误认成现有实现 |
-| 首先阅读 | [工作台设计](../TAX_WORKBENCH_DESIGN.md)、[税务算法与政策](../TAX_ALGORITHMS_AND_POLICY.md)、[政策来源与核验](../TAX_POLICY_SOURCES_AND_REVIEW.md)、[价值评估与就绪度](../TAX_WORKBENCH_VALUE_AND_READINESS.md)，再核对 `services/dossier.py::BusinessDossierService.business_dossier_root/_scan_business_dossier` 与 W8/W9 现有边界 |
+| 首先阅读 | [工作台设计](../TAX_WORKBENCH_DESIGN.md)、[税务算法与政策](../TAX_ALGORITHMS_AND_POLICY.md)、[政策来源与核验](../TAX_POLICY_SOURCES_AND_REVIEW.md)、[价值评估与就绪度](../TAX_WORKBENCH_VALUE_AND_READINESS.md)、[公开知识库与 MCP 联动](../TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md)，再核对 `services/dossier.py::BusinessDossierService.business_dossier_root/_scan_business_dossier`、`services/company_tax.py` 与 W8/W9 现有边界 |
 | 修改入口 | D0 审查迁入旧计算器；D1 独立 router/模型/引擎/弹窗；D2 独立公司绑定、税费种认定录入、只读适配；D3 月季税额、申报表映射、征期提醒与留存备查；D4 后台任务；D5 规则包治理与政策中心 |
 | 必须联动 | 来源、规则与解释共源；当前 `watch_dir` 隔离；前后端、静态版本、build/package data 与握手能力清单；公司原生选择需联动 `platform/windows.py::pick_directory`、Python/Rust Host RPC 枚举及 `select_path`、tax picker route、平台架构 |
 | 最低验收 | 设计文档链接/结构、原型语法；正式实现按 D0—D5：数学/政策边界、API、资料身份、快照、取消、真实桌面/窄屏/皮肤/恢复入口及适用包数据；D2 覆盖双平台 desktop/browser 原生单目录选择、取消/失败/超时、重复点击、迟到返回与待保存隔离；D3 起覆盖跨期例与政策变更例、表式改版后映射 stale、征期未核验不显示推算日期、留存清单来自实际引用 |
 | 高风险提醒 | 不恢复整份旧工作区；不沿用错误税目或旧政策；文件夹默认空；未知不为零；只读归集不授权账套写入或报税；所有自动结果有证据和覆盖范围；不出筹划方案、不替用户选口径；视频号与自媒体只进线索箱，只有 A 级官方原文可进规则包 |
+
+2026-12-01 设计补充：新增[公开知识库、12366 问答与 Agent MCP 联动设计](../TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md)（[TAX-01](../PRODUCT_BACKLOG.md#tax-01) / [TAX-02](../PRODUCT_BACKLOG.md#tax-02)），确立双核税务工作台路线——采用方案 A（中心化构建版本化只读 SQLite 知识包挂载至 `runtime/local_state/tax_kb/`，5 表 + FTS5 混合检索 + 修订废止图谱 + 覆盖声明，零服务器离线可用）与模式 1（Vue 3 双栏原文与静态三层预解读卡 + 外部 Agent MCP L0 只读全文直塞与脱敏画像工具组，不内置模型）。严禁把全文包提交进公开 Git 树、严禁混用 A/B 权威级与 `ai_draft` 草稿、严禁 LLM 口算税额或替代人工签署规则包。
 
 2026-09-12 决策补充：新增[价值评估与就绪度](../TAX_WORKBENCH_VALUE_AND_READINESS.md)，记录会计痛点、计算器就绪度（生产代码为零、原型不进行金额运算）、草稿定位核查结论、政策中心价值判断与最小可用形态。**开工前先读该页**：D0 不得假定旧草稿可直接迁入；政策中心只做订阅提示、覆盖声明与差异展示，不写解读；投入前先写假设与停止条件。
 

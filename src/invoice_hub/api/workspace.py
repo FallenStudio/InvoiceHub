@@ -25,12 +25,14 @@ def embed_workspace_page(text: str, request: Request) -> str:
     if path not in {"/costs", "/documents", "/bookkeeping", "/ocr", "/consistency", "/settings", "/skins"} and not path.startswith("/invoices/"):
         return text
     if path == "/skins":
+        # Embedded /skins hides .topbar; provide an explicit return link back to Settings › Appearance.
         text = text.replace('<section id="skinBanner"',
+            '<p style="margin:0 0 12px"><a id="embeddedSkinsBackLink" class="btn btn--ghost" href="/settings#appearance">&larr; 返回设置</a></p>'
             '<p class="banner banner--muted" role="status">Ink Pulse、Animal Island 已在工作区暂停应用；保存的皮肤仍用于单独打开的经典页面。工作区可继续切换浅色和深色。</p><section id="skinBanner"', 1)
     # Only layout/navigation/SSE lifetime is adapted. The existing page/controller
     # keeps all business actions and their server-side confirmation/CAS contracts.
     resources = (
         '<link rel="stylesheet" href="/static/css/workspace-embed.css?v=20261116-prototype-3">'
-        '<script src="/static/js/workspace-embed.js?v=20261119-feedback-1"></script>'
+        '<script src="/static/js/workspace-embed.js?v=20261201-embed-guard-1"></script>'
     )
     return workspace_appearance_policy(text).replace("</head>", resources + "\n</head>", 1)

@@ -203,8 +203,8 @@ def test_cost_page_keeps_required_controls() -> None:
     assert "applySelectedMarkup" in js
     assert "锁定" in js
     assert "解锁" in js
-    assert "common.js?v=20261114-workspace-skin-isolation-1" in html
-    assert "app.css?v=20261116-project-column" in html
+    assert "common.js?v=20261201-sticky-hscroll-1" in html
+    assert "app.css?v=20261201-sticky-hscroll-1" in html
     assert "page-costs.js?v=20261121-service-item-types" in html
     for token in (
         "发票大类",
@@ -520,9 +520,9 @@ def test_main_pages_keep_user_visible_controls() -> None:
     assert "过去保存" in index
     assert 'class="inline-panel path-inline" hidden' not in index
     assert 'id="watchDirDraft" class="watch-dir-draft" hidden' in index
-    assert "app.css?v=20261116-project-column" in index
+    assert "app.css?v=20261201-sticky-hscroll-1" in index
     assert "settings-actions.css?v=20260907-desktop-integrated-2" in index
-    assert "common.js?v=20261114-workspace-skin-isolation-1" in index
+    assert "common.js?v=20261201-sticky-hscroll-1" in index
     assert "page-index.js?v=20261122-invoice-row-refresh-2" in index
     assert 'select name="search_scope"' in index
     assert '<option value="invoice" selected>销售方 / 发票号</option>' in index
@@ -729,8 +729,8 @@ def test_main_pages_keep_user_visible_controls() -> None:
     assert "特定业务类型" in page_detail
     assert "类型识别状态" in page_detail
     assert "类型识别说明" in page_detail
-    assert "common.js?v=20261114-workspace-skin-isolation-1" in detail
-    assert "app.css?v=20261116-project-column" in detail
+    assert "common.js?v=20261201-sticky-hscroll-1" in detail
+    assert "app.css?v=20261201-sticky-hscroll-1" in detail
     assert ".panel__head .detail-file-actions" in css
     assert ".detail-grid" in css
     assert ".detail-grid .stat-card strong { min-width: 0; overflow-wrap: anywhere; word-break: break-word; }" in css
@@ -947,7 +947,7 @@ def test_selected_invoice_summary_frontend_contract() -> None:
 
     for template_name in ("backend.html", "base_head.html", "consistency.html", "costs.html", "detail.html", "documents.html", "index.html", "ocr.html", "settings.html", "skins.html"):
         template = (ROOT / "web" / "templates" / template_name).read_text(encoding="utf-8")
-        assert "app.css?v=20261116-project-column" in template
+        assert "app.css?v=20261201-sticky-hscroll-1" in template
     assert "page-index.js?v=20261122-invoice-row-refresh-2" in index
 
 
@@ -1011,8 +1011,8 @@ def test_documents_page_contract() -> None:
     assert ">是</button>" in html
     assert ">否</button>" in html
     assert ">打开该文件</button>" in html
-    assert "app.css?v=20261116-project-column" in html
-    assert "common.js?v=20261114-workspace-skin-isolation-1" in html
+    assert "app.css?v=20261201-sticky-hscroll-1" in html
+    assert "common.js?v=20261201-sticky-hscroll-1" in html
     assert "page-documents.js?v=20261123-batch-preview-1" in html
     assert "large-lists.css?v=20260907-large-list-1" in html
     assert 'id="documentIndexStop"' in html
@@ -1115,7 +1115,7 @@ def test_bookkeeping_page_static_contract() -> None:
     assert 'body data-page="bookkeeping"' in html
     assert "{{BASE_HEAD}}" in html
     assert "{{BOOTSTRAP_JSON}}" in html
-    assert "app.css?v=20261116-project-column" in base_head
+    assert "app.css?v=20261201-sticky-hscroll-1" in base_head
     assert "page-bookkeeping.js?v=20260711-w9-ledger-review-v3" in html
     assert 'id="voucherBlockers"' in html
     assert "item.can_approve === true" in js
@@ -1321,10 +1321,10 @@ def test_settings_page_contract() -> None:
     assert 'class="settings-edit-card settings-defaults-card"' in html
     assert 'href="/skins"' in html
     assert 'href="/backend"' in html
-    assert "app.css?v=20261116-project-column" in html
+    assert "app.css?v=20261201-sticky-hscroll-1" in html
     assert "settings-actions.css?v=20260907-desktop-integrated-2" in html
-    assert "common.js?v=20261114-workspace-skin-isolation-1" in html
-    assert "page-settings.js?v=20261124-ocr-settings-1" in html
+    assert "common.js?v=20261201-sticky-hscroll-1" in html
+    assert "page-settings.js?v=20261201-settings-guard-1" in html
     assert 'id="settingsAboutFeedbackLink"' in html
     assert '<details class="settings-edit-card" id="settingsAboutTechnicalDetails">' in html
     assert 'id="settingsAboutTechnicalList"' in html
@@ -1617,8 +1617,8 @@ def test_skin_page_contract_and_common_skin_loader() -> None:
     assert "disabled>替换" in html
     assert "skinList" in html
     assert 'role="radiogroup"' in html
-    assert "app.css?v=20261116-project-column" in html
-    assert "common.js?v=20261114-workspace-skin-isolation-1" in html
+    assert "app.css?v=20261201-sticky-hscroll-1" in html
+    assert "common.js?v=20261201-sticky-hscroll-1" in html
     assert "page-skins.js?v=20260907-desktop-integrated-2" in html
     assert '@app.get("/skins", response_class=HTMLResponse)' in api_app
     assert 'render_page(request, "skins.html"' in api_app
@@ -1846,7 +1846,7 @@ def test_home_invoice_list_centers_content_and_uses_one_status_badge() -> None:
         html = template_path.read_text(encoding="utf-8")
         if "app.css?v=" not in html:
             continue
-        assert "app.css?v=20261116-project-column" in html
+        assert "app.css?v=20261201-sticky-hscroll-1" in html
         assert "app.css?v=20260727-invoice-list-status-layout" not in html
         assert "app.css?v=20260726-invoice-taxonomy" not in html
     index = (templates_dir / "index.html").read_text(encoding="utf-8")
@@ -2071,3 +2071,18 @@ def test_ink_pulse_skin_is_original_css_only_and_token_driven() -> None:
     assert (skin_dir / "textures" / "ink-field-v1.webp").read_bytes()[:4] == b"RIFF"
     assert (skin_dir / "textures" / "panel-print-v1.webp").read_bytes()[:4] == b"RIFF"
     assert (skin_dir / "textures" / "ink-splatter-atlas-v1.png").read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+
+
+def test_sticky_horizontal_scrollbar_contract() -> None:
+    css = (ROOT / "web" / "static" / "css" / "app.css").read_text(encoding="utf-8")
+    common_js = (ROOT / "web" / "static" / "js" / "common.js").read_text(encoding="utf-8")
+
+    _assert_css_selector_is_top_level(css, r"^\.sticky-hscroll-layer\b")
+    _assert_css_selector_is_top_level(css, r"^\.sticky-hscroll\b")
+    assert ".sticky-hscroll-layer { display: none !important; }" in css
+    assert ".sticky-hscroll__thumb { transition: none; }" in css
+    assert "bindStickyHorizontalScrollbars()" in common_js
+    assert "window.app?.bindStickyHorizontalScrollbars" in common_js
+    assert ".document-preview-scroll" in common_js
+    assert ".cost-action-bar:not([hidden])" in common_js
+    assert "rect.bottom <= effectiveBottom + BOTTOM_EPS" in common_js

@@ -3,12 +3,14 @@ import { onMounted, ref, watch } from "vue";
 import { ApiError } from "../api/client";
 import { errorText } from "../format";
 import { useTagsStore } from "../stores/tags";
+import { toast } from "../toast";
 import WorkspaceIcon from "./WorkspaceIcon.vue";
 
 const store = useTagsStore();
 interface Draft { id: string; name: string; color: string; meaning: string }
 const drafts = ref<Draft[]>([]);
 const saving = ref(false);
+const refreshing = ref(false);
 const error = ref("");
 const notice = ref("");
 // Named prototype colours. A tag saved earlier with another colour keeps it as "自定义".
@@ -42,6 +44,22 @@ async function save(): Promise<void> {
   }
 }
 
+async function refreshUsage(): Promise<void> {
+  if (refreshing.value || saving.value) return;
+  refreshing.value = true;
+  error.value = "";
+  try {
+    await store.load(true);
+    if (store.error) {
+      error.value = store.error;
+    } else {
+      toast(store.tags.length ? "已更新标签使用计数" : "当前还没有标签，新增并打标后可统计使用数");
+    }
+  } finally {
+    refreshing.value = false;
+  }
+}
+
 watch(() => store.definitions, (next, previous) => {
   // Menu refreshes must preserve unsaved editor rows. Only unchanged drafts follow them.
   if (!previous || JSON.stringify(drafts.value) === JSON.stringify(previous.tags)) reset();
@@ -57,7 +75,7 @@ onMounted(async () => {
     <div class="overview-section__head">
       <div><h3>标签</h3><p>在发票列表里右键一行即可打标签；鼠标停在标签圆点上，会显示这里写的意义。标签只是你的备注，不改变金额、状态或任何汇总；删除标签会同时移除已打的标记。</p></div>
       <div class="actions">
-        <button type="button" @click="store.load(true)">更新使用计数</button>
+        <button type="button" :disabled="refreshing || saving" :aria-busy="refreshing" @click="refreshUsage">{{ refreshing ? "更新中…" : "更新使用计数" }}</button>
         <button type="button" :disabled="drafts.length >= 30" @click="add"><WorkspaceIcon name="plus" />新增标签</button>
         <button type="submit" class="primary" :disabled="saving" :aria-busy="saving">{{ saving ? "保存中…" : "保存" }}</button>
       </div>

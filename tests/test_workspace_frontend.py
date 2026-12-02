@@ -50,7 +50,7 @@ def test_classic_embedding_is_explicit_and_keeps_shared_business_controllers(tmp
     embedded = client.get(path + "?workspace_embed=1&workspace_view=synthetic&no_skin=1")
     assert embedded.status_code == 200
     assert embedded.text.count("workspace-embed.js?v=") == 1
-    assert "workspace-embed.js?v=20261119-feedback-1" in embedded.text
+    assert "workspace-embed.js?v=20261201-embed-guard-1" in embedded.text
     assert embedded.text.index("workspace-embed.js?v=") < embedded.text.index("</head>")
     assert 'id="activeSkinStylesheet"' not in embedded.text
     assert "workspace-embed.css?v=20261116-prototype-3" in embedded.text
@@ -114,6 +114,8 @@ def test_workspace_isolation_preserves_classic_preference_and_assets(tmp_path: P
         assert f'data-skin-id="{skin_id}"' in page.text
         assert 'dataset.workspaceIsolatedSkins' not in page.text
     assert "工作区暂停应用" in client.get("/skins?workspace_embed=1").text
+    assert 'id="embeddedSkinsBackLink"' in client.get("/skins?workspace_embed=1").text
+    assert 'id="embeddedSkinsBackLink"' not in client.get("/skins").text
     assert client.get(active["stylesheet_url"]).status_code == 200
     assert client.get("/api/v1/skins").json()["enabled_skin_id"] == skin_id
     client.post("/api/v1/skins/website-dark/enable")

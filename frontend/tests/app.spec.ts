@@ -321,6 +321,53 @@ describe("workspace home", () => {
     expect(companyLoads()).toBe(companyBefore + 1);
     expect(tabTitles(wrapper)).toEqual(["甲公司", "甲公司 · 开具发票"]);
   });
+
+  it("highlights the rail update button only when an update is available and re-activates #about on repeated clicks", async () => {
+    stubBackend();
+    const previousFetch = fetch;
+    let status = "up_to_date";
+    vi.stubGlobal("fetch", vi.fn(async (url: string, options?: RequestInit) => {
+      if (url === "/api/v1/about") {
+        return new Response(JSON.stringify({
+          ok: true,
+          product: { version: "1.0.0" },
+          update: { status, latest_version: status === "available" ? "1.1.0" : "1.0.0" },
+        }));
+      }
+      return previousFetch(url, options);
+    }));
+    const { wrapper, router } = await mountApp();
+    await useSystemStore().refresh();
+    await flushPromises();
+    const updateLink = wrapper.get(".rail-link--update");
+    expect(updateLink.classes()).not.toContain("rail-link--update-available");
+    expect(updateLink.attributes("title")).toContain("当前已是最新版");
+
+    status = "available";
+    await useSystemStore().refresh();
+    await flushPromises();
+    expect(wrapper.get(".rail-link--update").classes()).toContain("rail-link--update-available");
+    expect(wrapper.get(".rail-link--update").attributes("title")).toContain("v1.1.0");
+
+    await wrapper.get(".rail-link--update").trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe("/settings#about");
+    // WS-13: native Vue Settings renders zero iframes and activates #about directly.
+    expect(wrapper.find('[aria-label="设置工作区"] iframe').exists()).toBe(false);
+    expect(wrapper.get("#ws-settings-tab-about").attributes("aria-selected")).toBe("true");
+    // Switching locally to another section and clicking ↑ again must immediately re-activate #about.
+    await wrapper.get("#ws-settings-tab-overview").trigger("click");
+    await flushPromises();
+    expect(wrapper.get("#ws-settings-tab-overview").attributes("aria-selected")).toBe("true");
+    await wrapper.get(".rail-link--update").trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe("/settings#about");
+    expect(wrapper.get("#ws-settings-tab-about").attributes("aria-selected")).toBe("true");
+    // Clicking ↑ while already at /settings#about still keeps #about active without breaking.
+    await wrapper.get(".rail-link--update").trigger("click");
+    await flushPromises();
+    expect(wrapper.get("#ws-settings-tab-about").attributes("aria-selected")).toBe("true");
+  });
 });
 
 describe("sidebar width", () => {

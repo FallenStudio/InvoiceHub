@@ -124,4 +124,20 @@ def router() -> APIRouter:
     def rename_invoice_files(request: Request) -> dict:
         return _state(request).rename.rename_invoice_files()
 
+    @routes.post("/api/v1/settings/open-local-page")
+    async def open_local_settings_page(request: Request) -> dict:
+        _require_same_origin_write(request)
+        try:
+            payload = await request.json()
+        except (json.JSONDecodeError, UnicodeError):
+            raise HTTPException(status_code=400, detail="页面参数必须是 JSON 对象")
+        if not isinstance(payload, dict) or set(payload) != {"page"} or not isinstance(payload.get("page"), str):
+            raise HTTPException(status_code=400, detail="页面参数仅允许字符串字段 page")
+        try:
+            return await run_in_threadpool(_state(request).settings.open_local_page, payload["page"])
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except OSError:
+            raise HTTPException(status_code=503, detail="无法打开系统默认浏览器") from None
+
     return routes

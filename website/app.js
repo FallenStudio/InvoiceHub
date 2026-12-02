@@ -31,7 +31,8 @@
     && ['/website/', '/website/index.html'].includes(location.pathname);
   if (bundledWebsite) {
     const startLink = $('.nav-actions a[href="#start"]');
-    startLink.href = '/settings#about';
+    startLink.href = '/workspace/settings#about';
+    startLink.target = '_top';
     startLink.firstChild.textContent = '返回工作台';
   }
   icons();

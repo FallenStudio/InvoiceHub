@@ -85,8 +85,36 @@ test("module links hand off to the shell while invoice details keep the view tok
   }
   const module = click("/documents?workspace_embed=1&workspace_view=view&batch=inbound");
   assert.equal(module.event.defaultPrevented, true); assert.equal(messages.at(-1).data.href, "/documents?batch=inbound");
+  const workspaceNested = click("/workspace/settings?feedback=1#about");
+  assert.equal(workspaceNested.event.defaultPrevented, true); assert.equal(messages.at(-1).data.href, "/settings?feedback=1#about");
+  const workspaceRoot = click("/workspace/");
+  assert.equal(workspaceRoot.event.defaultPrevented, true); assert.equal(messages.at(-1).data.href, "/");
   const detail = click("/invoices/item?target_id=t"); assert.match(detail.link.href, /workspace_view=view/);
   const external = click("https://example.org/costs"); assert.equal(external.event.defaultPrevented, false);
+});
+
+test("standalone loopback links (/website/, /backend) open in OS browser and activate-hash dispatches hashchange", async () => {
+  const { window, document, location, send } = setup();
+  const opened = [];
+  window.app.api = async (url, opts) => { opened.push({ url, body: opts?.body }); return { ok: true }; };
+  function click(href) {
+    const link = { href: new URL(href, location).href, hasAttribute: () => false, target: "" };
+    const event = new Event("click", { cancelable: true });
+    Object.defineProperty(event, "target", { value: { closest: () => link } }); Object.defineProperty(event, "button", { value: 0 });
+    window.dispatchEvent(event); return event;
+  }
+  assert.equal(click("/website/").defaultPrevented, true);
+  assert.equal(click("/backend").defaultPrevented, true);
+  await settle();
+  assert.deepEqual(JSON.parse(JSON.stringify(opened)), [
+    { url: "/api/v1/settings/open-local-page", body: { page: "website" } },
+    { url: "/api/v1/settings/open-local-page", body: { page: "backend" } },
+  ]);
+  let hashEvents = 0;
+  window.addEventListener("hashchange", () => hashEvents++);
+  send("activate-hash", { hash: "#about" });
+  assert.equal(location.hash, "#about");
+  assert.equal(hashEvents, 1);
 });
 
 test("dialog visibility is reported once per change and closed on pagehide", () => {

@@ -15,9 +15,17 @@ import threading
 from typing import Callable
 
 from invoice_hub.platform import host_rpc, open_external_url
-from invoice_hub.services.update_service import UpdateService
+from invoice_hub.services.update_service import UpdateService, _validate_https_url
 from invoice_hub.storage import SQLiteRepository
-from invoice_hub.version import CHANGELOG_URL, LOCAL_WEBSITE_PATH, PRODUCT_DISPLAY_NAME, PRODUCT_NAME, PUBLIC_SOURCE_URL
+from invoice_hub.version import (
+    CHANGELOG_URL,
+    LOCAL_WEBSITE_PATH,
+    PRODUCT_DISPLAY_NAME,
+    PRODUCT_NAME,
+    PUBLIC_SOURCE_URL,
+    RELEASES_URL,
+    UPDATE_ALLOWED_HOSTS,
+)
 
 ABOUT_EXTERNAL_LINKS = {
     "github": PUBLIC_SOURCE_URL,
@@ -91,6 +99,19 @@ class AboutService:
         """Open a fixed public project link through the operating system shell."""
 
         key = str(link_key or "").strip().casefold()
+        if key == "releases":
+            # Tauri denies non-print target=_blank popups; Windows update downloads
+            # open the validated release notes URL (or fixed Releases root) via OS shell.
+            candidate = str(self._update_service.state().get("release_notes_url") or "").strip()
+            url = RELEASES_URL
+            if candidate:
+                try:
+                    _validate_https_url(candidate, UPDATE_ALLOWED_HOSTS)
+                    url = candidate
+                except Exception:
+                    url = RELEASES_URL
+            open_external_url(url)
+            return {"ok": True, "link_key": key}
         try:
             url = ABOUT_EXTERNAL_LINKS[key]
         except KeyError as exc:

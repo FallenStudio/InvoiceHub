@@ -70,6 +70,7 @@ interface Saved {
   sidebarWidth?: unknown;
   expanded?: unknown;
   hiddenInvoiceColumns?: unknown;
+  stickyHScroll?: unknown;
 }
 
 function readSaved(): Saved {
@@ -123,6 +124,8 @@ export const useWorkspaceStore = defineStore("workspace", () => {
   // Per-directory-type hidden invoice columns (e.g. hiding 购买方 in 成本发票 without hiding it
   // in 开具发票). Pure UI preference stored in localStorage alongside pins/width.
   const hiddenInvoiceColumns = ref<Record<string, InvoiceColumnKey[]>>(hiddenColumnsMap(saved.hiddenInvoiceColumns));
+  // Whether persistent bottom horizontal scrollbars dock for tall wide tables (local UI preference).
+  const stickyHScroll = ref<boolean>(typeof saved.stickyHScroll === "boolean" ? saved.stickyHScroll : true);
   const compareBase = ref<CompareBase | null>(null);
   // The first visit opens the monitored company once; after the user closes every tab the
   // start page stays empty instead of reopening it.
@@ -136,6 +139,10 @@ export const useWorkspaceStore = defineStore("workspace", () => {
   // the target directory tab and narrows immediately to that invoice or filename.
   const pendingLocate = ref<{ companyId: string; dirKey: string; query: string; token: number } | null>(null);
   let locateToken = 0;
+  // One-shot cue handed from Settings > 公司配置总览 to CompanyPanel so clicking a company
+  // jumps reliably to its Settings section even if that company tab was not mounted yet.
+  const pendingCompanySection = ref<{ companyId: string; section: string; token: number } | null>(null);
+  let companySectionToken = 0;
 
   function openGlobalSearch(seed = ""): void {
     globalSearchSeed.value = seed;
@@ -154,10 +161,22 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     return cue.query;
   }
 
+  function openCompanySection(companyId: string, section: string): void {
+    open({ kind: "company", companyId });
+    pendingCompanySection.value = { companyId, section, token: ++companySectionToken };
+  }
+
+  function consumeCompanySection(companyId: string): string | null {
+    const cue = pendingCompanySection.value;
+    if (!cue || cue.companyId !== companyId) return null;
+    pendingCompanySection.value = null;
+    return cue.section;
+  }
+
   const active = computed(() => tabs.value.find((tab) => tab.id === activeId.value) ?? null);
 
   watch(
-    [pins, expanded, sidebarWidth, hiddenInvoiceColumns],
+    [pins, expanded, sidebarWidth, hiddenInvoiceColumns, stickyHScroll],
     () => {
       try {
         globalThis.localStorage?.setItem(
@@ -167,6 +186,7 @@ export const useWorkspaceStore = defineStore("workspace", () => {
             expanded: expanded.value,
             sidebarWidth: sidebarWidth.value,
             hiddenInvoiceColumns: hiddenInvoiceColumns.value,
+            stickyHScroll: stickyHScroll.value,
           }),
         );
       } catch {
@@ -268,11 +288,25 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     hiddenInvoiceColumns.value = nextMap;
   }
 
+  function resetAllInvoiceColumns(): void {
+    if (!Object.keys(hiddenInvoiceColumns.value).length) return;
+    hiddenInvoiceColumns.value = {};
+  }
+
+  function resetSidebarLayout(): void {
+    sidebarWidth.value = SIDEBAR_DEFAULT;
+    pins.value = [];
+  }
+
+  function setStickyHScroll(enabled: boolean): void {
+    stickyHScroll.value = enabled;
+  }
+
   return {
-    tabs, activeId, active, pins, expanded, sidebarWidth, hiddenInvoiceColumns, compareBase, seeded, createOpen,
-    globalSearchOpen, globalSearchSeed, pendingLocate,
+    tabs, activeId, active, pins, expanded, sidebarWidth, hiddenInvoiceColumns, stickyHScroll, compareBase, seeded, createOpen,
+    globalSearchOpen, globalSearchSeed, pendingLocate, pendingCompanySection,
     open, close, closeCompany, closeDirectory, refreshActive, togglePin, toggleExpanded,
-    openGlobalSearch, locateInDirectory, consumeLocate,
-    hiddenColumnsFor, toggleInvoiceColumn, resetInvoiceColumns,
+    openGlobalSearch, locateInDirectory, consumeLocate, openCompanySection, consumeCompanySection,
+    hiddenColumnsFor, toggleInvoiceColumn, resetInvoiceColumns, resetAllInvoiceColumns, resetSidebarLayout, setStickyHScroll,
   };
 });

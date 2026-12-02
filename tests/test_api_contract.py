@@ -599,8 +599,24 @@ def test_about_api_is_local_only_and_update_check_payload_is_strict(tmp_path: Pa
     monkeypatch.setattr("invoice_hub.services.about.open_external_url", opened_urls.append)
     assert client.post("/api/v1/about/links/github", json={}).json() == {"ok": True, "link_key": "github"}
     assert client.post("/api/v1/about/links/changelog", json={}).json() == {"ok": True, "link_key": "changelog"}
-    assert opened_urls == [PUBLIC_SOURCE_URL, CHANGELOG_URL]
+    assert client.post("/api/v1/about/links/releases", json={}).json() == {"ok": True, "link_key": "releases"}
+    assert opened_urls[:2] == [PUBLIC_SOURCE_URL, CHANGELOG_URL]
+    assert opened_urls[2].startswith("https://github.com/lyc1126/InvoiceHub/releases")
     assert client.post("/api/v1/about/links/website", json={}).status_code == 400
+    monkeypatch.setenv("INVOICE_HUB_DISABLE_OPEN", "1")
+    website_open = client.post("/api/v1/settings/open-local-page", json={"page": "website"})
+    assert website_open.status_code == 200
+    assert website_open.json()["url"].endswith("/website/")
+    backend_open = client.post("/api/v1/settings/open-local-page", json={"page": "backend"})
+    assert backend_open.status_code == 200
+    assert backend_open.json()["url"].endswith("/backend")
+    assert client.post("/api/v1/settings/open-local-page", json={"page": "unknown"}).status_code == 400
+    assert client.post("/api/v1/settings/open-local-page", json={"page": "website", "extra": 1}).status_code == 400
+    assert client.post(
+        "/api/v1/settings/open-local-page",
+        headers={"Origin": "https://attacker.example"},
+        json={"page": "website"},
+    ).status_code == 403
     assert client.post("/api/v1/about/links/github", json={"url": "https://example.com"}).status_code == 400
     assert client.post(
         "/api/v1/about/links/github",
@@ -652,7 +668,7 @@ def test_bundled_website_serves_only_packaged_assets_and_keeps_settings_navigati
         response = client.get(route)
         assert response.status_code == 200
         assert 'id="settingsAboutWebsiteLink" class="btn btn--ghost" href="/website/"' in response.text
-        assert "page-settings.js?v=20261124-ocr-settings-1" in response.text
+        assert "page-settings.js?v=20261201-settings-guard-1" in response.text
     assert "activeSkinStylesheet" not in client.get("/website/").text
 
 

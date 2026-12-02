@@ -9,13 +9,20 @@ import CompanyTax from "./CompanyTax.vue";
 import CompanyPayroll from "./CompanyPayroll.vue";
 import CompanyCompare from "./CompanyCompare.vue";
 import CompanyCostsV2 from "./CompanyCostsV2.vue";
-import InvoiceTagsEditor from "./InvoiceTagsEditor.vue";
+import WorkspaceSettings from "./WorkspaceSettings.vue";
 import WatchSwitchConfirm from "./WatchSwitchConfirm.vue";
 import WorkspaceIcon from "./WorkspaceIcon.vue";
 import MonthPicker from "./MonthPicker.vue";
 
 const props = defineProps<{ module: ModuleId; path: string; label: string; active: boolean; recovery: boolean }>();
-const emit = defineEmits<{ navigate: [path: string]; appearance: []; stateChanged: [] }>();
+const emit = defineEmits<{
+  navigate: [path: string];
+  appearance: [];
+  stateChanged: [];
+  openFeedback: [];
+  openServerConnect: [];
+  openServerPanel: [sourceId: string];
+}>();
 const modules = useModulesStore();
 const companies = useCompaniesStore();
 const selection = computed(() => modules.selections[props.module]);
@@ -31,14 +38,14 @@ function selectSection(id: string): void { section.value = id; opened.value.add(
 // Legacy modules still consume the single active target. A different company must
 // never relabel that data; show a deliberate handoff until its API is company-aware.
 const activeSource = computed(() => !!company.value?.monitored && (!subdir.value || company.value.monitored_subdir_key === subdir.value.key));
-// Settings and OCR are global tools/configuration pages not bound to a single monitored company.
+// Settings is now fully native Vue (WS-13) with zero iframe; OCR stays a global classic module.
 const isGlobalModule = computed(() => props.module === "settings" || props.module === "ocr");
 // Costs: the company-aware V2 workbench is the default view for any registered company;
 // the classic /costs frame (v1 workbook, issued snapshots) stays one tab away and still
 // requires the company to be the active monitor target.
 const costSection = ref<"v2" | "classic">("v2");
-const classicVisible = computed(() => isGlobalModule.value
-  || (props.module === "costs" ? costSection.value === "classic" && activeSource.value : props.module !== "bookkeeping" && activeSource.value)
+const classicVisible = computed(() => props.module === "ocr"
+  || (props.module === "costs" ? costSection.value === "classic" && activeSource.value : props.module !== "bookkeeping" && props.module !== "settings" && activeSource.value)
   || (props.module === "bookkeeping" && !!company.value && ["mapping", "setup"].includes(section.value)));
 // The classic bookkeeping frame reads the active monitor target. Mount it only
 // on its first actual tab visit; hidden company draft/tax tabs must not trigger
@@ -69,12 +76,17 @@ const switchPath = computed(() => subdir.value?.path ?? company.value?.subdirs.f
         <button type="button" class="primary" :disabled="!book.exportable" :title="book.exportable ? '' : '没有审核通过的凭证，或有未保存的改动'" @click="book.exportTick += 1">导出凭证（{{ book.approved }}）</button>
       </div>
     </header>
-    <template v-if="module === 'settings'">
-      <!-- Prototype settings: global header, then the tag table, then the unchanged classic
-           settings pages. The whole column scrolls; the frame keeps a full-viewport height. -->
-      <header class="module-context"><h2>设置</h2><p>全局设置，不随公司切换</p></header>
-      <div class="module-company-content"><InvoiceTagsEditor /></div>
-    </template>
+    <WorkspaceSettings
+      v-if="module === 'settings'"
+      :active="active"
+      :recovery="recovery"
+      @open-feedback="emit('openFeedback')"
+      @appearance="emit('appearance')"
+      @state-changed="emit('stateChanged')"
+      @navigate="emit('navigate', $event)"
+      @open-server-connect="emit('openServerConnect')"
+      @open-server-panel="emit('openServerPanel', $event)"
+    />
     <header v-else-if="module === 'ocr'" class="module-context"><h2>OCR</h2><p>全局 PaddleOCR 服务配置与单文件识别，不随公司切换</p></header>
     <div v-else-if="!company" class="module-empty">
       <WorkspaceIcon :name="module === 'bookkeeping' ? 'book' : module === 'costs' ? 'costs' : 'folder'" />
@@ -114,6 +126,6 @@ const switchPath = computed(() => subdir.value?.path ?? company.value?.subdirs.f
       <button v-if="switchPath" type="button" @click="switching = true">设为监控目录后使用</button>
       <WatchSwitchConfirm v-if="switching" :path="switchPath" @done="switching = false" @cancel="switching = false" />
     </div>
-    <ClassicModuleView v-if="module !== 'bookkeeping' || classicOpened" v-show="classicVisible" :module="module" :path="path" :label="label" :active="active && classicVisible" :recovery="recovery" @navigate="emit('navigate', $event)" @appearance="emit('appearance')" @state-changed="emit('stateChanged')" />
+    <ClassicModuleView v-if="module !== 'settings' && (module !== 'bookkeeping' || classicOpened)" v-show="classicVisible" :module="module" :path="path" :label="label" :active="active && classicVisible" :recovery="recovery" @navigate="emit('navigate', $event)" @appearance="emit('appearance')" @state-changed="emit('stateChanged')" />
   </section>
 </template>

@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Callable
 
 from invoice_hub.domain.models import TargetProfile
-from invoice_hub.platform import HostRpcCommand, host_rpc, pick_directory
+from invoice_hub.platform import HostRpcCommand, host_rpc, open_local_browser_page, pick_directory
 from invoice_hub.projections.costs import CostProjectionService
 from invoice_hub.services.errors import UnsupportedStartupSurfaceError
 from invoice_hub.storage import SQLiteRepository, atomic_write_json, read_json_object
@@ -553,3 +553,7 @@ class SettingsService:
     def validate_watch_dir(self, payload: dict | None = None) -> dict:
         raw = str((payload or {}).get("watch_dir") or self.active_profile.watch_dir).strip()
         return self.inspect_watch_dir(Path(raw))
+
+    def open_local_page(self, page: str) -> dict:
+        url = open_local_browser_page(self.config.host, int(self.config.port), page)
+        return {"ok": True, "page": str(page or "").strip().casefold(), "url": url}

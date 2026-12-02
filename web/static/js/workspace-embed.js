@@ -69,6 +69,16 @@
       // The outer power icon only opens the existing confirmation controller.
       // It must never turn this presentation message into a shutdown API request.
       document.getElementById("systemPowerBtn")?.click();
+    } else if (event.data.type === "activate-hash" && typeof event.data.hash === "string") {
+      // Rail shortcuts (such as Settings › About) re-activate a section even when
+      // the outer route hash did not change or the frame navigated to another tab.
+      const url = new URL(location.href);
+      url.hash = event.data.hash;
+      history.replaceState(history.state, "", `${url.pathname}${url.search}${url.hash}`);
+      window.dispatchEvent(new Event("hashchange"));
+      if (event.data.hash === "#about") {
+        document.getElementById?.("settingsPanelAbout")?.scrollIntoView?.({ block: "start", behavior: "smooth" });
+      }
     } else if (event.data.type === "appearance") {
       const url = new URL(location.href);
       if (event.data.recovery) url.searchParams.set("no_skin", "1");
@@ -92,14 +102,19 @@
 
   document.addEventListener("click", (event) => {
     const link = event.target.closest?.("a[href]");
-    if (!link || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || link.hasAttribute("download") || (link.target && link.target !== "_self")) return;
+    if (!link || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || link.hasAttribute("download")) return;
     const url = new URL(link.href, location.href);
     if (url.origin !== origin || url.username || url.password) return;
-    if (link.id === "settingsAboutFeedbackLink" && url.pathname === "/workspace/settings") {
+    // Never let any /workspace/* link load a second Vue workspace shell inside this iframe.
+    if (url.pathname === "/workspace" || url.pathname.startsWith("/workspace/")) {
       event.preventDefault(); event.stopImmediatePropagation();
-      post("navigate", { href: "/settings?feedback=1#about" });
+      const sub = url.pathname.slice("/workspace".length) || "/";
+      url.searchParams.delete("workspace_embed");
+      url.searchParams.delete("workspace_view");
+      post("navigate", { href: `${sub}${url.search}${url.hash}` });
       return;
     }
+    if (link.target && link.target !== "_self") return;
     if (modules.has(url.pathname)) {
       event.preventDefault(); event.stopImmediatePropagation();
       url.searchParams.delete("workspace_embed");
@@ -114,6 +129,21 @@
       link.href = `${url.pathname}${url.search}${url.hash}`;
     }
   }, true);
+  // Fallback on window (after element and document bubble handlers in page-settings.js):
+  // if a /website/ or /backend link was not already handled, delegate to OS browser.
+  window.addEventListener("click", (event) => {
+    if (event.defaultPrevented) return;
+    const link = event.target.closest?.("a[href]");
+    if (!link || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || link.hasAttribute("download") || (link.target && link.target !== "_self")) return;
+    const url = new URL(link.href, location.href);
+    if (url.origin !== origin || url.username || url.password) return;
+    const page = url.pathname === "/backend" ? "backend" : (url.pathname === "/website" || url.pathname.startsWith("/website/")) ? "website" : "";
+    if (!page) return;
+    event.preventDefault();
+    window.app?.api?.("/api/v1/settings/open-local-page", { method: "POST", body: { page } })?.catch?.(() => {
+      post("notice", { message: "无法打开系统默认浏览器，请检查系统浏览器设置。" });
+    });
+  });
   document.addEventListener("app:skin-applied", () => {
     const id = document.documentElement.dataset.activeSkin || "";
     if (!syncingSkin && id !== lastSkin) post("appearance-changed");

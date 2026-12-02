@@ -13,6 +13,8 @@
 | Agent 能做到哪一级写操作 | **先只读**。用户的目标是“灵活控制”，先在只读阶段把控制模型（§5.6）做出来、用顺手，再决定开放哪些写入；§4 的 L1 / L2 只是预留，不排期 | 已确认（2026-11-09） |
 | 首批接哪些 Agent | **WorkBuddy 优先**，其次 Codex、Claude Code（§7） | 已确认（2026-11-09） |
 | 云端模型能否看到未脱敏数据 | 不单独决定，纳入 §5.6 的字段范围：每个 Agent 可选完整 / 脱敏 / 只看汇总 | 随控制模型确认 |
+| MCP 成立后的第一份端到端自动化流程 | 电子税务局（数电票）蓝字自动化开票、精确验收与回写闭环（严禁自动点击「发票开具」，详见 [自动化工作台设计](AUTOMATION_WORKFLOWS_AND_SPECIALIZATION_DESIGN.md) 与 [AUTO-02](PRODUCT_BACKLOG.md#auto-02)） | 已确认（2026-11-30） |
+| 税务知识库与业务问答的 MCP 联动 | 采用离线只读 SQLite 知识包（方案 A）+ 静态三层预解读与外部 Agent MCP 深度问答（模式 1，不内置大模型），向已配对 Agent 暴露 L0 只读税务知识、原文直塞与脱敏公司画像工具（详见 [税务公开知识库与 MCP 设计](TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md) 与 [TAX-02](PRODUCT_BACKLOG.md#tax-02)） | 已确认（2026-12-01） |
 
 ## 1. 参照：Vibe Island 的接入形态
 
@@ -81,7 +83,7 @@ flowchart LR
 
 | 级别 | 含义 | 工具（对应现有接口） | 批准 |
 |---|---|---|---|
-| L0 只读 | 不改任何状态 | `health`、`list_invoices`（`GET /api/v1/invoices`，强制分页 ≤200）、`invoice_detail`、`selection_summary`、`cost_view`、`consistency_report`、`document_preview`（入 / 出库预览）、`business_dossier`、`bookkeeping_state` / `vouchers` / `accounts`、`mapping_rules_preview`、`bridge_status`、`get_task`、`wait_for_events` | 接入时一次授权 |
+| L0 只读 | 不改任何状态 | `health`、`list_invoices`（`GET /api/v1/invoices`，强制分页 ≤200）、`invoice_detail`、`selection_summary`、`cost_view`、`consistency_report`、`document_preview`（入 / 出库预览）、`business_dossier`、`bookkeeping_state` / `vouchers` / `accounts`、`mapping_rules_preview`、`bridge_status`、`get_task`、`wait_for_events`；**税务知识与画像组（[TAX-02](PRODUCT_BACKLOG.md#tax-02)）**：`search_tax_kb`（混合检索 A 级法规与 B 级 12366 问答）、`get_tax_policy_full`（完整原文直塞 + 修订/废止置顶清单 + 三层预解读）、`get_company_tax_profile`（脱敏税务画像与 B8 状态）、`explain_tax_estimate`（确定性 `CalculationTrace` 带教依据），D0/D1 后追加 `tax_calc_preview`（`Decimal` 确定性测算，禁止模型口算） | 接入时一次授权 |
 | L1 可撤销写 | 只改状态文件，可再改回；不产生对外文件 | `update_manual_fields`、`save_cost_reference_status`（已开数量、加价率、品目表、移除清单）、`save_bookkeeping_decision`、`recompute_bookkeeping`、`bridge_rebuild` | 逐次批准，可选“本会话内同类自动批准” |
 | L2 落盘 / 外部可见 | 生成导出文件、迁移、批量改名、切换活动目录 | `export_inbound_document` / `export_outbound_document`、`bookkeeping_generate`、`export_bookkeeping_import_file`、`apply_mapping_migration`、`rename_invoice_files`、`set_watch_dir` | 每次单独批准，不提供自动批准 |
 | 禁止 | 不暴露给 Agent | 真实账套录入与 `import-batches/*/begin`、`finalize`；删除到回收站；`server/shutdown`；`update/*`；皮肤导入；原生选择器；`open-file` / `open-location` 等打开本机文件的动作 | — |
@@ -249,7 +251,8 @@ flowchart TD
 |---|---|---|
 | 1 | `invoicehub mcp` + 网关 + 配对；L0 只读工具；控制模型（预设、询问卡片、规则表、脱敏与只看汇总）；WorkBuddy → Codex → Claude Code 一键接入 | [AGENT-01](PRODUCT_BACKLOG.md#agent-01) |
 | 2 | 事件订阅与 `wait_for_events`；Agent 活动面板；审计 | [AGENT-02](PRODUCT_BACKLOG.md#agent-02) |
-| 2.5 | 辅助导入：Agent 起草版式档案 / 逐格更正，软件校验，写入暂存，用户确认（§8；需 BANK-01） | [AGENT-04](PRODUCT_BACKLOG.md#agent-04) |
+| 2.2 | MCP 成立后首条端到端自动化流程、「自动化」下拉分栏、电税防御性只读取数与税务知识库 MCP 问答：数电票蓝字自动化开票（永不自动点开具）+ 电税低频只读取数/申报前差异对照/申报后回写（不做自动申报）+ 离线只读税务知识包与 L0 税务知识/脱敏画像 MCP 工具（不内置模型），MCP 输出带业务依据与教学要点支持通用 Agent 带教 | [AUTO-01](PRODUCT_BACKLOG.md#auto-01)、[AUTO-02](PRODUCT_BACKLOG.md#auto-02)、[AUTO-04](PRODUCT_BACKLOG.md#auto-04)、[TAX-01](PRODUCT_BACKLOG.md#tax-01)、[TAX-02](PRODUCT_BACKLOG.md#tax-02) |
+| 2.5 | 辅助导入与业务数据实例纠错：Agent 起草版式档案 / 逐格更正，并结合 [AUTO-03](PRODUCT_BACKLOG.md#auto-03) 专业化框架联动深化银行/做账/OCR 与税务工作台业务数据实例，软件校验后进暂存、用户确认落盘（§8；需 BANK-01） | [AGENT-04](PRODUCT_BACKLOG.md#agent-04)、[AUTO-03](PRODUCT_BACKLOG.md#auto-03) |
 | 3 | （暂缓，只读用顺手后再决定）写入审批；L1 / L2 写工具；Windows 命名管道 | [AGENT-03](PRODUCT_BACKLOG.md#agent-03) |
 
 ## 11. 验收要点

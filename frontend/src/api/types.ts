@@ -3,6 +3,7 @@ import type { CompareFocus, RecordIds } from "../compareFocus";
 // AppState.health() and AppState.settings(); extend here before using a new field.
 export interface HealthPayload {
   ok: boolean;
+  status?: string;
   product_version: string;
   platform: string;
   background_status: string;
@@ -10,10 +11,278 @@ export interface HealthPayload {
   target_id: string;
 }
 
+export interface WatchDirValidationPayload {
+  ok?: boolean;
+  watch_dir?: string;
+  exists?: boolean;
+  is_dir?: boolean;
+  readable?: boolean;
+  supported_count?: number;
+  archive_count?: number;
+  has_supported_files?: boolean;
+  can_monitor?: boolean;
+  summary?: string;
+  message?: string;
+}
+
+export interface BridgeStatusPayload {
+  ok?: boolean;
+  configured?: boolean;
+  running?: boolean;
+  ready?: boolean;
+  observer_active?: boolean;
+  pid?: number;
+  lock_exists?: boolean;
+  lock_path?: string;
+  stop_file_exists?: boolean;
+  stop_file_path?: string;
+  watch_dir?: string;
+  workspace_dir?: string;
+  state_dir?: string;
+  log_path?: string;
+  stdout_path?: string;
+  stderr_path?: string;
+  processed_path?: string;
+  manual_overrides_path?: string;
+  sync_interval_seconds?: number;
+  last_sync_at?: string;
+  last_event_at?: string;
+  last_heartbeat_at?: string;
+  last_trigger?: string;
+  reason?: string;
+}
+
+export interface PreferencesData {
+  cost_row_limit: number;
+  long_path_display: "truncate-hover-scroll" | "wrap";
+  document_export_existing_strategy: "prompt" | "copy" | "open";
+  system_shutdown_behavior: "ask" | "keep_monitor" | "stop_monitor";
+  startup_surface: "browser" | "desktop";
+  auto_check_updates: boolean;
+  allow_print_popups: boolean;
+  ocr_candidate_dir: string;
+}
+
+export interface PreferencesAllowed {
+  cost_row_limit?: number[];
+  long_path_display?: string[];
+  document_export_existing_strategy?: string[];
+  system_shutdown_behavior?: string[];
+  startup_surface?: string[];
+  desktop_available?: boolean;
+  allow_print_popups?: boolean[];
+}
+
+export interface PreferencesPayload {
+  ok?: boolean;
+  preferences?: Partial<PreferencesData>;
+  preferences_path?: string;
+  allowed?: PreferencesAllowed;
+}
+
 export interface SettingsPayload {
   ok: boolean;
+  host?: string;
+  port?: number;
+  config_path?: string;
+  mode?: { key?: string; label?: string };
+  bridge?: BridgeStatusPayload;
   watch_dir: string;
+  outbound_invoice_dir?: string;
   active_target_id: string;
+  active_target_paths?: {
+    id?: string;
+    watch_dir?: string;
+    workspace_dir?: string;
+    state_dir?: string;
+    localappdata_dir?: string;
+  };
+  active_summary?: {
+    source_path?: string;
+    summary_path?: string;
+    summary_xlsx_path?: string;
+    source_exists?: boolean;
+    summary_xlsx_exists?: boolean;
+  };
+  active_cost_analysis?: {
+    output_detail_csv_path?: string;
+    output_summary_xlsx_path?: string;
+    reference_status_path?: string;
+    output_detail_csv_exists?: boolean;
+    output_summary_xlsx_exists?: boolean;
+    reference_status_exists?: boolean;
+  };
+  recent_watch_dirs?: string[];
+  recent_outbound_invoice_dirs?: string[];
+  preferences?: Partial<PreferencesData>;
+  preferences_path?: string;
+  path_validation?: WatchDirValidationPayload;
+  release_capabilities?: Record<string, boolean>;
+  diagnostics?: {
+    runtime_dir?: string;
+    db_path?: string;
+    server_state_path?: string;
+    localappdata_dir?: string;
+    preferences_path?: string;
+  };
+  message?: string;
+}
+
+export interface AboutUpdatePayload {
+  ok?: boolean;
+  status: string;
+  latest_version?: string;
+  published_at?: string;
+  message?: string;
+  error_code?: string;
+  release_notes_url?: string;
+  artifact?: {
+    size_bytes?: number;
+    sha256?: string;
+  } | null;
+}
+
+export interface AboutPayload {
+  ok: boolean;
+  product?: {
+    name?: string;
+    display_name?: string;
+    version?: string;
+  };
+  package?: {
+    id?: string;
+    platform?: string;
+    architecture?: string;
+    type?: string;
+    manifest_status?: string;
+  };
+  build?: {
+    id?: string;
+    source_commit?: string;
+    built_at?: string;
+    api_contract_version?: string;
+  };
+  links?: {
+    website?: string;
+    github?: string;
+    release_notes?: string;
+  };
+  update?: AboutUpdatePayload;
+}
+
+export interface RenameInvoiceFilesPayload {
+  ok?: boolean;
+  renamed?: number;
+  unchanged?: number;
+  skipped?: number;
+  skipped_by_reason?: Record<string, number>;
+  message?: string;
+}
+
+export interface DocumentDirValidationPayload {
+  ok?: boolean;
+  path?: string;
+  exists?: boolean;
+  is_dir?: boolean;
+  readable?: boolean;
+  supported_count?: number | null;
+  can_use?: boolean;
+  summary?: string;
+  message?: string;
+}
+
+export interface DocumentDefaults {
+  inbound: Record<string, string>;
+  outbound: Record<string, string>;
+}
+
+export interface DocumentsStatePayload {
+  ok?: boolean;
+  watch_dir?: string;
+  target_id?: string;
+  outbound_invoice_dir?: string;
+  outbound_dir_validation?: DocumentDirValidationPayload;
+  recent_outbound_invoice_dirs?: string[];
+  defaults?: Partial<DocumentDefaults>;
+  message?: string;
+}
+
+export interface AppIconItem {
+  id: string;
+  name: string;
+  description?: string;
+  builtin?: boolean;
+  preview_url: string;
+  favicon_url: string;
+}
+
+export interface AppIconsPayload {
+  ok?: boolean;
+  icon: string;
+  default_icon?: string;
+  icons: AppIconItem[];
+  updated?: boolean;
+}
+
+export interface OcrSettingsPayload {
+  ok?: boolean;
+  provider_mode?: string;
+  endpoint_url?: string;
+  default_paddle_api_url?: string;
+  timeout_seconds?: number;
+  token_configured?: boolean;
+  cloud_consent_acknowledged?: boolean;
+  enabled_companies?: string[];
+  ready?: boolean;
+  status?: string;
+  local_ocr_supported?: boolean;
+  message?: string;
+}
+
+export interface OcrServiceStatusPayload {
+  ok?: boolean;
+  running?: boolean;
+  status?: string;
+  provider_mode?: string;
+  token_configured?: boolean;
+  message?: string;
+}
+
+export interface DiagnosticSummaryPayload {
+  ok?: boolean;
+  generated_at?: string;
+  target_id?: string;
+  localhost_url?: string;
+  text?: string;
+  release_warning?: string;
+}
+
+export interface DiagnosticHealthCheck {
+  key?: string;
+  label?: string;
+  ok?: boolean;
+  severity?: string;
+  summary?: string;
+  path?: string;
+}
+
+export interface DiagnosticConfigHealthPayload {
+  ok?: boolean;
+  overall?: string;
+  checks?: DiagnosticHealthCheck[];
+  counts?: { ok?: number; info?: number; warning?: number; danger?: number };
+  release_warning?: string;
+}
+
+export interface SupportPackagePayload {
+  ok?: boolean;
+  package_path?: string;
+  package_name?: string;
+  package?: { path?: string; size_bytes?: number };
+  manifest?: {
+    contains_source_invoices?: boolean;
+    contains_projection_files?: boolean;
+  };
 }
 
 // ---- Company registry and per-company read-only views (WS-07, /api/v1/companies*) ----------
@@ -723,14 +992,30 @@ export interface InvoiceTagMarks {
 // Appearance is shared with the classic pages; the workspace stores no separate preference.
 export interface Skin {
   id: string;
+  name?: string;
+  description?: string;
+  summary?: string;
+  version?: string;
   stylesheet_url: string;
+  builtin?: boolean;
+  imported?: boolean;
+  read_only?: boolean;
+  enabled?: boolean;
 }
 
 export interface SkinsPayload {
   ok: boolean;
   enabled_skin_id: string | null;
+  default_skin_id?: string | null;
   active_skin: Skin | null;
   skins: Skin[];
+  skin?: Skin;
+  item?: Skin;
+  imported_skin?: Skin;
+  replaced_skin?: Skin;
+  skin_id?: string;
+  id?: string;
+  message?: string;
 }
 
 export interface CompanyDetection {

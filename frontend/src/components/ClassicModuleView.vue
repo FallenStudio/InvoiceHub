@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { frameLocation, MODULE_CHANNEL, type ModuleId, workspaceDestination } from "../modules";
+import { frameLocation, MODULE_CHANNEL, moduleForPath, type ModuleId, workspaceDestination } from "../modules";
 import { useModulesStore } from "../stores/modules";
 
 const props = defineProps<{ module: ModuleId; path: string; label: string; active: boolean; recovery: boolean }>();
@@ -29,8 +29,8 @@ function showShutdown(): void {
   send("shutdown-dialog");
 }
 
-function send(type: string): void {
-  frame.value?.contentWindow?.postMessage({ channel: MODULE_CHANNEL, token: token.value, type, active: props.active, recovery: props.recovery }, location.origin);
+function send(type: string, detail: Record<string, unknown> = {}): void {
+  frame.value?.contentWindow?.postMessage({ channel: MODULE_CHANNEL, token: token.value, type, active: props.active, recovery: props.recovery, ...detail }, location.origin);
 }
 function arm(): void {
   clearTimeout(timer);
@@ -51,7 +51,9 @@ function reload(): void {
       for (const key of ["workspace_embed", "workspace_view"]) previous.searchParams.delete(key);
       if (desired.pathname === previous.pathname && desired.search === previous.search && desired.hash) {
         // Settings › About is a section change, not a reason to discard its drafts.
-        current.hash = desired.hash; delete modules.destinations[props.module]; loading.value = false; clearTimeout(timer); return;
+        current.hash = desired.hash;
+        send("activate-hash", { hash: desired.hash });
+        delete modules.destinations[props.module]; loading.value = false; clearTimeout(timer); return;
       }
     }
     if (!modules.destinations[props.module] && current?.origin === location.origin) destination = `${current.pathname}${current.search}${current.hash}`;
@@ -77,6 +79,53 @@ function receive(event: MessageEvent): void {
   else if (event.data.type === "modal" && typeof event.data.open === "boolean") modalOpen.value = event.data.open;
   else if (event.data.type === "notice" && typeof event.data.message === "string") error.value = event.data.message;
 }
+function onFrameLoad(): void {
+  modalOpen.value = false;
+  // Verify same-origin iframe location on every load. If an un-intercepted link or
+  // history step escaped to /workspace/*, /, /website/* or /backend, or dropped
+  // workspace_embed=1 on an allowed classic route, heal the frame immediately.
+  try {
+    const current = frame.value?.contentWindow?.location;
+    if (current?.href && current.origin === location.origin) {
+      const loaded = new URL(current.href);
+      if (loaded.pathname === "/workspace" || loaded.pathname.startsWith("/workspace/") || loaded.pathname === "/") {
+        const sub = loaded.pathname === "/" ? "/" : (loaded.pathname.slice("/workspace".length) || "/");
+        loaded.searchParams.delete("workspace_embed");
+        loaded.searchParams.delete("workspace_view");
+        if (props.active) {
+          const destination = workspaceDestination(`${sub}${loaded.search}${loaded.hash}`);
+          if (destination !== null) emit("navigate", destination);
+        }
+        token.value = crypto.randomUUID();
+        const fallback = sourceFor(props.path);
+        source.value = fallback;
+        current.replace(fallback);
+        return;
+      }
+      const embedAllowed = Boolean(moduleForPath(loaded.pathname)) || loaded.pathname === "/skins" || /^\/invoices\/[^/]+$/.test(loaded.pathname);
+      if (!embedAllowed) {
+        token.value = crypto.randomUUID();
+        const fallback = sourceFor(props.path);
+        source.value = fallback;
+        current.replace(fallback);
+        return;
+      }
+      if (loaded.searchParams.get("workspace_embed") !== "1" || loaded.searchParams.get("workspace_view") !== token.value) {
+        const healed = sourceFor(`${loaded.pathname}${loaded.search}${loaded.hash}`);
+        source.value = healed;
+        current.replace(healed);
+        return;
+      }
+    }
+  } catch {
+    token.value = crypto.randomUUID();
+    const fallback = sourceFor(props.path);
+    source.value = fallback;
+    if (frame.value) frame.value.src = fallback;
+    return;
+  }
+  send("activity");
+}
 function syncAppearance(): void { send("appearance"); }
 watch(() => props.active, () => { send("activity"); showShutdown(); });
 watch(() => modules.shutdownRequests, showShutdown);
@@ -94,6 +143,6 @@ onBeforeUnmount(() => { mounted = false; modules.modals[props.module] = false; c
     </div>
     <!-- These documents stay attached with v-show at the App level. KeepAlive's
          detached DOM would destroy iframe browsing contexts and lose page drafts. -->
-    <iframe :key="token" ref="frame" class="module-frame" :class="{ 'module-frame--modal': dimmed }" :src="source" :title="label" allow="clipboard-write" :aria-hidden="!active" :tabindex="active ? 0 : -1" @load="modalOpen = false; send('activity')" />
+    <iframe :key="token" ref="frame" class="module-frame" :class="{ 'module-frame--modal': dimmed }" :src="source" :title="label" allow="clipboard-write" :aria-hidden="!active" :tabindex="active ? 0 : -1" @load="onFrameLoad" />
   </section>
 </template>

@@ -55,7 +55,7 @@ test('versioned resources, tab targets and external links retain their contracts
   const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
   const ids = new Set(Array.from(html.matchAll(/\bid="([^"]+)"/g), match => match[1]));
   for (const [, target] of html.matchAll(/(?:href="#|aria-controls=")([^"]+)"/g)) assert.ok(ids.has(target), target);
-  for (const resource of ['style.css', 'assets/icons.js', 'demo-data.js', 'app.js', 'paper-scene.js']) assert.ok(html.includes(`${resource}?v=20260905-3`));
+  for (const resource of ['style.css', 'assets/icons.js', 'demo-data.js', 'app.js', 'paper-scene.js']) assert.ok(html.includes(`${resource}?v=20261201-workspace-return-1`));
   for (const [, attributes] of html.matchAll(/<a\s+([^>]+)>/g)) if (attributes.includes('target="_blank"')) assert.ok(attributes.includes('rel="noopener noreferrer"'));
 });
 
@@ -174,20 +174,21 @@ test('bundled site returns to settings while standalone and public navigation st
   const source = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
   const initialization = source.slice(0, source.indexOf('  icons();')) + '\n})();';
   for (const [url, expected] of [
-    ['http://127.0.0.1:8766/website/', '/settings#about'],
-    ['http://localhost:8766/website/index.html', '/settings#about'],
+    ['http://127.0.0.1:8766/website/', '/workspace/settings#about'],
+    ['http://localhost:8766/website/index.html', '/workspace/settings#about'],
     ['file:///project/website/index.html', '#start'],
     ['https://lyc1126.github.io/InvoiceHub/', '#start'],
     ['https://example.com/website/', '#start'],
     ['http://localhost:4173/', '#start'],
   ]) {
-    const link = { href: '#start', firstChild: { textContent: '开始使用' } };
+    const link = { href: '#start', target: '', firstChild: { textContent: '开始使用' } };
     const document = {
       createElement: () => ({ setAttribute() {} }),
       querySelector: selector => selector === '.demo-metrics' ? { after() {} } : link,
     };
     vm.runInNewContext(initialization, { window: {}, location: new URL(url), document });
     assert.equal(link.href, expected, url);
+    assert.equal(link.target, expected === '#start' ? '' : '_top', url);
     assert.equal(link.firstChild.textContent, expected === '#start' ? '开始使用' : '返回工作台');
   }
 });

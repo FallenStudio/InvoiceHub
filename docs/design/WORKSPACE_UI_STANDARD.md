@@ -20,6 +20,7 @@
 | `--ws-primary-bg` / `--ws-primary-ink` | 墨 `#242520` / lime | lime / 墨 | 主按钮 |
 | `--ws-inverse-bg` / `--ws-inverse-ink` | 墨 / 纸色 | `#30352a` / 正文 | 底部操作条、提示条 |
 | `--ws-modal-scrim` | `#1b211d66` | `--ws-scrim` | 对话框遮罩 |
+| `--ws-hscroll-bg` / `--ws-hscroll-track` / `--ws-hscroll-thumb` / `--ws-hscroll-shadow` | 浅面/浅轨/`#9aa090`/轻上投影 | 深面/深轨/`#6b715f`/深上投影 | 长列表底部常驻横向滚动条与配套表格滚动条 |
 
 - 禁止写死白底、黑字或任何新色值；需要新语义色时先在 `prototype.css` 增加变量并给出浅 / 深两值。
 - 深色**不反色**：浅色的墨色填充（主按钮、操作条）在深色改用 lime / 抬升面，不能变成近白块；源票面、单据图像永不反色。
@@ -61,6 +62,7 @@
 | 年月选择 | 264px 弹层、4 列、当前月 lime 700、有数据的月份右上 5px 绿点、底部“本月” | `MonthPicker` |
 | 信息提示 | 17px 圆形 `i`，悬停 / 聚焦显示说明；浮层须按视口测量夹取 | `.info` |
 | 筛选栏 | 标签 12.5px 在上、控件 36px 高、最小 150px，底边对齐 | `.filters .field` |
+| 常驻横向滚动条 | 22px 高、4px 圆角、`--ws-hscroll-*` 令牌，宽长表底边在视口下方时贴底常驻（含左右步进与可拖滑块），遇 `.selection-bar` 上移 6px 避让，滚到列表底部自动隐藏 | `StickyHorizontalScrollbars` / `.ws-sticky-hscroll` |
 
 ## 5. 交互与状态
 

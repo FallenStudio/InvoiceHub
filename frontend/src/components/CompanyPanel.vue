@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import type { Company } from "../api/types";
 import { errorText } from "../format";
 import { useCompaniesStore } from "../stores/companies";
+import { useWorkspaceStore } from "../stores/workspace";
 import { toast } from "../toast";
 import CompanyCompare from "./CompanyCompare.vue";
 import CompanyDeleteModal from "./CompanyDeleteModal.vue";
@@ -31,6 +32,7 @@ const TABS: { id: Tab; label: string }[] = [
 // mounted (hidden) so its filters, results and scroll survive switching sections or tabs.
 const props = withDefaults(defineProps<{ company: Company; notice?: string; active?: boolean }>(), { active: true });
 const companies = useCompaniesStore();
+const workspace = useWorkspaceStore();
 const tab = ref<Tab>("overview");
 const history = ref<Tab[]>([]);
 const tools = ref<HTMLDetailsElement>();
@@ -63,8 +65,16 @@ function onOpenSectionEvent(event: Event): void {
   const target = detail.section as Tab;
   if (TABS.some((item) => item.id === target)) selectTab(target);
 }
-onMounted(() => window.addEventListener("workspace:open-company-section", onOpenSectionEvent));
+function applyPendingSection(): void {
+  const target = workspace.consumeCompanySection(props.company.id) as Tab | null;
+  if (target && TABS.some((item) => item.id === target)) selectTab(target);
+}
+onMounted(() => {
+  window.addEventListener("workspace:open-company-section", onOpenSectionEvent);
+  applyPendingSection();
+});
 onBeforeUnmount(() => window.removeEventListener("workspace:open-company-section", onOpenSectionEvent));
+watch(() => workspace.pendingCompanySection?.token, () => applyPendingSection());
 const opened = ref(new Set<Tab>(["overview", "directories", "settings"]));
 watch(tab, (value) => opened.value.add(value));
 watch(

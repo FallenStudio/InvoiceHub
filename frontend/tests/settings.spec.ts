@@ -1,0 +1,635 @@
+import { flushPromises, mount } from "@vue/test-utils";
+import { createPinia, setActivePinia } from "pinia";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createMemoryHistory } from "vue-router";
+import WorkspaceSettings from "../src/components/WorkspaceSettings.vue";
+import { createAppRouter } from "../src/router";
+import { useCompaniesStore } from "../src/stores/companies";
+import { useModulesStore } from "../src/stores/modules";
+import { useSystemStore } from "../src/stores/system";
+import { SIDEBAR_DEFAULT, useWorkspaceStore } from "../src/stores/workspace";
+
+interface RecordedRequest {
+  url: string;
+  method: string;
+  body: unknown;
+  headers?: Record<string, string>;
+}
+
+function makeFixtures() {
+  return {
+    health: {
+      ok: true,
+      status: "ready",
+      product_version: "1.0.0",
+      platform: "macos",
+      background_status: "ready",
+      watch_dir: "/合成/当前目录",
+      target_id: "target_demo",
+    },
+    settings: {
+      ok: true,
+      host: "127.0.0.1",
+      port: 8766,
+      config_path: "/合成/config/app.local.json",
+      mode: { key: "v1-localhost-refactor", label: "重构版 localhost" },
+      watch_dir: "/合成/当前目录",
+      outbound_invoice_dir: "/合成/开具发票",
+      active_target_id: "target_demo",
+      active_target_paths: {
+        id: "target_demo",
+        watch_dir: "/合成/当前目录",
+        workspace_dir: "/合成/runtime/targets/target_demo/workspace",
+        state_dir: "/合成/runtime/targets/target_demo/state",
+        localappdata_dir: "/合成/runtime/targets/target_demo/localappdata",
+      },
+      active_summary: {
+        summary_path: "/合成/workspace/发票汇总.csv",
+        summary_xlsx_path: "/合成/workspace/发票汇总.xlsx",
+        source_exists: true,
+        summary_xlsx_exists: false,
+      },
+      active_cost_analysis: {
+        output_detail_csv_path: "/合成/当前目录/成本发票明细.csv",
+        output_summary_xlsx_path: "/合成/当前目录/成本发票汇总.xlsx",
+        reference_status_path: "/合成/当前目录/成本开票状态.json",
+        output_detail_csv_exists: true,
+        output_summary_xlsx_exists: true,
+        reference_status_exists: true,
+      },
+      recent_watch_dirs: ["/合成/当前目录", "/合成/历史目录A"],
+      preferences_path: "/合成/runtime/local_state/preferences.json",
+      path_validation: { ok: true, can_monitor: true, summary: "目录可用，发现 3 个支持的发票文件。" },
+      diagnostics: {
+        runtime_dir: "/合成/runtime",
+        db_path: "/合成/runtime/invoice_hub.db",
+        server_state_path: "/合成/runtime/server_state.json",
+        localappdata_dir: "/合成/runtime/targets/target_demo/localappdata",
+        preferences_path: "/合成/runtime/local_state/preferences.json",
+      },
+    },
+    bridge: {
+      ok: true,
+      running: true,
+      ready: true,
+      observer_active: true,
+      pid: 4321,
+      lock_exists: true,
+      lock_path: "/合成/state/monitor.lock",
+      stop_file_exists: false,
+      stop_file_path: "/合成/state/monitor.stop",
+      last_trigger: "event_sync",
+      last_sync_at: "2026-12-01T12:00:00Z",
+      last_heartbeat_at: "2026-12-01T12:01:00Z",
+      last_event_at: "2026-12-01T12:00:01Z",
+      log_path: "/合成/state/monitor.log",
+      processed_path: "/合成/state/processed_files.json",
+      manual_overrides_path: "/合成/state/manual_overrides.json",
+      reason: "running",
+    },
+    documents: {
+      ok: true,
+      watch_dir: "/合成/当前目录",
+      outbound_invoice_dir: "/合成/开具发票",
+      outbound_dir_validation: { ok: true, can_use: true, summary: "开具发票目录可用。" },
+      recent_outbound_invoice_dirs: ["/合成/开具发票", "/合成/历史出库"],
+      defaults: {
+        inbound: { 采购员: "张三", 负责人: "", 仓管员: "", 制表人: "李四" },
+        outbound: { 收货单位: "甲单位", 地址: "", 电话: "", 联系人: "", 编辑人: "", 收货人: "", 项目负责人: "" },
+      },
+    },
+    skins: {
+      ok: true,
+      enabled_skin_id: null as string | null,
+      default_skin_id: null,
+      active_skin: null as Record<string, unknown> | null,
+      skins: [
+        { id: "website-dark", name: "Dark 深色", description: "深色外观", stylesheet_url: "/api/v1/skins/website-dark/files/skin.css?v=1", builtin: true, read_only: true },
+        { id: "ink-pulse", name: "Ink Pulse", description: "墨潮电波", stylesheet_url: "/api/v1/skins/ink-pulse/files/skin.css?v=1", builtin: true, read_only: true },
+      ],
+    },
+    appIcons: {
+      ok: true,
+      icon: "website",
+      default_icon: "website",
+      icons: [
+        { id: "website", name: "hi.（默认）", description: "默认图标", preview_url: "/static/app-icon/website/icon_256.png", favicon_url: "/static/app-icon/website/icon_32.png" },
+        { id: "orange", name: "暖橙", description: "暖橙图标", preview_url: "/static/app-icon/orange/icon_256.png", favicon_url: "/static/app-icon/orange/icon_32.png" },
+      ],
+    },
+    preferences: {
+      ok: true,
+      preferences_path: "/合成/runtime/local_state/preferences.json",
+      allowed: { desktop_available: false },
+      preferences: {
+        cost_row_limit: 30,
+        long_path_display: "truncate-hover-scroll",
+        document_export_existing_strategy: "prompt",
+        system_shutdown_behavior: "ask",
+        startup_surface: "browser",
+        auto_check_updates: true,
+        allow_print_popups: true,
+        ocr_candidate_dir: "",
+      },
+    },
+    ocrSettings: {
+      ok: true,
+      provider_mode: "disabled",
+      endpoint_url: "",
+      default_paddle_api_url: "https://paddleocr.aistudio-app.com/ocr",
+      timeout_seconds: 30,
+      token_configured: false,
+      cloud_consent_acknowledged: false,
+      enabled_companies: [] as string[],
+      ready: false,
+      local_ocr_supported: false,
+      message: "未配置",
+    },
+    ocrStatus: { ok: true, running: false, message: "未启用" },
+    companies: {
+      ok: true,
+      revision: 1,
+      monitored_company_id: "comp_a",
+      companies: [
+        {
+          id: "comp_a",
+          name: "示例商贸公司",
+          root_path: "/合成/示例商贸公司",
+          root_status: "present",
+          monitored: true,
+          monitored_subdir_key: "cost_invoice_dir",
+          current_taxpayer_type: "general",
+          current_taxpayer_label: "一般纳税人",
+          taxpayer_periods: [{ effective_from: "2026-01", taxpayer_type: "general" }],
+          subdirs: [
+            { key: "cost_invoice_dir", label: "成本发票", default_label: "成本发票", relative_path: "成本发票", path: "/合成/示例商贸公司/成本发票", status: "present" },
+            { key: "issued_invoice_dir", label: "开具发票", default_label: "开具发票", relative_path: "开具发票", path: "/合成/示例商贸公司/开具发票", status: "missing" },
+          ],
+        },
+      ],
+    },
+    sources: {
+      ok: true,
+      sources: [
+        {
+          id: "src_1",
+          name: "办公室共享盘",
+          protocol: "mounted" as const,
+          root: "/Volumes/FinanceShare",
+          revision: 2,
+          connection: "online",
+          sync: "idle",
+          error: "",
+          task_id: "",
+          fingerprints: [],
+          generation: "g1",
+          snapshot: "s1",
+          last_complete_at: "2026-12-01 10:00",
+          coverage: "full",
+          entry_count: 120,
+          cached_count: 42,
+          cache_budget: 512 * 1024 ** 2,
+          binding: null as { company_id: string; role: string } | null,
+        },
+      ],
+    },
+    diagnosticsSummary: { ok: true, text: "InvoiceHub 诊断摘要\ntarget_id: target_demo" },
+    about: {
+      ok: true,
+      product: { name: "InvoiceHub", display_name: "InvoiceHub", version: "1.0.0" },
+      package: { id: "pkg-mac", platform: "macos", architecture: "arm64", type: "preview-dmg" },
+      build: { id: "build-1234", api_contract_version: "1.0" },
+      links: { website: "/website/", github: "https://github.com/lyc1126/InvoiceHub", release_notes: "https://github.com/lyc1126/InvoiceHub/blob/main/CHANGELOG.md" },
+      update: { status: "idle", message: "尚未检查更新。" },
+    },
+    temporary: { ok: true, settings: { batch_limit: 20, auto_open: true } },
+    tags: { ok: true, revision: 1, tags: [] },
+  };
+}
+
+async function mountSettings(initialHash = "", customHandler?: (req: RecordedRequest) => Response | Promise<Response> | undefined) {
+  const fixtures = makeFixtures();
+  const requests: RecordedRequest[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init?: RequestInit) => {
+      const method = (init?.method ?? "GET").toUpperCase();
+      let parsedBody: unknown = undefined;
+      if (typeof init?.body === "string") {
+        try { parsedBody = JSON.parse(init.body); } catch { parsedBody = init.body; }
+      } else if (init?.body !== undefined) {
+        parsedBody = init.body;
+      }
+      const headers = init?.headers as Record<string, string> | undefined;
+      const recorded: RecordedRequest = { url, method, body: parsedBody, headers };
+      requests.push(recorded);
+      if (customHandler) {
+        const overridden = await customHandler(recorded);
+        if (overridden) return overridden;
+      }
+      if (url === "/api/v1/health") return new Response(JSON.stringify(fixtures.health));
+      if (url === "/api/v1/settings" && method === "GET") return new Response(JSON.stringify(fixtures.settings));
+      if (url === "/api/v1/settings" && method === "PUT") {
+        fixtures.settings.watch_dir = String((parsedBody as { watch_dir?: string })?.watch_dir ?? fixtures.settings.watch_dir);
+        return new Response(JSON.stringify(fixtures.settings));
+      }
+      if (url === "/api/v1/bridge/status") return new Response(JSON.stringify(fixtures.bridge));
+      if (url.startsWith("/api/v1/documents/state")) return new Response(JSON.stringify(fixtures.documents));
+      if (url === "/api/v1/skins") return new Response(JSON.stringify(fixtures.skins));
+      if (url === "/api/v1/app-icon" && method === "GET") return new Response(JSON.stringify(fixtures.appIcons));
+      if (url === "/api/v1/app-icon" && method === "PUT") {
+        fixtures.appIcons.icon = String((parsedBody as { icon?: string })?.icon ?? "website");
+        return new Response(JSON.stringify({ ...fixtures.appIcons, updated: true }));
+      }
+      if (url === "/api/v1/preferences" && method === "GET") return new Response(JSON.stringify(fixtures.preferences));
+      if (url === "/api/v1/preferences" && method === "PUT") {
+        Object.assign(fixtures.preferences.preferences, parsedBody ?? {});
+        return new Response(JSON.stringify(fixtures.preferences));
+      }
+      if (url === "/api/v1/ocr/settings" && method === "GET") return new Response(JSON.stringify(fixtures.ocrSettings));
+      if (url === "/api/v1/ocr/settings" && method === "PUT") {
+        const patch = (parsedBody ?? {}) as Record<string, unknown>;
+        Object.assign(fixtures.ocrSettings, {
+          provider_mode: patch.provider_mode ?? fixtures.ocrSettings.provider_mode,
+          endpoint_url: patch.endpoint_url ?? fixtures.ocrSettings.endpoint_url,
+          timeout_seconds: patch.timeout_seconds ?? fixtures.ocrSettings.timeout_seconds,
+          cloud_consent_acknowledged: patch.cloud_consent_acknowledged ?? fixtures.ocrSettings.cloud_consent_acknowledged,
+          enabled_companies: patch.enabled_companies ?? fixtures.ocrSettings.enabled_companies,
+          token_configured: patch.clear_token ? false : (Boolean(patch.access_token) || fixtures.ocrSettings.token_configured),
+          ready: patch.provider_mode === "paddle_api" && Boolean(patch.cloud_consent_acknowledged) && (Boolean(patch.access_token) || fixtures.ocrSettings.token_configured),
+          message: "OCR 配置已更新。",
+        });
+        return new Response(JSON.stringify(fixtures.ocrSettings));
+      }
+      if (url === "/api/v1/ocr/service-status") return new Response(JSON.stringify(fixtures.ocrStatus));
+      if (url === "/api/v1/companies") return new Response(JSON.stringify(fixtures.companies));
+      if (url === "/api/v1/sources" && method === "GET") return new Response(JSON.stringify(fixtures.sources));
+      if (url === "/api/v1/sources/src_1" && method === "PATCH") {
+        const patch = (parsedBody ?? {}) as { cache_budget?: number; binding?: { company_id: string; role: string } | null };
+        const item = fixtures.sources.sources[0]!;
+        item.cache_budget = patch.cache_budget ?? item.cache_budget;
+        item.binding = patch.binding ?? null;
+        item.revision += 1;
+        return new Response(JSON.stringify({ ok: true, source: { ...item } }));
+      }
+      if (url === "/api/v1/sources/src_1/cache" && method === "DELETE") {
+        fixtures.sources.sources[0]!.cached_count = 0;
+        return new Response(JSON.stringify({ ok: true }));
+      }
+      if (url.startsWith("/api/v1/sources/src_1?") && method === "DELETE") {
+        fixtures.sources.sources = [];
+        return new Response(JSON.stringify({ ok: true }));
+      }
+      if (url === "/api/v1/diagnostics/summary") return new Response(JSON.stringify(fixtures.diagnosticsSummary));
+      if (url === "/api/v1/about") return new Response(JSON.stringify(fixtures.about));
+      if (url === "/api/v1/temporary-recognition/settings" && method === "GET") return new Response(JSON.stringify(fixtures.temporary));
+      if (url === "/api/v1/temporary-recognition/settings" && method === "PUT") {
+        fixtures.temporary.settings = parsedBody as { batch_limit: number; auto_open: boolean };
+        return new Response(JSON.stringify(fixtures.temporary));
+      }
+      if (url.startsWith("/api/v1/invoice-tags")) return new Response(JSON.stringify(fixtures.tags));
+      return new Response(JSON.stringify({ ok: true }));
+    }),
+  );
+
+  const pinia = createPinia();
+  setActivePinia(pinia);
+  const router = createAppRouter(createMemoryHistory());
+  await router.push(`/settings${initialHash}`);
+  const wrapper = mount(WorkspaceSettings, {
+    props: { active: true, recovery: false },
+    global: { plugins: [pinia, router], stubs: { Teleport: true } },
+    attachTo: document.body,
+  });
+  await flushPromises();
+  return { wrapper, router, requests, fixtures };
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  localStorage.clear();
+  document.body.innerHTML = "";
+  document.getElementById("appIconLink")?.remove();
+  delete document.documentElement.dataset.workspaceIsolatedSkins;
+  delete document.documentElement.dataset.longPathDisplay;
+});
+
+describe("native Vue WorkspaceSettings (WS-13)", () => {
+  it("renders all 13 grouped categories with zero iframes, no exposed code blocks, and keyboard navigation", async () => {
+    const { wrapper, requests } = await mountSettings();
+    expect(wrapper.find("iframe").exists()).toBe(false);
+    const tabs = wrapper.findAll('[role="tab"]');
+    expect(tabs).toHaveLength(13);
+    expect(tabs[0]!.attributes("aria-selected")).toBe("true");
+    // Primary settings screens must never expose developer <code> blocks or top-level KV tables outside <details>.
+    expect(wrapper.findAll("code")).toHaveLength(0);
+    for (const dl of wrapper.findAll("dl.settings-kv")) {
+      expect(dl.element.closest("details")).not.toBeNull();
+    }
+    for (const pre of wrapper.findAll("pre")) {
+      expect(pre.element.closest("details")).not.toBeNull();
+      expect(pre.element.closest("details")?.hasAttribute("open")).toBe(false);
+    }
+    // Settings reads documents state with selection_only=true to avoid triggering an outbound scan.
+    expect(requests.some((req) => req.url === "/api/v1/documents/state?selection_only=true")).toBe(true);
+
+    await tabs[0]!.trigger("keydown", { key: "ArrowDown" });
+    await flushPromises();
+    expect(wrapper.get("#ws-settings-tab-appearance").attributes("aria-selected")).toBe("true");
+
+    await tabs[1]!.trigger("keydown", { key: "End" });
+    await flushPromises();
+    expect(wrapper.get("#ws-settings-tab-about").attributes("aria-selected")).toBe("true");
+  });
+
+  it("protects unsaved watch_dir and document default drafts across SSE refreshes and formats rename reasons", async () => {
+    const { wrapper, requests } = await mountSettings("#paths", (req) => {
+      if (req.url === "/api/v1/settings/pick-watch-dir") {
+        return new Response(JSON.stringify({
+          ok: true,
+          selected: true,
+          watch_dir: "/合成/新选择的草稿目录",
+          validation: { ok: true, can_monitor: true, summary: "目录可用，发现 8 个支持的发票文件。" },
+        }));
+      }
+      if (req.url === "/api/v1/settings/rename-invoice-files") {
+        return new Response(JSON.stringify({
+          ok: true,
+          renamed: 2,
+          skipped: 1,
+          skipped_by_reason: { invalid_seller: 1 },
+          message: "已重命名 2 个文件，跳过 1 个。",
+        }));
+      }
+      return undefined;
+    });
+
+    const pathsPanel = wrapper.get("#ws-settings-panel-paths");
+    await pathsPanel.findAll("button").find((b) => b.text() === "选择文件夹")!.trigger("click");
+    await flushPromises();
+    const watchInput = pathsPanel.get('input[type="text"]').element as HTMLInputElement;
+    expect(watchInput.value).toBe("/合成/新选择的草稿目录");
+    expect(pathsPanel.text()).toContain("待保存目录");
+    expect(requests.some((req) => req.url === "/api/v1/settings" && req.method === "PUT")).toBe(false);
+
+    // Simulate background SSE refresh: unsaved draft must survive untouched.
+    window.dispatchEvent(new Event("workspace:invoices-updated"));
+    await flushPromises();
+    expect((pathsPanel.get('input[type="text"]').element as HTMLInputElement).value).toBe("/合成/新选择的草稿目录");
+
+    // One-click rename surfaces skipped reason labels cleanly.
+    await pathsPanel.findAll("button").find((b) => b.text() === "一键修改")!.trigger("click");
+    await flushPromises();
+    expect(pathsPanel.text()).toContain("销售方缺失或无效 1");
+
+    // Saving commits PUT /api/v1/settings and emits stateChanged.
+    await pathsPanel.findAll("button").find((b) => b.text() === "保存目录")!.trigger("click");
+    await flushPromises();
+    expect(requests.some((req) => req.url === "/api/v1/settings" && req.method === "PUT")).toBe(true);
+    expect(wrapper.emitted("stateChanged")).toBeTruthy();
+
+    // Document defaults draft survives background reload until saved.
+    await wrapper.get("#ws-settings-tab-documents").trigger("click");
+    const docsPanel = wrapper.get("#ws-settings-panel-documents");
+    const buyerInput = docsPanel.findAll('section[aria-label="入库单默认信息"] input')[0]!;
+    await buyerInput.setValue("王五草稿");
+    window.dispatchEvent(new Event("workspace:invoices-updated"));
+    await flushPromises();
+    expect((buyerInput.element as HTMLInputElement).value).toBe("王五草稿");
+    await docsPanel.findAll("button").find((b) => b.text() === "保存入库默认信息")!.trigger("click");
+    await flushPromises();
+    expect(requests.some((req) => req.url === "/api/v1/documents/defaults" && req.method === "PUT")).toBe(true);
+  });
+
+  it("handles runtime monitor controls, preference sync, and remembered direct shutdown contract", async () => {
+    const { wrapper, requests } = await mountSettings("#preferences", (req) => {
+      if (req.url === "/api/v1/server/shutdown") {
+        return new Response(JSON.stringify({ ok: true, scheduled: true, shutdown_behavior: "keep_monitor", message: "正在关闭 WebUI。" }));
+      }
+      return undefined;
+    });
+
+    const prefPanel = wrapper.get("#ws-settings-panel-preferences");
+    // Desktop startup surface button stays disabled when desktop_available is false.
+    const desktopBtn = prefPanel.findAll("button").find((b) => b.text() === "桌面窗口")!;
+    expect(desktopBtn.attributes("disabled")).toBeDefined();
+
+    // Switching shutdown preference to keep_monitor updates Runtime panel immediately.
+    await prefPanel.findAll("button").find((b) => b.text() === "保留监控")!.trigger("click");
+    await flushPromises();
+    expect(requests.some((req) => req.url === "/api/v1/preferences" && req.method === "PUT")).toBe(true);
+
+    // Changing long_path_display updates root dataset immediately.
+    await prefPanel.findAll("button").find((b) => b.text() === "自动换行")!.trigger("click");
+    await flushPromises();
+    expect(document.documentElement.dataset.longPathDisplay).toBe("wrap");
+
+    // Runtime tab now shows remembered keep_monitor button and executes one shutdown POST inside modal.
+    await wrapper.get("#ws-settings-tab-runtime").trigger("click");
+    const runtimePanel = wrapper.get("#ws-settings-panel-runtime");
+    const shutdownBtn = runtimePanel.findAll("button").find((b) => b.text() === "关闭 WebUI")!;
+    await shutdownBtn.trigger("click");
+    await flushPromises();
+    const shutdownCalls = requests.filter((req) => req.url === "/api/v1/server/shutdown");
+    expect(shutdownCalls).toHaveLength(1);
+    expect(shutdownCalls[0]!.body).toEqual({ shutdown_behavior: "keep_monitor", remember: false });
+    expect(runtimePanel.text()).toContain("关闭命令已提交");
+  });
+
+  it("handles app icon update, skin isolation notice, ZIP import modal, and About/Diagnostics actions", async () => {
+    document.documentElement.dataset.workspaceIsolatedSkins = "animal-island ink-pulse";
+    const { wrapper, requests } = await mountSettings("#appearance", (req) => {
+      if (req.url === "/api/v1/skins/ink-pulse/enable") {
+        return new Response(JSON.stringify({ ok: true, enabled_skin_id: "ink-pulse", active_skin: { id: "ink-pulse", name: "Ink Pulse" }, skins: [] }));
+      }
+      if (req.url === "/api/v1/skins/import") {
+        return new Response(JSON.stringify({ ok: true, message: "皮肤已导入", skin_id: "custom-zip" }));
+      }
+      if (req.url === "/api/v1/diagnostics/config-health") {
+        return new Response(JSON.stringify({
+          ok: true,
+          overall: "warning",
+          counts: { ok: 1, warning: 1, danger: 0 },
+          checks: [{ key: "watch_dir", label: "当前发票目录", severity: "ok", summary: "目录可用。" }],
+        }));
+      }
+      if (req.url === "/api/v1/diagnostics/support-package") {
+        return new Response(JSON.stringify({
+          ok: true,
+          package_path: "/合成/runtime/local_state/support_packages/support.zip",
+          manifest: { contains_source_invoices: false, contains_projection_files: false },
+        }));
+      }
+      if (req.url === "/api/v1/update/check") {
+        return new Response(JSON.stringify({
+          ok: true,
+          update: {
+            status: "available",
+            latest_version: "1.2.0",
+            published_at: "2026-12-01",
+            release_notes_url: "https://github.com/lyc1126/InvoiceHub/releases/tag/v1.2.0",
+            artifact: { size_bytes: 2 * 1024 * 1024, sha256: "abc123" },
+            message: "发现新版本 v1.2.0。",
+          },
+        }));
+      }
+      if (req.url === "/api/v1/update/install") {
+        return new Response(JSON.stringify({ detail: "Update installation unavailable" }), { status: 503 });
+      }
+      return undefined;
+    });
+
+    const appearancePanel = wrapper.get("#ws-settings-panel-appearance");
+    // Switch app icon updates favicon link.
+    await appearancePanel.get('input[name="workspaceAppIconChoice"][value="orange"]').trigger("change");
+    await flushPromises();
+    expect(document.getElementById("appIconLink")?.getAttribute("href")).toBe("/static/app-icon/orange/icon_32.png");
+
+    // Enabling isolated skin saves preference and discloses workspace isolation without loading broken CSS.
+    await appearancePanel.get('input[name="workspaceSkinChoice"][value="ink-pulse"]').setValue(true);
+    await appearancePanel.findAll("button").find((b) => b.text() === "启用选中皮肤")!.trigger("click");
+    await flushPromises();
+    expect(appearancePanel.text()).toContain("工作区当前暂停应用该皮肤");
+    expect(wrapper.emitted("appearance")).toBeTruthy();
+
+    // Open skin import WsModal and upload a synthetic ZIP file.
+    await appearancePanel.findAll("button").find((b) => b.text() === "皮肤管理与导入…")!.trigger("click");
+    await flushPromises();
+    const fileInput = appearancePanel.get('input[type="file"]');
+    const syntheticZip = new File([new Uint8Array([80, 75, 5, 6])], "custom.zip", { type: "application/zip" });
+    Object.defineProperty(fileInput.element, "files", { value: [syntheticZip], configurable: true });
+    await fileInput.trigger("change");
+    await appearancePanel.findAll("button").find((b) => b.text() === "导入皮肤包")!.trigger("click");
+    await flushPromises();
+    const importCall = requests.find((req) => req.url === "/api/v1/skins/import");
+    expect(importCall?.headers?.["X-Skin-Filename"]).toBe("custom.zip");
+
+    // Diagnostics: open /backend in OS browser, run health check, export support package.
+    await wrapper.get("#ws-settings-tab-diagnostics").trigger("click");
+    const diagPanel = wrapper.get("#ws-settings-panel-diagnostics");
+    await diagPanel.findAll("button").find((b) => b.text() === "打开高级诊断")!.trigger("click");
+    await flushPromises();
+    await diagPanel.findAll("button").find((b) => b.text() === "配置健康检查")!.trigger("click");
+    await flushPromises();
+    await diagPanel.findAll("button").find((b) => b.text() === "导出支持包")!.trigger("click");
+    await flushPromises();
+    expect(requests.some((req) => req.url === "/api/v1/settings/open-local-page" && JSON.stringify(req.body) === JSON.stringify({ page: "backend" }))).toBe(true);
+    expect(diagPanel.text()).toContain("当前发票目录");
+    expect(diagPanel.text()).toContain("support.zip");
+
+    // About: technical details collapsed by default; check updates syncs global store; links & install fallback work.
+    await wrapper.get("#ws-settings-tab-about").trigger("click");
+    const aboutPanel = wrapper.get("#ws-settings-panel-about");
+    expect(aboutPanel.get("details").attributes("open")).toBeUndefined();
+
+    await aboutPanel.findAll("button").find((b) => b.text() === "建议与反馈")!.trigger("click");
+    expect(wrapper.emitted("openFeedback")).toHaveLength(1);
+
+    await aboutPanel.findAll("button").find((b) => b.text() === "官方网站")!.trigger("click");
+    await flushPromises();
+    expect(requests.some((req) => req.url === "/api/v1/settings/open-local-page" && JSON.stringify(req.body) === JSON.stringify({ page: "website" }))).toBe(true);
+
+    await aboutPanel.findAll("button").find((b) => b.text() === "检查更新")!.trigger("click");
+    await flushPromises();
+    expect(useSystemStore().updateAvailable).toBe(true);
+    expect(aboutPanel.text()).toContain("1.2.0");
+    expect(aboutPanel.text()).toContain("2.0 MB");
+
+    await aboutPanel.findAll("button").find((b) => b.text() === "前往下载")!.trigger("click");
+    await flushPromises();
+    expect(requests.some((req) => req.url === "/api/v1/about/links/releases")).toBe(true);
+
+    await aboutPanel.findAll("button").find((b) => b.text() === "安装更新")!.trigger("click");
+    await flushPromises();
+    expect(aboutPanel.text()).toContain("当前窗口未启用自动安装更新");
+  });
+
+  it("consolidates full OCR editing, server source cache controls, workspace UI resets, and company overview navigation", async () => {
+    const { wrapper, requests } = await mountSettings("#ocr");
+    const workspace = useWorkspaceStore();
+    const modules = useModulesStore();
+
+    // 1) Full OCR editing + moved OCR candidate directory.
+    const ocrPanel = wrapper.get("#ws-settings-panel-ocr");
+    await ocrPanel.findAll("button").find((b) => b.text() === "PaddleOCR 官方 API")!.trigger("click");
+    await ocrPanel.get('input[type="password"]').setValue("secret-demo-token");
+    const checkboxes = ocrPanel.findAll('input[type="checkbox"]');
+    await checkboxes[0]!.setValue(true); // cloud consent
+    await checkboxes[1]!.setValue(true); // company opt-in (comp_a)
+    await ocrPanel.findAll("button").find((b) => b.text() === "保存 OCR 配置")!.trigger("click");
+    await flushPromises();
+    const ocrSave = requests.find((req) => req.url === "/api/v1/ocr/settings" && req.method === "PUT");
+    expect(ocrSave?.body).toMatchObject({
+      provider_mode: "paddle_api",
+      access_token: "secret-demo-token",
+      cloud_consent_acknowledged: true,
+      enabled_companies: ["comp_a"],
+    });
+
+    await ocrPanel.get('input[placeholder="留空则跟随当前活动发票目录"]').setValue("/合成/OCR目录");
+    await ocrPanel.findAll("button").find((b) => b.text() === "保存目录")!.trigger("click");
+    await flushPromises();
+    expect(
+      requests.some(
+        (req) => req.url === "/api/v1/preferences" && req.method === "PUT" && JSON.stringify(req.body) === JSON.stringify({ ocr_candidate_dir: "/合成/OCR目录" }),
+      ),
+    ).toBe(true);
+
+    // 2) Server sources & offline cache settings.
+    await wrapper.get("#ws-settings-tab-sources").trigger("click");
+    const sourcesPanel = wrapper.get("#ws-settings-panel-sources");
+    expect(sourcesPanel.text()).toContain("办公室共享盘");
+    await sourcesPanel.findAll("button").find((b) => b.text() === "1 GiB")!.trigger("click");
+    await sourcesPanel.get("select").setValue("comp_a");
+    await sourcesPanel.findAll("button").find((b) => b.text() === "保存来源设置")!.trigger("click");
+    await flushPromises();
+    const patchCall = requests.find((req) => req.url === "/api/v1/sources/src_1" && req.method === "PATCH");
+    expect(patchCall?.body).toMatchObject({
+      cache_budget: 1024 * 1024 ** 2,
+      binding: { company_id: "comp_a", role: "cost_invoice_dir" },
+    });
+
+    await sourcesPanel.findAll("button").find((b) => b.text() === "清空离线缓存")!.trigger("click");
+    await flushPromises();
+    expect(requests.some((req) => req.url === "/api/v1/sources/src_1/cache" && req.method === "DELETE")).toBe(true);
+
+    await sourcesPanel.findAll("button").find((b) => b.text() === "移除来源")!.trigger("click");
+    await flushPromises();
+    await sourcesPanel.findAll("button").find((b) => b.text() === "确认移除")!.trigger("click");
+    await flushPromises();
+    expect(requests.some((req) => req.url.startsWith("/api/v1/sources/src_1?") && req.method === "DELETE")).toBe(true);
+
+    // 3) Workspace local UI preferences: sticky horizontal scrollbars, hidden invoice columns, sidebar layout.
+    workspace.sidebarWidth = 360;
+    workspace.pins = ["company:comp_a"];
+    workspace.hiddenInvoiceColumns = { cost_invoice_dir: ["buyer", "format"] };
+    await wrapper.get("#ws-settings-tab-preferences").trigger("click");
+    await flushPromises();
+    const prefPanel = wrapper.get("#ws-settings-panel-preferences");
+    expect(prefPanel.text()).toContain("成本发票");
+    expect(prefPanel.text()).toContain("购买方、格式");
+
+    await prefPanel.findAll("button").find((b) => b.text() === "关闭")!.trigger("click");
+    expect(workspace.stickyHScroll).toBe(false);
+    await prefPanel.findAll("button").find((b) => b.text() === "恢复全部隐藏列")!.trigger("click");
+    expect(Object.keys(workspace.hiddenInvoiceColumns)).toHaveLength(0);
+    await prefPanel.findAll("button").find((b) => b.text() === "恢复默认侧栏布局")!.trigger("click");
+    expect(workspace.sidebarWidth).toBe(SIDEBAR_DEFAULT);
+    expect(workspace.pins).toHaveLength(0);
+
+    // 4) Companies configuration overview jumps cleanly without cross-company mutation.
+    await wrapper.get("#ws-settings-tab-companies").trigger("click");
+    await flushPromises();
+    const companiesPanel = wrapper.get("#ws-settings-panel-companies");
+    expect(companiesPanel.text()).toContain("示例商贸公司");
+    expect(useCompaniesStore().companies).toHaveLength(1);
+    await companiesPanel.findAll("button").find((b) => b.text() === "公司档案与目录")!.trigger("click");
+    expect(workspace.consumeCompanySection("comp_a")).toBe("settings");
+    expect(wrapper.emitted("navigate")?.some((args) => args[0] === "/")).toBe(true);
+
+    await companiesPanel.findAll("button").find((b) => b.text() === "成本 V2 规则")!.trigger("click");
+    expect(modules.selections.costs?.companyId).toBe("comp_a");
+    expect(wrapper.emitted("navigate")?.some((args) => args[0] === "/costs")).toBe(true);
+  });
+});

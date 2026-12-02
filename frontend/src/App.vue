@@ -19,6 +19,7 @@ import CompanyCreateForm from "./components/CompanyCreateForm.vue";
 import WorkspaceSearchModal from "./components/WorkspaceSearchModal.vue";
 import ServerConnectModal from "./components/ServerConnectModal.vue";
 import ServerSourcesPanel from "./components/ServerSourcesPanel.vue";
+import StickyHorizontalScrollbars from "./components/StickyHorizontalScrollbars.vue";
 import FeedbackDialog from "./components/FeedbackDialog.vue";
 import { useSourcesStore } from "./stores/sources";
 import { toast } from "./toast";
@@ -110,8 +111,44 @@ watch(() => route.fullPath, async () => {
   }
   const turn = ++navigation;
   await nextTick();
-  if (turn === navigation) window.scrollTo(0, scroll[name] ?? 0);
+  if (turn === navigation) {
+    window.scrollTo(0, scroll[name] ?? 0);
+    if (name === "settings" && route.hash) void scrollSettingsToTop();
+  }
 }, { immediate: true });
+
+const updateAvailable = computed(() => system.updateAvailable);
+const updateLinkTitle = computed(() => {
+  const update = system.about?.update;
+  if (update?.status === "available") {
+    return `发现可升级版本${update.latest_version ? ` v${update.latest_version}` : ""} · 点击前往设置 › 关于`;
+  }
+  const version = system.about?.product?.version || system.health?.product_version;
+  if (update?.status === "up_to_date") {
+    return `当前已是最新版${version ? ` v${version}` : ""} · 点击查看关于与更新`;
+  }
+  return `设置 › 关于与检查更新${version ? `（当前 v${version}）` : ""}`;
+});
+
+async function scrollSettingsToTop(): Promise<void> {
+  await nextTick();
+  const container = document.querySelector<HTMLElement>(".workspace-module--settings");
+  if (container && typeof container.scrollTo === "function") {
+    container.scrollTo({ top: 0 });
+  }
+}
+
+async function onUpdateLinkClick(event: MouseEvent): Promise<void> {
+  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  const target = `/settings${recovery.value ? "?no_skin=1" : ""}#about`;
+  if (route.fullPath === target) {
+    modules.open("settings", target);
+  } else {
+    await router.push({ name: "settings", hash: "#about", query: recovery.value ? { no_skin: "1" } : {} });
+  }
+  await scrollSettingsToTop();
+}
 
 function navigate(path: string, force = false): void {
   const destination = workspaceDestination(path);
@@ -121,6 +158,7 @@ function navigate(path: string, force = false): void {
   if (url.pathname === "/settings" && url.searchParams.get("feedback") === "1") { openFeedback(); return; }
   if (recovery.value) url.searchParams.set("no_skin", "1");
   const item = moduleForPath(url.pathname);
+  const nextTarget = `${url.pathname}${url.search}${url.hash}`;
   if (item && force) {
     // Batch inbound handoff targets the active monitored directory; make sure the Documents
     // module has that company selected so the embedded classic frame is visible immediately.
@@ -134,9 +172,17 @@ function navigate(path: string, force = false): void {
         });
       }
     }
-    modules.open(item.id, `${url.pathname}${url.search}${url.hash}`);
+    modules.open(item.id, nextTarget);
     void router.push({ name: item.id, query: recovery.value ? { no_skin: "1" } : {} });
-  } else void router.push(`${url.pathname}${url.search}${url.hash}`);
+  } else {
+    // Returning from an in-frame subpage (e.g. /skins -> /settings#appearance) can match
+    // the outer route's current fullPath; push modules.open explicitly so it is never a no-op.
+    if (item && route.fullPath === nextTarget) {
+      modules.open(item.id, nextTarget);
+      if (item.id === "settings" && url.hash) void scrollSettingsToTop();
+    }
+    void router.push(nextTarget);
+  }
 }
 function handoff(event: Event): void {
   const detail = (event as CustomEvent).detail;
@@ -167,7 +213,7 @@ onMounted(() => {
     let opened = false;
     stream.onopen = () => { eventError.value = false; if (opened) refreshData(); opened = true; };
     stream.onerror = () => { eventError.value = true; };
-    for (const type of ["settings.watch_dir_updated", "monitor.started", "monitor.stopped", "monitor.sync_completed", "bridge.rebuild_completed", "invoice.changed", "cost_analysis.updated"]) stream.addEventListener(type, refreshData);
+    for (const type of ["settings.watch_dir_updated", "monitor.started", "monitor.stopped", "monitor.sync_completed", "bridge.rebuild_completed", "invoice.changed", "cost_analysis.updated", "updates.checked"]) stream.addEventListener(type, refreshData);
     stream.addEventListener("company.data_refreshed", (event) => {
       try {
         const parsed = JSON.parse((event as MessageEvent).data || "{}");
@@ -233,7 +279,7 @@ function showShutdown(): void { shutdownOpen.value = true; }
         </RouterLink>
       </template>
       <AppearanceToggle ref="appearance" :recovery="recovery" @changed="syncFrames" />
-      <RouterLink class="rail-link rail-link--update" :to="{ name: 'settings', hash: '#about', query: recovery ? { no_skin: '1' } : {} }" title="设置 › 关于与更新" aria-label="关于与更新"><WorkspaceIcon name="up" /></RouterLink>
+      <RouterLink class="rail-link rail-link--update" :class="{ 'rail-link--update-available': updateAvailable }" :to="{ name: 'settings', hash: '#about', query: recovery ? { no_skin: '1' } : {} }" :title="updateLinkTitle" :aria-label="updateAvailable ? '发现可升级版本，前往关于与更新' : '关于与检查更新'" @click="onUpdateLinkClick"><WorkspaceIcon name="up" /></RouterLink>
       <a class="rail-link rail-link--classic" :href="classicHref('/')" title="返回经典界面">经典界面</a>
       <button class="rail-power" type="button" aria-label="关闭系统" title="关闭系统" @click="showShutdown"><WorkspaceIcon name="power" /></button>
     </nav>
@@ -253,7 +299,7 @@ function showShutdown(): void { shutdownOpen.value = true; }
         <TemporaryRecognitionView :active="route.name === 'temporary'" :refresh="modules.refresh.temporary ?? 0" @exit="closeTemporary" />
       </WsModal>
       <template v-for="item in MODULES" :key="item.id">
-        <WorkspaceModule v-if="modules.visits.has(item.id)" v-show="shown === item.id" :module="item.id" :path="item.path" :label="item.label" :active="shown === item.id" :recovery="recovery" @navigate="navigate" @appearance="appearance?.syncFromServer()" @state-changed="refreshData" />
+        <WorkspaceModule v-if="modules.visits.has(item.id)" v-show="shown === item.id" :module="item.id" :path="item.path" :label="item.label" :active="shown === item.id" :recovery="recovery" @navigate="navigate" @appearance="appearance?.syncFromServer()" @state-changed="refreshData" @open-feedback="openFeedback" @open-server-connect="serverConnectOpen = true" @open-server-panel="openServerPanelFor" />
       </template>
       <ServerSourcesPanel
         :open="serverOpen"
@@ -274,5 +320,6 @@ function showShutdown(): void { shutdownOpen.value = true; }
       @navigate-home="route.name !== 'home' && navigate('/')"
     />
     <div v-if="toastMessage" :key="toastMessage.id" class="ws-toast" :class="{ 'ws-toast--error': toastMessage.tone === 'error' }" role="status">{{ toastMessage.text }}</div>
+    <StickyHorizontalScrollbars v-if="workspace.stickyHScroll" />
   </div>
 </template>

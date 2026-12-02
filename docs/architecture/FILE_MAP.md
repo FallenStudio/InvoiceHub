@@ -1,5 +1,15 @@
 # InvoiceHub 完整文件地图
 
+## 2026-12-01 长列表底部常驻横向滚动条
+
+| 文件 | 职责与联动 |
+|---|---|
+| `frontend/src/stickyHScroll.ts` | 工作区常驻吸底横向滚动条纯几何引擎：`computeDockedScrollbars`、`computeThumbMetrics`、`computeClipRect`、`findTopmostVisibleModal`；自动识别横向溢出且真实底边仍在可视滚动区下方的表格容器，计算与 `.selection-bar` / 右侧抽屉 / `WsModal` 的避让和滚底交接阈值。 |
+| `frontend/src/components/StickyHorizontalScrollbars.vue` | 挂载于 `App.vue` 的全局常驻横向滚动条组件（Teleport 至 `body`）：以捕获阶段 `scroll`、`ResizeObserver` 与过滤自身节点的 `MutationObserver` 同步状态，支持拖拽滑块、点击轨道跳转、左右步进、键盘导航及横向滚轮（不劫持纵向滚轮），列表滚动到底时自动隐藏。 |
+| `frontend/tests/sticky-hscroll.spec.ts` | 常驻横向滚动条 Vitest 回归：覆盖滑块比例/最小宽度、滚底自动隐藏、无溢出/禁用跳过、勾选条避让、右侧抽屉裁切、弹窗隔离、双列并排独立同步、步进/键盘/滚轮/原生滚动双向同步。 |
+
+联动修改：`frontend/src/App.vue`、`frontend/src/prototype.css`（新增 `--ws-hscroll-*` 浅深令牌与表格原生滚动条匹配样式）、构建产物 `web/static/app/`；经典页面 `web/static/js/common.js::bindStickyHorizontalScrollbars`（`?v=20261201-sticky-hscroll-1`）、`web/static/css/app.css`（`?v=20261201-sticky-hscroll-1`）、`web/templates/*.html` 与 `tests/test_frontend_contract.py`、`tests/test_file_preview_frontend_contract.py`、`tests/test_invoice_print_frontend_contract.py`。
+
 ## 2026-11-26 工作区 Phase 2：跨公司全局检索（WS-11）与文件级增删改查/通用文件视图（WS-12）
 
 | 文件 | 职责与联动 |
@@ -221,7 +231,7 @@
 | `frontend/src/icons.ts`、`frontend/src/components/WorkspaceIcon.vue` | 原型 SVG 路径表与只渲染打包内路径的图标组件，供模块列、侧栏、标签与总览使用 |
 | `frontend/src/components/CompanyOverview.vue` | 公司连续总览：账簿 / 项目汇总只显示服务端合计，期间切换共用一个范围；税费测算与申报显示未接入 |
 | `frontend/src/components/OverviewDocuments.vue` | 总览原始凭证墙：进入视口后才读取发票 / 银行流水比较结果，沿用其预览凭据与明细抽屉 |
-| `frontend/src/components/WorkspaceModule.vue` | 模块独立选择与公司上下文；做账复用 Vue 凭证 / 工资 / 库存，其余经典模块仅在选中对象等于监控目录时显示 |
+| `frontend/src/components/WorkspaceModule.vue` | 模块独立选择与公司上下文；设置全量挂载原生 `WorkspaceSettings.vue`（零 `iframe`），做账复用 Vue 凭证 / 工资 / 库存，成本默认 V2，其余经典模块仅在选中对象等于监控目录时显示 |
 | `frontend/src/components/WsModal.vue` | 原型对话框（640 / 宽 1100px、标题栏 + ×、Esc、html+body 滚动锁计数、焦点归还、`open` 允许内容常驻）；临时识别、添加公司、导出凭证与关机确认共用 |
 | `frontend/src/components/ShutdownDialog.vue` | 外壳关机确认：读取关闭偏好、二选一与“记住”、单次 `POST /api/v1/server/shutdown`，失败只提示由用户重试；桌面宿主托管后端时禁用 |
 | `frontend/src/toast.ts` | 原型底部提示条（2.4 秒自动消失），只用于成功 / 中性反馈；App 渲染 |
@@ -310,6 +320,7 @@
 | `docs/TAX_ALGORITHMS_AND_POLICY.md` | Decimal、价税、月度 VAT、附加、印花、季度所得税公式，官方依据和独立预期 | 记录已核对与待补证边界，不是现行生产规则包 |
 | `docs/TAX_POLICY_SOURCES_AND_REVIEW.md` | 政策来源分级（A 官方原文 / B 解释与征管口径 / C 线索 / D 视频号自媒体）、四层政策中心、变更流水线、订阅与待办、覆盖声明与漏报保障、版本差异、运营成本与核验签署 | 设计与治理规格；本轮未执行抓取、轮询或外部请求，不新增未核验文号；D5 的前置约束 |
 | `docs/TAX_WORKBENCH_VALUE_AND_READINESS.md` | 决策文档：会计痛点、计算器就绪度与草稿定位核查、政策中心价值与护城河、最小可用形态、开发者重新评估清单与停止条件 | 记录当前事实与判断，不是设计规格；结论可被实现推翻，推翻时同步更新本页 |
+| `docs/TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md` | 税务工作台双核演进设计：方案 A 中心化构建只读 SQLite 知识包（5 表 + FTS5 混合检索 + 修订废止图谱 + 覆盖声明，零服务器离线可用）、Vue 3 双栏原文与三层静态预解读卡、模式 1 外部 Agent MCP L0 只读税务知识与脱敏画像工具集 | 设计提案（未实现；2026-12-01 确认方案 A + 模式 1），落地拆分见 PRODUCT_BACKLOG 的 TAX-01 / TAX-02 |
 | `docs/design/tax-calculator-prototype.html` | 小图标/入口位置、紧凑 20 键、预设/自定义税率输入、税种切换/勾选、独立滚动的翻面/结果、资料选择模拟 | 自定义只校验输入并标记待重算；位置偏好仅会话内；选择器不打开真实系统窗口；不进入 `web/` 或包资源清单，无税务运算、业务 IO 或生产 API；图标 ISC 来源参照 `website/assets/LICENSE-lucide` |
 
 ## 多公司工作区设计原型（2026-11-01）
@@ -518,7 +529,10 @@
 | `docs/MIGRATION_GAP_CHECKLIST.md` | 旧能力迁移缺口和验收状态。 | 功能迁移、验收口径和开发交接能力变化时更新。 |
 | `docs/PRODUCT_BACKLOG.md` | 未来工作总览：设计稿与原型索引、已确认但未排期的优化与新功能、待修复缺陷，含编号、优先级、状态、证据、方案、验收标准与影响范围。 | 发现值得做但本轮不做的改进时登记；排期、完成或放弃时更新状态并链接 CHANGELOG；证据不得含真实业务数据。 |
 | `docs/COST_ANALYSIS_V2_DESIGN.md` | 成本分析 v2 设计提案：已确认决策、公司级品目表（别名、库存科目、类型、税率）、成本基数（进项税是否计入、结存加权单价）、销项税率与计税方式、灵活定价规则（加价率 / 目标毛利 / 固定加价 / 合同价 / 阶梯 / 市场价底线）与 4 层优先级、页面结构、兼容迁移与落地顺序。 | 首批成本/定价后端已实现；前端、工作簿与后续规则仍待实施，当前边界见设计首节与 COST-06。 |
-| `docs/AGENT_ACCESS_DESIGN.md` | Agent 接入设计提案：参照 Vibe Island 接入形态，MCP 主通道与命令行兜底、本机 socket / 命名管道与配对令牌、L0—L2 能力分级与禁止项、灵活控制模型（预设 / 询问卡片 / 规则表）、辅助导入（Agent 起草版式档案或逐格更正、软件校验、暂存确认）、应用内审批与活动面板、一键安装适配器、分阶段与验收要点。 | 未实现；2026-11-09 确认先只读、WorkBuddy 优先；现行接口以 INTERFACES_AND_FLOWS 为准；落地拆分见 PRODUCT_BACKLOG 的 AGENT-01—04。 |
+| `docs/AGENT_ACCESS_DESIGN.md` | Agent 接入设计提案：参照 Vibe Island 接入形态，MCP 主通道与命令行兜底、本机 socket / 命名管道与配对令牌、L0—L2 能力分级与禁止项、灵活控制模型（预设 / 询问卡片 / 规则表）、辅助导入（Agent 起草版式档案或逐格更正、软件校验、暂存确认）、应用内审批与活动面板、一键安装适配器、分阶段与验收要点。 | 未实现；2026-11-09 确认先只读、WorkBuddy 优先；2026-11-30 明确首条 MCP 自动化流程见 `AUTO-02` 及防御性只读对账见 `AUTO-04`；2026-12-01 补充税务公开知识库与脱敏画像 L0 MCP 工具组（`TAX-02`）；现行接口以 INTERFACES_AND_FLOWS 为准；落地拆分见 PRODUCT_BACKLOG 的 AGENT-01—04、AUTO-01—04 与 TAX-01—02。 |
+| `docs/AUTOMATION_WORKFLOWS_AND_SPECIALIZATION_DESIGN.md` | 自动化工作台、MCP 首个自动化流程、电税防御性只读对账与财税专业化多维优化设计提案：「做账」演进为「自动化」下拉分栏、数电票蓝字自动化开票 5 阶段闭环（严禁自动点开具）、电税低频防御性只读取数与申报前差异对照（不做自动申报）、六维财税专业化框架及面向小白/学生的渐进式成长体系（三层解释卡、月度实战引导、MCP 双模带教、脱敏合成演练沙箱）。 | 未实现；2026-11-30 登记为设计提案，落地拆分见 PRODUCT_BACKLOG 的 AUTO-01—04。 |
+| `docs/INVOICE_BUSINESS_LAYER_DESIGN.md` | 开票与用票业务层量化规则架构设计：提炼自官方《发票电子化改革操作指引（V1.0）》并对照现行电税演进校准，定义蓝字开票前置门禁（`INV-B01`–`B09`）、红字/纸票状态机（`INV-R01`–`R06`，含 72h 超时与入账联动）、用票三色风险/不可撤销边界/入账标识（`INV-U01`–`U08`）、成品油行业插件示例与 7 类官方 Excel 模板优先通道。 | 未实现；2026-11-30 提炼入架构，支撑 AUTO-02/03/04（规则业务层与官方模板优先于单纯 UI 自动化）。 |
+| `docs/SETTINGS_ARCHITECTURE_DESIGN.md` | 设置中心去代码块化 UI 标准、四级作用域边界（`global`/`device_ui`/`company_index`/`company`）、4 组 13 项全量汇集地图、「关于与更新」分组升级与诊断支持包脱敏蓝图（`WS-14`），以及面向 `COST-08` / `WS-08~09` / `AGENT` / `AUTO` / `TAX` 的未来模块设置蓝图与声明式注册表演进机制。 | 现状标准已随 `WS-13` 落地；`WS-14` 与其余未来规划随对应路线版本启用，由 `PRODUCT_BACKLOG.md` 与 `WEB_UI.md` 索引。 |
 | `docs/MONITORING_AND_LOGGING.md` | monitor 状态、日志和诊断说明。 | 与 `monitoring/*`、MonitorBridge 和设置页运行状态联动。 |
 | `docs/release/HISTORY_SANITIZATION_EXECUTION.md` | 公开历史净化、私有备份、候选内容审计、全 ref 验证和托管面复核的执行记录。 | 公开 Git 图、发布资产、仓库可见性或 Tauri 开发线变化前必须更新。 |
 | `docs/release/TAURI2_EXECUTION_PLAN.md` | 公开 Tauri 2 分阶段计划、实验决策记录、重打边界和当前阻断项。 | 改动 Tauri host、依赖锁、生命周期、更新或平台验收时先更新实验记录。 |
@@ -993,7 +1007,21 @@
 | `frontend/src/components/CompanyProjects.vue` | “项目”分区（项目标签以 `focus` 标出该项目并列出各期）：粒度与期间、与账簿一致的校验、项目汇总表（含重命名按钮与点击筛行）、全量发票的项目归属调整表（支持来源/项目/关键字筛选、调整备注识别发票、移出未归属与恢复备注），只提交改动并带 revision，冲突时刷新提示。 | `/api/v1/companies/{id}/projects*`、`ProjectRenameModal.vue`。 |
 | `frontend/src/components/ProjectRenameModal.vue` | 项目重命名/合并预览确认弹窗：校验名称、先预览受影响人工/备注发票数与关联服务成本条数，再带 `preview_hash` 确认保存，不改动源发票。 | 由 `CompanyProjects.vue`、`WorkspaceSidebar.vue` 复用。 |
 | `frontend/src/components/CompanyVouchers.vue` | “凭证草稿”分区：选择审核表与月份、只看有问题的；每张凭证一张卡片，逐格编辑摘要 / 科目编码 / 借贷 / 供应商，输入时显示借贷合计（只作显示），审核下拉（待审核 / 通过 / 不导入）；每张凭证可改所属期与记账日期（改月时日期移到月末并提示重新编号）；草稿核对表折叠只读显示；发票凭证的原始单据与同期 / 跨期、“改记入期”；“生成草稿…”面板（起止年月、统一记月末、序时账读回与科目表快照，结果列出沿用 / 需重审 / 新增 / 消失）；“导出已审核…”面板列出各月通过张数、可填账套已用到的号、必填制单人，确认后导出并逐项显示结果（有未保存改动时禁用）；保存只提交改动行、审核状态与所属期 / 日期并带 revision，冲突时刷新提示，审核通过被拒时保留改动并在凭证旁列出后端原因。 | `/api/v1/companies/{id}/voucher-drafts*`。 |
-| `frontend/src/components/InvoiceTagsEditor.vue` | 发票标签管理：颜色、名称、意义的增删改，整表保存带 revision，删除时说明会移除已打标记，冲突时刷新。 | `stores/tags.ts`，`/api/v1/invoice-tags`；首页“发票标签”标签。 |
+| `frontend/src/components/InvoiceTagsEditor.vue` | 发票标签管理：颜色、名称、意义的增删改，整表保存带 revision，删除时说明会移除已打标记，冲突时刷新；提供“更新使用计数”忙态与 toast 反馈。 | `stores/tags.ts`，`/api/v1/invoice-tags`；首页“发票标签”标签与 `WorkspaceSettings.vue` `#tags` 分类。 |
+| `frontend/src/settingsHelpers.ts` | 原生设置中心共享纯辅助函数：4 组 13 项路由哈希解析、偏好归一化、监控/触发/关闭方式中文标签、目录短名与隐藏列中文映射、桌面宿主桥判断、皮肤色卡与剪贴板回退。 | `WorkspaceSettings.vue` 及 `Settings*Panel.vue`。 |
+| `frontend/src/components/WorkspaceSettings.vue` | 全局原生 Vue 设置中心（WS-13，零 `iframe`，单滚动容器）：4 组 13 项吸顶侧栏/窄屏横栏与键盘导航、路由哈希与左栏 `↑` 激活、去代码块化中文概览与快捷直达、并行聚合读取（单据使用 `selection_only=true`）与 SSE 静默刷新。 | `WorkspaceModule.vue`、`App.vue`、`InvoiceTagsEditor.vue` 及 11 个 `Settings*Panel.vue`。 |
+| `frontend/src/components/SettingsPathsPanel.vue` | 设置 › 发票目录：`watch_dir` 未保存草稿保护/原生选择器/检查/保存、最近目录管理、一键规范重命名发票文件（含跳过原因中文映射），以及默认折叠的汇总产物路径清单。 | `/api/v1/settings*`；由 `WorkspaceSettings.vue` 挂载。 |
+| `frontend/src/components/SettingsRuntimePanel.vue` | 设置 › 运行与监控：本地服务与独立监控中文状态、监控启停/重建/打开日志与运行目录、外部宿主只读保护、复用 `ShutdownDialog.vue` 的独立关闭入口，以及默认折叠的进程 PID/锁文件/心跳详情。 | `/api/v1/bridge/*`、`ShutdownDialog.vue`；由 `WorkspaceSettings.vue` 挂载。 |
+| `frontend/src/components/SettingsDocumentsPanel.vue` | 设置 › 单据设置：出库发票目录草稿保护/选择器/保存/历史，以及入/出库默认信息分块独立草稿保存（无顶部路径墙）。 | `/api/v1/documents/*`；由 `WorkspaceSettings.vue` 挂载。 |
+| `frontend/src/components/SettingsAppearancePanel.vue` | 设置 › 外观与图标：4 款内置应用图标切换与 favicon 更新、皮肤列表与工作区隔离标注、预加载校验后启用/重置、无代码标签恢复提示及 `WsModal` 原生 ZIP 皮肤导入/替换弹窗。 | `/api/v1/app-icon`、`/api/v1/skins*`、`appearance.ts`、`WsModal.vue`；由 `WorkspaceSettings.vue` 挂载。 |
+| `frontend/src/components/SettingsPreferencesPanel.vue` | 设置 › 界面与偏好：底部常驻横向滚动条开关、长路径显示、成本页行数、工作区隐藏列与侧栏布局一键恢复、单据重复策略、关闭方式、启动方式平台守卫、打印弹窗许可与自动检查更新。 | `/api/v1/preferences`、`stores/workspace.ts`；由 `WorkspaceSettings.vue` 挂载。 |
+| `frontend/src/components/SettingsTemporaryPanel.vue` | 设置 › 临时识别：每批上限（1–50）与自动打开结果草稿保护及保存。 | `/api/v1/temporary-recognition/settings`；由 `WorkspaceSettings.vue` 挂载。 |
+| `frontend/src/components/SettingsCompaniesPanel.vue` | 设置 › 公司配置总览：遵守多公司隔离红线的只读状态索引（监控身份、纳税人身份、文件夹可用性与目录就绪度），提供添加公司与一键直达单公司档案/成本 V2/做账凭证入口。 | `stores/companies.ts`、`stores/workspace.ts`、`stores/modules.ts`；由 `WorkspaceSettings.vue` 挂载。 |
+| `frontend/src/components/SettingsOcrPanel.vue` | 设置 › OCR 识别：原生完整编辑 PaddleOCR 官方 API / 自建服务 / 停用模式、服务地址、超时（3—120 秒）、Access Token 录入与清除、云端隐私确认、按公司勾选启用云端 OCR，以及从偏好归位的 OCR 默认候选目录。 | `/api/v1/ocr/settings|pick-folder|open-log-dir`、`/api/v1/preferences`、`stores/companies.ts`；由 `WorkspaceSettings.vue` 挂载。 |
+| `frontend/src/components/SettingsSourcesPanel.vue` | 设置 › 服务器与缓存：集中管理挂载共享/SFTP 只读来源、SSH 主机指纹核对信任、单源离线缓存上限（64 MiB—10 GiB）、公司目录角色绑定、清空离线缓存与 `WsModal` 确认移除。 | `/api/v1/sources*`、`stores/sources.ts`、`stores/companies.ts`、`WsModal.vue`；由 `WorkspaceSettings.vue` 挂载。 |
+| `frontend/src/components/SettingsDiagnosticsPanel.vue` | 设置 › 诊断与支持：控件优先呈现配置健康检查、支持包导出、诊断摘要复制与系统浏览器打开 `/backend`；内部路径清单与原始 `<pre>` 诊断文本收入默认折叠披露区。 | `/api/v1/diagnostics/*`、`/api/v1/settings/open-local-page`；由 `WorkspaceSettings.vue` 挂载。 |
+| `frontend/src/components/SettingsAboutPanel.vue` | 设置 › 关于与更新：版本/平台标识与默认折叠技术详情、外链（官网/GitHub/更新日志/前往下载）与反馈弹窗触发、手工检查更新并即时同步 `stores/system.ts`、macOS/Tauri 委托安装更新与降级提示。 | `/api/v1/about*`、`/api/v1/update/*`、`/api/v1/settings/open-local-page`；由 `WorkspaceSettings.vue` 挂载。 |
+| `frontend/tests/settings.spec.ts` | WS-13 原生设置中心组件回归：零 `iframe`、13 项分组键盘导航、去代码块化结构断言（零裸露 `<code>` / 顶部 KV 墙 / 未折叠 `<pre>`）、目录/单据/OCR/服务器草稿与交互、工作区滚动条/隐藏列/侧栏重置、公司总览直达、偏好↔运行关闭联动、图标/皮肤导入、诊断支持包与关于更新。 | Vitest + Vue Test Utils；守护 `WorkspaceSettings.vue`、`Settings*Panel.vue`、`ShutdownDialog.vue`、`stores/workspace.ts`。 |
 | `frontend/src/stores/tags.ts` | 标签定义的 Pinia store：读取、整表保存（带 revision，冲突时重读）与按 id 查找。 | `InvoiceTagsEditor.vue`、`DirectoryInvoices.vue`。 |
 | `frontend/src/components/CompanySettings.vue` | 公司名称、根目录重定位（支持原生目录选择器与打开目录）、可选安全硬盘重命名（同步迁移手改覆盖）、六类相对目录映射（含 `baseSubdirs` 防覆盖基线）与纳税人身份生效期编辑，以及调用 `CompanyDeleteModal.vue` 执行移除或移入系统回收站；只在切换公司时重置草稿；显示成本汇总表是否已按新身份重写。 | `stores/companies.ts::update/remove/openCompanyRoot/pickFolderDirectory`；`CompanyDeleteModal.vue`。 |
 | `frontend/src/styles.css` | 共用经典皮肤变量的外框 / 表单 / 浮层样式、模块列、工作区侧栏与标签、窄屏布局（900px 以下侧栏改抽屉，640px 以下模块列横排）。 | 仅作用于 `/workspace`。 |
