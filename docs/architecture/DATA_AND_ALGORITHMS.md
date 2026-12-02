@@ -1,5 +1,20 @@
 # InvoiceHub 数据结构与算法
 
+## 2026-12-02 库存与开票四态核销状态机及合同价同口径偏差（COST-08 / COST-05）
+
+- **独立预估与已阅状态文件**（`services/cost_reconciliation.py`）：
+  - 存储于 `<company_root>/成本开票预估.json`：`{version: 1, revision: int, company_id: str, stock_invoicing: {estimates: {item_key: decimal_str}, acknowledged_diffs: {item_key: sha256_hex}}}`，2 MiB 有界、拒绝重复 JSON 键/未知字段/未来版本/跨公司复制，最多 5000 行非负十进制预估（15 位整数 / 8 位小数）。
+  - 按 `pricing_date` 截断过滤时未出现在当前可见 `items` 中的晚近品目，其已存 `estimates` 与 `acknowledged_diffs` 在保存和确认时自动原样保留，防止回看历史截止日误清空后续月份预估；当前可见且已恢复一致（`diff_fingerprint is None`）或指纹已变化的品目自动清理过期确认记录。
+- **确定性 `Decimal` 四态（含异常细分）核销规则**（基于同一完整代际 `purchase_quantity` $Q_{\text{in}}$、手填预估 $Q_{\text{est}}$、去重后本公司销项实票 $Q_{\text{out}}$）：
+  1. `needs_review`（销项数量待核对）：存在销项发票但票面数量缺失不可读（`out_text is None`），严禁补零，生效已开与剩余均返回 `null` 并标红告警。
+  2. `unissued`（未开票）：无手填且无销项，生效已开 `0`，剩余 $= Q_{\text{in}}$。
+  3. `estimate_only`（手填预估）：仅有 $Q_{\text{est}}$、暂无销项，生效已开 $= Q_{\text{est}}$，剩余 $= Q_{\text{in}} - Q_{\text{est}}$（若 $Q_{\text{est}} > Q_{\text{in}}$ 附行级提示）。
+  4. `auto_reconciled`（销项已核对）：同时存在手填与销项且满足 **$Q_{\text{est}} == Q_{\text{out}}$ 且 $0 \le Q_{\text{out}} \le Q_{\text{in}}$**，由销项实票自动接管生效已开 $= Q_{\text{out}}$，剩余 $= Q_{\text{in}} - Q_{\text{out}}$，不标红、不弹窗。
+  5. `actual_only`（销项实票）：未手填且存在销项、$Q_{\text{out}} \le Q_{\text{in}}$，直接采用销项实票扣减剩余，不弹窗。
+  6. `mismatch` / `oversold`（数量不符或卖超）：凡同时存在手填与销项但 $Q_{\text{est}} \ne Q_{\text{out}}$（细分为 `manual_more` / `sales_more`），或任一情形下 $Q_{\text{out}} > Q_{\text{in}}$（`oversold` / `oversold_and_mismatch`），一律置 `highlight_danger = true`，生效已开与剩余以真实销项为准计算，并对 `{key, reason, in, est, out}` 计算 SHA-256 `diff_fingerprint`；未匹配 `acknowledged_diffs[key]` 时列入 `unacknowledged_alerts`。
+- **合同价同口径偏差公式（`COST-05`）**（`services/cost_pricing.py::calculate_price`）：
+  - 当请求行携带正数 `contract_reference={unit_price: P_c, price_basis: b}` 时，选取同口径报价单价 $P_q$（`b="net"` 取 `net_unit_price`，`b="gross"` 取 `gross_unit_price`）；若当前行已出价（$P_q \ne \text{null}$），计算 $\Delta P = P_q - P_c$ 与 $\text{deviation\_percent} = \text{ROUND\_HALF\_UP}((\Delta P / P_c) \times 100, 0.01)$；若成本未知导致未出价，比较值与偏差返回 `null` 绝不猜零。
+
 ## 2026-11-26 工作区 Phase 2：只读全局搜索边界、6 字段手改扩展与无覆盖文件流转
 
 - **全局检索有界与只读约束**（`services/workspace_search.py`）：

@@ -16,6 +16,7 @@ from fastapi.responses import JSONResponse, Response
 from invoice_hub.services.company_costs import CompanyCostService, _unique_object
 from invoice_hub.services.cost_inventory import CostInventoryService
 from invoice_hub.services.cost_item_types import CostItemTypeService
+from invoice_hub.services.cost_reconciliation import CostStockInvoicingService
 from invoice_hub.services.cost_records import CostRecordService
 from invoice_hub.services.cost_reports import CostAnalysisService
 from invoice_hub.services.cost_service_costs import ServiceCostService
@@ -66,6 +67,25 @@ def router() -> APIRouter:
     @routes.get("/api/v1/companies/{company_id}/cost-analysis/v2")
     async def company_costs(request: Request, company_id: str, pricing_date: str = ""):
         return await _v2_call(lambda: CompanyCostService(_state(request).company_views).read(company_id, on=pricing_date))
+
+    @routes.get("/api/v1/companies/{company_id}/cost-analysis/v2/stock-invoicing")
+    async def stock_invoicing(request: Request, company_id: str, pricing_date: str = ""):
+        return await _v2_call(lambda: CostStockInvoicingService(CompanyCostService(_state(request).company_views)).read(company_id, on=pricing_date))
+
+    @routes.post("/api/v1/companies/{company_id}/cost-analysis/v2/stock-invoicing/preview")
+    async def preview_stock_invoicing(request: Request, company_id: str):
+        body = await _v2_body(request)
+        return await _v2_call(lambda: CostStockInvoicingService(CompanyCostService(_state(request).company_views)).preview(company_id, body))
+
+    @routes.put("/api/v1/companies/{company_id}/cost-analysis/v2/stock-invoicing")
+    async def save_stock_invoicing(request: Request, company_id: str):
+        body = await _v2_body(request)
+        return await _v2_call(lambda: CostStockInvoicingService(CompanyCostService(_state(request).company_views)).save(company_id, body))
+
+    @routes.post("/api/v1/companies/{company_id}/cost-analysis/v2/stock-invoicing/acknowledge")
+    async def acknowledge_stock_invoicing(request: Request, company_id: str):
+        body = await _v2_body(request)
+        return await _v2_call(lambda: CostStockInvoicingService(CompanyCostService(_state(request).company_views)).acknowledge(company_id, body))
 
     @routes.post("/api/v1/companies/{company_id}/cost-analysis/v2/quote")
     async def company_quote(request: Request, company_id: str):

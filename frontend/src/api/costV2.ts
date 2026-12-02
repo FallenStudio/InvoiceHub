@@ -40,14 +40,62 @@ export interface CostSnapshot {
   book_reconciliation: { state: string; message: string; missing_months: string[]; items: BookReconciliationRow[] };
 }
 export interface MarketReference { unit_price: string; price_basis: PriceBasis; observed_on: string; valid_to: string; source: string }
-export interface QuoteLine { key: string; quantity: string; output_tax_rate_percent?: string; tier_amount?: string; market_reference?: MarketReference }
+export interface ContractReference { unit_price: string; price_basis: PriceBasis }
+export interface ContractComparison extends ContractReference {
+  compared_unit_price: string | null; difference_unit_price: string | null; deviation_percent: string | null;
+}
+export interface QuoteLine {
+  key: string; quantity: string; output_tax_rate_percent?: string; tier_amount?: string;
+  market_reference?: MarketReference; contract_reference?: ContractReference;
+}
 export interface QuoteRow {
   key: string; name: string; spec: string; unit: string; cost_unit_price: string | null; rule: AppliedRule; overridden_rules: AppliedRule[];
   quantity: string; output_tax_rate_percent: string; net_unit_price: string | null; gross_unit_price: string | null;
   net_amount: string | null; tax_amount: string | null; gross_amount: string | null; markup_percent: string | null;
   gross_margin_percent: string | null; state: "priced" | "needs_review"; warnings: string[]; steps: string[];
   tier?: { basis: string; metric: string; from: string; to: string | null; kind: string; value: string };
-  market_reference?: MarketReference | null; minimum_net_unit_price?: string;
+  market_reference?: MarketReference | null; contract_reference?: ContractComparison | null; minimum_net_unit_price?: string;
+}
+
+export type StockInvoicingState = "unissued" | "estimate_only" | "auto_reconciled" | "actual_only" | "mismatch" | "oversold" | "needs_review";
+export interface StockInvoicingRow {
+  key: string; name: string; spec: string; unit: string;
+  purchase_quantity: string; estimated_quantity: string | null;
+  has_sales_invoices: boolean; sales_invoice_count: number; actual_issued_quantity: string | null;
+  effective_issued_quantity: string | null; effective_source: "none" | "manual_estimate" | "sales_invoices" | "unknown";
+  remaining_quantity: string | null; quantity_difference: string | null; legacy_v1_invoiced_quantity: string | null;
+  state: StockInvoicingState; state_label: string; mismatch_reason: string | null;
+  highlight_danger: boolean; diff_fingerprint: string | null; alert_acknowledged: boolean; alert_pending: boolean;
+  closing_weighted_unit_cost: string | null; output_tax_rate_percent: string; warnings: string[];
+}
+export interface StockInvoicingAlert {
+  key: string; name: string; spec: string; unit: string;
+  state: StockInvoicingState; state_label: string; mismatch_reason: string | null;
+  purchase_quantity: string; estimated_quantity: string | null; actual_issued_quantity: string | null;
+  quantity_difference: string | null; diff_fingerprint: string; message: string;
+}
+export interface StockInvoicingSummary {
+  total: number; unissued: number; estimate_only: number; auto_reconciled: number;
+  actual_only: number; mismatch: number; oversold: number; needs_review: number;
+  danger_count: number; unacknowledged_count: number;
+}
+export interface StockInvoicingView {
+  company_id: string; pricing_date: string; revision: number; source_revision: string; complete: boolean;
+  estimates: Record<string, string>; acknowledged_diffs: Record<string, string>;
+  items: StockInvoicingRow[]; unacknowledged_alerts: StockInvoicingAlert[];
+  summary: StockInvoicingSummary; sources: CostSnapshot["sources"]; warnings: CostWarning[]; basis_label: string;
+}
+export interface StockInvoicingChange {
+  key: string; name: string; spec: string; unit: string;
+  purchase_quantity: string; before_estimated: string | null; after_estimated: string | null;
+  actual_issued_quantity: string | null; after_effective_quantity: string | null;
+  after_remaining_quantity: string | null; after_state: StockInvoicingState;
+  after_state_label: string; highlight_danger: boolean;
+}
+export interface StockInvoicingPreview {
+  company_id: string; pricing_date: string; revision: number; source_revision: string; preview_hash: string;
+  before_estimates: Record<string, string>; after_estimates: Record<string, string>;
+  changes: StockInvoicingChange[]; unacknowledged_alerts: StockInvoicingAlert[]; summary: StockInvoicingSummary;
 }
 export interface QuoteRequest { revision: string; pricing_date: string; customer: string; lines: QuoteLine[] }
 export interface RulesPreviewRequest extends QuoteRequest { rules_revision: number; rules: Record<string, PricingRule>; legacy_migrated?: string[] }

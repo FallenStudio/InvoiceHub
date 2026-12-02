@@ -160,6 +160,8 @@ flowchart TD
 
 ## 5. 成本明细、均价和开票参考
 
+2026-12-02 成本 V2「库存与开票」与合同价偏差（COST-08 / COST-05）：在下方 V2 入口外定位 `services/cost_reconciliation.py`（独立持久化 `<company_root>/成本开票预估.json`，绝不纳入 `_fingerprint` 或写入 `watch_dir`）、`cost_pricing.py::normalize_contract_reference`、`frontend/src/components/CostStockInvoicing.vue` 与 `CostQuote.vue`；最低增加 `tests/test_cost_reconciliation.py` 与 `frontend/tests/cost-stock-invoicing.spec.ts`，验证四态核销、异常指纹已阅不重弹与对实际毛利/账面库存/做账/v1 快照的零污染边界。
+
 2026-11-21 公司 V2：在下表 v1 入口外定位 `company_costs/cost_pricing/cost_inventory/cost_records/cost_service_costs/cost_reports/cost_export`、`bank.stock_mapping` 与成本路由；联动 `company_inventory/company_views/bank.vouchers`。读本页顶部最新 V2 条目及成本/做账规则，最低增加 `test_cost_v2_extensions/test_company_costs/test_cost_pricing/test_company_inventory/test_bank_vouchers`，保留下表 v1 与完整代际相邻回归。
 
 2026-10-09 分页/渐进读取：同时定位 `storage/read_views.py`、`services/costs.py::CostService.cost_view`、`CostProjectionService.cache_snapshot`、`MonitorState.try_sync_write_lock` 与 page-costs；最低增加 `tests/test_progressive_loading.py` 和 Node 交互回归，真实验收跨页草稿、完整 TSV、旧完整快照与首次临时结果的只读边界。

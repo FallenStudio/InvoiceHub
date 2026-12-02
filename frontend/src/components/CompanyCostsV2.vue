@@ -13,10 +13,12 @@ import CostQuote from "./CostQuote.vue";
 import CostRecords from "./CostRecords.vue";
 import CostRules from "./CostRules.vue";
 import CostServiceCosts from "./CostServiceCosts.vue";
+import CostStockInvoicing from "./CostStockInvoicing.vue";
 
-type Tab = "quote" | "items" | "rules" | "analysis" | "monitor" | "inventory" | "records" | "service";
+type Tab = "quote" | "stock" | "items" | "rules" | "analysis" | "monitor" | "inventory" | "records" | "service";
 const TABS: { id: Tab; label: string }[] = [
   { id: "quote", label: "定价助手" },
+  { id: "stock", label: "库存与开票" },
   { id: "items", label: "品目与迁移" },
   { id: "rules", label: "定价规则" },
   { id: "analysis", label: "毛利分析" },
@@ -112,6 +114,9 @@ const sourceNotes = computed(() => Object.entries(snapshot.value?.sources ?? {})
     </div>
     <div v-show="tab === 'quote'" role="tabpanel" aria-labelledby="cost-v2-tab-quote">
       <CostQuote :company="company" :snapshot="snapshot" :busy="loading" @changed="changed" @reload="load" />
+    </div>
+    <div v-if="opened.has('stock')" v-show="tab === 'stock'" role="tabpanel" aria-labelledby="cost-v2-tab-stock">
+      <CostStockInvoicing :company="company" :pricing-date="pricingDate" :saved="saved" :active="active && tab === 'stock'" />
     </div>
     <div v-if="opened.has('items')" v-show="tab === 'items'" role="tabpanel" aria-labelledby="cost-v2-tab-items">
       <CostItems :company="company" :snapshot="snapshot" :busy="loading" @changed="changed" @reload="load" />

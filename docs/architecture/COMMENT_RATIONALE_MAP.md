@@ -1,5 +1,14 @@
 # InvoiceHub 注释与设计原因地图
 
+## 2026-12-02 库存与开票预估物理隔离、409 纪元拆分与同口径合同价对照（COST-08 / COST-05）
+
+| 文件与符号 | 原因与不变量 | 守护 |
+|---|---|---|
+| `services/cost_reconciliation.py::STOCK_INVOICING_FILE`、`CompanyCostService._fingerprint` | 手填开票预估代表“开票前或销项未归档时的临时估算”，若写回 `watch_dir/成本开票状态.json` 会触发活动 `MonitorDaemon` 文件事件并污染经典 v1 已开金额快照；若纳入 `CompanyCostService._fingerprint` 则每次手填都会令定价规则预览、归档与迁移快照无故 `409` 失效。因此将其独立置于 `<company_root>/成本开票预估.json`（与 `库存科目对照.json`、`服务成本归集.json` 同级），且 `cost_reports`、`cost_inventory`、`bank.vouchers` 完全不读取该文件，从物理路径上保证预估零污染会计与毛利真值。 | `tests/test_cost_reconciliation.py`（断言 v1 快照/XLSX 原字节不变、V2 毛利与账面库存零变化） |
+| `services/cost_reconciliation.py::_reconcile_row` / `save` / `acknowledge` | 销项发票已存在但票面数量未识别（`out_text is None`）时不能当作 `0` 与手填对平，否则会掩盖漏识别并静默核销；必须进入 `needs_review` 标红阻断。用户按历史 `pricing_date` 查看并保存时，`visible_keys` 之外的未来月份品目预估必须原样合并保留，避免查看历史截止日误删新近录入；而可见行一旦恢复一致或差异值改变，旧 `acknowledged_diffs` 立即淘汰，确保新差异必定再次弹窗提醒。 | `tests/test_cost_reconciliation.py`、`scripts/dev/cost_v2_e2e.mjs` |
+| `frontend/src/components/CostStockInvoicing.vue`（`companyEpoch` vs `generation`） | 保存或确认遇到 `409 COST_V2_CONFLICT` 时需立即调用 `await load(true)` 刷新底表并保留用户未保存草稿；`load()` 会自增读取代数 `generation`，若写操作 `finally` 也按 `mine === generation` 守卫就会漏掉 `saving = false` 复位导致保存按钮永久锁死。拆分为仅随公司/目录切换递增的 `companyEpoch` 与读取代数 `generation`，并在 `await load(true)` 之后再写入 `409` 错误横幅，兼顾跨公司迟到隔离、冲突原因可见与草稿不丢失。 | `frontend/tests/cost-stock-invoicing.spec.ts` |
+| `services/cost_pricing.py::normalize_contract_reference` / `calculate_price` | 合同约定价可能是含税价或除税价；若混用口径直接作差会产生约 `13%` 的虚假税率偏差。强制显式声明 `price_basis` 并只与同口径报价单价比较，且仅输出 `contract_reference` 对照信息与解释步骤，绝不反向篡改规则算出的报价金额。 | `tests/test_cost_reconciliation.py`、`frontend/tests/cost-stock-invoicing.spec.ts` |
+
 ## 2026-12-01 工作区嵌入防套娃四层护栏、设置外链与更新键联动
 
 | 文件与符号 | 原因与不变量 | 守护 |

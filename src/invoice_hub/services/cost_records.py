@@ -55,7 +55,9 @@ def validate_content(content, company_id):
                         "name", "spec", "unit", "quantity", "net_unit_price", "gross_unit_price", "net_amount", "tax_amount",
                         "gross_amount", "output_tax_rate_percent", "state", "cost_unit_price"))
                     or row.get("market_reference") is not None and (not isinstance(row["market_reference"], dict)
-                        or any(not isinstance(v, str) for v in row["market_reference"].values()))):
+                        or any(not isinstance(v, str) for v in row["market_reference"].values()))
+                    or row.get("contract_reference") is not None and (not isinstance(row["contract_reference"], dict)
+                        or any(v is not None and not isinstance(v, str) for v in row["contract_reference"].values()))):
                 raise ValueError("报价记录行内容无效。")
     if len(keys) == 2 and [r["key"] for r in content["result"]["before"]] != [r["key"] for r in content["result"]["after"]]:
         raise ValueError("报价试算前后行不一致。")

@@ -1,5 +1,16 @@
 # InvoiceHub 完整文件地图
 
+## 2026-12-02 成本分析 V2「库存与开票」四态核销与合同价偏差对照（COST-08 / COST-05）
+
+| 文件 | 职责与联动 |
+|---|---|
+| `src/invoice_hub/services/cost_reconciliation.py` | `CostStockInvoicingService` 与无 I/O 四态核销引擎（`build_stock_invoicing_view` / `_reconcile_row`）：基于 `CompanyCostService._snapshot` 同一完整代际并排比对购入数量、手填开票预估与销项实票数量（`unissued` / `estimate_only` / `auto_reconciled` / `actual_only` / `mismatch` / `oversold` / `needs_review`），生成 SHA-256 差异指纹与未确认告警，按 `preview_hash` + `confirm: true` + `PRICING_LOCK` 原子读写 `<company_root>/成本开票预估.json`；严格隔离实际毛利、账面库存核对、凭证结转与经典 v1 快照。 |
+| `frontend/src/components/CostStockInvoicing.vue` | 成本分析 V2「库存与开票」视图：4 张核销概览卡片、品目与状态过滤、经典表手填数一键带入草稿、行内十进制预估输入与「对齐销项」快捷操作、吸底未保存操作条（`Esc` 放弃、`409` 保草稿重读、`5xx`/失联锁定只查询）、`WsModal` 保存变更预览，以及未阅数量不符/卖超自动弹窗提醒与「已知晓，标红保留（不再重复弹窗）」闭环。 |
+| `tests/test_cost_reconciliation.py` | `COST-08` / `COST-05` 后端回归：覆盖全部核销状态流转、差异指纹确认与变更重弹、对齐后自动恢复、对 v1 快照/工作簿与 V2 毛利/账面库存零字节零数值污染、并发 CAS 409 与坏文件拒写，以及同口径合同价偏差百分比与报价归档导出兼容。 |
+| `frontend/tests/cost-stock-invoicing.spec.ts` | `COST-08` / `COST-05` 前端组件回归：覆盖首次异常弹窗、确认指纹标红不重复弹窗、对齐销项恢复、`v1` 快照带入草稿、`409` 保草稿不重放、`503` 未知写锁定查询、`CompanyCostsV2` 按需懒挂载及 `CostQuote` 合同价偏差百分比展示。 |
+
+联动修改：`src/invoice_hub/services/cost_pricing.py`（`normalize_contract_reference` 与同口径偏差百分比 `COST-05`）、`src/invoice_hub/services/company_costs.py`（组合 `self.stock_invoicing` 并在报价请求透传可选 `contract_reference`）、`src/invoice_hub/services/cost_records.py`（归档预览透传 `contract_reference`）、`src/invoice_hub/api/routes/costs.py`（挂载 4 个 `/stock-invoicing*` 路由）、`frontend/src/api/costV2.ts`、`frontend/src/components/CompanyCostsV2.vue`、`frontend/src/components/CostQuote.vue`、`scripts/dev/cost_v2_e2e.mjs` 与构建产物 `web/static/app/`。
+
 ## 2026-12-01 长列表底部常驻横向滚动条
 
 | 文件 | 职责与联动 |

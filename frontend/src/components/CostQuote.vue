@@ -10,7 +10,11 @@ import { errorText, money } from "../format";
 import { toast } from "../toast";
 import WsModal from "./WsModal.vue";
 
-interface DraftLine { key: string; quantity: string; rate: string; tierAmount: string; market: boolean; marketPrice: string; marketBasis: "net" | "gross"; observedOn: string; validTo: string; marketSource: string }
+interface DraftLine {
+  key: string; quantity: string; rate: string; tierAmount: string;
+  market: boolean; marketPrice: string; marketBasis: "net" | "gross"; observedOn: string; validTo: string; marketSource: string;
+  contract: boolean; contractPrice: string; contractBasis: "net" | "gross";
+}
 interface RecordPreview { records_revision: number; preview_hash: string; content: { pricing_date: string; cost_revision: string; rules_revision: number } }
 
 const props = defineProps<{ company: Company; snapshot: CostSnapshot | null; busy: boolean }>();
@@ -34,7 +38,11 @@ const choices = computed(() => {
 let generation = 0;
 
 function blank(key: string): DraftLine {
-  return { key, quantity: "1", rate: "", tierAmount: "", market: false, marketPrice: "", marketBasis: "net", observedOn: "", validTo: "", marketSource: "" };
+  return {
+    key, quantity: "1", rate: "", tierAmount: "",
+    market: false, marketPrice: "", marketBasis: "net", observedOn: "", validTo: "", marketSource: "",
+    contract: false, contractPrice: "", contractBasis: "gross",
+  };
 }
 function add(key: string): void { if (key && lines.value.length < 500) lines.value.push(blank(key)); search.value = ""; }
 function remove(index: number): void { lines.value.splice(index, 1); }
@@ -56,6 +64,10 @@ function payloadLine(line: DraftLine): QuoteLine | string {
     // prices and the archive freezes exactly what was entered here.
     if (!decimalText(line.marketPrice) || !line.observedOn || !line.validTo || !line.marketSource.trim()) return `${label}：市场参照须填写单价、采价日、有效截止日和来源。`;
     result.market_reference = { unit_price: line.marketPrice.trim(), price_basis: line.marketBasis, observed_on: line.observedOn, valid_to: line.validTo, source: line.marketSource.trim() };
+  }
+  if (line.contract) {
+    if (!decimalText(line.contractPrice) || Number(line.contractPrice) <= 0) return `${label}：合同参照单价须为正数。`;
+    result.contract_reference = { unit_price: line.contractPrice.trim(), price_basis: line.contractBasis };
   }
   return result;
 }
@@ -201,7 +213,7 @@ onBeforeUnmount(() => { generation += 1; });
     </ul>
     <p v-else-if="search.trim()" class="muted">没有匹配的品目。</p>
     <div v-if="lines.length" class="overview-table-wrap"><table class="grid" aria-label="报价输入">
-      <thead><tr><th>品目</th><th class="num">数量</th><th>税率%（可选）</th><th>阶梯金额（可选）</th><th>市场参照</th><th></th></tr></thead>
+      <thead><tr><th>品目</th><th class="num">数量</th><th>税率%（可选）</th><th>阶梯金额（可选）</th><th>市场参照</th><th>合同价对照</th><th></th></tr></thead>
       <tbody>
         <tr v-for="(line, index) in lines" :key="line.key">
           <td>{{ items.get(line.key)?.name }} · {{ items.get(line.key)?.spec || "无规格" }} · {{ items.get(line.key)?.unit }}</td>
@@ -216,6 +228,13 @@ onBeforeUnmount(() => { generation += 1; });
               <input v-model="line.observedOn" type="date" :aria-label="`采价日 ${index + 1}`">
               <input v-model="line.validTo" type="date" :aria-label="`有效截止日 ${index + 1}`">
               <input v-model="line.marketSource" :aria-label="`市场来源 ${index + 1}`" placeholder="来源（网站/报价单）" maxlength="200">
+            </div>
+          </td>
+          <td>
+            <label><input v-model="line.contract" type="checkbox" :aria-label="`启用合同价对照 ${index + 1}`"> 对照</label>
+            <div v-if="line.contract" class="cost-quote__market">
+              <input v-model="line.contractPrice" :aria-label="`合同单价 ${index + 1}`" placeholder="合同单价" inputmode="decimal" size="8">
+              <select v-model="line.contractBasis" :aria-label="`合同价口径 ${index + 1}`"><option value="gross">含税</option><option value="net">除税</option></select>
             </div>
           </td>
           <td><button type="button" class="ghost" @click="remove(index)">移除</button></td>
@@ -245,7 +264,16 @@ onBeforeUnmount(() => { generation += 1; });
               <td class="num">{{ money(row.gross_amount) }}</td>
               <td class="num">{{ row.markup_percent ?? "—" }}</td>
               <td class="num">{{ row.gross_margin_percent ?? "—" }}</td>
-              <td>{{ row.state === "priced" ? "已出价" : "待核对" }}</td>
+              <td>
+                <span>{{ row.state === "priced" ? "已出价" : "待核对" }}</span>
+                <template v-if="row.contract_reference && row.contract_reference.deviation_percent !== null">
+                  <br>
+                  <small class="muted">
+                    合同{{ row.contract_reference.price_basis === "gross" ? "含税" : "除税" }} {{ money(row.contract_reference.unit_price) }} · 偏差
+                    {{ row.contract_reference.deviation_percent.startsWith("-") || row.contract_reference.deviation_percent === "0.00" ? row.contract_reference.deviation_percent : `+${row.contract_reference.deviation_percent}` }}%
+                  </small>
+                </template>
+              </td>
             </tr>
             <tr class="cost-quote__explain"><td colspan="12">
               <details><summary>代入式（税率 {{ row.output_tax_rate_percent }}%）<template v-if="row.warnings.length"> · {{ row.warnings.join("；") }}</template></summary>

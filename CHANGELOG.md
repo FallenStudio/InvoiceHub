@@ -2,6 +2,19 @@
 
 ## 未发布
 
+### 2026-12-02 落地成本分析 V2「库存与开票」四态核销视图与单行合同价偏差对照（COST-08 / COST-05）
+
+- 需求与起点：先在 `codex/fix-settings-embed-and-update`（基线 `main@b44f1f2`）通过全量前端/Node/Python 门禁与脱敏扫描后，以显式文件清单完成 Stage 0 在途工作树收口提交（`3c9d22a`），随后切出功能分支 `codex/cost-08-stock-invoicing` 实现 `v1.1.0` 第 1 优先待办 `COST-08`（「库存与开票」一表展示、手填开票预估与销项自动核销/异常标红闭环）并同步收口 `COST-05` 单行合同价偏差百分比对照缺口。
+- 采用方案：
+  - **独立预估存储与确定性四态核销（`COST-08` 后端）**：新增 `src/invoice_hub/services/cost_reconciliation.py` 并在 `CompanyCostService` / `api/routes/costs.py` 挂载 `GET .../stock-invoicing`、`POST .../stock-invoicing/preview`、`PUT .../stock-invoicing` 与 `POST .../stock-invoicing/acknowledge`。手填预估与异常已阅指纹独立持久化于公司根目录 `<company_root>/成本开票预估.json`（2 MiB 有界、绑定公司实时目录身份、共享 `PRICING_LOCK` 并强制 `preview_hash + confirm: true`），绝不写入 `watch_dir`、不纳入 `CompanyCostService._fingerprint`、不污染 V2 实际毛利分析、账面库存核对、做账凭证结转或经典 v1 快照/工作簿。基于同一完整投影代际实现 `Decimal` 核销：仅有手填标「手填预估」；销项入库且 `手填 == 销项 <= 购入` 时由销项计算值自动接管（标「销项已核对」）；手填与销项不一致、销项卖超或销项数量未识别时标红并生成 SHA-256 `diff_fingerprint`，确认已阅后同一未变化差异不再列入 `unacknowledged_alerts`，后续补票或修正对平后自动清理过期指纹并恢复正常；历史 `pricing_date` 截断不可见的晚近品目预估在保存时自动保留。
+  - **单行同口径合同价偏差对照（`COST-05`）**：扩展 `cost_pricing.py`、`company_costs.py`、`cost_records.py` 与 `CostQuote.vue`，支持可选单行 `contract_reference: {unit_price, price_basis: "net" | "gross"}` 输入，严格按同口径单价计算差额与偏差百分比（`HALF_UP` 至 `0.01%`）并写入解释步骤及报价归档记录，仅作偏离核对提示、绝不改动算出的报价金额。
+  - **工作台前端与防重放保护（`CostStockInvoicing.vue`）**：在 `CompanyCostsV2.vue` 紧随默认首签「定价助手」之后新增按需懒加载的「库存与开票」页签（维持初始挂载仅单次快照请求）；提供 4 张核销概览卡片、搜索与状态过滤、经典 v1 历史已开数量一键填入草稿、行内预估编辑与「对齐销项」快捷操作、吸底未保存操作条（`Esc` 放弃、`409` 先重读保留草稿再显示冲突原因且拆分 `companyEpoch` 与读取 `generation` 防止写按钮锁死、`5xx`/网络失联锁定仅允许只读查询）、保存变更预览弹窗，以及未阅异常自动弹窗与一键「已知晓，标红保留（不再重复弹窗）」。重建提交 `web/static/app/`，扩展 `scripts/dev/cost_v2_e2e.mjs` 并同步更新全部架构地图与真值文档。
+- 验证范围：
+  - 前端与 Node：`pnpm --dir frontend run typecheck`、`pnpm --dir frontend test`（26 组 209 项 Vitest 全通过，含新增 `frontend/tests/cost-stock-invoicing.spec.ts` 4 项）、`pnpm --dir frontend run build`、`node --test tests/workspace_embed.test.cjs website/tests/demo.test.cjs tests/frontend_interactions.test.cjs`。
+  - Python 与静态门禁：`.venv/bin/python -m pytest` 覆盖 `test_cost_reconciliation.py`、`test_cost_pricing.py`、`test_company_costs.py`、`test_cost_v2_extensions.py`、`test_cost_v2_completion.py`、`test_company_inventory.py`、`test_bank_vouchers.py`、`test_summary_and_costs.py`、`test_workspace_frontend.py`、`test_development_documentation.py`、`test_appstate_service_wiring.py` 全部通过；`.venv/bin/ruff check src tests scripts`、`.venv/bin/python -m compileall -q src tests` 与 `git diff --check` 全部通过。
+  - 真实浏览器验收：在独立临时目录与随机回环端口运行 `BROWSER_E2E_BROWSER=chrome node scripts/dev/cost_v2_e2e.mjs`（本机 Google Chrome），实测 1440×900 浅/深色、390×844 窄屏与 `?no_skin=1` 恢复模式全链路（0px 横向溢出、手填保存触发异常弹窗、确认标红不重弹、按销项对齐核销恢复、合同价偏差试算与冻结归档 XLSX 导出校验、零非预期控制台/HTTP 错误），并清理全部临时输出目录。
+- 未覆盖项：未中断或替换本机既有运行中的桌面实例；未覆盖真实默认配置业务对账、正式 Windows BAT、真实系统默认浏览器前台拉起、系统原生目录选择器弹窗、Tauri 宿主附件下载及双平台重新打包成品验收；未执行 `git push` 或合并 `main`。
+
 ### 2026-12-02 登记 Windows 单文件一键安装器完善待办（ENG-11，纯文档）
 
 - 需求与起点：延续当前分支 `codex/fix-settings-embed-and-update`（基线 `main@b44f1f2`，保留已有未提交工作树修改），在核实 `src-tauri/src/backend.rs`、`src-tauri/tauri.windows-preview.conf.json`、`scripts/dev/tauri_windows_preview_stage.py`、`scripts/dev/tauri_windows_public_preview.ps1` 与 `docs/release/WINDOWS_PUBLIC_PREVIEW_CONFIG.json` 的真实实现后，按用户确认以纯文档方式将纯工程体验待办登记至 `docs/PRODUCT_BACKLOG.md`。

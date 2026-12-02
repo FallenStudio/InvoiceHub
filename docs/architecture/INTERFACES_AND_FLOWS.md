@@ -1,5 +1,18 @@
 # InvoiceHub 接口与运行流程
 
+## 2026-12-02 成本分析 V2「库存与开票」四态核销接口与合同价偏差契约（COST-08 / COST-05）
+
+- **库存与开票四态核销路由**（`api/routes/costs.py` → `CompanyCostService.stock_invoicing`，全部线程池执行、写路由强制同源与 2 MiB 有界无重复键 JSON）：
+  | 方法与路径 | 契约 |
+  |---|---|
+  | `GET /api/v1/companies/{company_id}/cost-analysis/v2/stock-invoicing` | 可选 `pricing_date=YYYY-MM-DD`（默认今天）；只读返回当前状态文件 `revision`、成本快照 `source_revision`、`estimates`、`acknowledged_diffs`、逐品目核销行 `items[]`（含购入、手填预估、销项实票、生效已开、剩余未开、数量差、`legacy_v1_invoiced_quantity`、状态枚举与中文标签、`highlight_danger`、`diff_fingerprint`、`alert_acknowledged`、`alert_pending`）、未确认异常列表 `unacknowledged_alerts[]` 与 `summary` 计数。绝不创建 profile 或写盘。 |
+  | `POST /api/v1/companies/{company_id}/cost-analysis/v2/stock-invoicing/preview` | `{revision:int, source_revision:str, pricing_date?:str, estimates:{item_key:decimal_str}}`；校验修订号与品目存在性，零写计算 `before_estimates`/`after_estimates`、逐行变化 `changes[]`、保存后预计 `unacknowledged_alerts[]` 与绑定全量输入的 `preview_hash`；修订或来源过期返回 `409 COST_V2_CONFLICT`。 |
+  | `PUT /api/v1/companies/{company_id}/cost-analysis/v2/stock-invoicing` | 原预览请求体 + `{preview_hash, confirm: true}`；在 `PRICING_LOCK` 内重算预览并复核 `preview_hash`、来源指纹与公司根目录实时 `(dev, ino)` 身份，自动清理已恢复正常或差异已变化的旧确认指纹，原子替换 `<company_root>/成本开票预估.json` 并读回核验；内容无变化返回 `changed: false` 不写盘。 |
+  | `POST /api/v1/companies/{company_id}/cost-analysis/v2/stock-invoicing/acknowledge` | `{revision:int, source_revision:str, pricing_date?:str, fingerprints:{item_key:sha256}, confirm: true}`；核对每条指纹与当前活动异常一致后写入 `acknowledged_diffs`，同一未变化差异后续读取 `unacknowledged_alerts` 为空（前端不再重复弹窗，行继续保持红色警示）；差异数值变化或恢复一致时旧指纹自动失效。 |
+- **单行合同价对照与偏差百分比（`COST-05`）**：
+  - `POST .../quote`、`POST .../rules/preview`、`PUT .../rules` 及报价归档预览 `POST .../records/preview` 的 `lines[]` 新增可选 `contract_reference: {unit_price: decimal_str, price_basis: "net" | "gross"}`（正数单价，缺省省略，100% 兼容既有调用方）。
+  - 报价结果行新增 `contract_reference: {unit_price, price_basis, compared_unit_price, difference_unit_price, deviation_percent}` 并在 `steps[]` 追加中文对照说明：严格按同口径（不含税对 `net_unit_price`，含税对 `gross_unit_price`）计算差额与偏差百分比（`HALF_UP` 至 `0.01%`），仅作偏离核对提示，绝不改动报价金额、税额或毛利率。
+
 ## 2026-11-26 工作区 Phase 2：跨公司全局检索（WS-11）与文件级增改移/通用浏览（WS-12）
 
 - **WS-11 只读全局检索与项目索引**（`api/routes/workspace_search.py` → `CompanyViewService.search`）：

@@ -304,10 +304,10 @@ class CompanyCostService:
             raise ValueError("试算须提供 1—500 行。")
         output, seen = [], set()
         for line in lines:
-            if not isinstance(line, dict) or set(line) - {"key", "quantity", "rule", "output_tax_rate_percent", "tier_amount", "market_reference"}:
+            if not isinstance(line, dict) or set(line) - {"key", "quantity", "rule", "output_tax_rate_percent", "tier_amount", "market_reference", "contract_reference"}:
                 raise ValueError("试算行结构无效。")
-            if any(field in line and line[field] is None for field in ("tier_amount", "market_reference")):
-                raise ValueError("阶梯金额与市场参照缺失时请省略字段，不能传 null。")
+            if any(field in line and line[field] is None for field in ("tier_amount", "market_reference", "contract_reference")):
+                raise ValueError("阶梯金额、市场参照与合同参照缺失时请省略字段，不能传 null。")
             key = line.get("key")
             if not isinstance(key, str) or key not in items or key in seen:
                 raise ValueError("品目行已不存在或重复，请重新读取。")
@@ -323,6 +323,7 @@ class CompanyCostService:
                            "cost_unit_price": item["closing_weighted_unit_cost"], "rule": rule, "overridden_rules": covered,
                            **calculate_price(cost, line.get("quantity"), item["output_tax_rate_percent"], rule,
                                              tier_amount=line.get("tier_amount"), market_reference=line.get("market_reference"),
+                                             contract_reference=line.get("contract_reference"),
                                              on=snapshot["pricing_date"])})
         return output
 
