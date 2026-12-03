@@ -282,6 +282,36 @@ async function mountSettings(initialHash = "", customHandler?: (req: RecordedReq
       }
       if (url === "/api/v1/diagnostics/summary") return new Response(JSON.stringify(fixtures.diagnosticsSummary));
       if (url === "/api/v1/about") return new Response(JSON.stringify(fixtures.about));
+      if (url === "/api/v1/about/release-notes") {
+        return new Response(JSON.stringify({
+          ok: true,
+          version: "1.0.0",
+          tag: "v1.0.0",
+          title: "InvoiceHub v1.0.0 版本更新要点",
+          subtitle: "一站式发票汇总系统",
+          highlights: [{ category: "成本分析 V2", items: ["新增「库存与开票」视图"] }],
+        }));
+      }
+      if (url === "/api/v1/about/privacy") {
+        return new Response(JSON.stringify({
+          ok: true,
+          title: "InvoiceHub 隐私政策与数据边界说明",
+          updated_at: "2026-12-02",
+          summary: "本地优先架构，零产品遥测。",
+          sections: [{ heading: "1. 本地优先", body: "源发票仅保存在本机。" }],
+        }));
+      }
+      if (url === "/api/v1/about/acknowledgements") {
+        return new Response(JSON.stringify({
+          ok: true,
+          product_version: "1.0.0",
+          release_tag: "v1.0.0",
+          project_license: "AGPL-3.0-or-later",
+          stack_summary: "Vue 3, FastAPI, Tauri 2",
+          data_sovereignty_notice: "用户业务数据不受 AGPL 传染约束。",
+          groups: [{ category: "桌面宿主", items: [{ name: "Tauri", version: "2.11.5", license: "Apache-2.0 OR MIT", role: "桌面宿主" }] }],
+        }));
+      }
       if (url === "/api/v1/temporary-recognition/settings" && method === "GET") return new Response(JSON.stringify(fixtures.temporary));
       if (url === "/api/v1/temporary-recognition/settings" && method === "PUT") {
         fixtures.temporary.settings = parsedBody as { batch_limit: number; auto_open: boolean };
@@ -518,23 +548,62 @@ describe("native Vue WorkspaceSettings (WS-13)", () => {
     expect(diagPanel.text()).toContain("当前发票目录");
     expect(diagPanel.text()).toContain("support.zip");
 
-    // About: technical details collapsed by default; check updates syncs global store; links & install fallback work.
+    // About (WS-14): 4 grouped cards, technical details collapsed, separated bug/feature feedback,
+    // inline auto-check toggle, diagnostic export with share-review notice, and 3 offline modals.
     await wrapper.get("#ws-settings-tab-about").trigger("click");
     const aboutPanel = wrapper.get("#ws-settings-panel-about");
     expect(aboutPanel.get("details").attributes("open")).toBeUndefined();
+    expect(aboutPanel.text()).toContain("分享前请检查内容");
 
-    await aboutPanel.findAll("button").find((b) => b.text() === "建议与反馈")!.trigger("click");
-    expect(wrapper.emitted("openFeedback")).toHaveLength(1);
+    await aboutPanel.findAll("button").find((b) => b.text() === "报告问题")!.trigger("click");
+    await aboutPanel.findAll("button").find((b) => b.text() === "功能建议")!.trigger("click");
+    expect(wrapper.emitted("openFeedback")).toEqual([["bug"], ["feature"]]);
 
     await aboutPanel.findAll("button").find((b) => b.text() === "官方网站")!.trigger("click");
     await flushPromises();
     expect(requests.some((req) => req.url === "/api/v1/settings/open-local-page" && JSON.stringify(req.body) === JSON.stringify({ page: "website" }))).toBe(true);
+
+    await aboutPanel.findAll("button").find((b) => b.text().includes("手冻僵的Fallen"))!.trigger("click");
+    await flushPromises();
+    expect(requests.some((req) => req.url === "/api/v1/about/links/developer")).toBe(true);
+
+    await aboutPanel.findAll("button").find((b) => b.text() === "仅手工检查")!.trigger("click");
+    await flushPromises();
+    expect(
+      requests.some(
+        (req) => req.url === "/api/v1/preferences" && req.method === "PUT" && JSON.stringify(req.body) === JSON.stringify({ auto_check_updates: false }),
+      ),
+    ).toBe(true);
+
+    await aboutPanel.findAll("button").find((b) => b.text() === "导出诊断报告")!.trigger("click");
+    await flushPromises();
+    expect(aboutPanel.text()).toContain("support.zip");
+
+    await aboutPanel.findAll("button").find((b) => b.text().startsWith("查看更新日志"))!.trigger("click");
+    await flushPromises();
+    expect(aboutPanel.text()).toContain("InvoiceHub v1.0.0 版本更新要点");
+    await aboutPanel.findAll("button").find((b) => b.text() === "关闭")!.trigger("click");
+
+    await aboutPanel.findAll("button").find((b) => b.text() === "隐私政策")!.trigger("click");
+    await flushPromises();
+    expect(aboutPanel.text()).toContain("本地优先架构，零产品遥测");
+    await aboutPanel.findAll("button").find((b) => b.text() === "关闭")!.trigger("click");
+
+    await aboutPanel.findAll("button").find((b) => b.text() === "致谢")!.trigger("click");
+    await flushPromises();
+    expect(aboutPanel.text()).toContain("用户业务数据不受 AGPL 传染约束");
+    await aboutPanel.findAll("button").find((b) => b.text() === "关闭")!.trigger("click");
 
     await aboutPanel.findAll("button").find((b) => b.text() === "检查更新")!.trigger("click");
     await flushPromises();
     expect(useSystemStore().updateAvailable).toBe(true);
     expect(aboutPanel.text()).toContain("1.2.0");
     expect(aboutPanel.text()).toContain("2.0 MB");
+    // Even after updateAvailable expands version metadata, zero <code> or exposed dl.settings-kv exist!
+    expect(wrapper.findAll("code")).toHaveLength(0);
+    for (const dl of wrapper.findAll("dl.settings-kv")) {
+      expect(dl.element.closest("details")).not.toBeNull();
+    }
 
     await aboutPanel.findAll("button").find((b) => b.text() === "前往下载")!.trigger("click");
     await flushPromises();

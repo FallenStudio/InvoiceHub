@@ -31,6 +31,18 @@ def router() -> APIRouter:
     def about(request: Request) -> dict:
         return _state(request).about.about()
 
+    @routes.get("/api/v1/about/release-notes")
+    def about_release_notes(request: Request) -> dict:
+        return _state(request).about.release_notes()
+
+    @routes.get("/api/v1/about/privacy")
+    def about_privacy(request: Request) -> dict:
+        return _state(request).about.privacy_notice()
+
+    @routes.get("/api/v1/about/acknowledgements")
+    def about_acknowledgements(request: Request) -> dict:
+        return _state(request).about.acknowledgements()
+
     @routes.post("/api/v1/about/links/{link_key}")
     async def open_about_link(request: Request, link_key: str) -> dict:
         _require_same_origin_write(request)

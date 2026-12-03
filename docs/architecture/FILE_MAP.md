@@ -1,5 +1,14 @@
 # InvoiceHub 完整文件地图
 
+## 2026-12-03 「关于与更新」4 卡片离线弹窗升级与诊断支持包真实脱敏（WS-14）
+
+| 文件 | 职责与联动 |
+|---|---|
+| `src/invoice_hub/about_documents.py` | 随包内置用户向离线只读文本源：`release_notes_payload`、`privacy_notice_payload`、`acknowledgements_payload` 与诊断支持包固定自查提示 `SHARE_REVIEW_NOTICE`，在全部源码测试与正式包中零网络提供中文/分类视图，不直接读取工程提交日志 `CHANGELOG.md`。 |
+| `tests/test_ws14_about_and_redaction.py` | `WS-14` 后端与打包契约回归：覆盖支持包 `SupportPackageRedactor` 对系统主目录/用户名/公司目录/公司名与令牌/邮箱/手机/18 位税号/银行账号遮盖（同时保留本机 `diagnostic_summary` 原路径与小写 `sha256`/`target_id`）、纯本地零网络关于端点与固定外链白名单，以及 `PRIVACY.md` / `THIRD_PARTY_NOTICES.md` 版本与 Tauri 2 依赖同步校验。 |
+
+联动修改：`src/invoice_hub/version.py`（集中维护 `DEVELOPER_NAME`、`DEVELOPER_URL`、`PRIVACY_URL`、`NOTICES_URL`）、`src/invoice_hub/services/about.py`（暴露 `developer` 与新增离线读取/固定外链白名单键）、`src/invoice_hub/services/diagnostics.py`（新增 `SupportPackageRedactor`、在 `export_support_package()` 写入 `redaction_applied`/`share_review_notice` 并遮盖包内全部 JSON/日志路径与敏感字段）、`src/invoice_hub/services/app_state.py`（为 `DiagnosticsService` 注入只读已登记公司列表供给脱敏器）、`src/invoice_hub/api/routes/settings.py`（新增 `GET /api/v1/about/release-notes`、`/privacy`、`/acknowledgements`）、`PRIVACY.md`（中英完整说明与诊断包脱敏边界）、`THIRD_PARTY_NOTICES.md`（升级至 `1.0.0` 并补全 Tauri 2 / Rust 依赖）、`src/invoice_hub/release/{build_core,source_snapshot,verify_portable,verify_tauri_windows_portable}.py`、`scripts/dev/{tauri_alpha_release.py,tauri_windows_portable.py,verify_release_source.ps1}`、`tests/test_tauri_windows_portable.py`（双平台与源码快照纳入 `NOTICE`/`PRIVACY.md`）；前端 `frontend/src/api/types.ts`、`frontend/src/components/{SettingsAboutPanel,SettingsDiagnosticsPanel,FeedbackDialog,WorkspaceSettings,WorkspaceModule}.vue`、`frontend/src/App.vue`、`frontend/tests/settings.spec.ts` 与构建产物 `web/static/app/`。
+
 ## 2026-12-02 成本分析 V2「库存与开票」四态核销与合同价偏差对照（COST-08 / COST-05）
 
 | 文件 | 职责与联动 |

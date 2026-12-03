@@ -33,6 +33,8 @@ INCLUDE_FILES = (
     "停止一站式发票汇总系统并停止监控.bat",
     "导入旧版设置.bat",
     "LICENSE",
+    "NOTICE",
+    "PRIVACY.md",
     "THIRD_PARTY_NOTICES.md",
     "docs/release/UPDATE_SYSTEM.md",
     *WEBSITE_BUILD_INPUTS,

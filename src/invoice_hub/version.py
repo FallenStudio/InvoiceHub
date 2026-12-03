@@ -18,9 +18,13 @@ API_CONTRACT_VERSION = "2026-08-02-release-update-v1"
 WEBSITE_URL = "https://lyc1126.github.io/InvoiceHub/"
 # The bundled product site is independent of the remote update feed.
 LOCAL_WEBSITE_PATH = "/website/"
+DEVELOPER_NAME = "手冻僵的Fallen"
+DEVELOPER_URL = "https://github.com/lyc1126"
 PUBLIC_SOURCE_URL = "https://github.com/lyc1126/InvoiceHub"
 RELEASES_URL = f"{PUBLIC_SOURCE_URL}/releases"
 CHANGELOG_URL = f"{PUBLIC_SOURCE_URL}/blob/main/CHANGELOG.md"
+PRIVACY_URL = f"{PUBLIC_SOURCE_URL}/blob/main/PRIVACY.md"
+NOTICES_URL = f"{PUBLIC_SOURCE_URL}/blob/main/THIRD_PARTY_NOTICES.md"
 # Feed hosting remains independent from an optional public website.
 UPDATE_FEED_URL = f"https://lyc1126.github.io/InvoiceHub/updates/{UPDATE_CHANNEL}/latest.json"
 

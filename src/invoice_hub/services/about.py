@@ -14,22 +14,36 @@ from __future__ import annotations
 import threading
 from typing import Callable
 
+from invoice_hub.about_documents import (
+    acknowledgements_payload,
+    privacy_notice_payload,
+    release_notes_payload,
+)
 from invoice_hub.platform import host_rpc, open_external_url
 from invoice_hub.services.update_service import UpdateService, _validate_https_url
 from invoice_hub.storage import SQLiteRepository
 from invoice_hub.version import (
     CHANGELOG_URL,
+    DEVELOPER_NAME,
+    DEVELOPER_URL,
     LOCAL_WEBSITE_PATH,
+    NOTICES_URL,
+    PRIVACY_URL,
     PRODUCT_DISPLAY_NAME,
     PRODUCT_NAME,
     PUBLIC_SOURCE_URL,
     RELEASES_URL,
     UPDATE_ALLOWED_HOSTS,
+    WEBSITE_URL,
 )
 
 ABOUT_EXTERNAL_LINKS = {
     "github": PUBLIC_SOURCE_URL,
     "changelog": CHANGELOG_URL,
+    "developer": DEVELOPER_URL,
+    "website_online": WEBSITE_URL,
+    "privacy": PRIVACY_URL,
+    "notices": NOTICES_URL,
 }
 
 
@@ -87,13 +101,30 @@ class AboutService:
                 "built_at": build["built_at"],
                 "api_contract_version": build["api_contract_version"],
             },
+            "developer": {
+                "name": DEVELOPER_NAME,
+                "url": DEVELOPER_URL,
+            },
             "links": {
                 "website": LOCAL_WEBSITE_PATH,
+                "website_online": WEBSITE_URL,
+                "developer": DEVELOPER_URL,
                 "github": PUBLIC_SOURCE_URL,
                 "release_notes": CHANGELOG_URL,
+                "privacy": PRIVACY_URL,
+                "notices": NOTICES_URL,
             },
             "update": self._update_service.state(),
         }
+
+    def release_notes(self) -> dict:
+        return release_notes_payload(str(self._package_manifest.get("product_version") or ""))
+
+    def privacy_notice(self) -> dict:
+        return privacy_notice_payload()
+
+    def acknowledgements(self) -> dict:
+        return acknowledgements_payload(str(self._package_manifest.get("product_version") or ""))
 
     def open_about_link(self, link_key: str) -> dict:
         """Open a fixed public project link through the operating system shell."""

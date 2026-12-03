@@ -1,5 +1,19 @@
 # InvoiceHub 接口与运行流程
 
+## 2026-12-03 「关于与更新」离线阅读接口、扩展外链白名单与支持包脱敏契约（WS-14）
+
+- **纯本地只读关于与离线阅读接口**（`api/routes/settings.py` → `AboutService` → `about_documents.py`，全部严禁发起任何网络请求）：
+  | 方法与路径 | 契约 |
+  |---|---|
+  | `GET /api/v1/about` | 保持 `links.website == "/website/"` 与既有 `product`/`package`/`build`/`update` 字段不变，新增 `developer: {name, url}` 及 `links.{website_online, developer, privacy, notices}`。 |
+  | `GET /api/v1/about/release-notes` | 返回随包离线 `title`/`subtitle`/`version`/`tag`/`highlights[]` 与关联外链键，零网络 I/O、不读取工程 `CHANGELOG.md`。 |
+  | `GET /api/v1/about/privacy` | 返回离线中文隐私声明 `title`/`updated_at`/`summary`/`sections[]`，涵盖本地优先主权、零遥测、按需 OCR 授权与诊断脱敏边界。 |
+  | `GET /api/v1/about/acknowledgements` | 返回项目 `AGPL-3.0-or-later`、数据权 `data_sovereignty_notice`、核心栈摘要 `stack_summary` 及分组依赖清单 `groups[]`（含 Tauri 2 / Rust / Python / Vue / OFDRW）。 |
+  | `POST /api/v1/about/links/{link_key}` | 固定外链白名单扩展为 `github`、`changelog`、`releases`、`developer`、`website_online`、`privacy`、`notices`；仍拒绝相对路径（如 `website` 继续返回 HTTP 400）及非空 JSON 体或跨源请求。 |
+- **支持包导出脱敏契约（`POST /api/v1/diagnostics/support-package`）**：
+  - 导出支持包 `manifest.json` 新增 `redaction_applied: true`、`redaction_version: "1.0"`、`redacted_categories`（`paths`/`user_identity`/`company_names`/`tokens_and_secrets`/`contact_and_tax_ids`）与 `share_review_notice`（响应顶层同步返回 `share_review_notice`）；包内 `diagnostic_summary.{json,txt}`、`config_health.json`、`events_tail.json` 与 `logs/*.txt` 均经 `SupportPackageRedactor` 确定性遮盖。
+  - 本机设置的 `GET /api/v1/diagnostics/summary` 与 `GET /api/v1/diagnostics/config-health` 保持真实本机路径不变，确保用户本机排障与对外分享职责分离。
+
 ## 2026-12-02 成本分析 V2「库存与开票」四态核销接口与合同价偏差契约（COST-08 / COST-05）
 
 - **库存与开票四态核销路由**（`api/routes/costs.py` → `CompanyCostService.stock_invoicing`，全部线程池执行、写路由强制同源与 2 MiB 有界无重复键 JSON）：

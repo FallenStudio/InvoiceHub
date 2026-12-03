@@ -52,6 +52,8 @@ SOURCE_COPY_ALLOWLIST = (
     Path("pyproject.toml"),
     Path("requirements/macos-arm64-py314.lock"),
     Path("LICENSE"),
+    Path("NOTICE"),
+    Path("PRIVACY.md"),
     Path("THIRD_PARTY_NOTICES.md"),
 )
 COMMIT_PATTERN = re.compile(r"^[0-9a-f]{40}$")

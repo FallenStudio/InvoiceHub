@@ -1,5 +1,13 @@
 # InvoiceHub 注释与设计原因地图
 
+## 2026-12-03 本机排障与对外支持包脱敏职责分离及随包离线文档源（WS-14）
+
+| 文件与符号 | 原因与不变量 | 守护 |
+|---|---|---|
+| `services/diagnostics.py::SupportPackageRedactor`、`export_support_package` | 设置页「诊断与支持」需让本机用户看到真实的目录/日志路径才能排查目录配置错误，若直接修改 `diagnostic_summary` 会破坏用户本机可诊断性；相反，`export_support_package` 生成的是拟对外分享的压缩包，必须通过 `SupportPackageRedactor` 在导出侧集中遮盖主目录、系统用户名、公司目录名/公司名、令牌/联系方式与大写 18 位税号，同时大小写敏感保护小写 `sha256` 与 `target_<hex>` 不被误伤，并在清单与 UI 附 `SHARE_REVIEW_NOTICE` 提醒分享前人工复核残留片段。 | `tests/test_ws14_about_and_redaction.py`、`tests/test_api_contract.py` |
+| `src/invoice_hub/about_documents.py`、`services/about.py`、`release/build_core.py` | 若由后端直接读取仓库根目录 `CHANGELOG.md` 展示「更新日志」弹窗，一方面会将数千行面向开发者的工程技术流水直接暴露给终端会计用户，另一方面测试临时根目录及部分精简环境并不含仓库根文档；将其内聚于包内 `about_documents.py` 并把 `PRIVACY.md` 与 `NOTICE` 纳入 `INCLUDE_FILES` 与双平台验包清单，既保证所有正式包和合成测试零网络离线一致可读，又能按面向用户的四类亮点精炼呈现。 | `tests/test_ws14_about_and_redaction.py`、`tests/test_release.py`、`tests/test_website.py`、`tests/test_tauri_windows_portable.py` |
+| `frontend/src/components/SettingsAboutPanel.vue`（`.settings-about-update-box`） | `WS-13` 在 `frontend/tests/settings.spec.ts` 建立了硬性去噪守护：主设置区任何时刻（包含点击检查更新发现新版本展开详情后）不得出现裸露 `<code>` 或位于默认折叠 `<details>` 之外的 `dl.settings-kv`；新版详情使用轻量 `.settings-about-update-box` 容器展示版本与 SHA-256 而不引入 `dl.settings-kv` 或 `<code>`，保证结构不变量在发现更新前后均成立。 | `frontend/tests/settings.spec.ts` |
+
 ## 2026-12-02 库存与开票预估物理隔离、409 纪元拆分与同口径合同价对照（COST-08 / COST-05）
 
 | 文件与符号 | 原因与不变量 | 守护 |

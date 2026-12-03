@@ -19,7 +19,7 @@ const emit = defineEmits<{
   navigate: [path: string];
   appearance: [];
   stateChanged: [];
-  openFeedback: [];
+  openFeedback: [kind?: "bug" | "feature"];
   openServerConnect: [];
   openServerPanel: [sourceId: string];
 }>();
@@ -80,7 +80,7 @@ const switchPath = computed(() => subdir.value?.path ?? company.value?.subdirs.f
       v-if="module === 'settings'"
       :active="active"
       :recovery="recovery"
-      @open-feedback="emit('openFeedback')"
+      @open-feedback="emit('openFeedback', $event)"
       @appearance="emit('appearance')"
       @state-changed="emit('stateChanged')"
       @navigate="emit('navigate', $event)"

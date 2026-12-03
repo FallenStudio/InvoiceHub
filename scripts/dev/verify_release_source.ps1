@@ -55,6 +55,8 @@ $env:PYTHONPATH = Join-Path $root "src"
 if ($LASTEXITCODE -ne 0) { throw "Version identity verification failed." }
 foreach ($required in @(
     "LICENSE",
+    "NOTICE",
+    "PRIVACY.md",
     "THIRD_PARTY_NOTICES.md",
     "requirements\windows-x64-py314.lock",
     "requirements\macos-arm64-py314.lock",

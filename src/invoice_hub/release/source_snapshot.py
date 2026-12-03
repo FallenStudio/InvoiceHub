@@ -30,6 +30,8 @@ FORBIDDEN_PARTS = {".git", ".venv", "dist", "release-staging", "runtime", "ËøêË°
 REQUIRED_PATHS = {
     *WEBSITE_BUILD_INPUTS,
     "LICENSE",
+    "NOTICE",
+    "PRIVACY.md",
     "THIRD_PARTY_NOTICES.md",
     "pyproject.toml",
     "requirements/windows-x64-py314.lock",

@@ -1,5 +1,14 @@
 # InvoiceHub 数据结构与算法
 
+## 2026-12-03 诊断支持包确定性脱敏管道（WS-14）
+
+- **职责边界与容错**（`services/diagnostics.py::SupportPackageRedactor`、`DiagnosticsService._build_support_redactor`）：
+  - 仅在 `export_support_package()` 写入支持包 ZIP 前作用于 `diagnostic_summary`、`config_health`、`events_tail` 与 `logs/*.txt` 尾部及路径头，不改写数据库事件原值、配置文件或本机 `diagnostic_summary` 接口返回；读取 `registered_companies` 构造脱敏规则时即使公司清单损坏也 fail-open 返回空列表，保证核心支持包仍可正常导出。
+- **确定性顺序替换与模式遮盖规则**：
+  1. **路径与目录最长前缀优先替换**：同时注入 `/` 与 `\` 路径变体，按长度降序将 `watch_dir` → `<WATCH_DIR>`、`outbound_dir` → `<OUTBOUND_DIR>`、历史最近目录 → `<RECENT_WATCH_DIR_#N>` / `<RECENT_OUTBOUND_DIR_#N>`、已登记公司根目录 → `<COMPANY_DIR_#N>`、应用根 → `<APP_ROOT>`、用户主目录 → `<HOME>`，保证嵌套子目录优先于外层主目录命中。
+  2. **系统用户名上下文替换与公司名替换**：对长度 ≥ 2 且非系统保留词（`root`/`admin`/`user` 等）的当前操作系统用户名，仅在路径用户段前缀或 `USER=`/`USERNAME=` 后替换为 `<USER>`；已登记公司名称替换为 `<COMPANY_#N>`。
+  3. **敏感键值与模式遮盖**：字典键名含 `token`/`secret`/`password`/`passwd`/`cookie`/`receipt`/`api_key`/`apikey`/`authorization` 且值为非空字符串时整值替换为 `[REDACTED:SECRET]`；文本正文依次对 `Authorization: Bearer …` 与 `gh*_/sk-*` 令牌替换为 `[REDACTED:TOKEN]`、KV 密钥替换为 `[REDACTED:SECRET]`、邮箱替换为 `[REDACTED:EMAIL]`、大写 18 位税号/统一信用代码替换为 `[REDACTED:TAX_ID]`（大小写敏感匹配，避免误伤小写 64 位 `sha256` 及 `target_<hex>`）、16–19 位连续银行账号替换为 `[REDACTED:BANK_ACCOUNT]`、大陆 11 位手机号替换为 `[REDACTED:PHONE]`。
+
 ## 2026-12-02 库存与开票四态核销状态机及合同价同口径偏差（COST-08 / COST-05）
 
 - **独立预估与已阅状态文件**（`services/cost_reconciliation.py`）：

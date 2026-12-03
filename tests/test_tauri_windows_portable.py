@@ -200,6 +200,8 @@ def _valid_archive(tmp_path: Path) -> tuple[Path, Path]:
     }
     _write_json(root / HOST_MANIFEST_NAME, host_manifest)
     (root / "LICENSE").write_text("AGPL fixture\n", encoding="utf-8")
+    (root / "NOTICE").write_text("NOTICE fixture\n", encoding="utf-8")
+    (root / "PRIVACY.md").write_text("PRIVACY fixture\n", encoding="utf-8")
     (root / "THIRD_PARTY_NOTICES.md").write_text("fixture notices\n", encoding="utf-8")
     archive = tmp_path / ARCHIVE_NAME
     _write_archive(archive, _archive_files(root))

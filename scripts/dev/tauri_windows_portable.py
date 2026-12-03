@@ -65,7 +65,7 @@ CORE_COPY_ALLOWLIST = (
     Path("pyproject.toml"),
     LOCK_RELATIVE_PATH,
 )
-ROOT_COPY_FILES = (Path("LICENSE"), Path("THIRD_PARTY_NOTICES.md"))
+ROOT_COPY_FILES = (Path("LICENSE"), Path("NOTICE"), Path("PRIVACY.md"), Path("THIRD_PARTY_NOTICES.md"))
 COMMIT_PATTERN = re.compile(r"^[0-9a-f]{40}$")
 SHA256_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 WINDOWS_SUFFIXES = {".bat", ".cmd", ".ps1", ".psm1", ".msi", ".msix"}
@@ -126,6 +126,8 @@ def _require_root(root: Path) -> Path:
         "src-tauri/Cargo.toml",
         "src-tauri/Cargo.lock",
         "LICENSE",
+        "NOTICE",
+        "PRIVACY.md",
         "THIRD_PARTY_NOTICES.md",
     )
     missing = [relative for relative in required if not (root / relative).exists()]

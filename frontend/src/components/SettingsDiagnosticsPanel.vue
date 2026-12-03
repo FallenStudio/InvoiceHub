@@ -27,7 +27,7 @@ const currentBridge = computed(() => props.bridge ?? props.settings?.bridge ?? n
 const healthReport = ref<DiagnosticConfigHealthPayload | null>(null);
 const exportedPath = ref("");
 const busy = ref<"" | "backend" | "copy" | "health" | "export">("");
-const statusMessage = ref("支持包只包含诊断摘要、健康检查、事件尾部和日志尾部，不包含源发票文件。");
+const statusMessage = ref("包含系统信息和诊断日志。部分路径和已识别的敏感字段会被遮盖；仍可能保留少量事件或命令片段。分享前请检查内容。");
 const statusTone = ref<"note" | "ok" | "warn" | "error">("note");
 
 function severityClass(value?: string): string {
@@ -112,7 +112,7 @@ async function exportSupportPackage(): Promise<void> {
       payload.manifest?.contains_source_invoices === false && payload.manifest?.contains_projection_files === false;
     statusTone.value = "ok";
     statusMessage.value = safePackage
-      ? "支持包已导出，不包含源发票文件。"
+      ? "支持包已导出（已排除源发票并遮盖路径与已识别敏感字段，分享前请自行检查内容）。"
       : "支持包已导出，请复核 manifest 安全标记。";
     toast("支持包已导出");
     emit("reloadSummary");

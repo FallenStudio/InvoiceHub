@@ -142,6 +142,8 @@ export interface AboutUpdatePayload {
   } | null;
 }
 
+export type AboutLinkKey = "github" | "changelog" | "releases" | "developer" | "website_online" | "privacy" | "notices";
+
 export interface AboutPayload {
   ok: boolean;
   product?: {
@@ -162,12 +164,50 @@ export interface AboutPayload {
     built_at?: string;
     api_contract_version?: string;
   };
+  developer?: {
+    name?: string;
+    url?: string;
+  };
   links?: {
     website?: string;
+    website_online?: string;
+    developer?: string;
     github?: string;
     release_notes?: string;
+    privacy?: string;
+    notices?: string;
   };
   update?: AboutUpdatePayload;
+}
+
+export interface AboutReleaseNotesPayload {
+  ok: boolean;
+  version: string;
+  tag: string;
+  title: string;
+  subtitle: string;
+  highlights: Array<{ category: string; items: string[] }>;
+}
+
+export interface AboutPrivacyPayload {
+  ok: boolean;
+  title: string;
+  updated_at: string;
+  summary: string;
+  sections: Array<{ heading: string; body: string }>;
+}
+
+export interface AboutAcknowledgementsPayload {
+  ok: boolean;
+  product_version: string;
+  release_tag: string;
+  project_license: string;
+  stack_summary: string;
+  data_sovereignty_notice: string;
+  groups: Array<{
+    category: string;
+    items: Array<{ name: string; version: string; license: string; role: string }>;
+  }>;
 }
 
 export interface RenameInvoiceFilesPayload {

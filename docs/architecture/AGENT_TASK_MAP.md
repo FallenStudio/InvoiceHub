@@ -214,6 +214,8 @@ flowchart TD
 
 ## 8. 设置、偏好、诊断与 WebUI 关闭
 
+2026-12-03 `WS-14` 关于页升级与支持包脱敏：同时定位 `src/invoice_hub/about_documents.py`、`version.py`、`services/about.py`、`services/diagnostics.py::SupportPackageRedactor`、`SettingsAboutPanel.vue`（4 组卡片 + 离线更新日志/隐私/致谢弹窗 + 反馈 `bug`/`feature` 分流）、`FeedbackDialog.vue`（`initialKind`）及 `release/build_core.py`（`PRIVACY.md` / `NOTICE` 打包白名单）；最低增加 `tests/test_ws14_about_and_redaction.py` 与 `frontend/tests/settings.spec.ts`。
+
 必读功能规则：[监控与关闭](rules/MONITORING.md)、[页面/单据/预览/皮肤](rules/WEB_UI.md)。
 
 | 导航项 | 内容 |

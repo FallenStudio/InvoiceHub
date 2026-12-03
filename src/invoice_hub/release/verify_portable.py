@@ -29,6 +29,8 @@ REQUIRED_PATHS = {
     "invoice-hub-package.json",
     "invoice-hub-files.sha256",
     "LICENSE",
+    "NOTICE",
+    "PRIVACY.md",
     "THIRD_PARTY_NOTICES.md",
     WINDOWS_SBOM_PATH,
     "docs/release/UPDATE_SYSTEM.md",
@@ -53,6 +55,8 @@ WINDOWS_ALLOWED_FILES = REQUIRED_PATHS | {
     "scripts/tools/jierui_voucher_import.py",
     "requirements/windows-x64-py314.lock",
     "LICENSE",
+    "NOTICE",
+    "PRIVACY.md",
     "THIRD_PARTY_NOTICES.md",
 }
 WINDOWS_ALLOWED_CONTAINER_DIRECTORIES = {

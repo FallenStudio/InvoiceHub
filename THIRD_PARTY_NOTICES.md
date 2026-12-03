@@ -1,10 +1,12 @@
 # InvoiceHub third-party notices
 
-InvoiceHub `0.3.0-alpha.2` is distributed under `AGPL-3.0-or-later`. The
-following end-user runtime components and selected build components are included
-in, or used to build, the Windows and macOS packages. Exact transitive runtime
-and build-tool inventories are recorded in the hash locks and generated SBOMs;
-the license text shipped by each upstream project remains authoritative.
+InvoiceHub `1.0.0` is distributed under `AGPL-3.0-or-later`. The
+following end-user runtime components, Tauri 2 / Rust desktop host crates, and
+selected build components are included in, or used to build, the Windows and
+macOS packages. Exact transitive runtime and build-tool inventories are recorded
+in the hash locks (`requirements/*.lock`, `src-tauri/Cargo.lock`, and
+`frontend/pnpm-lock.yaml`) and generated CycloneDX SBOMs; the license text
+shipped by each upstream project remains authoritative.
 
 | Component | Locked version | License | Upstream |
 |---|---:|---|---|
@@ -30,10 +32,21 @@ the license text shipped by each upstream project remains authoritative.
 | typing-inspection | 0.4.2 | MIT | <https://github.com/pydantic/typing-inspection> |
 | Uvicorn | 0.52.1 | BSD-3-Clause | <https://github.com/encode/uvicorn> |
 | watchdog | 6.0.0 (Windows only) | Apache-2.0 | <https://github.com/gorakhargosh/watchdog> |
-| Vue (workspace preview bundle `web/static/app`) | 3.5.45 | MIT | <https://github.com/vuejs/core> |
-| Vue Router (workspace preview bundle) | 5.4.0 | MIT | <https://github.com/vuejs/router> |
-| Pinia (workspace preview bundle) | 4.1.0 | MIT | <https://github.com/vuejs/pinia> |
-| Sparkle | 2.9.2 (macOS only) | MIT | <https://github.com/sparkle-project/Sparkle> |
+| Vue (workspace bundle `web/static/app`) | 3.5.45 | MIT | <https://github.com/vuejs/core> |
+| Vue Router (workspace bundle) | 5.4.0 | MIT | <https://github.com/vuejs/router> |
+| Pinia (workspace bundle) | 4.1.0 | MIT | <https://github.com/vuejs/pinia> |
+| Tauri (`tauri` / `tauri-build`) | 2.11.5 / 2.6.3 | Apache-2.0 OR MIT | <https://github.com/tauri-apps/tauri> |
+| tauri-plugin-single-instance | 2.4.3 | Apache-2.0 OR MIT | <https://github.com/tauri-apps/plugins-workspace> |
+| tauri-plugin-dialog | 2.7.2 | Apache-2.0 OR MIT | <https://github.com/tauri-apps/plugins-workspace> |
+| tauri-plugin-opener | 2.5.4 | Apache-2.0 OR MIT | <https://github.com/tauri-apps/plugins-workspace> |
+| tauri-plugin-updater | 2.10.1 | Apache-2.0 OR MIT | <https://github.com/tauri-apps/plugins-workspace> |
+| serde_json | 1.0.151 | Apache-2.0 OR MIT | <https://github.com/serde-rs/json> |
+| hmac / sha2 | 0.12.1 / 0.10.9 | Apache-2.0 OR MIT | <https://github.com/RustCrypto> |
+| getrandom | 0.3.4 | Apache-2.0 OR MIT | <https://github.com/rust-random/getrandom> |
+| png | 0.17.16 | Apache-2.0 OR MIT | <https://github.com/image-rs/image-png> |
+| libc (Unix host) | 0.2.189 | Apache-2.0 OR MIT | <https://github.com/rust-lang/libc> |
+| windows-sys (Windows host) | 0.61.2 | Apache-2.0 OR MIT | <https://github.com/microsoft/windows-rs> |
+| Sparkle | 2.9.2 (macOS legacy reference host) | MIT | <https://github.com/sparkle-project/Sparkle> |
 | python-build-standalone | 20260623 artifacts (macOS runtime) | project and bundled component licenses | <https://github.com/astral-sh/python-build-standalone> |
 | Lucide (website, application power and appearance icons) | 1.8.0 selected nodes | ISC / MIT for Feather-derived icons | <https://github.com/lucide-icons/lucide> |
 | Dela Gothic One (website, default application mark and desktop icon 04) | vendored Latin subset | SIL Open Font License 1.1 | <https://github.com/google/fonts/tree/main/ofl/delagothicone> |
@@ -63,5 +76,5 @@ Its complete dependency coordinates, artifact hashes and runtime source are list
 and [component notices](tools/ofd-preview/NOTICE.md). Retained iText libraries use the
 AGPL licensing option; OFDRW's Apache-2.0 license does not cover all its dependencies.
 Generated components include their own CycloneDX SBOM, notices and Java legal directory.
-No fonts or invoice samples from customers are redistributed. The published alpha.2
-artifacts do not contain this new component.
+No fonts or invoice samples from customers are redistributed. Formal `1.0.0`
+desktop packages embed the verified platform-matched OFD preview component.

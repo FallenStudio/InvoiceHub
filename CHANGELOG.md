@@ -2,6 +2,19 @@
 
 ## 未发布
 
+### 2026-12-03 落地「关于与更新」4 卡片离线弹窗升级与诊断支持包真实脱敏（WS-14）
+
+- 需求与起点：在已完成 Phase 1（`615233a` on `codex/cost-08-stock-invoicing`）后切出功能分支 `codex/ws-14-about-and-redaction`，按既定第 2 优先日程执行 [设置中心架构设计 §5](docs/SETTINGS_ARCHITECTURE_DESIGN.md#ws-14-about-design)（`WS-14`）：升级原生「关于与更新」页面信息架构并补全离线更新日志/隐私/致谢弹窗，同时修复 `diagnostics.py::export_support_package()` 尚未真实脱敏用户主目录、系统用户名、公司目录与日志敏感字段的问题，同步更新 `PRIVACY.md`、`THIRD_PARTY_NOTICES.md` 与双平台打包白名单。
+- 采用方案：
+  - **支持包确定性脱敏管道（`diagnostics.py::SupportPackageRedactor`）**：保持本机 `GET /api/v1/diagnostics/summary` 与 `config-health` 真实路径供本地用户排障；在 `export_support_package()` 中经 `AppState` 传入只读公司列表，按最长路径优先遮盖 `watch_dir`、`outbound_invoice_dir`、最近历史目录、公司目录（`<COMPANY_DIR_#N>`）、`<APP_ROOT>` 与 `<HOME>`，上下文遮盖操作系统用户名（`<USER>`）与公司名称（`<COMPANY_#N>`），并对字典密钥键及 Bearer/GitHub/API Token、邮箱、11 位手机号、大写 18 位税号与 16–19 位银行账号执行正则脱敏（大小写敏感保留小写 `sha256` 与 `target_id`）；`manifest.json` 新增 `redaction_applied: true`、`redaction_version: "1.0"`、`redacted_categories` 与 `share_review_notice`（公司清单损坏时 fail-open 仍正常导出支持包）。
+  - **随包离线关于文档源与白名单外链（`about_documents.py`、`version.py`、`about.py`、`settings.py`）**：新增 `GET /api/v1/about/release-notes`、`/privacy` 与 `/acknowledgements` 三个零网络只读端点；在 `version.py` 集中维护 `DEVELOPER_NAME = "手冻僵的Fallen"` 及 `DEVELOPER_URL`、`PRIVACY_URL`、`NOTICES_URL`，`open_about_link` 白名单扩展支持 `developer`、`website_online`、`privacy`、`notices`（继续以 HTTP 400 拒绝相对路径 `website`）；更新 `PRIVACY.md`（中英说明与支持包脱敏边界）与 `THIRD_PARTY_NOTICES.md`（版本同步至 `1.0.0` 并补全 Tauri 2 / Rust crates），并将 `PRIVACY.md` 与 `NOTICE` 纳入 `build_core.py`、`source_snapshot.py`、`verify_portable.py`、`verify_tauri_windows_portable.py`、`tauri_alpha_release.py`、`tauri_windows_portable.py` 与 `verify_release_source.ps1`。
+  - **4 卡片交互升级与反馈分流（`SettingsAboutPanel.vue`、`FeedbackDialog.vue`、`SettingsDiagnosticsPanel.vue`）**：将 `#about` 重排为「更新与日志 / 官网与开发者 / 反馈与诊断 / 隐私与致谢」4 张分组卡片 + 默认折叠「技术详情」，新增 `.settings-about-update-box` 保证发现新版本展开后仍满足主区零裸露 `<code>` 与 `<dl.settings-kv>` 不出 `<details>` 约束；新增更新日志/隐私/致谢 3 个 `WsModal` 离线阅读弹窗；同组就近内联 `auto_check_updates` 开关（无静默自动安装）、区分「报告问题」与「功能建议」（经 `App.vue` / `WorkspaceModule.vue` / `WorkspaceSettings.vue` 透传 `initialKind = "bug" | "feature"` 至 `FeedbackDialog`）及导出支持包与 `SHARE_REVIEW_NOTICE` 提醒；同步重建 `web/static/app/` 并完善架构与真值文档。
+- 验证范围：
+  - Python 与打包契约：`.venv/bin/python -m pytest -q tests/test_ws14_about_and_redaction.py tests/test_api_contract.py tests/test_sbom.py tests/test_release.py tests/test_source_snapshot.py tests/test_tauri_windows_portable.py tests/test_workspace_frontend.py tests/test_development_documentation.py tests/test_website.py tests/test_update_service.py`、`ruff check src tests scripts`、`compileall -q src tests` 与 `git diff --check`。
+  - 前端与 Node：`pnpm --dir frontend run typecheck`、`pnpm --dir frontend test`（26 组 209 项 Vitest 全通过，含扩展 `frontend/tests/settings.spec.ts`）、`pnpm --dir frontend run build`、`node --test tests/workspace_embed.test.cjs website/tests/demo.test.cjs tests/frontend_interactions.test.cjs`。
+  - 真实浏览器验收：在独立临时目录与随机回环端口启动当前仓库 FastAPI（`INVOICE_HUB_DISABLE_OPEN=1`），使用本机 Google Chrome（Playwright）实测 `/workspace/settings#about` 在 1440×900 浅/深色（`website-dark`）、`?no_skin=1` 与 390×844 窄屏下的零横向溢出、零 `iframe` / 零裸露 `<code>` / `<dl.settings-kv>` 折叠约束、3 个离线弹窗可读、报告问题/功能建议分流、导出支持包 ZIP `manifest.redaction_applied === true` 实盘验证及零控制台/HTTP 错误（临时脚本与目录已清理）。
+- 未覆盖项：未中断或替换本机既有运行中的桌面实例；未覆盖真实默认配置、正式 Windows BAT、真实系统默认浏览器前台拉起、系统原生选择器弹窗、`BUG-01~06` 真实业务副本复验及双平台重新打包成品（含 `ENG-11` 安装器与 `tauri_public_preview_smoke.py` 预览 DMG 隔离 `HOME` 烟测）；未执行 `git push` 或合并 `main`。
+
 ### 2026-12-02 落地成本分析 V2「库存与开票」四态核销视图与单行合同价偏差对照（COST-08 / COST-05）
 
 - 需求与起点：先在 `codex/fix-settings-embed-and-update`（基线 `main@b44f1f2`）通过全量前端/Node/Python 门禁与脱敏扫描后，以显式文件清单完成 Stage 0 在途工作树收口提交（`3c9d22a`），随后切出功能分支 `codex/cost-08-stock-invoicing` 实现 `v1.1.0` 第 1 优先待办 `COST-08`（「库存与开票」一表展示、手填开票预估与销项自动核销/异常标红闭环）并同步收口 `COST-05` 单行合同价偏差百分比对照缺口。

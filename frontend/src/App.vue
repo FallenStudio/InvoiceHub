@@ -47,7 +47,12 @@ const eventError = ref(false);
 const sidebarOpen = ref(false);
 const feedbackOpen = ref(false);
 const feedbackVisited = ref(false);
-function openFeedback(): void { feedbackVisited.value = true; feedbackOpen.value = true; }
+const feedbackKind = ref<"bug" | "feature">("feature");
+function openFeedback(nextKind: "bug" | "feature" = "feature"): void {
+  feedbackKind.value = nextKind;
+  feedbackVisited.value = true;
+  feedbackOpen.value = true;
+}
 watch(() => route.query.feedback, (value) => { if (value === "1") openFeedback(); }, { immediate: true });
 function closeFeedback(): void {
   feedbackOpen.value = false;
@@ -309,7 +314,7 @@ function showShutdown(): void { shutdownOpen.value = true; }
       />
     </main>
     <ShutdownDialog v-if="shutdownOpen" @close="shutdownOpen = false" />
-    <FeedbackDialog v-if="feedbackVisited" :open="feedbackOpen" @close="closeFeedback" />
+    <FeedbackDialog v-if="feedbackVisited" :open="feedbackOpen" :initial-kind="feedbackKind" @close="closeFeedback" />
     <ServerConnectModal :open="serverConnectOpen" @close="serverConnectOpen = false" @connected="onServerConnected" />
     <WsModal v-if="workspace.createOpen" title="添加公司资料夹" subtitle="登记已有公司资料夹，或在空位置新建标准工作区。" @close="workspace.createOpen = false">
       <CompanyCreateForm @created="onCompanyCreated" @cancel="workspace.createOpen = false" />

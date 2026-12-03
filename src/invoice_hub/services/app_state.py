@@ -215,6 +215,11 @@ class AppState:
             inspect_watch_dir=lambda *args, **kwargs: self.settings.inspect_watch_dir(*args, **kwargs),
             invoice_summary_csv=lambda *args, **kwargs: self.invoices.invoice_summary_csv(*args, **kwargs),
             invoice_summary_xlsx=lambda *args, **kwargs: self.invoices.invoice_summary_xlsx(*args, **kwargs),
+            registered_companies=lambda: [
+                {"name": str(item.get("name") or ""), "root_path": str(item.get("root_path") or "")}
+                for item in (self.companies.list_companies().get("companies") or [])
+                if isinstance(item, dict)
+            ],
         )
         self.about = AboutService(
             lock=self._lock,

@@ -49,7 +49,7 @@ import WorkspaceIcon from "./WorkspaceIcon.vue";
 
 const props = defineProps<{ active: boolean; recovery: boolean }>();
 const emit = defineEmits<{
-  openFeedback: [];
+  openFeedback: [kind?: "bug" | "feature"];
   appearance: [];
   stateChanged: [];
   navigate: [path: string];
@@ -520,8 +520,11 @@ onBeforeUnmount(() => {
           <div id="ws-settings-panel-about" v-show="activeSection === 'about'" role="tabpanel" aria-labelledby="ws-settings-tab-about">
             <SettingsAboutPanel
               :about="about"
+              :preferences="normalizedPreferences"
               :error="errors.about"
-              @open-feedback="emit('openFeedback')"
+              @open-feedback="emit('openFeedback', $event)"
+              @preferences-updated="preferencesPayload = $event"
+              @reload-diagnostics="reloadDiagnosticSummary"
               @updated="about = $event"
             />
           </div>
