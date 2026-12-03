@@ -19,6 +19,11 @@
 - monitor recovery 的每个 Rust 请求和响应必须由 backend-private 32-byte ownership secret、fresh 64 位小写十六进制 challenge 和 HMAC-SHA256 transcript 双向绑定；secret 绝不得发送到固定端口、网页、API 或日志。Python 只为三条固定 bridge route 接受空 body 的完整认证头，拒绝篡改、不完整、非空 body 和进程内 replay；普通未认证页面 bridge 调用保持原语义。Rust 必须要求恰好一个响应 proof 并常量时间验证，同时保留 released owned lifecycle lease 在每次 marker/bridge 操作前后的 revalidation。
 - monitor 暂停仍只接受 `running && ready` 的 owned monitor；已有/损坏/跨 scope marker、ownership loss 或任一失败都必须保留恢复义务并 fail closed。Unix marker 最终操作必须相对 opened-directory descriptor 使用 no-follow `openat`/atomic no-clobber `linkat`/`unlinkat`，整段 `load/publish/clear` 由目录 `flock` 串行化并在最终 link/unlink 后同步目录元数据；Windows 只能使用 handle-relative、no-reparse 操作。Windows updater `2.10.1` 的 `Update::install()` 会在 `on_before_exit` 后启动 installer 并直接退出，因此 callback 必须先调用受管 `BackendHost.shutdown_keep_monitor_or_terminate()`，无法确认终止时以非零状态退出且不得启动 installer。macOS 安装返回后必须先终止 backend、标记 relaunch prepared，再调用 `request_restart()`；对应 `ExitRequested` 只允许该已准备重启跳过重复 shutdown。普通托盘/Menu Quit 仍共用 `app.exit(0)` 和结构化 `keep_monitor` shutdown；API 错误或超时后必须显式 `kill + wait` 并确认 child 已退出，失败时阻止 host 退出。外部 AppleScript quit、Force Quit、SIGKILL、注销或断电不属于有序退出承诺。
 
+## 服务器来源凭据
+
+- 私有凭据四命令依赖现有 owned backend、固定 Origin 与 Bearer 校验。只访问 `InvoiceHub.source.<credential_id>` 命名空间，调用失败只返回固定状态。系统库不可用时返回显式错误，应用不创建明文凭据文件作为存储回退。
+- Tauri 另以同一可执行文件的 askpass 入口为单次密码握手提供管道响应。入口在桌面初始化前退出，凭据请求不会通过 Tauri IPC。应用登记只保存引用，活动来源改用新主机指纹时须重新建立凭据授权。
+
 ## 桌面偏好与构建交接
 
 - 公司资料夹选择使用固定 `pick_company_directory`，与监控目录选择分开，只允许无额外字段的私有 payload；授权仍依赖当前 ownership 和固定 origin，host 异步单目录面板返回的路径只形成待登记草稿，不保存设置或创建目录。

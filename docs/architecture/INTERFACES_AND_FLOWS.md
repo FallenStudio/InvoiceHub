@@ -230,7 +230,11 @@ POST/PUT 同源、流式请求最多 2 MiB，顶层对象和字段严格校验�
 | `GET /api/v1/sources/{sid}/previews/{job_id}/files/{file_number}/pages/{page}` | 多文件预览指定序号受限 PNG renderer，`private, no-store`，校验来源租约与条目版本 |
 | `DELETE /api/v1/sources/{sid}/previews/{job_id}` | 关闭/切换释放对应租约，不能释放本地或其它来源作业 |
 
-每来源一个任务、全局最多两个，网络 I/O 在可终止 spawn worker；30 秒无进展超时，health/cancel 不等待网络。完整枚举失败不是空目录或删除，来源发布先落盘再提升内存指针；重启中断显式未知。SFTP 仅系统 SSH Agent 和核对后的主机密钥，标准 v3 弱版本不能证明远端原子快照。公司绑定仅身份上下文，公司/成本/做账/税费模块仍未消费该来源；真实服务器、平台及成品另验。
+每来源一个任务、全局最多两个，网络 I/O 在可终止 spawn worker；30 秒无进展超时，health/cancel 不等待网络。完整枚举失败不是空目录或删除，来源发布先落盘再提升内存指针；重启中断显式未知。SFTP 验证固定主机密钥后才完成所选认证，标准 v3 仍只提供弱版本。公司绑定仅身份上下文，公司/成本/做账/税费模块仍未消费该来源；真实服务器、平台及成品另验。
+
+BE-P3-01 新增 `PUT /api/v1/sources/{sid}/credential`，接受 `revision`、`auth_mode`（`ssh_agent`、`credential_password`、`credential_key`）以及仅凭据模式使用的 `secret`。`DELETE /api/v1/sources/{sid}/credential?revision=…` 撤销保存的凭据。切回 SSH Agent 时显式 PUT `ssh_agent`。来源资料返回 `auth_mode` 和已登记引用的 `has_credential`，系统条目已缺失时在连接任务返回 `auth_required`。无宿主返回 503 `credential_store_unavailable`，版本变化或运行中的任务拒绝写入。响应未知时先 GET 来源核对当前版本。
+
+凭据只在固定本机来源写 API 和私有 Host RPC 间传递。只有 owned backend 可调用 `credential_put/get/has/delete`，再经一对一进程管道把任务所需的秘密交给 worker。来源任务通过 OpenSSH 复核已确认的主机密钥。密码由 askpass 单次交付，私钥仅在握手过程中以受限临时文件提供。移除来源或确认变化后的指纹先撤销旧引用，系统库完成清理后返回成功。
 
 ## 2026-11-19 WS 既有后端保护
 

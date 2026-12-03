@@ -2,6 +2,13 @@
 
 ## 未发布
 
+### 2026-12-03 接入只读 SFTP 的系统凭据（WS-09 / BE-P3-01）
+
+- 从 `codex/fix-macos-preview-smoke-home@48aaef4` 切出 `codex/ws-09-sftp-credentials`，沿已确认的 `cce1855` 开发链完善服务器来源认证。新增同源、只写的凭据 API，macOS 使用 Keychain，Windows 使用 Credential Manager。旧来源默认沿用 SSH Agent。
+- 来源登记仅保存认证方式、不透明引用和待清理引用。替换时先记候选、再存凭据并核对 revision 后原子发布。撤销或接受变化后的主机密钥时先切断旧授权。源任务只向已核对主机按所选方式认证，失败保留上次完整快照。
+- 专项验证覆盖 API 保存/替换/撤销、版本冲突、落盘失败、主机身份变化、诊断包零泄漏和 Host RPC 授权。相邻回归覆盖 API、monitor 相关契约、缓存与 Vue 服务器来源。macOS 用合成钥匙串项目与回环 SFTP 测试了密码、错误密码单次尝试、RSA 4096 私钥和主机密钥不符阻断。Windows 新模块通过 x64 MSVC 目标类型检查。macOS 本机缺 Windows SDK 头文件，整应用 Windows 交叉检查未完成。
+- 本票交付后端 API，连接表单仍使用 SSH Agent。未覆盖真实业务服务器、Windows 凭据库与系统 OpenSSH 运行、真实默认配置、正式 Windows BAT、浏览器前台、原生选择器及本分支打包成品。
+
 ### 2026-12-03 定位 macOS 预览包隔离启动提前退出（BE-P2-01）
 
 - 从 `codex/ws-14-about-and-redaction@cce1855` 开工。烟测在启动前复核固定端口及跨 HOME 共用的单实例套接字，通过 LaunchServices 明确指定 DMG 复制件。启动器提前退出时报告退出码及隔离启动探针是否存在。

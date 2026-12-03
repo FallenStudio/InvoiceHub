@@ -7,6 +7,7 @@ from pathlib import Path
 from invoice_hub.domain.models import utc_now_text
 from invoice_hub.extraction import is_valid_money
 from invoice_hub.extraction.classification import CLASSIFICATION_STATUS_OK
+from invoice_hub.platform.host_rpc import MAX_CREDENTIAL_BYTES
 from invoice_hub.storage.files import atomic_write_json, read_csv_rows
 from invoice_hub.storage.source_adapters import SourceError, adapter
 from invoice_hub.storage.source_cache import obtain
@@ -39,7 +40,13 @@ def worker(pipe, profile, private_root, kind, data):
             from invoice_hub.storage.source_adapters.sftp import probe
             result = {"keys": probe(profile)}
         else:
-            connection = adapter(profile, root)
+            if profile["protocol"] == "sftp" and profile.get("auth_mode", "ssh_agent") != "ssh_agent":
+                connection = adapter(
+                    profile, root, secret=pipe.recv_bytes(MAX_CREDENTIAL_BYTES),
+                    auth_scratch=Path(data["auth_scratch"]), askpass_executable=data["askpass_executable"],
+                )
+            else:
+                connection = adapter(profile, root)
             if kind == "scan":
                 result = {"entries": connection.entries(report), "root_identity": connection.root_identity,
                           "strength": connection.strength}

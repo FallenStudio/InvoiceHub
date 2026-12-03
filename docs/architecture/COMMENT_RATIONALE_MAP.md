@@ -140,6 +140,8 @@
 - `incremental.rebuild_generation` / `generations`：先完整枚举，再生成普通与成本候选，复核源/人工版本后仅切 manifest，避免页面混读半份新结果。系统路径别名先规范化，兼容旧清单中的别名拼写而拒绝不同根；公司登记与 monitor 配置不能因等价路径混用产生 500。固定导出用回执恢复，未知 Excel 手改不能按旧导出覆盖。守护候选失败、迟到发布、内容损坏和导出恢复测试；读取消费者含工作区草稿，显式旧 CLI CSV 契约保留。
 - `company_opening` / `company_settlement`：往来户名必须来自显式辅助期初，不能从无辅助核算的摘要猜测；快照前来源退出余额，未知/覆盖不足不冒零。预付款仍进往来余额，但不能关联付款之后的发票。守护 `test_company_opening.py`、`test_workspace_prototype_ledger.py`。
 - `purchase_taxpayer_type` / `CostProjectionService` / `company_inventory`：购入成本取开票月身份，销项率仍取当前保存设置；历史未知不能套当前身份。完整时间线作为依赖，无新票也可刷新到期工作簿。守护历史身份与参考/库存同口径用例。
+- `SourceService.put_credential/_revoke_credential`：系统库和 JSON 无共同事务。从候选清理责任切换到旧引用退役的记录，与活动句柄和 revision 共同原子发布，防止失败将来源指向未写入的项。后续显式凭据事务可清理上次遗留项。守护测试见 `test_server_sources.py`。
+- `SFTP._password_channel` 与 `askpass.rs`：OpenSSH 会关闭启动时继承的额外 Unix 描述符。通过当前 worker 会话内的一次性本地连接，或 Windows 祖先进程的匿名管道，把密码送给 askpass，再由 OpenSSH 的匿名管道读取。临时私钥由握手退出与父进程取消路径共同清理。守护入口见 `test_sftp_source.py` 与宿主 askpass 测试。
 - `source_worker` / `SourceService._run/_commit`：网络 I/O 放可终止子进程，锁只管状态；取消以 epoch 拒绝迟到结果，磁盘发布先于内存指针，失败保留完整快照。守护取消/重启、发布失败和根替换测试；标准 SFTP v3 只能标弱版本，二次枚举不能冒充服务器事务。
 - `SourceService.preview_content/release_preview` / `file_preview.release_job` / `ServerSourcesPanel`：离线需用户明确同意，租约绑定来源/revision/条目版本；关闭与切换只释放对应来源作业，不放宽本地活动目录权限。无号票使用不透明 entry_id 作为来源家族。守护 server_sources、sftp_source、server-sources.spec.ts 与原 file_preview/API 相邻回归。
 

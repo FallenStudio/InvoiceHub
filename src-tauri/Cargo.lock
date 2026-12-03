@@ -1750,6 +1750,7 @@ dependencies = [
  "hmac",
  "libc",
  "png 0.17.16",
+ "security-framework",
  "serde_json",
  "sha2",
  "tauri",

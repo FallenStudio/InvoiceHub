@@ -44,7 +44,7 @@
 
 ### 服务器链接、增量汇总与容量治理（WS-08/09、ENG-09）
 
-入口：`storage/parse_cache.py`、`storage/generations.py`、`storage/source_cache.py`、`projections/incremental.py`、`services/source_worker.py`、`services/sources.py`、`api/routes/sources.py` 及 Vue `stores/sources.ts` / `Server*` 组件。最低验收：`test_cache_governance`、`test_incremental_projections`、`test_server_sources`、`test_sftp_source`、`server-sources.spec.ts`、`test_company_refresh`。
+入口：`storage/parse_cache.py`、`storage/generations.py`、`storage/source_cache.py`、`projections/incremental.py`、`services/source_worker.py`、`services/sources.py`、`api/routes/sources.py` 及 Vue `stores/sources.ts` / `Server*` 组件。最低验收：`test_cache_governance`、`test_incremental_projections`、`test_server_sources`、`test_sftp_source`、`server-sources.spec.ts`、`test_company_refresh`。BE-P3-01 凭据变更同时读[宿主规则](rules/TAURI_HOST.md)，执行 `test_tauri_host_rpc`、`test_ws14_about_and_redaction` 与 Cargo 测试，分别核对存取/替换/撤销、拒绝旧身份及导出包泄漏。
 
 <a id="task-browser-e2e"></a>
 

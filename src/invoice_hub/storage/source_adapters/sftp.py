@@ -1,15 +1,21 @@
-"""Minimal SFTP v3 read-only transport over system OpenSSH and SSH Agent.
+"""Minimal SFTP v3 read-only transport over system OpenSSH.
 
-No shell, user SSH config, password prompt, port forward or remote mutation is exposed.
+Only the pinned host and the selected authentication method can be used.
 """
 import base64
 import hashlib
 import os
 import shutil
+import socket
 import stat
 import struct
 import subprocess
-from pathlib import PurePosixPath
+import sys
+import threading
+from contextlib import ExitStack, contextmanager
+from pathlib import Path, PurePosixPath
+
+from invoice_hub.platform.host_rpc import MAX_PASSWORD_BYTES, child_environment
 
 from . import MAX_ENTRIES, MAX_FILE, SourceError, relative, safe_name
 
@@ -114,33 +120,140 @@ def probe(profile):
     return keys
 
 
+def _askpass_peer_is_in_session(peer: socket.socket) -> bool:
+    try:
+        if sys.platform == "darwin":
+            # sys/un.h LOCAL_PEERPID (SOL_LOCAL is 0 on Darwin).
+            pid = struct.unpack("i", peer.getsockopt(0, 2, struct.calcsize("i")))[0]
+        else:
+            pid = struct.unpack("3i", peer.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))[0]
+        return pid > 0 and os.getsid(pid) == os.getsid(0)
+    except (AttributeError, OSError):
+        return False
+
+
+@contextmanager
+def _password_channel(scratch: Path, password: bytes):
+    if not 1 <= len(password) <= MAX_PASSWORD_BYTES or any(ch in password for ch in (b"\0", b"\r", b"\n")):
+        raise SourceError("系统凭据密码格式无效。", "auth_required")
+    if os.name == "nt":
+        import msvcrt
+
+        reader, writer = os.pipe()
+        try:
+            with os.fdopen(writer, "wb") as pipe:
+                pipe.write(password)
+            yield f"{os.getpid()}:{msvcrt.get_osfhandle(reader)}"
+        finally:
+            os.close(reader)
+        return
+
+    # OpenSSH closes inherited descriptors at entry. The one-shot private
+    # rendezvous admits only a process in this job's session; OpenSSH still
+    # receives the helper's answer through its own anonymous askpass pipe.
+    endpoint = scratch / "p"
+    with socket.socket(socket.AF_UNIX) as listener:
+        listener.bind(str(endpoint))
+        listener.listen(1)
+        listener.settimeout(0.15)
+        stopping = threading.Event()
+
+        def send_once():
+            while not stopping.is_set():
+                try:
+                    peer, _ = listener.accept()
+                except TimeoutError:
+                    continue
+                except OSError:
+                    return
+                with peer:
+                    if _askpass_peer_is_in_session(peer):
+                        try:
+                            peer.settimeout(1)
+                            peer.sendall(password)
+                        except OSError:
+                            pass
+                        return
+
+        broker = threading.Thread(target=send_once, daemon=True)
+        broker.start()
+        try:
+            yield str(endpoint)
+        finally:
+            stopping.set()
+            broker.join(timeout=2)
+            endpoint.unlink(missing_ok=True)
+
+
 class SFTP:
     strength = "sftp_v3_weak_size_mtime_client_hash_no_stable_file_id"
 
-    def __init__(self, profile, private_dir):
+    def __init__(self, profile, private_dir, *, secret=None, auth_scratch=None, askpass_executable=""):
         self.profile, self.sequence = profile, 0
         self.root = profile["root"]
+        self.auth_mode = profile.get("auth_mode", "ssh_agent")
         if not profile.get("host_key"):
             raise SourceError("请先核对并确认主机密钥指纹。", "auth_required")
-        host = profile["host"]
-        known = private_dir / "known_hosts"
-        known.write_text(f"[{host}]:{profile['port']} {profile['host_key']}\n{host} {profile['host_key']}\n", encoding="ascii")
-        os.chmod(known, 0o600)
+        if self.auth_mode != "ssh_agent" and (not secret or auth_scratch is None):
+            raise SourceError("请为此来源保存系统凭据。", "auth_required")
+        if self.auth_mode not in {"ssh_agent", "credential_key", "credential_password"}:
+            raise SourceError("SFTP 认证方式无效。", "auth_required")
         tool = shutil.which("ssh")
         if not tool:
             raise SourceError("系统未安装 OpenSSH 客户端。", "capability_unavailable")
-        command = [tool, "-F", os.devnull, "-T", "-oBatchMode=yes", "-oConnectTimeout=10", "-oServerAliveInterval=10",
+        host = profile["host"]
+        work_dir = private_dir if self.auth_mode == "ssh_agent" else auth_scratch
+        known = work_dir / "known_hosts"
+        if known.is_symlink():
+            raise SourceError("SFTP 指纹文件包含链接。", "unsafe_path")
+        known.write_text(f"[{host}]:{profile['port']} {profile['host_key']}\n{host} {profile['host_key']}\n", encoding="ascii")
+        os.chmod(known, 0o600)
+        command = [tool, "-F", os.devnull, "-T", "-oConnectTimeout=10", "-oServerAliveInterval=10",
                    "-oServerAliveCountMax=2", "-oStrictHostKeyChecking=yes", "-oGlobalKnownHostsFile=" + os.devnull,
-                   "-oUserKnownHostsFile=" + str(known), "-oUpdateHostKeys=no", "-oClearAllForwardings=yes",
-                   "-oPermitLocalCommand=no", "-oProxyCommand=none", "-oProxyJump=none", "-oPreferredAuthentications=publickey",
-                   "-oPasswordAuthentication=no", "-oKbdInteractiveAuthentication=no", "-oIdentityFile=none",
-                   "-p", str(profile["port"]), "-l", profile["username"], "-s", host, "sftp"]
-        self.process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        self._send(b"\x01" + u32(3))
-        kind, data = self._packet()
-        if kind != 2 or Cursor(data).number() != 3:
-            raise SourceError("服务器不支持 SFTP v3。", "protocol_error")
-        self._directory(self.root)
+                   "-oUserKnownHostsFile=./known_hosts", "-oUpdateHostKeys=no", "-oClearAllForwardings=yes",
+                   "-oPermitLocalCommand=no", "-oProxyCommand=none", "-oProxyJump=none",
+                   "-oKbdInteractiveAuthentication=no", "-oForwardAgent=no", "-oLogLevel=ERROR"]
+        environment = child_environment()
+        for name in ("SSH_ASKPASS", "SSH_ASKPASS_PROMPT", "INVOICE_HUB_SFTP_ASKPASS_PIPE"):
+            environment.pop(name, None)
+        environment["SSH_ASKPASS_REQUIRE"] = "never"
+        self.process = None
+        try:
+            with ExitStack() as credentials:
+                if self.auth_mode == "credential_password":
+                    if not Path(askpass_executable).is_absolute() or not Path(askpass_executable).is_file():
+                        raise SourceError("桌面 SFTP 认证组件不可用。", "credential_store_unavailable")
+                    endpoint = credentials.enter_context(_password_channel(work_dir, secret))
+                    environment.update(SSH_ASKPASS=askpass_executable, SSH_ASKPASS_REQUIRE="force",
+                                       INVOICE_HUB_SFTP_ASKPASS_PIPE=endpoint)
+                    command += ["-oBatchMode=no", "-oPreferredAuthentications=password", "-oNumberOfPasswordPrompts=1",
+                                "-oPasswordAuthentication=yes", "-oPubkeyAuthentication=no", "-oIdentityAgent=none",
+                                "-oIdentityFile=none"]
+                else:
+                    command += ["-oBatchMode=yes", "-oPreferredAuthentications=publickey", "-oPasswordAuthentication=no"]
+                    if self.auth_mode == "credential_key":
+                        identity = work_dir / "identity"
+                        fd = os.open(identity, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                        credentials.callback(identity.unlink, missing_ok=True)
+                        with os.fdopen(fd, "wb") as key_file:
+                            key_file.write(secret)
+                        command += ["-oIdentityAgent=none", "-oIdentitiesOnly=yes", "-i", "./identity"]
+                    else:
+                        command.append("-oIdentityFile=none")
+                command += ["-p", str(profile["port"]), "-l", profile["username"], "-s", host, "sftp"]
+                self.process = subprocess.Popen(
+                    command, cwd=work_dir, env=environment, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                    creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+                )
+                self._send(b"\x01" + u32(3))
+                kind, data = self._packet()
+                if kind != 2 or Cursor(data).number() != 3:
+                    raise SourceError("服务器不支持 SFTP v3。", "protocol_error")
+            self._directory(self.root)
+        except BaseException:
+            if self.process is not None:
+                self.close()
+            raise
         self.root_identity = [self.root, "weak_sftp_v3"]
 
     def _send(self, data):
@@ -156,7 +269,9 @@ class SFTP:
                 if "host key verification failed" in error or "host identification has changed" in error:
                     raise SourceError("主机密钥与已确认指纹不匹配，连接已阻断。", "host_key_changed")
                 if "permission denied" in error:
-                    raise SourceError(_ssh_agent_auth_message(), "auth_required")
+                    if self.auth_mode == "ssh_agent":
+                        raise SourceError(_ssh_agent_auth_message(), "auth_required")
+                    raise SourceError("服务器拒绝已保存的 SFTP 凭据，请核对认证方式与凭据。", "auth_required")
                 if "could not resolve hostname" in error or "nodename nor servname" in error or "name or service not known" in error:
                     raise SourceError("无法解析主机名，请检查服务器地址和网络。", "connection_failed")
                 if "connection refused" in error:

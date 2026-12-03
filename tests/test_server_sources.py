@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from invoice_hub.platform import host_rpc
 from invoice_hub.services.file_preview import FilePreviewService
 from invoice_hub.services.sources import SourceService
 from invoice_hub.storage.source_adapters import Mounted, SourceError, safe_name
@@ -39,6 +40,167 @@ def service(tmp_path):
 def source(service, path):
     path.mkdir(exist_ok=True)
     return service.add({'protocol': 'mounted', 'name': '合成共享', 'root': str(path)})['id']
+
+
+@pytest.fixture
+def source_vault(monkeypatch):
+    entries = {}
+    monkeypatch.setattr(host_rpc, "credential_store_available", lambda: True)
+    monkeypatch.setattr(host_rpc, "source_askpass_executable", lambda: "/synthetic/askpass")
+    monkeypatch.setattr(host_rpc, "credential_put", lambda key, secret: entries.__setitem__(key, secret))
+    monkeypatch.setattr(host_rpc, "credential_delete", lambda key: entries.pop(key, None))
+    monkeypatch.setattr(host_rpc, "credential_get", entries.get)
+    return entries
+
+
+def sftp_source(service):
+    return service.add({
+        "protocol": "sftp", "name": "合成来源", "root": "/invoices",
+        "host": "example.invalid", "username": "reader", "port": 22,
+    })
+
+
+def test_sftp_credential_api_keeps_secret_out_of_responses_registry_and_support(tmp_path, source_vault, monkeypatch):
+    from zipfile import ZipFile
+
+    from fastapi.testclient import TestClient
+    from invoice_hub.api.app import create_app
+
+    app = create_app(tmp_path / "app")
+    service = app.state.server_sources
+    source = sftp_source(service)
+    sid = source["id"]
+    endpoint = f"/api/v1/sources/{sid}"
+    credential_url = endpoint + "/credential"
+    secret = "  合成测试段 \\  "
+    payload = {"revision": 1, "auth_mode": "credential_password", "secret": secret}
+    with TestClient(app, base_url=host_rpc.HOST_RPC_EXPECTED_ORIGIN) as client:
+        assert client.put(credential_url, json=payload, headers={"Origin": "https://example.invalid"}).status_code == 403
+        rebound = client.put(credential_url, json=payload, headers={
+            "Host": "example.invalid", "Origin": "http://example.invalid",
+        })
+        assert rebound.status_code == 403 and not source_vault
+        invalid = client.put(credential_url, json={**payload, "unknown_field": secret})
+        assert invalid.status_code == 422 and "合成测试段" not in invalid.text
+        misplaced = client.post("/api/v1/sources", json={"secret": secret})
+        assert misplaced.status_code == 422 and "合成测试段" not in misplaced.text
+        assert client.put(credential_url, json={**payload, "secret": secret * 3000}).status_code == 413
+        with monkeypatch.context() as isolated:
+            isolated.setattr(host_rpc, "credential_store_available", lambda: False)
+            unavailable = client.put(credential_url, json=payload)
+            assert unavailable.status_code == 503
+            assert unavailable.json()["detail"]["code"] == "credential_store_unavailable"
+        assert source["auth_mode"] == "ssh_agent" and source["has_credential"] is False
+        response = client.put(credential_url, json=payload)
+        assert response.status_code == 200
+        assert response.headers["cache-control"] == "private, no-store"
+        assert response.json()["source"]["has_credential"] is True
+        old_handle, = source_vault
+        assert source_vault[old_handle] == secret
+        assert "合成测试段" not in service.registry.read_text()
+        assert client.put(credential_url, json=payload).status_code == 409
+        assert source_vault == {old_handle: secret}
+        response = client.put(credential_url, json={**payload, "revision": 2, "secret": "替换测试段"})
+        assert response.json()["source"]["revision"] == 3
+        new_handle, = source_vault
+        assert new_handle != old_handle
+        for path in (endpoint, "/api/v1/sources", endpoint + "/entries"):
+            body = client.get(path).text
+            assert all(value not in body for value in (old_handle, new_handle, "合成测试段", "替换测试段"))
+        assert client.get(credential_url).status_code == 405
+        support = client.post("/api/v1/diagnostics/support-package")
+        assert support.status_code == 200
+        with ZipFile(support.json()["package_path"]) as archive:
+            for member in archive.namelist():
+                assert all(value.encode() not in archive.read(member) for value in (new_handle, "合成测试段", "替换测试段"))
+        deleted = client.delete(credential_url, params={"revision": 3}).json()["source"]
+        assert deleted["auth_mode"] == "credential_password" and deleted["connection"] == "auth_required"
+        assert deleted["has_credential"] is False and not source_vault
+        assert client.put(credential_url, json={**payload, "revision": 4}).status_code == 200
+        assert client.delete(endpoint, params={"revision": 5}).status_code == 200
+        assert client.get(endpoint).status_code == 404 and not source_vault
+
+
+def test_credential_publication_failure_preserves_old_handle_and_recovers_on_explicit_write(service, source_vault, monkeypatch):
+    sid = sftp_source(service)["id"]
+    service.put_credential(sid, 1, "credential_password", "first sample")
+    original, = source_vault
+    save = service._save
+
+    def fail_publication(profiles=None):
+        if profiles and profiles[sid].get("revision") == 3:
+            raise OSError("synthetic publication failure")
+        save(profiles)
+
+    with monkeypatch.context() as failure:
+        failure.setattr(service, "_save", fail_publication)
+        with pytest.raises(OSError, match="publication"):
+            service.put_credential(sid, 2, "credential_password", "second sample")
+    registry = json.loads(service.registry.read_text())["sources"][0]
+    candidate = registry["pending_credential_cleanup"]
+    assert registry["credential_id"] == original and registry["revision"] == 2
+    assert set(source_vault) == {candidate, original}
+    reopened = SourceService(service.root, previews=service.previews, companies=service.companies)
+    reopened.put_credential(sid, 2, "credential_password", "third sample")
+    assert list(source_vault.values()) == ["third sample"]
+    assert reopened.get(sid)["revision"] == 3
+
+
+def test_failed_vault_deletion_keeps_cleanup_reference_and_revokes_active_access(service, source_vault, monkeypatch):
+    sid = sftp_source(service)["id"]
+    service.put_credential(sid, 1, "credential_password", "one synthetic fixture")
+    handle, = source_vault
+
+    def unavailable(_):
+        raise host_rpc.CredentialStoreUnavailable("synthetic unavailable")
+
+    with monkeypatch.context() as failure:
+        failure.setattr(host_rpc, "credential_delete", unavailable)
+        with pytest.raises(host_rpc.CredentialStoreUnavailable):
+            service.delete_credential(sid, 2)
+    profile = service.get(sid)
+    assert profile["revision"] == 3 and profile["has_credential"] is False
+    assert profile["connection"] == "auth_required" and handle in source_vault
+    assert service.profiles[sid]["pending_credential_cleanup"] == handle
+    service.delete_credential(sid, profile["revision"])
+    assert not source_vault and service.profiles[sid]["pending_credential_cleanup"] is None
+
+
+def test_source_registry_conflict_or_link_never_changes_the_vault(service, source_vault):
+    sid = sftp_source(service)["id"]
+    other = SourceService(service.root, previews=service.previews, companies=service.companies)
+    service.put_credential(sid, 1, "credential_password", "one")
+    with pytest.raises(SourceError) as conflict:
+        other.put_credential(sid, 1, "credential_password", "two")
+    assert conflict.value.code == "revision_conflict" and list(source_vault.values()) == ["one"]
+    service.registry.write_text("{broken")
+    with pytest.raises(SourceError):
+        service.delete_credential(sid, 2)
+    assert list(source_vault.values()) == ["one"] and service.registry.read_text() == "{broken"
+    target = service.registry.with_name("preserve.json")
+    service.registry.rename(target)
+    service.registry.symlink_to(target)
+    with pytest.raises(SourceError) as unsafe:
+        service.delete_credential(sid, 2)
+    assert unsafe.value.code == "registry_unreadable"
+    assert service.registry.is_symlink() and target.read_text() == "{broken"
+
+
+def test_host_key_change_revokes_credential_and_keeps_previous_snapshot(service, source_vault):
+    sid = sftp_source(service)["id"]
+    profile = service.profiles[sid]
+    first_key = "SHA256:synthetic-first"
+    second_key = "SHA256:synthetic-second"
+    profile["candidate_keys"] = {first_key: "synthetic-key-one", second_key: "synthetic-key-two"}
+    service.confirm(sid, 1, first_key)
+    service.put_credential(sid, 2, "credential_password", "synthetic password")
+    service.snapshots[sid] = {"generation": "synthetic-complete"}
+    updated = service.confirm(sid, 3, second_key)
+    assert updated["connection"] == "auth_required" and not updated["has_credential"]
+    assert updated["generation"] == "synthetic-complete" and not source_vault
+    with pytest.raises(SourceError) as missing:
+        service.start(sid, "scan")
+    assert missing.value.code == "auth_required"
 
 
 def test_mounted_scan_summary_preview_offline_and_incremental(service, tmp_path):

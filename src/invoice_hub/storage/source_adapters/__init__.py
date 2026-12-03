@@ -184,8 +184,8 @@ class Mounted:
         pass
 
 
-def adapter(profile, private_dir):
+def adapter(profile, private_dir, **authentication):
     if profile["protocol"] == "mounted":
         return Mounted(profile)
     from .sftp import SFTP
-    return SFTP(profile, private_dir)
+    return SFTP(profile, private_dir, **authentication)

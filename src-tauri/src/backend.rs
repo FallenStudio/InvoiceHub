@@ -1134,6 +1134,10 @@ impl BackendHost {
         command.args(&manifest.args);
         command.current_dir(&manifest.backend_root);
         command.env_remove(DEVELOPMENT_STATE_ROOT_ENV);
+        command.env_remove(crate::askpass::EXECUTABLE_ENV);
+        if let Ok(host_executable) = env::current_exe() {
+            command.env(crate::askpass::EXECUTABLE_ENV, host_executable);
+        }
         // The bundled interpreter must locate its own stdlib, not a user's Python/Conda
         // installation. Descendant monitor/workers inherit this cleaned environment too.
         command.env_remove("PYTHONHOME");

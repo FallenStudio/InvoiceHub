@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import errno
 import hashlib
 import json
 import multiprocessing
@@ -9,16 +10,21 @@ import os
 import re
 import shutil
 import signal
+import stat
 import subprocess
+import tempfile
 import threading
 import time
 import uuid
+from contextlib import ExitStack, contextmanager
 from decimal import Decimal
 from pathlib import Path, PurePosixPath
 
+from invoice_hub.bookkeeping.repository import bookkeeping_write_lock
 from invoice_hub.domain.models import utc_now_text
 from invoice_hub.extraction import is_valid_money
 from invoice_hub.extraction.classification import CLASSIFICATION_STATUS_OK
+from invoice_hub.platform import host_rpc
 from invoice_hub.projections.cost_analysis import selection_cost_breakdown
 from invoice_hub.services.file_preview import (
     DOCUMENT_EXTENSIONS,
@@ -47,6 +53,25 @@ from invoice_hub.storage.source_cache import (
 RUNNING = {"connecting", "scanning", "downloading", "parsing", "publishing"}
 BLOCKED = {"auth_required", "host_key_changed", "root_changed"}
 READABLE_EXTENSIONS = DOCUMENT_EXTENSIONS | PREVIEW_IMAGE_EXTENSIONS | {".ofd", ".xml"}
+_AUTH_MODES = {"ssh_agent", "credential_password", "credential_key"}
+_CREDENTIAL_STORE_MESSAGE = "系统凭据库不可用，请在 InvoiceHub 桌面宿主中重查来源状态。"
+
+
+def _source_credential(mode: str, secret: str | None) -> str:
+    if not isinstance(secret, str) or not secret or "\0" in secret:
+        raise SourceError("请提供有效的 SFTP 凭据。", "invalid_credential")
+    if mode == "credential_password":
+        if "\r" not in secret and "\n" not in secret and len(secret.encode()) <= host_rpc.MAX_PASSWORD_BYTES:
+            return secret
+    elif mode == "credential_key":
+        key = secret.replace("\r\n", "\n").strip("\n") + "\n"
+        header, _, body = key.partition("\n")
+        encoded, _, footer = body.rstrip("\n").rpartition("\n")
+        for label in ("OPENSSH PRIVATE KEY", "RSA PRIVATE KEY", "EC PRIVATE KEY", "PRIVATE KEY"):
+            if (header == f"-----BEGIN {label}-----" and footer == f"-----END {label}-----"
+                    and re.fullmatch(r"[A-Za-z0-9+/=\n]+", encoded) and len(key.encode()) <= host_rpc.MAX_CREDENTIAL_BYTES):
+                return key
+    raise SourceError("请输入有效密码或支持的 OpenSSH/PEM 私钥。带口令的私钥可通过 SSH Agent 使用。", "invalid_credential")
 
 
 def _normalize_summary_item(raw: dict) -> dict:
@@ -149,20 +174,36 @@ class SourceService:
     def __init__(self, root, *, previews, companies, worker_target=worker):
         self.root, self.previews, self.companies = Path(root), previews, companies
         self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
-        os.chmod(self.root, 0o700)
+        if not self.root.is_symlink() and not self.root.is_junction():
+            os.chmod(self.root, 0o700)
         self.lock, self.tasks, self.leases = threading.RLock(), {}, {}
         self.worker_target = worker_target
         self.registry = self.root / "sources.json"
         self.profiles, self.snapshots = {}, {}
         self.load_error = ""
+        self._registry_version = None
         try:
-            if self.registry.exists():
-                data = self._read(self.registry)
+            contents = self._registry_bytes()
+            if contents is not None:
+                self._registry_version = hashlib.sha256(contents).digest()
+                data = json.loads(contents)
                 if data.get("version") != 1 or not isinstance(data.get("sources"), list):
                     raise SourceError("服务器来源登记损坏，未覆盖原件。")
+                handles = set()
                 for profile in data["sources"]:
                     sid = profile["id"]
                     self._id(sid)
+                    mode = profile.get("auth_mode", "ssh_agent")
+                    active = profile.get("credential_id")
+                    pending = profile.get("pending_credential_cleanup")
+                    if mode not in _AUTH_MODES or (active and mode == "ssh_agent"):
+                        raise SourceError("服务器来源认证配置损坏。")
+                    for handle in (active, pending):
+                        if handle is not None:
+                            self._id(handle)
+                            if handle in handles or profile["protocol"] != "sftp":
+                                raise SourceError("服务器来源凭据引用冲突。")
+                            handles.add(handle)
                     if profile.get("sync") in RUNNING:
                         profile.update(sync="failed", error="上次任务中断，完整快照已保留；请重新连接。", error_code="interrupted")
                     profile["connection"] = "offline"
@@ -174,7 +215,7 @@ class SourceService:
                     for stage in self._dir(sid).glob(".summary-*"):
                         if stage.is_dir() and not stage.is_symlink():
                             shutil.rmtree(stage)
-        except (SourceError, KeyError, TypeError, ValueError, OSError):
+        except (AttributeError, KeyError, TypeError, ValueError, OSError):
             self.profiles.clear()
             self.snapshots.clear()
             self.load_error = "服务器来源登记损坏或不可读，已保留原件；本地业务仍可使用。"
@@ -196,7 +237,7 @@ class SourceService:
     def _dir(self, sid):
         self._id(sid)
         result = self.root / sid
-        if result.is_symlink():
+        if result.is_symlink() or result.is_junction():
             raise SourceError("来源缓存目录包含链接。", "unsafe_path")
         result.mkdir(exist_ok=True, mode=0o700)
         return result
@@ -207,11 +248,61 @@ class SourceService:
             raise SourceError("来源不存在。", "not_found")
         return self.profiles[sid]
 
-    def _save(self, profiles=None):
+    def _registry_bytes(self):
+        if self.root.is_symlink() or self.root.is_junction():
+            raise SourceError("服务器来源目录包含链接。", "unsafe_path")
+        try:
+            info = self.registry.lstat()
+        except FileNotFoundError:
+            return None
+        if (not stat.S_ISREG(info.st_mode) or self.registry.is_junction()
+                or info.st_size > 64 * 1024**2):
+            raise SourceError("服务器来源登记不可读，已保留原件。", "registry_unreadable")
+        return self.registry.read_bytes()
+
+    @contextmanager
+    def _registry_write(self):
         if self.load_error:
             raise SourceError(self.load_error, "registry_unreadable")
-        atomic_write_json(self.registry, {"version": 1, "sources": list((self.profiles if profiles is None else profiles).values())})
-        os.chmod(self.registry, 0o600)
+        lock_path = self.root / ".bookkeeping.write.lock"
+        temporary = self.registry.with_suffix(".json.tmp")
+        if self.root.is_symlink() or self.root.is_junction():
+            raise SourceError("服务器来源登记目录包含链接。", "unsafe_path")
+        for path in (lock_path, temporary):
+            try:
+                info = path.lstat()
+            except FileNotFoundError:
+                continue
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or path.is_junction():
+                raise SourceError("服务器来源登记路径不安全。", "unsafe_path")
+        with ExitStack() as lock:
+            try:
+                lock.enter_context(bookkeeping_write_lock(self.registry))
+            except OSError as exc:
+                if exc.errno in {errno.EACCES, errno.EAGAIN, errno.EDEADLK} or getattr(exc, "winerror", None) in {32, 33}:
+                    raise SourceError("来源登记正被另一个会话写入，请刷新后重试。", "revision_conflict") from None
+                raise
+            contents = self._registry_bytes()
+            version = hashlib.sha256(contents).digest() if contents is not None else None
+            if version != self._registry_version:
+                raise SourceError("本机来源登记已在另一个会话修改，请重新启动后核对。", "revision_conflict")
+            yield
+
+    def _save(self, profiles=None):
+        with self._registry_write():
+            atomic_write_json(self.registry, {"version": 1, "sources": list((self.profiles if profiles is None else profiles).values())})
+            self._registry_version = hashlib.sha256(self.registry.read_bytes()).digest()
+            try:
+                os.chmod(self.registry, 0o600)
+            except OSError:
+                # The enclosing source directory is private. Do not report a
+                # committed handle change as failed if mode tightening fails.
+                pass
+
+    def _replace(self, profile, **changes):
+        updated = {**profile, **changes}
+        self._save({**self.profiles, profile["id"]: updated})
+        profile.update(changes)
 
     def _active_pinned_objects(self, sid) -> set[str]:
         """Collect object keys currently held by live preview leases and prune expired leases."""
@@ -230,7 +321,12 @@ class SourceService:
         return pinned
 
     def _public(self, profile):
-        result = {key: value for key, value in profile.items() if key not in {"host_key", "candidate_keys"}}
+        fields = ("id", "revision", "protocol", "name", "root", "host", "port", "username", "connection",
+                  "sync", "error", "error_code", "task_id", "epoch", "cache_budget", "binding", "summary",
+                  "summaries", "fingerprint", "root_identity", "last_verified_at", "progress")
+        result = {key: profile[key] for key in fields if key in profile}
+        if profile["protocol"] == "sftp":
+            result.update(auth_mode=profile.get("auth_mode", "ssh_agent"), has_credential=bool(profile.get("credential_id")))
         result["fingerprints"] = list(profile.get("candidate_keys", {}))
         snapshot = self.snapshots.get(profile["id"], {})
         summaries = dict(profile.get("summaries") or {})
@@ -250,9 +346,12 @@ class SourceService:
 
     def list(self):
         with self.lock:
+            sftp = bool(shutil.which("ssh") and shutil.which("ssh-keyscan"))
+            credentials = sftp and host_rpc.credential_store_available()
             return {"ok": True, "sources": [self._public(p) for p in self.profiles.values()], "error": self.load_error,
-                    "capabilities": {"mounted": True, "sftp_agent": bool(shutil.which("ssh") and shutil.which("ssh-keyscan")),
-                                     "password": False, "remote_write": False, "change_cursor": False}}
+                    "capabilities": {"mounted": True, "sftp_agent": sftp, "private_key": credentials,
+                                     "password": credentials and bool(host_rpc.source_askpass_executable()),
+                                     "remote_write": False, "change_cursor": False}}
 
     def get(self, sid):
         with self.lock:
@@ -287,14 +386,75 @@ class SourceService:
                        "connection": "offline", "sync": "idle", "error": "", "error_code": "", "task_id": "", "epoch": 0,
                        "cache_budget": DEFAULT_BUDGET, "binding": None, "summary": ""}
             if protocol == "sftp":
-                profile.update({"host": host, "port": payload["port"], "username": username})
-            self.profiles[profile["id"]], self.snapshots[profile["id"]] = profile, {}
+                profile.update(host=host, port=payload["port"], username=username, auth_mode="ssh_agent")
             self._dir(profile["id"])
-            self._save()
+            self._save({**self.profiles, profile["id"]: profile})
+            self.profiles[profile["id"]], self.snapshots[profile["id"]] = profile, {}
+            return self._public(profile)
+
+    def _credential_profile(self, sid, revision):
+        profile = self._get(sid)
+        if profile["revision"] != revision or sid in self.tasks:
+            raise SourceError("来源版本已变化或任务运行中，请刷新后重试。", "revision_conflict")
+        if profile["protocol"] != "sftp":
+            raise SourceError("仅 SFTP 来源支持应用凭据。", "invalid_config")
+        self._dir(sid)
+        return profile
+
+    def _finish_credential_cleanup(self, profile):
+        pending = profile.get("pending_credential_cleanup")
+        if pending:
+            host_rpc.credential_delete(pending)
+            self._replace(profile, pending_credential_cleanup=None)
+
+    def put_credential(self, sid, revision, auth_mode, secret):
+        if auth_mode not in _AUTH_MODES or auth_mode == "ssh_agent" and secret is not None:
+            raise SourceError("SFTP 认证方式无效。", "invalid_credential")
+        if auth_mode != "ssh_agent":
+            secret = _source_credential(auth_mode, secret)
+            if (not host_rpc.credential_store_available()
+                    or auth_mode == "credential_password" and not host_rpc.source_askpass_executable()):
+                raise host_rpc.CredentialStoreUnavailable(_CREDENTIAL_STORE_MESSAGE)
+        with self.lock, self._registry_write():
+            profile = self._credential_profile(sid, revision)
+            self._finish_credential_cleanup(profile)
+            if auth_mode == "ssh_agent":
+                self._revoke_credential(profile, auth_mode)
+                return self._public(profile)
+            new_id = uuid.uuid4().hex
+            old_id = profile.get("credential_id")
+            # Journal the candidate before touching the vault. Until publication the
+            # previous handle stays active; after publication only it can be retired.
+            self._replace(profile, pending_credential_cleanup=new_id)
+            host_rpc.credential_put(new_id, secret)
+            self._replace(profile, credential_id=new_id, pending_credential_cleanup=old_id,
+                          auth_mode=auth_mode, revision=revision + 1, connection="offline",
+                          sync="idle", error="", error_code="")
+            self._finish_credential_cleanup(profile)
+            return self._public(profile)
+
+    def _revoke_credential(self, profile, auth_mode):
+        handle = profile.get("credential_id")
+        if handle or auth_mode != profile.get("auth_mode", "ssh_agent"):
+            if handle and not host_rpc.credential_store_available():
+                raise host_rpc.CredentialStoreUnavailable(_CREDENTIAL_STORE_MESSAGE)
+            needs_credential = auth_mode != "ssh_agent"
+            self._replace(profile, credential_id=None, pending_credential_cleanup=handle, auth_mode=auth_mode,
+                          revision=profile["revision"] + 1, sync="idle",
+                          connection="auth_required" if needs_credential else "offline",
+                          error_code="auth_required" if needs_credential else "",
+                          error="请为此来源保存系统凭据。" if needs_credential else "")
+            self._finish_credential_cleanup(profile)
+
+    def delete_credential(self, sid, revision):
+        with self.lock, self._registry_write():
+            profile = self._credential_profile(sid, revision)
+            self._finish_credential_cleanup(profile)
+            self._revoke_credential(profile, profile.get("auth_mode", "ssh_agent"))
             return self._public(profile)
 
     def configure(self, sid, payload):
-        with self.lock:
+        with self.lock, self._registry_write():
             profile = self._get(sid)
             if payload["revision"] != profile["revision"] or sid in self.tasks:
                 raise SourceError("来源版本已变化或任务运行中，请刷新后重试。", "revision_conflict")
@@ -306,7 +466,6 @@ class SourceService:
             budget = payload.get("cache_budget", profile["cache_budget"])
             if type(budget) is not int or not 64 * 1024**2 <= budget <= 10 * 1024**3:
                 raise SourceError("缓存预算须在 64 MiB—10 GiB。")
-            profile.update(binding=binding, cache_budget=budget, revision=profile["revision"] + 1, summary="", summaries={})
             # Reclaim superseded summary generations and excess unpinned objects right away
             # when budget is lowered or settings reset summaries, while protecting live preview leases.
             snapshot = self.snapshots.get(sid) or {}
@@ -321,17 +480,30 @@ class SourceService:
                 if eviction["evicted_entries"] and snapshot.get("generation"):
                     atomic_write_json(self._dir(sid) / "snapshot.json", snapshot)
             prune_summary_generations(self._dir(sid), set())
-            self._save()
+            self._replace(profile, binding=binding, cache_budget=budget,
+                          revision=profile["revision"] + 1, summary="", summaries={})
             return self._public(profile)
 
     def confirm(self, sid, revision, fingerprint):
-        with self.lock:
+        with self.lock, self._registry_write():
             profile = self._get(sid)
             if revision != profile["revision"] or fingerprint not in profile.get("candidate_keys", {}) or sid in self.tasks:
                 raise SourceError("指纹候选已变化，请重新读取并核对。", "revision_conflict")
-            profile.update(host_key=profile["candidate_keys"][fingerprint], fingerprint=fingerprint,
-                           revision=revision + 1, connection="offline", error="", error_code="")
-            self._save()
+            changes = {"host_key": profile["candidate_keys"][fingerprint], "fingerprint": fingerprint,
+                       "revision": revision + 1, "connection": "offline", "error": "", "error_code": ""}
+            if profile.get("fingerprint") and profile["fingerprint"] != fingerprint:
+                self._finish_credential_cleanup(profile)
+                handle = profile.get("credential_id")
+                if handle:
+                    if not host_rpc.credential_store_available():
+                        raise host_rpc.CredentialStoreUnavailable(_CREDENTIAL_STORE_MESSAGE)
+                    # A newly accepted host may be a different server. Never
+                    # allow it to receive the prior server's saved credential.
+                    changes.update(credential_id=None, pending_credential_cleanup=handle,
+                                   connection="auth_required", error_code="auth_required",
+                                   error="主机指纹已更新，请为此来源重新保存系统凭据。")
+            self._replace(profile, **changes)
+            self._finish_credential_cleanup(profile)
             return self._public(profile)
 
     def start(self, sid, kind, *, entry_id="", entry_ids=None, parent_id="", full=False, verify=False):
@@ -348,6 +520,8 @@ class SourceService:
                 raise SourceError("请先连接并完整刷新目录。", "offline")
             if kind != "probe" and profile["protocol"] == "sftp" and not profile.get("host_key"):
                 raise SourceError("请先读取并确认主机密钥指纹。", "auth_required")
+            if kind != "probe" and profile.get("auth_mode", "ssh_agent") != "ssh_agent" and not profile.get("credential_id"):
+                raise SourceError("请为此来源保存系统凭据。", "auth_required")
             data = {"entries": snapshot.get("entries", []), "cached": snapshot.get("cached", {}),
                     "all_cached": snapshot.get("cached", {}),
                     "pinned_objects": sorted(self._active_pinned_objects(sid)),
@@ -383,14 +557,15 @@ class SourceService:
                 from invoice_hub.targets.companies import current_month, taxpayer_type_for
                 data["taxpayer"] = {"taxpayer_type": taxpayer_type_for(company["taxpayer_periods"], current_month()),
                                     "periods": company["taxpayer_periods"], "month": current_month(), "company_name": company["name"]}
-            profile.update(epoch=profile["epoch"] + 1, task_id=uuid.uuid4().hex, sync="connecting" if kind in {"scan", "probe"} else "downloading",
-                           error="", error_code="", progress={"phase": "connecting"}, connection="connecting" if kind in {"scan", "probe"} else "online")
+            self._replace(profile, epoch=profile["epoch"] + 1, task_id=uuid.uuid4().hex,
+                          sync="connecting" if kind in {"scan", "probe"} else "downloading",
+                          error="", error_code="", progress={"phase": "connecting"},
+                          connection="connecting" if kind in {"scan", "probe"} else "online")
             cancel = threading.Event()
             task = {"cancel": cancel, "epoch": profile["epoch"], "thread": None}
             self.tasks[sid] = task
             thread = threading.Thread(target=self._run, args=(sid, copy.deepcopy(profile), kind, copy.deepcopy(data), task), daemon=True)
             task["thread"] = thread
-            self._save()
             thread.start()
             return self._public(profile)
 
@@ -398,7 +573,11 @@ class SourceService:
     def _kill(process):
         if process.pid:
             if os.name == "nt" and process.is_alive():
-                subprocess.run([str(Path(os.environ.get("SystemRoot", "C:/Windows")) / "System32/taskkill.exe"), "/PID", str(process.pid), "/T", "/F"], capture_output=True, timeout=5, check=False)
+                try:
+                    subprocess.run([str(Path(os.environ.get("SystemRoot", "C:/Windows")) / "System32/taskkill.exe"), "/PID", str(process.pid), "/T", "/F"], capture_output=True, timeout=5, check=False)
+                finally:
+                    if process.is_alive():
+                        process.kill()
             elif os.name != "nt":
                 try:
                     os.killpg(process.pid, signal.SIGKILL)
@@ -409,12 +588,28 @@ class SourceService:
 
     def _run(self, sid, saved, kind, data, task):
         context = multiprocessing.get_context("spawn")
-        parent, child = context.Pipe(duplex=False)
-        process = context.Process(target=self.worker_target, args=(child, saved, str(self._dir(sid)), kind, data), daemon=True)
+        parent, child = context.Pipe()
+        process = scratch = None
         result, error, last = None, None, time.monotonic()
         try:
+            secret = None
+            if kind != "probe" and saved.get("credential_id"):
+                # Only the owned FastAPI process can call the native vault. The
+                # child gets just this job's secret over the private spawn pipe.
+                secret = host_rpc.credential_get(saved["credential_id"])
+                if secret is None:
+                    raise SourceError("系统凭据已失效，请重新保存。", "auth_required")
+                if task["cancel"].is_set():
+                    raise SourceError("任务已取消，保留上次完整结果。", "cancelled")
+                scratch = tempfile.TemporaryDirectory(prefix="invoicehub-sftp-")
+                data["auth_scratch"] = scratch.name
+                data["askpass_executable"] = host_rpc.source_askpass_executable()
+            process = context.Process(target=self.worker_target, args=(child, saved, str(self._dir(sid)), kind, data), daemon=True)
             process.start()
             child.close()
+            if secret is not None:
+                parent.send_bytes(secret.encode())
+                del secret
             while True:
                 if task["cancel"].is_set():
                     raise SourceError("任务已取消，保留上次完整结果。", "cancelled")
@@ -439,11 +634,24 @@ class SourceService:
                             profile.update(progress=progress, sync=progress["phase"])
                 elif not process.is_alive():
                     raise SourceError("来源工作进程中断，保留上次完整结果。", "interrupted")
+        except host_rpc.CredentialStoreUnavailable:
+            error = {"code": "credential_store_unavailable", "message": _CREDENTIAL_STORE_MESSAGE}
         except (SourceError, EOFError, OSError) as exc:
             error = {"code": exc.code if isinstance(exc, SourceError) else "interrupted", "message": str(exc) if isinstance(exc, SourceError) else "来源任务中断，保留完整快照。"}
         finally:
-            self._kill(process)
-            parent.close()
+            try:
+                if process is not None:
+                    self._kill(process)
+            except (OSError, subprocess.SubprocessError):
+                error = {"code": "source_unavailable", "message": "来源工作进程清理异常，保留上次完整结果。"}
+            finally:
+                child.close()
+                parent.close()
+                if scratch is not None:
+                    try:
+                        scratch.cleanup()
+                    except OSError:
+                        error = {"code": "storage_failed", "message": "SFTP 临时认证目录清理失败。"}
             with self.lock:
                 profile = self._get(sid)
                 if profile["epoch"] == saved["epoch"]:
@@ -458,7 +666,7 @@ class SourceService:
                             profile.update(sync="failed", error="结果发布失败，保留上次完整结果；请核对磁盘和来源状态。", error_code="publish_failed")
                     try:
                         self._save()
-                    except OSError:
+                    except (OSError, SourceError):
                         profile.update(sync="failed", error="任务状态保存失败，请核对磁盘空间。", error_code="storage_failed")
                 if self.snapshots[sid].get("generation"):
                     try:
@@ -538,8 +746,10 @@ class SourceService:
             if task:
                 task["cancel"].set()
             if disconnect:
-                profile.update(epoch=profile["epoch"] + 1, connection="offline", sync="cancelled" if task else "idle")
-            self._save()
+                self._replace(profile, epoch=profile["epoch"] + 1, connection="offline",
+                              sync="cancelled" if task else "idle")
+            else:
+                self._save()
             return self._public(profile)
 
     def _entry(self, sid, entry_id):
@@ -816,19 +1026,22 @@ class SourceService:
         job = self.previews.get_job(job_id, renew=True)
         return {"ok": True, "job_id": job.job_id, "expires_at": job.expires_at}
 
+    def _require_cache_idle(self, sid):
+        if sid in self.tasks:
+            raise SourceError("请先取消并等待任务结束。", "busy")
+        for job, lease in list(self.leases.items()):
+            if lease[0] == sid:
+                try:
+                    self.previews.get_job(job, renew=False)
+                except FilePreviewError:
+                    self.leases.pop(job, None)
+                else:
+                    raise SourceError("请等待预览作业过期后清理，活动副本仍有租约。", "busy")
+
     def clear_cache(self, sid):
         with self.lock:
             self._get(sid)
-            if sid in self.tasks:
-                raise SourceError("请先取消并等待任务结束。", "busy")
-            for job, lease in list(self.leases.items()):
-                if lease[0] == sid:
-                    try:
-                        self.previews.get_job(job, renew=False)
-                    except FilePreviewError:
-                        self.leases.pop(job, None)
-                    else:
-                        raise SourceError("请等待预览作业过期后清理，活动副本仍有租约。", "busy")
+            self._require_cache_idle(sid)
             objects = self._dir(sid) / "objects"
             if objects.exists():
                 shutil.rmtree(objects)
@@ -847,14 +1060,18 @@ class SourceService:
             return {"ok": True}
 
     def forget(self, sid, revision):
-        with self.lock:
-            if self._get(sid)["revision"] != revision:
+        with self.lock, self._registry_write():
+            profile = self._get(sid)
+            if profile["revision"] != revision:
                 raise SourceError("来源版本已变化，请刷新。", "revision_conflict")
-            self.clear_cache(sid)
+            self._require_cache_idle(sid)
+            source_dir = self._dir(sid)
+            self._finish_credential_cleanup(profile)
+            self._revoke_credential(profile, profile.get("auth_mode", "ssh_agent"))
+            self._save({key: value for key, value in self.profiles.items() if key != sid})
             self.profiles.pop(sid)
             self.snapshots.pop(sid)
-            self._save()
-            shutil.rmtree(self._dir(sid))
+            shutil.rmtree(source_dir)
             return {"ok": True}
 
     def close(self):

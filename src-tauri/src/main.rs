@@ -160,6 +160,9 @@ fn install_tray(app: &tauri::App<tauri::Wry>, icon_id: AppIconId) -> Result<(), 
 }
 
 fn main() -> ExitCode {
+    if let Some(exit) = invoicehub_desktop::askpass::run_if_requested() {
+        return exit;
+    }
     // This read-only entry works even if the bundle is damaged or another host owns the port.
     if std::env::args().any(|arg| arg == "--diagnose-startup") {
         startup_diagnostics::present("启动环境检查", None, None);
