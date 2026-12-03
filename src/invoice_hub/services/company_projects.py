@@ -250,6 +250,8 @@ def build_project_summary(
     granularity: str = "month",
     start: str = "",
     end: str = "",
+    unavailable: set[str] | None = None,
+    read_only: set[str] | None = None,
 ) -> dict:
     if granularity not in GRANULARITIES:
         raise ValueError("汇总粒度只能是 month、quarter 或 year。")
@@ -290,7 +292,7 @@ def build_project_summary(
                 "project": project,
                 "source": source,
                 "remark_projects": found,
-                "assignable": bool(number),
+                "assignable": bool(number) and direction not in (read_only or ()),
                 "source_files": sorted({str(item.get("source_file") or "") for item in family}),
             })
 
@@ -323,8 +325,18 @@ def build_project_summary(
     if conflicts:
         warnings.append({"code": "remark_conflict", "message": f"{conflicts} 张发票各页备注的项目名称不一致，已列入未归属，可人工指定。"})
     unassigned = [item for item in invoices if item["project"] == UNASSIGNED]
-    if any(not item["assignable"] for item in unassigned):
+    if any(not item["invoice_number"] for item in unassigned):
         warnings.append({"code": "unassignable", "message": "没有发票号码的发票无法人工指定项目。"})
+    if unavailable:
+        for row in rows:
+            row["face_difference_pretax"] = None
+            for direction in unavailable:
+                row[direction] = dict.fromkeys(row[direction])
+                for period in row["periods"]:
+                    period[f"{direction}_pretax"] = None
+        for check in checks:
+            if check["code"].partition("_")[0] in unavailable:
+                check["ok"] = None
     return {
         "basis_label": "票面口径：按发票备注的项目名称、项目重命名映射或人工指定归集；差额不是项目利润。未归属的发票单列，不分摊。",
         "granularity": granularity,
@@ -338,5 +350,5 @@ def build_project_summary(
         "manual_invoices": [item for item in invoices if item["source"] == "manual"],
         "warnings": warnings,
         "checks": checks,
-        "checks_ok": all(item["ok"] for item in checks),
+        "checks_ok": False if any(check["ok"] is False for check in checks) else None if unavailable else True,
     }

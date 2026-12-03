@@ -26,6 +26,8 @@ from invoice_hub.extraction import is_valid_money
 from invoice_hub.extraction.classification import CLASSIFICATION_STATUS_OK
 from invoice_hub.platform import host_rpc
 from invoice_hub.projections.cost_analysis import selection_cost_breakdown
+from invoice_hub.services.company_files import read_relative
+from invoice_hub.services.company_registry import CompanyRegistryError
 from invoice_hub.services.file_preview import (
     DOCUMENT_EXTENSIONS,
     MAX_PREVIEW_SELECTION_RECORDS,
@@ -39,6 +41,7 @@ from invoice_hub.services.invoice_selection import (
     selection_family_key,
     selection_money_value,
 )
+from invoice_hub.services.source_binding import SOURCE_ID, ReadOnlyProjectionSnapshot, normalize_binding
 from invoice_hub.services.source_worker import worker
 from invoice_hub.storage.files import atomic_write_json
 from invoice_hub.storage.source_adapters import SourceError, discover_mounted_shares
@@ -193,6 +196,9 @@ class SourceService:
                 for profile in data["sources"]:
                     sid = profile["id"]
                     self._id(sid)
+                    if sid in self.profiles:
+                        raise SourceError("服务器来源登记含重复身份。")
+                    profile["binding"] = normalize_binding(profile.get("binding"))
                     mode = profile.get("auth_mode", "ssh_agent")
                     active = profile.get("credential_id")
                     pending = profile.get("pending_credential_cleanup")
@@ -255,10 +261,16 @@ class SourceService:
             info = self.registry.lstat()
         except FileNotFoundError:
             return None
-        if (not stat.S_ISREG(info.st_mode) or self.registry.is_junction()
+        if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or self.registry.is_junction()
                 or info.st_size > 64 * 1024**2):
             raise SourceError("服务器来源登记不可读，已保留原件。", "registry_unreadable")
-        return self.registry.read_bytes()
+        return read_relative(self.root, self.registry.name, 64 * 1024**2)
+
+    def _check_registry_version(self):
+        contents = self._registry_bytes()
+        version = hashlib.sha256(contents).digest() if contents is not None else None
+        if version != self._registry_version:
+            raise SourceError("本机来源登记已在另一个会话修改，请重新启动后核对。", "revision_conflict")
 
     @contextmanager
     def _registry_write(self):
@@ -282,11 +294,18 @@ class SourceService:
                 if exc.errno in {errno.EACCES, errno.EAGAIN, errno.EDEADLK} or getattr(exc, "winerror", None) in {32, 33}:
                     raise SourceError("来源登记正被另一个会话写入，请刷新后重试。", "revision_conflict") from None
                 raise
-            contents = self._registry_bytes()
-            version = hashlib.sha256(contents).digest() if contents is not None else None
-            if version != self._registry_version:
-                raise SourceError("本机来源登记已在另一个会话修改，请重新启动后核对。", "revision_conflict")
+            self._check_registry_version()
             yield
+
+    @contextmanager
+    def binding_write_lock(self):
+        # Company manual-file CAS and source publication must observe the same
+        # binding and generation through the final replacement, including across processes.
+        try:
+            with self.lock, self._registry_write():
+                yield
+        except SourceError as exc:
+            raise CompanyRegistryError("SOURCE_BINDING_CONFLICT", str(exc), status_code=409) from None
 
     def _save(self, profiles=None):
         with self._registry_write():
@@ -332,13 +351,20 @@ class SourceService:
         summaries = dict(profile.get("summaries") or {})
         if profile.get("summary") and "" not in summaries:
             summaries[""] = profile["summary"]
+        binding = profile.get("binding")
+        company_modules = bool(binding and len(self._profiles_for_binding(binding)) == 1)
         result.update(snapshot="none" if not snapshot else "current" if profile["connection"] == "online" and not profile.get("error") and profile["sync"] == "idle" else "unknown",
                       generation=snapshot.get("generation", ""), last_complete_at=snapshot.get("last_complete_at", ""),
                       scan_complete=bool(snapshot), coverage=snapshot.get("strength", ""),
                       cached_count=len(snapshot.get("cached", {})), entry_count=len(snapshot.get("entries", [])),
                       summarized_scopes=sorted(summaries),
                       cache_usage=cache_usage(self._dir(profile["id"])),
-                      modules={"source_summary": True, "company_modules": False})
+                      modules={"source_summary": True, "company_modules": company_modules,
+                               "company_directories": company_modules, "company_ledger": company_modules,
+                               "company_projects": company_modules, "company_costs_v2": company_modules,
+                               "company_inventory": company_modules, "company_compare": company_modules,
+                               "bookkeeping": False, "tax": False, "workspace_search": False,
+                               "export": False, "remote_write": False})
         return result
 
     def mounted_shares(self):
@@ -453,36 +479,144 @@ class SourceService:
             self._revoke_credential(profile, profile.get("auth_mode", "ssh_agent"))
             return self._public(profile)
 
+    def _profiles_for_binding(self, binding):
+        return [profile for profile in self.profiles.values() if (
+            (other := profile.get("binding")) and other["company_id"] == binding["company_id"]
+            and other["role"] == binding["role"]
+        )]
+
+    def bound_roles(self, company_id) -> set[str]:
+        with self.lock:
+            return {binding["role"] for profile in self.profiles.values()
+                    if (binding := profile.get("binding")) and binding["company_id"] == company_id}
+
+    def _settings_plan(self, sid, payload):
+        profile = self._get(sid)
+        if payload["revision"] != profile["revision"] or sid in self.tasks:
+            raise SourceError("来源版本已变化或任务运行中，请刷新后重试。", "revision_conflict")
+        previous = profile.get("binding")
+        binding = normalize_binding(payload.get("binding"))
+        company_revision = None
+        scope_generation = None
+        if binding:
+            try:
+                company_revision = self.companies.get_company(binding["company_id"])["revision"]
+            except CompanyRegistryError:
+                raise SourceError("绑定的公司不可用，请重新选择。", "invalid_binding") from None
+            if any(partner["id"] != sid for partner in self._profiles_for_binding(binding)):
+                raise SourceError("该公司此角色已有服务器来源，请先解除原绑定。", "binding_conflict")
+            old_revision = previous["binding_revision"] if previous else 0
+            if "binding_revision" in payload["binding"] and binding["binding_revision"] != old_revision:
+                raise SourceError("来源绑定版本已变化，请重新读取。", "revision_conflict")
+            binding["binding_revision"] = old_revision
+            scope = binding["scope_parent_id"]
+            if scope and binding != previous:
+                if self._entry(sid, scope)["kind"] != "directory":
+                    raise SourceError("只能绑定来源内已有的目录。", "invalid_binding")
+                scope_generation = self.snapshots[sid]["generation"]
+            if binding != previous:
+                binding["binding_revision"] = profile["revision"] + 1
+        budget = payload.get("cache_budget", profile["cache_budget"])
+        if type(budget) is not int or not 64 * 1024**2 <= budget <= 10 * 1024**3:
+            raise SourceError("缓存预算须在 64 MiB—10 GiB。")
+        plan = {"source_id": sid, "revision": profile["revision"], "binding": binding, "cache_budget": budget,
+                "company_revision": company_revision, "scope_generation": scope_generation}
+        return {**plan, "preview_hash": hashlib.sha256(json.dumps(plan, sort_keys=True).encode()).hexdigest()}
+
+    def preview_settings(self, sid, payload):
+        with self.lock:
+            return self._settings_plan(sid, payload)
+
     def configure(self, sid, payload):
         with self.lock, self._registry_write():
             profile = self._get(sid)
-            if payload["revision"] != profile["revision"] or sid in self.tasks:
-                raise SourceError("来源版本已变化或任务运行中，请刷新后重试。", "revision_conflict")
-            binding = payload.get("binding")
-            if binding:
-                self.companies.get_company(binding["company_id"])
-                if binding["role"] not in {"cost_invoice_dir", "issued_invoice_dir"}:
-                    raise SourceError("首版只能标注进项或销项角色；公司模块尚未接入。")
-            budget = payload.get("cache_budget", profile["cache_budget"])
-            if type(budget) is not int or not 64 * 1024**2 <= budget <= 10 * 1024**3:
-                raise SourceError("缓存预算须在 64 MiB—10 GiB。")
-            # Reclaim superseded summary generations and excess unpinned objects right away
-            # when budget is lowered or settings reset summaries, while protecting live preview leases.
-            snapshot = self.snapshots.get(sid) or {}
-            cached = snapshot.get("cached")
-            if isinstance(cached, dict):
-                eviction = evict_objects(
-                    self._dir(sid),
-                    cached,
-                    budget=budget,
-                    pinned_objects=self._active_pinned_objects(sid),
-                )
-                if eviction["evicted_entries"] and snapshot.get("generation"):
-                    atomic_write_json(self._dir(sid) / "snapshot.json", snapshot)
-            prune_summary_generations(self._dir(sid), set())
-            self._replace(profile, binding=binding, cache_budget=budget,
-                          revision=profile["revision"] + 1, summary="", summaries={})
+            plan = self._settings_plan(sid, payload)
+            if plan["binding"] == profile.get("binding") and plan["cache_budget"] == profile["cache_budget"]:
+                return self._public(profile)
+            if payload.get("confirm") is not True or payload.get("preview_hash") != plan["preview_hash"]:
+                raise SourceError("设置预览已变化或未经确认，请重新预览。", "revision_conflict")
+            # Commit the binding before reclaiming disposable objects. Published browse
+            # generations remain available; company reads require an exact binding match.
+            self._replace(profile, binding=plan["binding"], cache_budget=plan["cache_budget"],
+                          revision=profile["revision"] + 1)
+            snapshot = self.snapshots[sid]
+            if snapshot.get("generation") and isinstance(snapshot.get("cached"), dict):
+                try:
+                    eviction = evict_objects(self._dir(sid), snapshot["cached"], budget=plan["cache_budget"],
+                                             pinned_objects=self._active_pinned_objects(sid))
+                    if eviction["evicted_entries"]:
+                        atomic_write_json(self._dir(sid) / "snapshot.json", snapshot)
+                except OSError as exc:
+                    raise SourceError("设置已保存，副本回收未完成。请读取当前来源状态。", "cache_cleanup_failed") from exc
             return self._public(profile)
+
+    def company_bindings(self, company_id) -> dict[str, ReadOnlyProjectionSnapshot]:
+        # Capture both roles under one lock so a single company response cannot pick
+        # one side before rebinding and the other after it.
+        with self.lock:
+            bindings = {}
+            roles = self.bound_roles(company_id)
+            try:
+                if roles:
+                    self._check_registry_version()
+            except (OSError, ValueError):
+                return {role: ReadOnlyProjectionSnapshot("server_source", None, 0, snapshot_state="unknown",
+                        coverage={"reason": "binding_registry_changed"}) for role in roles}
+            for role in sorted(roles):
+                profiles = self._profiles_for_binding({"company_id": company_id, "role": role})
+                bindings[role] = (self._bound_snapshot(profiles[0]) if len(profiles) == 1 else
+                                  ReadOnlyProjectionSnapshot("server_source", None, 0, snapshot_state="unknown",
+                                                             coverage={"reason": "binding_conflict"}))
+            return bindings
+
+    def _bound_snapshot(self, profile):
+        sid = profile["id"]
+        binding = profile["binding"]
+        scope = binding["scope_parent_id"]
+        connection = profile["connection"]
+        metadata = {"source_kind": "server_source", "source_id": sid, "binding_revision": binding["binding_revision"],
+                    "scope_parent_id": scope, "name": profile["name"], "connection": connection}
+        if connection in BLOCKED:
+            return ReadOnlyProjectionSnapshot(**metadata, snapshot_state="unknown", coverage={"reason": connection})
+        generation = (profile.get("summaries") or {}).get(scope) or (profile.get("summary") if not scope else None)
+        if not generation:
+            return ReadOnlyProjectionSnapshot(**metadata, coverage={"reason": "summary_required"})
+        try:
+            if not SOURCE_ID.fullmatch(generation):
+                raise ValueError("invalid generation")
+            raw = read_relative(self.root, f"{sid}/summary-generations/{generation}/view.json", 64 * 1024**2)
+            view = json.loads(raw)
+            if (view["generation"] != generation or view.get("scope_parent_id") != scope
+                    or not SOURCE_ID.fullmatch(view["source_generation"])):
+                raise ValueError("invalid scope")
+            if view.get("binding") != binding:
+                return ReadOnlyProjectionSnapshot(**metadata, coverage={"reason": "binding_summary_required"})
+            items, detail, checks = view["items"], view["cost_rows"], view["check_rows"]
+            if any(not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows)
+                   for rows in (items, detail, checks)):
+                raise ValueError("invalid projection")
+            entry_ids = {item["entry_id"] for item in items}
+            if (any(not SOURCE_ID.fullmatch(key) for key in entry_ids)
+                    or any(item.get("source_path") != item["entry_id"] for item in items)
+                    or any(row.get("源文件") not in entry_ids for row in detail + checks)):
+                raise ValueError("invalid projection identity")
+            snapshot = self.snapshots[sid]
+            current = (view["source_generation"] == snapshot.get("generation") and connection == "online"
+                       and profile["sync"] == "idle" and not profile.get("error"))
+            failed_count = view["cost_failed_count"]
+            if type(failed_count) is not int or failed_count < 0 or not isinstance(view["cost_error"], str):
+                raise ValueError("invalid cost coverage")
+            return ReadOnlyProjectionSnapshot(
+                **metadata, generation=generation, last_complete_at=view["last_complete_at"],
+                last_verified_at=view.get("last_verified_at"), snapshot_state="current" if current else "stale",
+                coverage={"scan_complete": True, "strength": view["strength"],
+                          "cost_complete": not (view["cost_error"] or failed_count), "cost_failed_count": failed_count,
+                          "cost_missing_detail_count": view.get("cost_missing_detail_count", 0)},
+                items=tuple(_normalize_summary_item(item) for item in items), cost_rows=tuple(detail),
+                check_rows=tuple(checks), content_sha256=hashlib.sha256(raw).hexdigest(),
+            )
+        except (OSError, ValueError, TypeError, KeyError):
+            return ReadOnlyProjectionSnapshot(**metadata, snapshot_state="unknown", coverage={"reason": "cache_damaged"})
 
     def confirm(self, sid, revision, fingerprint):
         with self.lock, self._registry_write():
@@ -493,6 +627,8 @@ class SourceService:
                        "revision": revision + 1, "connection": "offline", "error": "", "error_code": ""}
             if profile.get("fingerprint") and profile["fingerprint"] != fingerprint:
                 self._finish_credential_cleanup(profile)
+                # Previous complete views belong to the previously authorized server.
+                changes.update(summary="", summaries={})
                 handle = profile.get("credential_id")
                 if handle:
                     if not host_rpc.credential_store_available():
@@ -552,11 +688,18 @@ class SourceService:
                 data["scope_prefix"] = parent["relative"] + "/"
                 data["scope_name"] = parent["name"]
             binding = profile.get("binding")
-            if binding:
-                company = self.companies.get_company(binding["company_id"])["company"]
-                from invoice_hub.targets.companies import current_month, taxpayer_type_for
-                data["taxpayer"] = {"taxpayer_type": taxpayer_type_for(company["taxpayer_periods"], current_month()),
-                                    "periods": company["taxpayer_periods"], "month": current_month(), "company_name": company["name"]}
+            if kind == "summary" and binding and binding["scope_parent_id"] == parent_id:
+                try:
+                    company = self.companies.get_company(binding["company_id"])["company"]
+                except CompanyRegistryError:
+                    # Removing a company does not revoke standalone source
+                    # browsing. No candidate from this run is a company snapshot.
+                    company = None
+                if company is not None:
+                    from invoice_hub.targets.companies import current_month, taxpayer_type_for
+                    data["binding"] = binding
+                    data["taxpayer"] = {"taxpayer_type": taxpayer_type_for(company["taxpayer_periods"], current_month()),
+                                        "periods": company["taxpayer_periods"], "month": current_month(), "company_name": company["name"]}
             self._replace(profile, epoch=profile["epoch"] + 1, task_id=uuid.uuid4().hex,
                           sync="connecting" if kind in {"scan", "probe"} else "downloading",
                           error="", error_code="", progress={"phase": "connecting"},
@@ -670,8 +813,9 @@ class SourceService:
                         profile.update(sync="failed", error="任务状态保存失败，请核对磁盘空间。", error_code="storage_failed")
                 if self.snapshots[sid].get("generation"):
                     try:
-                        atomic_write_json(self._dir(sid) / "snapshot.json", self.snapshots[sid])
-                    except OSError:
+                        with self._registry_write():
+                            atomic_write_json(self._dir(sid) / "snapshot.json", self.snapshots[sid])
+                    except (OSError, ValueError):
                         profile.update(sync="failed", error="副本索引保存失败，完整汇总仍保留。", error_code="storage_failed")
                 self.tasks.pop(sid, None)
                 for part in self._dir(sid).glob("*.part"):
@@ -690,8 +834,12 @@ class SourceService:
             entries = result["entries"]
             for entry in entries:
                 entry["id"] = hashlib.sha256((sid + "\0" + entry["relative"]).encode()).hexdigest()[:32]
-            cached = {e["id"]: snapshot["cached"][e["id"]] for e in entries if e["id"] in snapshot.get("cached", {}) and snapshot["cached"][e["id"]]["version"] == e["version"]}
-            snapshot = {"generation": uuid.uuid4().hex, "entries": entries, "cached": cached, "strength": result["strength"], "last_complete_at": utc_now_text()}
+            fingerprint = profile.get("fingerprint")
+            previous_cache = snapshot.get("cached", {}) if snapshot.get("fingerprint") == fingerprint else {}
+            cached = {e["id"]: previous_cache[e["id"]] for e in entries if e["id"] in previous_cache
+                      and previous_cache[e["id"]]["version"] == e["version"]}
+            snapshot = {"generation": uuid.uuid4().hex, "entries": entries, "cached": cached,
+                        "fingerprint": fingerprint, "strength": result["strength"], "last_complete_at": utc_now_text()}
             updated.update(root_identity=result["root_identity"], connection="online", sync="idle")
         else:
             if data["generation"] != snapshot.get("generation"):
@@ -705,6 +853,8 @@ class SourceService:
                     snapshot.setdefault("cached", {})[data["entry"]["id"]] = result["cached"]
             else:
                 snapshot["cached"] = result["cached"]
+                if data.get("binding") and data["binding"] != profile.get("binding"):
+                    raise SourceError("公司绑定已变化，迟到的汇总未发布。", "revision_conflict")
                 scope_parent_id = str(result.get("scope_parent_id") or "")
                 generation = result["summary"]["generation"]
                 summaries = dict(updated.get("summaries") or {})
@@ -715,9 +865,10 @@ class SourceService:
                 if not scope_parent_id:
                     updated["summary"] = generation
             updated.update(connection="online", sync="idle", last_verified_at=utc_now_text())
-        if snapshot:
-            atomic_write_json(self._dir(sid) / "snapshot.json", snapshot)
-        self._save({**self.profiles, sid: updated})
+        with self._registry_write():
+            if snapshot:
+                atomic_write_json(self._dir(sid) / "snapshot.json", snapshot)
+            self._save({**self.profiles, sid: updated})
         profile.update(updated)
         self.snapshots[sid] = snapshot
         # Best-effort post-commit garbage collection: reclaim orphan objects and superseded

@@ -35,7 +35,7 @@ export interface ServerSource {
   cached_count: number;
   cache_budget: number;
   summarized_scopes?: string[];
-  binding?: { company_id: string; role: string } | null;
+  binding?: { company_id: string; role: string; scope_parent_id?: string; binding_revision?: number } | null;
   progress?: ServerSourceProgress;
 }
 

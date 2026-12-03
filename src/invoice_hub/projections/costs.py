@@ -1007,11 +1007,25 @@ class CostProjectionService:
         fallback_markup = self._markup_meta()
         tax_profile = tax_profile or self._tax_profile()
         item_catalog = self._item_catalog() if item_catalog is None else item_catalog
-        # Same formula as cost_analysis._invoice_reference_summary; the workbook and this API must agree.
-        deductibility = input_tax_index(check_rows)
         exclusions = self._exclusions()
         outbound_items = canonical_outbound_items(self._outbound_items(), item_catalog, exclusions)
-        self._reference_statuses: dict[str, dict] = {}
+        rows, self._reference_statuses = self.project_reference_rows(
+            detail_rows, status_items=status_items, workbook_status=workbook_status,
+            fallback_markup=fallback_markup, tax_profile=tax_profile, item_catalog=item_catalog,
+            check_rows=check_rows, exclusions=exclusions, outbound_items=outbound_items,
+        )
+        return rows
+
+    @staticmethod
+    def project_reference_rows(
+        detail_rows: list[dict], *, status_items: dict, workbook_status: dict, fallback_markup: dict,
+        tax_profile: ReferenceTaxProfile, item_catalog: dict, check_rows: list[dict] | None,
+        exclusions: dict, outbound_items: dict,
+    ) -> tuple[list[dict], dict[str, dict]]:
+        # The same formula serves local workbooks and a remote generation's V2
+        # comparison. Only the local projection reader loads v1 state from disk.
+        deductibility = input_tax_index(check_rows)
+        reference_statuses: dict[str, dict] = {}
         grouped: dict[str, dict] = {}
         for row in canonical_reference_rows(detail_rows, item_catalog, exclusions):
             key = _reference_key(row)
@@ -1045,11 +1059,11 @@ class CostProjectionService:
             def lookup(alias: str, members=members) -> dict:
                 raw = members.get(alias, {}).get("raw")
                 aliases = _reference_aliases(dict(zip(("发票代码(**内文字)", "内部项目名称", "规格型号", "单位"), raw))) if raw else [alias]
-                return self._status_for_reference({"key": alias, "aliases": aliases}, status_items, workbook_status)
+                return CostProjectionService._status_for_reference({"key": alias, "aliases": aliases}, status_items, workbook_status)
 
             # Status saved before a 品目表 merge or spec normalisation is found through member keys.
             status = merged_status_item(status_items, key, {k: v["quantity"] for k, v in members.items()}, lookup)
-            self._reference_statuses[key] = status
+            reference_statuses[key] = status
             rate_percent = row["source_rows"][0].get("_output_tax_rate_percent") or ""
             output_tax_rate = _tax_rate_from_percent(rate_percent) if rate_percent else tax_profile.output_tax_rate
             markup = _row_markup_meta(status, fallback_markup["rate"], fallback_markup["locked"])
@@ -1067,9 +1081,9 @@ class CostProjectionService:
             invoiced_quantity = _decimal(status.get("invoiced_quantity"))
             if invoiced_quantity > quantity:
                 invoiced_quantity = quantity
-            locked_amount = self._locked_reference_part(status, "invoiced_reference_amount", reference_amount, quantity, invoiced_quantity)
-            locked_tax = self._locked_reference_part(status, "invoiced_reference_tax", reference_tax, quantity, invoiced_quantity)
-            locked_total = self._locked_reference_part(status, "invoiced_reference_total_with_tax", reference_total, quantity, invoiced_quantity)
+            locked_amount = CostProjectionService._locked_reference_part(status, "invoiced_reference_amount", reference_amount, quantity, invoiced_quantity)
+            locked_tax = CostProjectionService._locked_reference_part(status, "invoiced_reference_tax", reference_tax, quantity, invoiced_quantity)
+            locked_total = CostProjectionService._locked_reference_part(status, "invoiced_reference_total_with_tax", reference_total, quantity, invoiced_quantity)
             outbound = outbound_reference_fields(outbound_items.get(key), quantity, invoiced_quantity, cost_price)
             invoice_status = status.get("invoice_status") or ("已开具" if quantity > 0 and invoiced_quantity >= quantity else ("未开具" if invoiced_quantity == 0 else "部分开具"))
             result.append(
@@ -1121,9 +1135,10 @@ class CostProjectionService:
                     "outbound_suggested_quantity": float(outbound["outbound_suggested_quantity"]),
                 }
             )
-        return sorted(result, key=lambda item: item["key"])
+        return sorted(result, key=lambda item: item["key"]), reference_statuses
 
-    def _status_for_reference(self, row: dict, status_items: dict[str, dict], workbook_status: dict[str, dict]) -> dict:
+    @staticmethod
+    def _status_for_reference(row: dict, status_items: dict[str, dict], workbook_status: dict[str, dict]) -> dict:
         status: dict[str, Any] = {}
         for alias in row.get("aliases") or [row.get("key", "")]:
             if alias in status_items:
@@ -1149,8 +1164,8 @@ class CostProjectionService:
             status = _normalize_status_item(str(row.get("key") or ""), status)
         return status
 
+    @staticmethod
     def _locked_reference_part(
-        self,
         status: dict,
         field: str,
         current_total: Decimal,

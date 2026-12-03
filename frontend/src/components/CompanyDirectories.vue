@@ -6,6 +6,7 @@ import { FRESHNESS_LABELS, SUBDIR_STATUS_LABELS, errorText } from "../format";
 import { REFRESHABLE_ROLES, effectiveFolderRole } from "../relations";
 import { toast } from "../toast";
 import { companySourceKey, useCompaniesStore } from "../stores/companies";
+import { useSourcesStore } from "../stores/sources";
 import { useWorkspaceStore } from "../stores/workspace";
 import CompanyFolderCreateModal from "./CompanyFolderCreateModal.vue";
 import CompanyFolderDeleteModal from "./CompanyFolderDeleteModal.vue";
@@ -14,6 +15,7 @@ import WatchSwitchConfirm from "./WatchSwitchConfirm.vue";
 
 const props = defineProps<{ company: Company }>();
 const companies = useCompaniesStore();
+const serverSources = useSourcesStore();
 const workspace = useWorkspaceStore();
 const refreshState = computed(() => companies.refreshStates[props.company.id]);
 const refreshing = computed(() => refreshState.value?.status === "running");
@@ -34,7 +36,7 @@ const editTarget = ref<CompanySubdir | null>(null);
 const deleteTarget = ref<CompanySubdir | null>(null);
 
 function isRefreshable(item: CompanyDirectory): boolean {
-  return REFRESHABLE_ROLES.includes(effectiveFolderRole(item));
+  return item.source_kind !== "server_source" && REFRESHABLE_ROLES.includes(effectiveFolderRole(item));
 }
 
 function openActionLabel(item: CompanyDirectory): string {
@@ -43,6 +45,7 @@ function openActionLabel(item: CompanyDirectory): string {
 }
 
 function sourceBadge(item: CompanyDirectory): string {
+  if (item.source_kind === "server_source") return "服务器 · 只读";
   if (item.kind !== "custom") return "默认槽位";
   return item.location === "external" ? "外部导入" : "自定义";
 }
@@ -190,6 +193,12 @@ watch(
   },
   { immediate: true },
 );
+watch(() => serverSources.revisionTick, () => {
+  switchTarget.value = null;
+  editTarget.value = null;
+  deleteTarget.value = null;
+  void loadDirectories();
+});
 </script>
 
 <template>
@@ -246,21 +255,22 @@ watch(
               <span v-if="item.kind === 'custom'" class="tag">{{ item.role_label || "普通资料" }}</span>
             </div>
           </td>
-          <td class="path" :title="item.path">{{ item.relative_path }}</td>
+          <td class="path" :title="item.path">{{ item.source_name || item.relative_path }}</td>
           <td>{{ SUBDIR_STATUS_LABELS[item.status] }}</td>
           <td class="nowrap">{{ item.projection.summary_updated_at || "—" }}</td>
           <td :class="`fresh fresh--${item.freshness.state}`" :title="item.freshness.message">
             {{ FRESHNESS_LABELS[item.freshness.state] }}
-            <span v-if="item.freshness.state === 'stale'" class="muted">{{ item.freshness.parser_stale && !(item.freshness.added || item.freshness.updated || item.freshness.deleted) ? "（识别规则已更新）" : `（新增 ${item.freshness.added}、改动 ${item.freshness.updated}、删除 ${item.freshness.deleted}）` }}</span>
+            <span v-if="item.source_kind === 'server_source'" class="muted">{{ item.freshness.message }}</span>
+            <span v-else-if="item.freshness.state === 'stale'" class="muted">{{ item.freshness.parser_stale && !(item.freshness.added || item.freshness.updated || item.freshness.deleted) ? "（识别规则已更新）" : `（新增 ${item.freshness.added}、改动 ${item.freshness.updated}、删除 ${item.freshness.deleted}）` }}</span>
           </td>
           <td class="row-actions">
             <button v-if="item.status === 'present'" type="button" @click="openDirectory(item)">{{ openActionLabel(item) }}</button>
             <button v-if="item.status === 'present' && item.active && isRefreshable(item)" type="button" :disabled="rebuildingActive" :aria-busy="rebuildingActive" @click="rebuildActive">{{ rebuildingActive ? "汇总中…" : "重新汇总" }}</button>
             <button v-if="item.status === 'present' && !item.active && isRefreshable(item)" type="button" :disabled="refreshing" @click="readDirectory(item)">{{ item.freshness.state === "never_built" ? "读取数据" : "更新数据" }}</button>
-            <button v-if="item.status === 'present' && !item.active" type="button" @click="switchTarget = item">设为监控目录</button>
+            <button v-if="item.status === 'present' && !item.active && item.source_kind !== 'server_source'" type="button" @click="switchTarget = item">设为监控目录</button>
             <button v-if="item.status === 'missing' && item.kind !== 'custom'" type="button" :disabled="planBusy" @click="previewSubdirs([item.key])">创建文件夹</button>
-            <button type="button" class="ghost" @click="editTarget = item">重命名 / 指向</button>
-            <button type="button" class="ghost" @click="deleteTarget = item">移除 / 删除</button>
+            <button v-if="item.source_kind !== 'server_source'" type="button" class="ghost" @click="editTarget = item">重命名 / 指向</button>
+            <button v-if="item.source_kind !== 'server_source'" type="button" class="ghost" @click="deleteTarget = item">移除 / 删除</button>
           </td>
         </tr>
       </tbody>

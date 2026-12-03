@@ -132,7 +132,9 @@ SFTP 旧档案默认 `auth_mode=ssh_agent`。系统凭据模式在 `sources.json
 
 目录读取按完整子树统计 `scope.files/bytes/readable_files`；可读扩展名与受限 renderer 共用 PDF、OFD、XML 与图片集合，计数不受分页/关键词影响，不代表文件内容一定有效。不支持格式仍有元信息；失败/未完成清单不能视为空子树。
 
-服务器私有目录 `server-sources/<source_id>/objects/<sha256>/<原始文件名>` 只收完整校验副本；单文件 64 MiB，默认 1 GiB 原始副本预算。summary-generations 的 view.json 保存该来源完整只读票面/成本投影，不进入公司模块。标准 SFTP v3 仅 size/mtime 弱版本加客户端 hash，无可靠 cursor/稳定远端 file ID，不承诺远端原子快照。两次完整枚举之间任何可见版本变化拒绝发布；失败不是空目录或删除。`ENG-09` 容量治理在 `obtain()` / 预算变更 / 同步提交时自动按 `last_used_at` LRU 淘汰未固定对象（活跃预览 lease 通过 `pinned_objects` 保护，全部被固定无法腾出预算时显式报 `cache_full`）、清理孤立对象、超期 `.part` 与 `.pruning-*`，并修剪过旧 `summary-generations`；`_public()` 暴露 `cache_usage`。
+服务器私有目录 `server-sources/<source_id>/objects/<sha256>/<原始文件名>` 只收完整校验副本。单文件 64 MiB，默认 1 GiB 原始副本预算。标准 SFTP v3 使用 size/mtime 弱版本与客户端 hash，无可靠 cursor 或稳定远端 file ID。两次完整枚举之间任何可见版本变化拒绝发布，失败保留上一完整结果。`ENG-09` 容量治理在 `obtain()`、预算变更和同步提交时按 `last_used_at` LRU 淘汰未固定对象。活跃预览 lease 通过 `pinned_objects` 保护，无法腾出预算时报告 `cache_full`。同时回收孤立对象、超期 `.part`、`.pruning-*` 和过旧 `summary-generations`，公开用量为 `cache_usage`。
+
+BE-P3-02 的绑定由 `company_id`、`role`、`scope_parent_id` 和单调 `binding_revision` 组成。公司按已登记的精确范围及绑定读取 `summary-generations/<generation>/view.json`，一次取出票头、成本明细和进项分类证据，按不透明 `entry_id` 关联。读取缺失时账簿金额与差额为 null，成本未齐时提示待核对。已解绑的代际仍可经来源浏览。公司根目录的 `成本定价规则.json` 和 `成本开票预估.json` 以来源、范围、绑定修订摘要索引附加 `source_bindings`，既有本地状态及历史绑定数据保留。人工写入绑定完整投影指纹并拒绝损坏状态、绑定冲突和旧预演。
 
 `OCR-01` 运行态存储（`extraction/ocr_client.py`、`services/ocr.py`）：非秘密配置写入 `runtime/ocr-settings.json`（默认 `provider_mode="disabled"`，含 `endpoint_url`/`timeout_seconds`/`cloud_consent_acknowledged`/`enabled_companies`），Access Token 单独隔离保存在 `runtime/.ocr-secrets.json`（`0o600`），不写入仓库内配置或公开导出包；内容哈希缓存写入 `runtime/ocr-cache.sqlite3`（按 `sha256:provider:endpoint_hash` 键与 `last_used` LRU 有界淘汰）。扫描件发票识别经 `extract_validated_invoice_fields` 复用 PDF 规则并校验发票号、合法税率集合与 `不含税 + 税额 == 价税合计`，冲突字段留空；公司社保截图仅在启用自建 OCR 或该企业显式开启云端授权时经 `payroll_reader_for_company` 调用。
 

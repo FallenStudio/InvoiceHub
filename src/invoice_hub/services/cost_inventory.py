@@ -51,6 +51,7 @@ class CostInventoryService:
             return self._read(company_id)[0]
 
     def _preview(self, company_id, body):
+        self.pricing.views.require_local_source(company_id)
         current, context, book = self._read(company_id)
         if body.get("revision") != current["revision"]:
             raise _conflict()

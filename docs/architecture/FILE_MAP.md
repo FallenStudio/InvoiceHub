@@ -166,6 +166,16 @@
 
 `company_detection.py` 与 `CompanyCreateForm.vue` 扩展既有登记检测表，展示安全直接子目录候选，选择纳入原 plan_hash；`company_workspace.py` 增工资 GET/PUT，`bank/vouchers.py` 共用工资确认数据生成应发计提。
 
+## 2026-12-03 服务器来源完整代际绑定（BE-P3-02）
+
+| 文件 | 职责与消费 |
+|---|---|
+| `src/invoice_hub/services/source_binding.py` | 绑定结构、公司只读代际数据与统一远程操作错误。来源查询由 `api/app.py` 注入 `CompanyViewService`。 |
+| `src/invoice_hub/services/sources.py` / `source_worker.py` | 根内范围计划与 CAS、完整代际绑定指针、原票条目标识与成本校验证据。公司读模型不暴露对象路径。 |
+| `src/invoice_hub/services/company_costs.py` / `cost_reconciliation.py` | 复用成本参考与库存计算，在公司根目录独立保存绑定版本对应的定价与预估。 |
+| `frontend/src/components/ServerSourcesPanel.vue` / `CompanyDirectories.vue` / `DirectoryPanel.vue` / `WorkspaceSidebar.vue` | 绑定范围设置、预演后提交与未知结果查询、公司目录只读状态、核验时间及侧栏操作限制。静态资源由 Vite 生成到 `web/static/app/`。 |
+| `tests/test_source_bindings.py` | 合成共享和本地逐字段对照、绑定冲突、零写回、断连、预算与人工状态边界。 |
+
 ## 2026-11-19 WS-06—09 文件与职责
 
 | 文件 | 职责 |

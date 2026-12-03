@@ -128,7 +128,9 @@ const formatTone = (row: InvoiceRow) => formatLabel(row) === "未知" ? "unknown
 type SelectedRow = SelectedInvoice & { invoice_number: string };
 const selected = ref(new Map<string, SelectedRow>());
 const selectingAll = ref(false);
-const selectable = computed(() => !!invoices.value && !invoices.value.snapshot?.provisional);
+const remoteSource = computed(() => invoices.value?.directory.source_kind === "server_source");
+const selectable = computed(() => !!invoices.value && !invoices.value.snapshot?.provisional
+  && !remoteSource.value);
 const sourceActions = computed(() => selectable.value && !invoices.value?.read_only);
 const currentSubdir = computed(() => props.company.subdirs?.find((item) => item.key === props.dirKey) ?? invoices.value?.directory ?? null);
 const effectiveRole = computed(() => effectiveFolderRole(currentSubdir.value, props.dirKey));
@@ -515,6 +517,7 @@ function focusTagMenu(): void {
 }
 
 function openTagMenu(row: InvoiceRow, event: MouseEvent | KeyboardEvent): void {
+  if (remoteSource.value) return;
   columnMenuOpen.value = false;
   const target = event.currentTarget as HTMLElement;
   const box = target.getBoundingClientRect();
@@ -806,12 +809,12 @@ onBeforeUnmount(() => {
         <div class="overview-kpi"><span>全部记录</span><strong>{{ invoices.stats.all.total }}</strong><small>已识别 {{ invoices.stats.all.recognized }} 张</small></div>
         <div class="overview-kpi"><span>待核对</span><strong>{{ invoices.stats.all.needs_review }}</strong><small>金额或字段未识别</small></div>
         <div class="overview-kpi"><span>同票其他格式</span><strong>{{ invoices.stats.all.duplicates }}</strong><small>合计时只计一次</small></div>
-        <div class="overview-kpi"><span>当前筛选合计</span><strong>{{ !invoices.stats.filtered ? "—" : money(String(invoices.stats.filtered.total_amount)) }}</strong><small>价税合计 · 同票只算一次 · 计入 {{ invoices.stats.filtered?.total_amount_valid_count ?? "—" }} 张<template v-if="invoices.stats.filtered?.total_amount_missing_count"> · 缺金额 {{ invoices.stats.filtered.total_amount_missing_count }} 张未计</template><template v-if="invoices.stats.filtered?.total_amount_conflict_count"> · 多格式金额不一 {{ invoices.stats.filtered.total_amount_conflict_count }} 张未计</template></small></div>
+        <div class="overview-kpi"><span>当前筛选合计</span><strong>{{ invoices.stats.filtered?.total_amount == null ? "—" : money(String(invoices.stats.filtered.total_amount)) }}</strong><small>价税合计 · 同票只算一次 · 计入 {{ invoices.stats.filtered?.total_amount_valid_count ?? "—" }} 张<template v-if="invoices.stats.filtered?.total_amount_missing_count"> · 缺金额 {{ invoices.stats.filtered.total_amount_missing_count }} 张未计</template><template v-if="invoices.stats.filtered?.total_amount_conflict_count"> · 多格式金额不一 {{ invoices.stats.filtered.total_amount_conflict_count }} 张未计</template></small></div>
       </div>
       <div class="overview-section__head dir-list-head">
         <div>
           <h3>发票列表 <span class="muted">· {{ invoices.count }} 张</span> <span v-if="invoices.read_only" class="tag">只读 · 上次汇总</span></h3>
-          <p>{{ selectable ? "勾选后底部会出现合计详情和批量操作；" : "" }}右键一行（或按 Shift+F10）可以打标签{{ selectable ? "，在已勾选的行上右键可批量打标签" : "" }}。</p>
+          <p v-if="!remoteSource">{{ selectable ? "勾选后底部会出现合计详情和批量操作；" : "" }}右键一行（或按 Shift+F10）可以打标签{{ selectable ? "，在已勾选的行上右键可批量打标签" : "" }}。</p>
         </div>
         <div v-if="invoices.directory?.projection?.summary_exists" class="dir-list-head__actions">
           <button
@@ -871,8 +874,8 @@ onBeforeUnmount(() => {
           </div>
         </div>
       </div>
-      <p v-if="invoices.read_only" class="muted">未设为监控的目录可以直接查看、勾选并批量打标签；如需预览原票、打印或删除文件，请先设为监控目录。</p>
-      <p v-if="!invoices.directory.projection.summary_exists" class="muted">这个目录还没读取过发票，点上方“读取数据”即可查看。</p>
+      <p v-if="invoices.read_only && !remoteSource" class="muted">未设为监控的目录可以直接查看、勾选并批量打标签；如需预览原票、打印或删除文件，请先设为监控目录。</p>
+      <p v-if="!invoices.directory.projection.summary_exists && !remoteSource" class="muted">这个目录还没读取过发票，点上方“读取数据”即可查看。</p>
       <p v-if="invoices.tags_error" class="banner banner--error" role="alert">标签读取失败，未显示：{{ invoices.tags_error }}</p>
       <p v-if="invoices.projects_error" class="banner banner--error" role="alert">{{ invoices.projects_error }}</p>
       <div class="filters">

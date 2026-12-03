@@ -169,6 +169,7 @@ async function confirmRemoveSource(): Promise<void> {
       method: "DELETE",
     });
     sourcesStore.remove(target.id);
+    void companiesStore.load();
     removeTarget.value = null;
     actionNotice.value = `已移除来源「${target.name}」及其本机缓存（服务器原文件不受影响）。`;
     toast(`已移除来源「${target.name}」`);

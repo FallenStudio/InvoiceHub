@@ -138,6 +138,7 @@ def summarize(connection, root, profile, data, report):
         report({"phase": "parsing", "completed": 0, "total": len(files)})
         cost_failed_count = 0
         cost_error = ""
+        checks = []
         with ParseCache(root, verify=data.get("verify", False), rebuild=data.get("full", False)) as cache:
             from invoice_hub.projections import cost_analysis as _cost_analysis
             from invoice_hub.projections import summary as _summary
@@ -152,7 +153,9 @@ def summarize(connection, root, profile, data, report):
             # discarding the whole batch.
             try:
                 cost = build_cost_analysis_outputs(root / "objects", stage, invoice_metadata=metadata, cache=cache,
-                                                   source_files=files, company_taxpayer=lambda: data.get("taxpayer"))
+                                                   source_files=files, company_taxpayer=lambda: data.get("taxpayer"),
+                                                   on_checks=checks.extend,
+                                                   source_identity=lambda path: mapping[str(path)][0]["id"])
                 cost_failed_count = int(cost.get("failed_count") or 0)
                 if cost_failed_count:
                     cost_error = f"有 {cost_failed_count} 个文件未能解析成本明细，已保留票头汇总供核对。"
@@ -215,19 +218,32 @@ def summarize(connection, root, profile, data, report):
                 })
         detail_csv = stage / "成本发票明细.csv"
         detail = read_csv_rows(detail_csv) if detail_csv.exists() else []
+        entries_by_id = {entry["id"]: entry for entry in rows}
         for row in detail:
-            matches = mapping.get(row.get("源文件", "")) or []
-            if matches:
-                # Use opaque entry_id for selection_cost_breakdown matching; keep relative path for display.
-                row["源文件"] = matches[0]["id"]
-                row["相对路径"] = matches[0]["relative"]
-                row["源文件名"] = matches[0]["name"]
-        result = {"generation": generation, "source_generation": data["generation"], "last_complete_at": utc_now_text(),
+            entry = entries_by_id[row["源文件"]]
+            row["相对路径"] = entry["relative"]
+            row["源文件名"] = entry["name"]
+        detail_numbers = {row["发票号码"] for row in detail if row["发票号码"]}
+        missing_detail = {item["invoice_number"] for item in items if item["status"] == "已识别"} - detail_numbers
+        if missing_detail and not cost_error:
+            cost_error = f"有 {len(missing_detail)} 张已识别发票缺少成本明细，成本结果待核对。"
+        # Carry the exact cost parser's classification evidence into the same published
+        # generation. Company inventory and quotes use the selected cost-family member.
+        tax_checks = [
+            {key: row[key] for key in ("源文件", "发票大类", "特定业务类型", "类型识别状态")}
+            for row in checks
+        ]
+        now = utc_now_text()
+        verified = [cached[e["id"]].get("verified_at", "") for e in rows]
+        result = {"generation": generation, "source_generation": data["generation"], "last_complete_at": now,
+                  "last_verified_at": (min(verified) or None) if verified else now,
                   "scope_parent_id": scope_parent_id, "scope_prefix": scope_prefix, "scope_name": scope_name,
-                  "items": items, "cost_rows": detail, "cost_failed_count": cost_failed_count, "cost_error": cost_error,
+                  "binding": data.get("binding"), "check_rows": tax_checks,
+                  "items": items, "cost_rows": detail, "cost_failed_count": cost_failed_count,
+                  "cost_missing_detail_count": len(missing_detail), "cost_error": cost_error,
                   "stats": stats, "downloaded": downloaded,
                   "ledger": build_invoice_ledger(items, []), "strength": connection.strength,
-                  "scope": "来源票面只读汇总；公司模块尚未接入，不能作为正式做账或税款。"}
+                  "scope": "来源票面只读汇总；公司统计按确认的来源范围读取，做账与税款各自核对。"}
         atomic_write_json(stage / "view.json", result)
         target = root / "summary-generations" / generation
         target.parent.mkdir(exist_ok=True)

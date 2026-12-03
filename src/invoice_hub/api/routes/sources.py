@@ -72,12 +72,16 @@ async def _credential_payload(request: Request) -> CredentialWrite:
 class Binding(Payload):
     company_id: str = Field(max_length=100)
     role: Literal["cost_invoice_dir", "issued_invoice_dir"]
+    scope_parent_id: str = Field(default="", pattern=r"^(?:[0-9a-f]{32})?$")
+    binding_revision: StrictInt | None = Field(default=None, ge=0)
 
 
 class Settings(Payload):
     revision: StrictInt
     binding: Binding | None = None
     cache_budget: StrictInt = Field(ge=64*1024**2, le=10*1024**3)
+    preview_hash: str = Field(default="", max_length=64)
+    confirm: StrictBool = False
 
 
 class Job(Payload):
@@ -116,7 +120,9 @@ def router(service, require_write, require_picker):
         try:
             return action()
         except SourceError as exc:
-            raise HTTPException(status_code=404 if exc.code == "not_found" else 409, detail=str(exc)) from None
+            detail = ({"code": exc.code, "message": str(exc)}
+                      if exc.code in {"binding_conflict", "invalid_binding", "cache_cleanup_failed"} else str(exc))
+            raise HTTPException(status_code=404 if exc.code == "not_found" else 409, detail=detail) from None
         except FilePreviewError as exc:
             raise HTTPException(status_code=exc.status_code, detail=str(exc)) from None
         except host_rpc.CredentialStoreUnavailable:
@@ -163,7 +169,12 @@ def router(service, require_write, require_picker):
     @routes.patch("/{sid}")
     def configure(sid: str, payload: Settings, request: Request):
         require_write(request)
-        return {"ok": True, "source": run(lambda: service.configure(sid, payload.model_dump()))}
+        return {"ok": True, "source": run(lambda: service.configure(sid, payload.model_dump(exclude_unset=True)))}
+
+    @routes.post("/{sid}/settings/preview")
+    def preview_settings(sid: str, payload: Settings, request: Request):
+        require_write(request)
+        return {"ok": True, **run(lambda: service.preview_settings(sid, payload.model_dump(exclude_unset=True)))}
 
     @routes.put("/{sid}/credential", openapi_extra={"requestBody": {
         "required": True, "content": {"application/json": {"schema": CredentialWrite.model_json_schema()}},

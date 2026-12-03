@@ -1,5 +1,9 @@
 # 分支整理、main 同步与双平台候选准备
 
+## 2026-12-03 后端三票接续
+
+按已确认的 `cce1855` 开发线串联。`codex/fix-macos-preview-smoke-home@48aaef4` 对应 BE-P2-01，`codex/ws-09-sftp-credentials@98b4459` 对应 BE-P3-01。在同一工作目录从 `98b4459` 切出 `codex/ws-09-source-bindings`，随后快进凭据格式门禁补充 `9c6ac34`。开工核对本地和线上 `main` 均为 `b44f1f2`。已有税务规划及未跟踪的后端开工规格留在工作树，精确分支顶端以实时 Git 为准。三票的依据与验收范围见[变更日志](../CHANGELOG.md)。
+
 ## 2026-11-24 PR #32 合入 main 与 v1.0.0 发布候选准备
 
 - PR #32（`codex/workspace-p3@603afe1`，合并提交 `50996436ae52e081f9f12d91b3e729609b50a4e3`）在全部 7 项必过检查（`Developer Certificate of Origin`、`macOS ARM64 Python and release static checks`、`Swift package tests from the resolved Sparkle pin`、`Windows Python and release contracts`、`Workspace frontend (Vue)`、`Tauri host Rust (macos-15)`、`Tauri host Rust (windows-latest)`）及 Linux 浏览器 E2E 全部通过、且 2 条评审意见修复并解决后，以普通 merge 合入 `main`。

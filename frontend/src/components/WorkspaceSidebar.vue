@@ -59,7 +59,12 @@ watch(search, (value) => {
 });
 
 function visibleSubdirs(company: Company): CompanySubdir[] {
-  return company.subdirs.filter((item) => !item.hidden);
+  const bound = company.bound_source_roles ?? [];
+  return company.subdirs
+    .filter((item) => !item.hidden || bound.includes(item.key))
+    .map((item) => bound.includes(item.key)
+      ? { ...item, source_kind: "server_source", status: "present", path: "", relative_path: "" }
+      : item);
 }
 function projectNamesFor(companyId: string): string[] {
   const loaded = projects.value[companyId]?.names;
@@ -694,7 +699,7 @@ onBeforeUnmount(() => {
               <button
                 type="button"
                 class="ws-node"
-                :aria-label="`${subdir.label}${subdir.status !== 'present' ? '（缺失）' : ''}${company.monitored_subdir_key === subdir.key ? '（当前监控目录）' : ''}`"
+                :aria-label="`${subdir.label}${subdir.source_kind === 'server_source' ? '（服务器只读）' : subdir.status !== 'present' ? '（缺失）' : company.monitored_subdir_key === subdir.key ? '（当前监控目录）' : ''}`"
                 :aria-current="isCurrent(company.id, 'directory', subdir.key) ? 'page' : undefined"
                 @click="open(directoryNode(company, subdir))"
                 @contextmenu.prevent="openMenu(directoryNode(company, subdir), $event)"
@@ -705,8 +710,8 @@ onBeforeUnmount(() => {
               >
                 <WorkspaceIcon :name="effectiveFolderRole(subdir) === 'bank_flow_dir' ? 'bank' : 'folder'" />
                 <span class="ws-text"><span class="ws-label">{{ subdir.label }}</span></span>
-                <span v-if="company.monitored_subdir_key === subdir.key" class="ws-live" title="当前监控目录" />
-                <span class="ws-kind">{{ subdir.status === "present" ? KIND_TAGS[effectiveFolderRole(subdir)] ?? "" : "缺失" }}</span>
+                <span v-if="company.monitored_subdir_key === subdir.key && subdir.source_kind !== 'server_source'" class="ws-live" title="当前监控目录" />
+                <span class="ws-kind">{{ subdir.source_kind === "server_source" ? "只读" : subdir.status === "present" ? KIND_TAGS[effectiveFolderRole(subdir)] ?? "" : "缺失" }}</span>
               </button>
               <button
                 v-if="compareState(directoryNode(company, subdir)).ok"
@@ -787,34 +792,36 @@ onBeforeUnmount(() => {
         >移除或删除公司…</button>
       </template>
       <button
-        v-if="menu.node.kind === 'project'"
+        v-if="menu.node.kind === 'project' && !menu.node.company.bound_source_roles?.length"
         type="button"
         role="menuitem"
         @click="startRenameProject(menu.node)"
       >重命名项目…</button>
       <template v-if="menu.node.kind === 'directory'">
-        <button
-          v-if="menu.node.subdir?.status === 'missing' && menu.node.subdir?.kind !== 'custom'"
-          type="button"
-          role="menuitem"
-          @click="startCreateSubdir(menu.node)"
-        >创建此文件夹…</button>
-        <button
-          type="button"
-          role="menuitem"
-          :disabled="menu.node.subdir?.status !== 'present'"
-          @click="openSubdirInExplorer(menu.node)"
-        >在文件管理器中打开</button>
-        <button
-          type="button"
-          role="menuitem"
-          @click="openFolderEdit(menu.node)"
-        >重命名 / 功能指向…</button>
-        <button
-          type="button"
-          role="menuitem"
-          @click="openFolderDelete(menu.node)"
-        >移除或移入回收站…</button>
+        <template v-if="menu.node.subdir?.source_kind !== 'server_source'">
+          <button
+            v-if="menu.node.subdir?.status === 'missing' && menu.node.subdir?.kind !== 'custom'"
+            type="button"
+            role="menuitem"
+            @click="startCreateSubdir(menu.node)"
+          >创建此文件夹…</button>
+          <button
+            type="button"
+            role="menuitem"
+            :disabled="menu.node.subdir?.status !== 'present'"
+            @click="openSubdirInExplorer(menu.node)"
+          >在文件管理器中打开</button>
+          <button
+            type="button"
+            role="menuitem"
+            @click="openFolderEdit(menu.node)"
+          >重命名 / 功能指向…</button>
+          <button
+            type="button"
+            role="menuitem"
+            @click="openFolderDelete(menu.node)"
+          >移除或移入回收站…</button>
+        </template>
         <button
           v-if="!isBase(menu.node)"
           type="button"

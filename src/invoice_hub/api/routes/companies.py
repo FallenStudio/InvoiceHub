@@ -56,7 +56,14 @@ def router() -> APIRouter:
 
     @routes.get("/api/v1/companies")
     async def list_companies(request: Request):
-        return await _call(_state(request).companies.list_companies)
+        def read():
+            state = _state(request)
+            result = state.companies.list_companies()
+            for company in result["companies"]:
+                if roles := state.company_views.bound_source_roles(company["id"]):
+                    company["bound_source_roles"] = sorted(roles)
+            return result
+        return await _call(read)
 
     @routes.post("/api/v1/companies")
     async def create_company(request: Request):

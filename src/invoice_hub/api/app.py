@@ -133,6 +133,11 @@ def create_app(
     # Separate job namespace prevents old local preview/open-file routes from accepting
     # source-bound jobs. Both pools reuse the same renderer implementation and limits.
     sources = SourceService(state.layout.runtime_dir / "local_state" / "server-sources", previews=FilePreviewService(), companies=state.companies)
+    # Company consumers read the source service's published views; the source
+    # subsystem keeps its own lifecycle and never becomes a TargetProfile.
+    state.company_views.source_bindings = sources.company_bindings
+    state.company_views.bound_source_roles = sources.bound_roles
+    state.company_views.source_binding_write_lock = sources.binding_write_lock
     @asynccontextmanager
     async def lifespan(_app):
         try:

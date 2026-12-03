@@ -123,6 +123,7 @@ def build_invoice_ledger(
     start: str = "",
     end: str = "",
     taxpayer_periods: list[dict] | None = None,
+    unavailable: set[str] | None = None,
 ) -> dict:
     if granularity not in GRANULARITIES:
         raise ValueError("汇总粒度只能是 month、quarter 或 year。")
@@ -231,7 +232,7 @@ def build_invoice_ledger(
         checks.append({"code": f"{direction}_families", "ok": counted + excluded_here + out_of_range[direction] == family_counts[direction],
                        "message": f"{label}发票：已识别金额 {counted} + 不计入 {excluded_here} + 不在所选期间 {out_of_range[direction]} = 共 {family_counts[direction]} 张"})
 
-    return {
+    result = {
         "basis": "invoice_face",
         "basis_label": "票面口径：销项与进项的差额不是利润，也不是应纳税额。",
         "granularity": granularity,
@@ -254,6 +255,22 @@ def build_invoice_ledger(
         "checks": checks,
         "checks_ok": all(item["ok"] for item in checks),
     }
+    if unavailable:
+        # A bound role without a complete generation cannot prove a zero balance
+        # or a conservation check, even when the other role has usable rows.
+        for direction in unavailable:
+            for bucket in (result["totals"], result["undated"], *period_rows):
+                bucket[direction] = dict.fromkeys(bucket[direction])
+                for key in ("face_difference_pretax", "face_difference_tax"):
+                    if key in bucket:
+                        bucket[key] = None
+            for key in ("invoice_count", "excluded_count", "merged_copies", "out_of_range"):
+                result[key][direction] = None
+        for check in checks:
+            if check["code"].partition("_")[0] in unavailable:
+                check["ok"] = None
+        result["checks_ok"] = False if any(check["ok"] is False for check in checks) else None
+    return result
 
 
 def _period_taxpayer_types(period: str, granularity: str, taxpayer_periods: list[dict]) -> list[str | None]:

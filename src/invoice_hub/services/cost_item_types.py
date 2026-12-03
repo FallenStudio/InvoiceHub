@@ -15,6 +15,7 @@ class CostItemTypeService:
         self.pricing = pricing
 
     def _read(self, company_id):
+        self.pricing.views.require_local_source(company_id)
         context = self.pricing._context(company_id)
         revision = self.pricing._fingerprint(context)
         profile = context["profiles"]["input"]
@@ -88,6 +89,7 @@ class CostItemTypeService:
         if body.get("confirm") is not True:
             raise ValueError("请预览并明确确认品目类型。")
         with PRICING_LOCK:
+            self.pricing.views.require_local_source(company_id)
             context = self.pricing._context(company_id)
             profile = context["profiles"]["input"]
             # Catalog writes refresh the compatibility workbook, so take exactly

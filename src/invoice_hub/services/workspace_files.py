@@ -459,6 +459,7 @@ class WorkspaceFileService:
         self._job_lock = threading.RLock()
 
     def _resolve_dir(self, company_id: str, key: str) -> tuple[dict, dict, TargetProfile, Path, bool, str]:
+        self._views.require_local_source(company_id, key)
         company = self._views._registry.get_company(company_id)["company"]
         subdir, profile = self._views._directory(company, key)
         if subdir.get("status") != "present":

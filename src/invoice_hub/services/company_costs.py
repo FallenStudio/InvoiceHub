@@ -8,16 +8,22 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import stat
 import threading
 from collections import defaultdict
+from contextlib import contextmanager, nullcontext
 from datetime import date
 from decimal import Decimal, InvalidOperation, localcontext
 from pathlib import Path
 
 from invoice_hub.bank.vouchers import goods_family
 from invoice_hub.bank.stock_mapping import MAPPING_FILE, resolve_stock
-from invoice_hub.projections.cost_analysis import canonical_reference_rows, input_tax_index, reference_cost_basis
-from invoice_hub.projections.costs import _reference_key
+from invoice_hub.bookkeeping.repository import bookkeeping_write_lock
+from invoice_hub.projections.cost_analysis import (
+    canonical_reference_rows, input_tax_index, normalize_reference_markup_rate,
+    reference_cost_basis, reference_markup_percent_text,
+)
+from invoice_hub.projections.costs import CostProjectionService, _reference_key
 from invoice_hub.services.company_directory_guard import directory_entry, subdir_snapshot
 from invoice_hub.services.company_files import read_relative, write_state
 from invoice_hub.services.company_inventory import KEY_SEPARATOR, build_inventory_check, read_book_inputs
@@ -32,6 +38,7 @@ PRICING_LOCK = threading.RLock()
 QUOTE_FIELDS = {"revision", "pricing_date", "customer", "lines"}
 PREVIEW_FIELDS = QUOTE_FIELDS | {"rules_revision", "rules", "legacy_migrated"}
 ITEM_KEY = re.compile(r"[a-f0-9]{40}\Z")
+BINDING_KEY = re.compile(r"[a-f0-9]{64}\Z")
 
 
 def _body(body: object, fields: set[str]) -> None:
@@ -101,19 +108,39 @@ def _read_rules(folder: Path, company_id: str) -> dict:
         return {"version": 1, "revision": 0, "pricing": {"company_id": company_id, "rules": {}}}
     try:
         data = json.loads(raw, object_pairs_hook=_unique_object)
-        if (not isinstance(data, dict) or set(data) != {"version", "revision", "pricing"}
+        if (not isinstance(data, dict) or set(data) - {"source_bindings"} != {"version", "revision", "pricing"}
                 or type(data["version"]) is not int or data["version"] != 1
-                or type(data["revision"]) is not int or data["revision"] < 0
-                or not isinstance(data["pricing"], dict)
-                or set(data["pricing"]) not in ({"company_id", "rules"}, {"company_id", "rules", "legacy_migrated"})
-                or data["pricing"]["company_id"] != company_id):
+                or type(data["revision"]) is not int or data["revision"] < 0):
             raise ValueError("结构或公司身份不一致")
-        data["pricing"]["rules"] = normalize_rules(data["pricing"]["rules"])
-        if "legacy_migrated" in data["pricing"]:
-            data["pricing"]["legacy_migrated"] = normalize_legacy_migrated(data["pricing"]["legacy_migrated"])
+        for pricing in [data["pricing"], *binding_sections(data).values()]:
+            if (not isinstance(pricing, dict)
+                    or set(pricing) not in ({"company_id", "rules"}, {"company_id", "rules", "legacy_migrated"})
+                    or pricing["company_id"] != company_id):
+                raise ValueError("结构或公司身份不一致")
+            pricing["rules"] = normalize_rules(pricing["rules"])
+            if "legacy_migrated" in pricing:
+                pricing["legacy_migrated"] = normalize_legacy_migrated(pricing["legacy_migrated"])
         return data
     except (ValueError, UnicodeError, TypeError, RecursionError) as exc:
         raise ValueError(f"{RULE_FILE} 损坏或不属于本公司，已保留原文件并拒绝写入。") from exc
+
+
+def binding_sections(state: dict) -> dict:
+    bindings = state.get("source_bindings", {})
+    if not isinstance(bindings, dict) or any(not BINDING_KEY.fullmatch(key) for key in bindings):
+        raise ValueError("本地人工状态的来源绑定结构无效，已保留原文件。")
+    return bindings
+
+
+def update_bound_state(state: dict, field: str, section: dict, context: dict) -> dict:
+    updated = {**state, "revision": state["revision"] + 1}
+    if key := context["binding_key"]:
+        # A rebind starts with a separate local set of rules/estimates. Keep prior
+        # user data intact and never apply it to a different server or subtree.
+        updated["source_bindings"] = {**binding_sections(state), key: section}
+    else:
+        updated[field] = section
+    return updated
 
 
 def _book_fingerprint(root: Path) -> list:
@@ -146,45 +173,114 @@ class CompanyCostService:
         registered = self.views._registry.get_company(company_id)
         company = registered["company"]
         root = self.views._company_root(company)
-        profiles, sources, directories = {}, {}, {}
+        bindings = self.views.source_bindings(company_id)
+        profiles, sources, directories, snapshots = {}, {}, {}, {}
         for side, key in (("input", "cost_invoice_dir"), ("output", "issued_invoice_dir")):
-            subdir, view, profile = self.views._cost_source(company, key, self.views.active_profile.id)
-            if subdir["status"] != "present":
+            view, profile, snapshot = self.views._invoice_source(company, key, self.views.active_profile.id, bindings)
+            profiles[side], sources[side] = profile, view
+            if snapshot is not None:
+                if not snapshot.coverage.get("cost_complete"):
+                    raise _conflict("服务器绑定目录尚无可用的完整成本明细，请在服务器来源中汇总或核对。")
+                snapshots[side] = snapshot
+                continue
+            if view["status"] != "present":
                 raise _conflict("本公司的成本发票或开具发票目录不可用，请先核对映射。")
-            relative = Path(subdir["path"]).relative_to(root).as_posix()
+            relative = Path(view["path"]).relative_to(root).as_posix()
             directories[side] = subdir_snapshot(root, relative)
             if any(item[0] != "present" for item in directories[side].values()):
                 raise _conflict("公司来源目录包含链接或不可读取。")
-            profiles[side], sources[side] = profile, view
             if view["active"]:
                 # Active means monitored, not necessarily synchronized. Pricing must
                 # inspect freshness even while the UI's directory badge says monitored.
                 freshness = directory_freshness(Path(profile.watch_dir), profile)
                 sources[side] = {**view, "freshness": {**freshness, "message": FRESHNESS_MESSAGES.get(freshness["state"], "")}}
+        binding_key = _hash({side: [snap.source_id, snap.scope_parent_id, snap.binding_revision]
+                             for side, snap in snapshots.items()}) if snapshots else ""
         return {"company": company, "registry_revision": registered["revision"], "root": root,
-                "profiles": profiles, "sources": sources, "directories": directories}
+                "root_identity": directory_entry(root), "profiles": profiles, "sources": sources,
+                "directories": directories, "snapshots": snapshots, "binding_key": binding_key,
+                "rules_folder": root if binding_key else Path(profiles["input"].watch_dir)}
 
     def _fingerprint(self, context: dict) -> str:
-        profiles = context["profiles"]
+        snapshots = context["snapshots"]
         return _hash({"company": context["company"], "registry_revision": context["registry_revision"],
-                      "directories": context["directories"], "book": _book_fingerprint(context["root"]),
+                      "directories": context["directories"], "root_identity": context["root_identity"],
+                      "book": _book_fingerprint(context["root"]),
                       "freshness": {side: source["freshness"] for side, source in context["sources"].items()},
-                      "projections": {side: self.views._cost_service(profile).read_fingerprint() for side, profile in profiles.items()},
-                      "rules": _read_rules(Path(profiles["input"].watch_dir), context["company"]["id"])})
+                      "projections": {side: [snapshots[side].metadata(), snapshots[side].content_sha256] if side in snapshots
+                                      else self.views._cost_service(profile).read_fingerprint()
+                                      for side, profile in context["profiles"].items()},
+                      "rules": _read_rules(context["rules_folder"], context["company"]["id"])})
+
+    def _input_rows(self, context: dict, side: str, on: str = "") -> dict:
+        profile = context["profiles"][side]
+        snapshot = context["snapshots"].get(side)
+        if not on:
+            return self.views._projection_cost_inputs(context["company"], profile, snapshot)
+        if snapshot is None:
+            return self.views._cost_service(profile).read_pricing_inputs(on)
+        inputs = self.views._projection_cost_inputs(context["company"], profile, snapshot)
+        rows = _safe_rows(inputs["detail_rows"], on)
+        rate = normalize_reference_markup_rate(self.views.config.reference_markup_rate)
+        # No v1 workbook belongs to a remote role. Reuse the in-memory
+        # reference calculation with the same default markup and tax evidence.
+        references, statuses = CostProjectionService.project_reference_rows(
+            rows, status_items={}, workbook_status={}, fallback_markup={"rate": rate, "locked": False},
+            tax_profile=inputs["tax_profile"], item_catalog=inputs["item_catalog"],
+            check_rows=inputs["check_rows"], exclusions={}, outbound_items={},
+        )
+        return {**inputs, "detail_rows": rows, "references": references, "reference_statuses": statuses,
+                "reference_exclusions": {}, "default_markup_percent": reference_markup_percent_text(rate)}
+
+    @staticmethod
+    def _pricing_section(state, context):
+        key = context["binding_key"]
+        if key:
+            return binding_sections(state).get(key, {"company_id": context["company"]["id"], "rules": {}})
+        return state["pricing"]
+
+    @contextmanager
+    def _manual_write(self, context, path, expected_fingerprint):
+        remote = bool(context["snapshots"])
+        lock = self.views.source_binding_write_lock() if remote else nullcontext()
+        with lock:
+            expected = (context["root_identity"] if path.parent == context["root"]
+                        else context["directories"]["input"][path.parent.relative_to(context["root"]).as_posix()])
+            root = context["root"]
+            if directory_entry(root) != context["root_identity"] or directory_entry(path.parent) != expected:
+                raise _conflict()
+            # Legacy pricing rules live under a source folder. Lock their
+            # application registry, avoiding any new entry in the invoice tree.
+            lock_target = path if path.parent == root else Path(self.views._registry.registry_path)
+            for checked in (path, lock_target.parent / ".bookkeeping.write.lock"):
+                try:
+                    info = checked.lstat()
+                except FileNotFoundError:
+                    continue
+                if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or checked.is_junction():
+                    raise _conflict("本地人工状态路径不安全，已保留原文件。")
+            with bookkeeping_write_lock(lock_target):
+                current = self._context(context["company"]["id"])
+                if self._fingerprint(current) != expected_fingerprint:
+                    raise _conflict()
+                if any(snap.snapshot_state != "current" for snap in current["snapshots"].values()):
+                    raise _conflict("服务器来源待核验，请读取新的完整代际后再保存。")
+                yield expected
 
     def _snapshot(self, company_id: str, on: str) -> tuple[dict, dict]:
         context = self._context(company_id)
         before = self._fingerprint(context)
-        cost = self.views._cost_service(context["profiles"]["input"]).read_pricing_inputs(on)
-        sales = self.views._cost_service(context["profiles"]["output"]).read_only_inputs()
+        cost = self._input_rows(context, "input", on)
+        sales = self._input_rows(context, "output")
         purchases = _safe_rows(cost["detail_rows"], on)
         sale_rows = _safe_rows(sales["detail_rows"], on)
         book = read_book_inputs(context["root"], company_id)
         inventory = build_inventory_check(purchases, cost["check_rows"], sale_rows, item_catalog=cost["item_catalog"],
                                           tax_profile=cost["tax_profile"], book=book, end=on[:7])
         self.views._freshness_warnings(inventory, context["sources"], {"input": "成本发票", "output": "开具发票"})
-        rules = _read_rules(Path(context["profiles"]["input"].watch_dir), company_id)
-        migrated = set(rules["pricing"].get("legacy_migrated", []))
+        rules = _read_rules(context["rules_folder"], company_id)
+        section = self._pricing_section(rules, context)
+        migrated = set(section.get("legacy_migrated", []))
         categories = {row["key"]: row for row in inventory["items"]}
         deductibility = input_tax_index(cost["check_rows"])
         groups, issued = defaultdict(list), defaultdict(list)
@@ -232,9 +328,11 @@ class CompanyCostService:
                 value = _number(status.get(field, reference[fallback]))
                 manual[output] = (decimal_text(value) if output == "quantity" else money(value)) if value is not None else None
             actual = self._actual_issued(issued[key]) if issued[key] else None
-            quantity = sum((_number(row.get("数量")) or Decimal(0) for row in groups[key]), Decimal(0))
+            quantities = [_number(row.get("数量")) for row in groups[key]]
+            quantity = (None if "input" in context["snapshots"] and None in quantities
+                        else decimal_text(sum((value or Decimal(0) for value in quantities), Decimal(0))))
             items.append({"key": key, "name": name, "spec": reference["规格型号"], "unit": unit,
-                          "quantity": decimal_text(quantity), "category_key": category_key, "cost_scope": "category",
+                          "quantity": quantity, "category_key": category_key, "cost_scope": "category",
                           "account_code": category["account_code"] if category else "",
                           "closing_quantity": category["end_qty"] if category else None,
                           "closing_amount": category["end_amount"] if category else None,
@@ -256,7 +354,7 @@ class CompanyCostService:
         reconciliation = reconcile_inventory(inventory, book, on, complete=complete)
         context.update(cost_inputs=cost, purchases=purchases, sale_rows=sale_rows, book=book)
         payload = {"ok": True, "schema_version": 2, "company_id": company_id, "pricing_date": on,
-                   "revision": before, "rules_revision": rules["revision"], "rules": rules["pricing"]["rules"],
+                   "revision": before, "rules_revision": rules["revision"], "rules": section["rules"],
                    "legacy_migrated": sorted(migrated),
                    "customers": sorted({" ".join(str(row.get("购买方") or "").split()) for row in sale_rows} - {""})[:2000],
                    "default_markup_percent": cost["default_markup_percent"], "items": items,
@@ -376,26 +474,23 @@ class CompanyCostService:
             preview, context, snapshot = self._preview(company_id, body)
             if body.get("preview_hash") != preview["preview_hash"]:
                 raise _conflict("试算内容已变化或未确认，请重新试算；规则未保存。")
-            folder = Path(context["profiles"]["input"].watch_dir)
-            identity = directory_entry(folder)
-            # This file is independent of the monitor's derived generations. Recheck
-            # both input generations and company paths before replacing user rules.
-            if snapshot["revision"] != self._fingerprint(self._context(company_id)):
-                raise _conflict()
-            current = _read_rules(folder, company_id)
-            if (current["pricing"]["rules"] == preview["rules"]
-                    and current["pricing"].get("legacy_migrated", []) == preview["legacy_migrated"]):
-                return {"ok": True, "changed": False, "rules_revision": current["revision"]}
-            pricing = {"company_id": company_id, "rules": preview["rules"]}
-            if preview["legacy_migrated"]:
-                pricing["legacy_migrated"] = preview["legacy_migrated"]
-            data = {"version": 1, "revision": current["revision"] + 1, "pricing": pricing}
-            write_state(folder, RULE_FILE, data, expected_identity=identity)
-            verified = _read_rules(folder, company_id)
-            if verified != data:
-                raise _conflict("保存后读回不一致，结果未知；请查询规则，不要重复提交。")
-            return {"ok": True, "changed": True, "rules_revision": verified["revision"], "rules": verified["pricing"]["rules"],
-                    "legacy_migrated": verified["pricing"].get("legacy_migrated", [])}
+            folder = context["rules_folder"]
+            with self._manual_write(context, folder / RULE_FILE, snapshot["revision"]) as identity:
+                current = _read_rules(folder, company_id)
+                section = self._pricing_section(current, context)
+                if (section["rules"] == preview["rules"]
+                        and section.get("legacy_migrated", []) == preview["legacy_migrated"]):
+                    return {"ok": True, "changed": False, "rules_revision": current["revision"]}
+                pricing = {"company_id": company_id, "rules": preview["rules"]}
+                if preview["legacy_migrated"]:
+                    pricing["legacy_migrated"] = preview["legacy_migrated"]
+                data = update_bound_state(current, "pricing", pricing, context)
+                write_state(folder, RULE_FILE, data, expected_identity=identity)
+                verified = _read_rules(folder, company_id)
+                if verified != data:
+                    raise _conflict("保存后读回不一致，结果未知；请查询规则，不要重复提交。")
+                return {"ok": True, "changed": True, "rules_revision": verified["revision"], "rules": pricing["rules"],
+                        "legacy_migrated": pricing.get("legacy_migrated", [])}
 
     def migration(self, company_id: str, *, on: str = "") -> dict:
         """Read-only v1 → V2 comparison for every reference row; no rule or workbook is changed."""

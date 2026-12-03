@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { companySourceKey, useCompaniesStore } from "../stores/companies";
 import { useWorkspaceStore } from "../stores/workspace";
+import { useSourcesStore } from "../stores/sources";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { request } from "../api/client";
 import type { BridgeRebuildPayload, Company, CompanyDirectory, CompanySubdir, DirectoriesPayload } from "../api/types";
@@ -40,6 +41,8 @@ interface CustomPayrollMonth {
 }
 const payrollPreview = ref<{ loading: boolean; error: string; months: CustomPayrollMonth[]; unrecognized: { file: string; reason: string }[] } | null>(null);
 const effectiveRole = computed(() => effectiveFolderRole(directory.value, props.dirKey));
+const serverSources = useSourcesStore();
+const remote = computed(() => directory.value?.source_kind === "server_source");
 const isInvoiceDir = computed(() => INVOICE_DIRS.includes(effectiveRole.value));
 const isRefreshableDir = computed(() => REFRESHABLE_ROLES.includes(effectiveRole.value));
 const isCustomPayroll = computed(() => directory.value?.kind === "custom" && effectiveRole.value === "payroll_social_dir" && directory.value.status === "present");
@@ -103,6 +106,7 @@ async function load(): Promise<void> {
     const payload = await request<DirectoriesPayload>(`/api/v1/companies/${encodeURIComponent(props.company.id)}/directories`);
     if (mine !== loadGeneration) return;
     directory.value = payload.directories.find((item) => item.key === props.dirKey) ?? null;
+    if (remote.value) viewMode.value = "invoices";
     if (!directory.value) {
       error.value = "公司清单里没有这个子目录。";
     } else if (directory.value.kind === "custom" && effectiveFolderRole(directory.value, props.dirKey) === "payroll_social_dir" && directory.value.status === "present") {
@@ -212,6 +216,12 @@ watch(
   },
   { immediate: true },
 );
+watch(() => serverSources.revisionTick, () => {
+  switching.value = false;
+  editTarget.value = null;
+  deleteTarget.value = null;
+  void load();
+});
 </script>
 
 <template>
@@ -225,13 +235,13 @@ watch(
           {{ directory?.label ?? dirKey }}
           <span v-if="directory?.kind === 'custom'" class="tag">{{ directory.location === "external" ? "外部导入" : "自定义" }} · {{ directory.role_label || "普通资料" }}</span>
         </h2>
-        <p class="muted path">{{ directory?.path ?? "" }}</p>
+        <p class="muted path">{{ directory?.source_name || directory?.path }}</p>
       </div>
       <div class="dir-head-actions">
-        <span v-if="directory" class="status-chip" :class="{ 'status-chip--live': directory.active }"><i v-if="directory.active" class="ws-live" />{{ directory.active ? "当前监控目录" : "未监控 · 只读 · 上次汇总" }}</span>
-        <button v-if="directory?.status === 'present'" type="button" class="ghost" @click="openDirectoryInExplorer">打开文件夹</button>
-        <button v-if="directory" type="button" class="ghost" @click="editTarget = directory">重命名 / 指向</button>
-        <button v-if="directory" type="button" class="ghost" @click="deleteTarget = directory">移除 / 删除</button>
+        <span v-if="directory" class="status-chip" :class="{ 'status-chip--live': directory.active }"><i v-if="directory.active" class="ws-live" />{{ remote ? "服务器 · 只读" : directory.active ? "当前监控目录" : "未监控 · 只读 · 上次汇总" }}</span>
+        <button v-if="directory?.status === 'present' && !remote" type="button" class="ghost" @click="openDirectoryInExplorer">打开文件夹</button>
+        <button v-if="directory && !remote" type="button" class="ghost" @click="editTarget = directory">重命名 / 指向</button>
+        <button v-if="directory && !remote" type="button" class="ghost" @click="deleteTarget = directory">移除 / 删除</button>
       </div>
     </header>
     <p v-if="directory?.kind === 'custom'" class="overview-notice">
@@ -242,7 +252,11 @@ watch(
     <p v-if="error" class="banner banner--error" role="alert">{{ error }}</p>
     <p v-if="refreshing" class="banner banner--note" role="status" aria-busy="true">{{ refreshState?.message || "正在后台读取发票数据…" }}</p>
     <p v-if="rebuilding" class="banner banner--note" role="status" aria-busy="true">正在重新汇总当前监控目录，完成后列表将自动更新…</p>
-    <p v-if="directory?.status === 'present' && !directory.active" class="overview-notice overview-notice--warn">
+    <p v-if="directory && remote" class="overview-notice">
+      {{ directory.freshness.message }}
+      <span v-if="directory.last_verified_at" class="muted">上次核验 {{ directory.last_verified_at }}</span>
+    </p>
+    <p v-else-if="directory?.status === 'present' && !directory.active" class="overview-notice overview-notice--warn">
       <span>{{ directory.freshness.state === 'never_built' ? '这个文件夹还没读取过数据，点“读取数据”即可直接查看，不需要切换监控目录。' : directory.freshness.parser_stale && !(directory.freshness.added || directory.freshness.updated || directory.freshness.deleted) ? '识别规则已更新，点“更新数据”即可重新汇总；如需实时监控和删除/打印原票再设为监控目录。' : '当前显示的是上次读取的数据；有新发票时可点“更新数据”，如需实时监控和删除/打印原票再设为监控目录。' }}</span>
       <button v-if="isRefreshableDir" type="button" class="primary" :disabled="refreshing" :aria-busy="refreshing" @click="readData">{{ refreshing ? "读取中…" : directory.freshness.state === "never_built" ? "读取数据" : "更新数据" }}</button>
       <button type="button" @click="switching = true">设为监控目录</button>
@@ -252,8 +266,8 @@ watch(
       <span :class="`fresh fresh--${directory.freshness.state}`" :title="directory.freshness.message">{{ FRESHNESS_LABELS[directory.freshness.state] }}</span>
       <span class="muted">上次读取 {{ directory.projection.summary_updated_at || "—" }}</span>
       <button v-if="directory.status === 'present' && directory.active && isRefreshableDir" type="button" class="primary" :disabled="rebuilding" :aria-busy="rebuilding" @click="rebuildActive">{{ rebuilding ? "汇总中…" : "重新汇总" }}</button>
-      <button type="button" :disabled="rebuilding" @click="load">检查变动</button>
-      <div v-if="directory.status === 'present' && isInvoiceDir" class="dir-view-tabs" role="tablist" aria-label="目录视图切换">
+      <button type="button" :disabled="rebuilding" @click="load">{{ remote ? "读取汇总" : "检查变动" }}</button>
+      <div v-if="directory.status === 'present' && isInvoiceDir && !remote" class="dir-view-tabs" role="tablist" aria-label="目录视图切换">
         <button type="button" role="tab" :aria-selected="viewMode === 'invoices'" :class="{ primary: viewMode === 'invoices' }" @click="viewMode = 'invoices'">发票列表</button>
         <button type="button" role="tab" :aria-selected="viewMode === 'files'" :class="{ primary: viewMode === 'files' }" @click="viewMode = 'files'">文件管理与导入</button>
       </div>
@@ -294,7 +308,11 @@ watch(
       <p v-if="payrollPreview.unrecognized.length" class="muted">另有 {{ payrollPreview.unrecognized.length }} 个未识别文件。</p>
     </section>
     <template v-if="directory?.status === 'present'">
-      <DirectoryInvoices v-if="isInvoiceDir && viewMode === 'invoices'" :company="company" :dir-key="dirKey" />
+      <DirectoryInvoices
+        v-if="isInvoiceDir && (remote || viewMode === 'invoices')"
+        :key="`${dirKey}:${directory.source_id ?? ''}:${directory.binding_revision ?? ''}:${directory.generation ?? ''}`"
+        :company="company" :dir-key="dirKey"
+      />
       <WorkspaceFileBrowser
         v-else
         :company="company"

@@ -111,6 +111,8 @@ B1/B2/B4/B6 的本地源码与工作区消费已接入；目录统计包含标�
 
 2026-12-03 BE-P3-01 补验覆盖 macOS 合成钥匙串项目和回环 SFTP 的密码、私钥和主机指纹拒绝，以及来源写接口与支持包泄漏检查。Windows 新模块完成 x64 目标类型检查，真实服务器、Windows 真机和双平台打包验收仍待执行。
 
+2026-12-03 BE-P3-02 合成验收核对目录绑定、同角色冲突和两来源同路径隔离，比较本地与已绑定来源的账簿、成本 V2、勾稽和项目汇总，并检查断连保留完整代际、未绑定排除及服务器零写回。真实网络挂载与真实业务核对仍列待验。
+
 ## 2026-11-16 新设计边界（WS-08 / WS-09）
 
 [增量缓存与服务器链接设计](SERVER_CONNECTION_AND_CACHE_DESIGN.md)及现有原型隔离演示已登记到[未来工作](PRODUCT_BACKLOG.md#ws-08)，生产实现仍待开发。最新原型恢复右侧文件列表入口，在目录标签下拉选择子目录并汇总；空内容提示、边界内放大还原及同来源重连复用仅覆盖离线 DOM。全屏及独立服务器公司树已移除；真实浏览器布局与侧栏边界仍待实测。跨模块 SourceBinding、可靠游标续接/失效回退及人工状态保护另按设计 §11—12 验收。现有37项真实验收不因此勾选；原型离线DOM/文档检查不代表真实SMB/SFTP、默认配置、Windows BAT、前台拉起、原生弹窗或成品通过。远程来源/输出路径例外、只读预览权限及故障矩阵须按设计分期验收，不沿用旧本地能力结论。
@@ -373,6 +375,8 @@ WS-01—07 登记这份清单时仅有合成资料验证。验收后逐项勾选
 ## 发布缺口
 
 2026-12-03 BE-P2-01 补验 v1.0.0：带 quarantine 的 DMG 复制件收到系统 Gatekeeper 拒绝，启动命令返回 0，未获得隔离 health；以下历史缺口保持未勾选。
+
+本轮再次离线验证 v1.0.0 DMG 并执行隔离烟测，LaunchServices 返回 0 时未观察到隔离 health 或启动探针。monitor 与结构化退出继续待验。
 
 - [ ] 从包含 receipt finalization 门禁的最终干净 `v0.3.0-alpha.2` Tag 构建并挂载 macOS public-preview DMG，验证默认 finalized ad-hoc receipt、隔离 Application Support 状态、quarantine、LaunchServices 启动、monitor 与结构化退出；该包未公证。receipt gate 已合入 `main`，Tag 已按所有者确认绑定本轮同源制品；此项因隔离 HOME 自动烟测未通过仍不勾选，预览发布不改变这一结果。
 - [ ] 在 GitHub-hosted Windows runner 执行 WebView2 hash gate、两层 SignPath、NSIS 安装/卸载与 receipt 烟测；本 alpha 接受卸载器未签名。

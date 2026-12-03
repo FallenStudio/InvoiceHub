@@ -67,12 +67,14 @@ function errorMessage(payload: unknown): string | undefined {
     const value = payload[key];
     if (typeof value === "string" && value.trim()) return value;
   }
+  if (isRecord(payload.detail) && typeof payload.detail.message === "string") return payload.detail.message;
   return undefined;
 }
 
 function errorCode(payload: unknown): string {
-  if (!isRecord(payload) || !isRecord(payload.error)) return "";
-  return typeof payload.error.code === "string" ? payload.error.code : "";
+  if (!isRecord(payload)) return "";
+  const error = isRecord(payload.error) ? payload.error : payload.detail;
+  return isRecord(error) && typeof error.code === "string" ? error.code : "";
 }
 
 function errorDetails(payload: unknown): unknown[] {

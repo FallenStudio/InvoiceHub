@@ -13,6 +13,8 @@
 >   - **桌面宿主与自动化门禁（Tauri 2、ENG-05/10）**：固定 `127.0.0.1:8766` 宿主所有权握手、旧 InvoiceHub 端口冲突引导恢复、桌面窗口创建失败转默认浏览器兜底、Linux Playwright 合成浏览器回归（[浏览器回归说明](BROWSER_E2E.md) · [启动排障](STARTUP_TROUBLESHOOTING.md)）。
 > - **明确未包含边界**：完整税务政策引擎 D0–D5 仍为设计阶段（[税务工作台设计](TAX_WORKBENCH_DESIGN.md)，当前 B8 仅含手工记录与显式假设测算）；外置 Agent MCP 网关（`AGENT-01—04`）与服务器来源接入公司业务模块排期在 `v1.1+`。
 
+BE-P3-02 在开发线接入服务器来源绑定。公司目录、账簿、项目、成本 V2 与勾稽从来源服务读取各角色的完整代际。远程投影与本机活动监控各自独立，公司人工定价及开票预估按绑定修订保存。接口和验收见[服务器设计](SERVER_CONNECTION_AND_CACHE_DESIGN.md#read-only-source-bindings)。
+
 ## 开发工具接力入口
 
 [通用交接协议](AGENT_HANDOFF.md) 与任务导航的交接行定义独立开发小工具。它以仓库外 JSONL 为任务事实、Markdown/JSON 为可重建交接视图，复用现有文档导航，不接入 InvoiceHub 产品 API、数据库或源发票目录。

@@ -70,7 +70,10 @@ class WorkspaceSearchService:
                 names.add(resolved)
 
         config = self._views.config
+        bound_roles = self._views.bound_source_roles(company["id"])
         for std_key in ("cost_invoice_dir", "issued_invoice_dir"):
+            if std_key in bound_roles:
+                continue
             subdir = next((item for item in company.get("subdirs") or [] if item.get("key") == std_key), None)
             if not subdir or subdir.get("status") != "present":
                 continue
@@ -179,7 +182,9 @@ class WorkspaceSearchService:
             root_present = company.get("root_status") == "present"
             root_path = Path(company["root_path"]) if root_present else None
 
-            visible_subdirs = [sub for sub in company.get("subdirs") or [] if not sub.get("hidden")]
+            bound_roles = self._views.bound_source_roles(cid)
+            visible_subdirs = [sub for sub in company.get("subdirs") or []
+                               if not sub.get("hidden") and sub["key"] not in bound_roles]
 
             if q_tokens:
                 for sub in visible_subdirs:

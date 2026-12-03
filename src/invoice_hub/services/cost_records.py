@@ -15,14 +15,15 @@ ID = re.compile(r"[A-Za-z0-9_-]{1,64}\Z")
 HASH = re.compile(r"[0-9a-f]{64}\Z")
 
 
-def read_company_state(root, filename, company_id, section):
+def read_company_state(root, filename, company_id, section, *, allow_bindings=False):
     try:
         data = json.loads(read_relative(root, filename, 2 * 1024 * 1024), object_pairs_hook=unique_object)
     except FileNotFoundError:
         return {"version": 1, "revision": 0, "company_id": company_id, section: {}}
     except (UnicodeError, RecursionError) as exc:
         raise ValueError(f"{filename} 无法读取，已保留原文件。") from exc
-    if (not isinstance(data, dict) or set(data) != {"version", "revision", "company_id", section}
+    optional = {"source_bindings"} if allow_bindings else set()
+    if (not isinstance(data, dict) or set(data) - optional != {"version", "revision", "company_id", section}
             or type(data["version"]) is not int or data["version"] != 1
             or type(data["revision"]) is not int or data["revision"] < 0
             or data["company_id"] != company_id or not isinstance(data[section], dict)):
@@ -114,6 +115,7 @@ class CostRecordService:
             return {"ok": True, "revision": data["revision"], "record": data["records"][record_id]}
 
     def _preview(self, company_id, body):
+        self.pricing.views.require_local_source(company_id)
         if body.get("kind") not in ("quote", "simulation"):
             raise ValueError("记录类型须为 quote 或 simulation。")
         request = body.get("request")

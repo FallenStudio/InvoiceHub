@@ -2787,6 +2787,8 @@ def build_cost_analysis_outputs(
     outbound_items: dict[str, dict] | None = None,
     company_taxpayer: Callable[[], dict | None] | None = None,
     *, cache=None, source_files: list[Path] | None = None,
+    on_checks: Callable[[list[dict]], None] | None = None,
+    source_identity: Callable[[Path], str] | None = None,
 ) -> dict:
     watch_folder = Path(watch_folder)
     output_folder = Path(output_folder)
@@ -2820,6 +2822,12 @@ def build_cost_analysis_outputs(
             if progress:
                 progress(index, total_sources)
             continue
+        if source_identity is not None:
+            # The selected path disambiguates equal filenames in different
+            # server folders before detail rows and tax checks share an identity.
+            identity = source_identity(Path(analysis["source_path"]))
+            analysis = {**analysis, "source": identity,
+                        "rows": [{**row, "源文件": identity} for row in analysis.get("rows") or []]}
         analyses.append(analysis)
         detail_rows.extend(analysis.get("rows") or [])
         if on_rows:
@@ -2828,6 +2836,8 @@ def build_cost_analysis_outputs(
             progress(index, total_sources)
 
     check_rows = _check_rows(detail_rows, analyses)
+    if on_checks:
+        on_checks(check_rows)
     detail_csv = output_folder / COST_DETAIL_CSV_NAME
     summary_xlsx = output_folder / COST_SUMMARY_XLSX_NAME
     status_json = output_folder / COST_REFERENCE_STATUS_NAME

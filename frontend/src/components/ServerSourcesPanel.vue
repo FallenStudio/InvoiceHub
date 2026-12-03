@@ -44,6 +44,8 @@ const pendingPreview = ref("");
 const company = ref("");
 const role = ref("cost_invoice_dir");
 const budget = ref(1024);
+const bindingScope = ref("");
+const settingsUnknown = ref(false);
 
 const selected = computed({
   get: () => store.selectedId,
@@ -86,6 +88,7 @@ function syncSettingsForm(current: ServerSource | null): void {
   company.value = current?.binding?.company_id ?? "";
   role.value = current?.binding?.role ?? "cost_invoice_dir";
   budget.value = Math.round((current?.cache_budget ?? 1024 ** 3) / 1024 ** 2);
+  bindingScope.value = current?.binding?.scope_parent_id ?? "";
 }
 
 async function load(): Promise<void> {
@@ -121,6 +124,10 @@ async function refresh(): Promise<void> {
     if (id !== selected.value || epoch !== turn) return;
     listing.value = data;
     store.upsert(data.source);
+    if (settingsUnknown.value) {
+      syncSettingsForm(data.source);
+      settingsUnknown.value = false;
+    }
     summary.value = totals;
     const nowRunning = isSourceRunning(data.source);
     if (wasRunning && !nowRunning) store.notifyUpdated();
@@ -254,19 +261,49 @@ async function showPreview(id: string, stale: boolean): Promise<void> {
 }
 
 async function saveSettings(): Promise<void> {
+  const sid = selected.value;
+  const current = source.value;
+  if (!sid || !current || settingsUnknown.value) return;
+  const payload = {
+    revision: current.revision,
+    cache_budget: Math.round(budget.value * 1024 ** 2),
+    binding: company.value ? {
+      company_id: company.value, role: role.value, scope_parent_id: bindingScope.value,
+      binding_revision: current.binding?.binding_revision ?? 0,
+    } : null,
+  };
+  const url = `/api/v1/sources/${sid}`;
   await action(async () => {
-    const result = await request<{ source: ServerSource }>(`/api/v1/sources/${selected.value}`, {
-      method: "PATCH",
-      body: {
-        revision: source.value?.revision,
-        cache_budget: Math.round(budget.value * 1024 ** 2),
-        binding: company.value ? { company_id: company.value, role: role.value } : null,
-      },
-    });
-    store.upsert(result.source);
-    store.notifyUpdated();
-    await closePreview();
-    await refresh();
+    const plan = await request<{ preview_hash: string }>(`${url}/settings/preview`, { method: "POST", body: payload });
+    if (sid !== selected.value || !props.open) return;
+    try {
+      const result = await request<{ source: ServerSource }>(url, {
+        method: "PATCH",
+        body: { ...payload, preview_hash: plan.preview_hash, confirm: true },
+      });
+      store.upsert(result.source);
+      store.notifyUpdated();
+      void companies.load();
+      if (sid !== selected.value) return;
+      syncSettingsForm(result.source);
+      await closePreview();
+      await refresh();
+    } catch (cause) {
+      if (sid === selected.value) settingsUnknown.value = true;
+      try {
+        const status = await request<{ source: ServerSource }>(url);
+        store.upsert(status.source);
+        store.notifyUpdated();
+        void companies.load();
+        if (sid === selected.value) {
+          syncSettingsForm(status.source);
+          settingsUnknown.value = false;
+        }
+      } catch {
+        if (sid === selected.value) throw new Error("保存结果待核对，请重新打开服务器来源读取当前设置。");
+      }
+      if (sid === selected.value) throw cause;
+    }
   });
 }
 
@@ -315,6 +352,7 @@ async function forget(): Promise<void> {
     await closePreview();
     await request(`/api/v1/sources/${removedId}?revision=${source.value?.revision}`, { method: "DELETE" });
     store.remove(removedId);
+    void companies.load();
     listing.value = undefined;
     summary.value = undefined;
     await load();
@@ -630,29 +668,37 @@ onBeforeUnmount(() => {
 
           <details class="source-settings">
             <summary>公司归属、缓存与高级操作</summary>
-            <p class="muted">归属仅作来源标注；公司、做账、税费等模块尚未接入，不计入其统计。</p>
+            <p class="muted">确认绑定后，所选角色的公司账簿、项目、成本与勾稽读取该目录的完整汇总代际。</p>
             <p class="muted path">服务器源目录：{{ source.root }}</p>
             <p class="muted">本机缓存与汇总位于应用私有目录 `server-sources/`，共 {{ source.entry_count }} 项，已缓存 {{ source.cached_count }} 个文件。</p>
             <label class="field">
               公司
-              <select v-model="company">
+              <select v-model="company" :disabled="busy">
                 <option value="">未归属</option>
                 <option v-for="c in companies.companies" :key="c.id" :value="c.id">{{ c.name }}</option>
               </select>
             </label>
             <label class="field">
               角色
-              <select v-model="role">
+              <select v-model="role" :disabled="busy">
                 <option value="cost_invoice_dir">进项发票</option>
                 <option value="issued_invoice_dir">销项发票</option>
               </select>
             </label>
+            <label v-if="company" class="field">
+              汇总范围
+              <select v-model="bindingScope" :disabled="busy">
+                <option value="">来源根目录</option>
+                <option v-if="parent" :value="parent">当前目录</option>
+                <option v-if="bindingScope && bindingScope !== parent" :value="bindingScope">已选子目录</option>
+              </select>
+            </label>
             <label class="field">
               副本预算（MiB）
-              <input v-model.number="budget" type="number" min="64" max="10240">
+              <input v-model.number="budget" type="number" min="64" max="10240" :disabled="busy">
             </label>
             <div class="actions">
-              <button type="button" :disabled="!!running || busy" @click="saveSettings">保存设置</button>
+              <button type="button" :disabled="!!running || busy || settingsUnknown" @click="saveSettings">保存设置</button>
               <button type="button" :disabled="!!running || busy" @click="clearCache">清除离线副本</button>
               <button type="button" class="ghost" :disabled="!!running || source.connection !== 'online' || busy" @click="start('summary', { parent_id: parent, verify: true })">校验内容</button>
               <button type="button" class="ghost" :disabled="!!running || source.connection !== 'online' || busy" @click="start('summary', { parent_id: parent, full: true })">完整重建</button>

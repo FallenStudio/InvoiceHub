@@ -10,7 +10,7 @@ const folder = "b".repeat(32);
 const file = "c".repeat(32);
 const file2 = "d".repeat(32);
 
-function setup(online = true, unsupported = false, withSummary = false) {
+function setup(online = true, unsupported = false, withSummary = false, settingsTimeout = false) {
   const source = {
     id: sid,
     name: "合成服务器",
@@ -84,7 +84,10 @@ function setup(online = true, unsupported = false, withSummary = false) {
       body = { sources: [source] };
     } else if (path === "/api/v1/sources/mounted-shares") {
       body = { ok: true, shares: [{ name: "财务共享", path: "/Volumes/财务共享", remote: "//nas/财务共享", fs_type: "smbfs" }] };
+    } else if (path.endsWith("/settings/preview")) {
+      body = { ok: true, preview_hash: "synthetic-plan" };
     } else if (path === `/api/v1/sources/${sid}`) {
+      if (init?.method === "PATCH" && settingsTimeout) throw new Error("synthetic timeout");
       body = { ok: true, source };
     } else if (path.includes("/entries")) {
       const inside = new URL(path, "http://localhost").searchParams.get("parent_id") === folder;
@@ -199,6 +202,27 @@ function setup(online = true, unsupported = false, withSummary = false) {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("服务器只读来源面板与工作区视图", () => {
+  it("先预览绑定再确认，未知写入只查询当前来源", async () => {
+    const fetch = setup(true, false, false, true);
+    const wrapper = mount(ServerSourcesPanel, { props: { open: true }, global: { plugins: [createPinia()] } });
+    await flushPromises();
+    await wrapper.get('[aria-label="切换服务器目录"]').setValue(folder);
+    await flushPromises();
+    await wrapper.findAll(".source-settings select")[2]!.setValue(folder);
+    await wrapper.findAll("button").find((button) => button.text() === "保存设置")!.trigger("click");
+    await flushPromises();
+    const saves = fetch.mock.calls.filter(([url, init]) => url.endsWith("/settings/preview")
+      || (url.endsWith(sid) && ["PATCH", "GET", undefined].includes(init?.method)));
+    const [preview, write, read] = saves.slice(-3);
+    expect(preview?.[0]).toBe(`/api/v1/sources/${sid}/settings/preview`);
+    expect(JSON.parse(String(write?.[1]?.body))).toMatchObject({
+      confirm: true, preview_hash: "synthetic-plan", binding: { scope_parent_id: folder },
+    });
+    expect(read?.[1]?.method ?? "GET").toBe("GET");
+    expect(fetch.mock.calls.filter(([, init]) => init?.method === "PATCH")).toHaveLength(1);
+    wrapper.unmount();
+  });
+
   it("按不透明目录与文件标识浏览，支持按当前目录汇总并派发主工作区打开事件", async () => {
     const fetch = setup();
     const wrapper = mount(ServerSourcesPanel, { props: { open: true }, global: { plugins: [createPinia()] } });
@@ -246,7 +270,7 @@ describe("服务器只读来源面板与工作区视图", () => {
     expect(fetch.mock.calls.some(([url]) => url.endsWith("/tasks"))).toBe(false);
     await wrapper.findAll("button").find((b) => b.text() === "返回目录")!.trigger("click");
     await flushPromises();
-    expect(wrapper.text()).toContain("公司、做账、税费等模块尚未接入");
+    expect(wrapper.text()).toContain("公司账簿、项目、成本与勾稽读取该目录的完整汇总代际");
     wrapper.unmount();
 
     const modal = mount(ServerConnectModal, {

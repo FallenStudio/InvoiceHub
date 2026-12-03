@@ -12,7 +12,9 @@ from __future__ import annotations
 
 from decimal import Decimal
 
-from invoice_hub.services.company_costs import ITEM_KEY, PRICING_LOCK, _body, _conflict, _hash
+from invoice_hub.services.company_costs import (
+    ITEM_KEY, PRICING_LOCK, _body, _conflict, _hash, binding_sections, update_bound_state,
+)
 from invoice_hub.services.company_files import write_state
 from invoice_hub.services.cost_pricing import decimal_text, decimal_value, pricing_date
 from invoice_hub.services.cost_records import HASH, read_company_state
@@ -58,7 +60,7 @@ def normalize_acknowledged(raw: object) -> dict[str, str]:
 
 
 def _normalize_saved_section(section: dict) -> dict:
-    if set(section) - {"estimates", "acknowledged_diffs"}:
+    if not isinstance(section, dict) or set(section) - {"estimates", "acknowledged_diffs"}:
         raise ValueError(f"{STOCK_INVOICING_FILE} 含未知字段，已保留原文件。")
     return {
         "estimates": normalize_estimates(section.get("estimates", {})),
@@ -70,7 +72,7 @@ def _reconcile_row(item: dict, estimated_text: str | None, acknowledged_diffs: d
     key = item["key"]
     name, spec, unit = item["name"], item["spec"], item["unit"]
     purchase_text = item["quantity"]
-    in_qty = Decimal(purchase_text)
+    in_qty = Decimal(purchase_text) if purchase_text is not None else None
     actual = item["actual_issued"]
     has_sales = actual is not None
     out_text = actual["quantity"] if actual is not None else None
@@ -81,14 +83,20 @@ def _reconcile_row(item: dict, estimated_text: str | None, acknowledged_diffs: d
     state_label = "未开票"
     effective_qty: str | None = "0"
     effective_source = "none"
-    remaining_qty: str | None = _signed_text(in_qty)
+    remaining_qty: str | None = _signed_text(in_qty) if in_qty is not None else None
     qty_diff: str | None = None
     mismatch_reason: str | None = None
     highlight_danger = False
     diff_fp: str | None = None
     alert_message = ""
 
-    if has_sales and out_text is None:
+    if in_qty is None:
+        state, state_label = "needs_review", "购入数量待核对"
+        effective_qty, effective_source = None, "unknown"
+        mismatch_reason = "unknown_purchase_quantity"
+        highlight_danger = True
+        row_warnings.append("进项发票数量未识别，无法计算剩余可开数量。")
+    elif has_sales and out_text is None:
         # Never coerce unreadable sales quantities to zero; block silent reconciliation.
         state = "needs_review"
         state_label = "销项数量待核对"
@@ -275,10 +283,37 @@ class CostStockInvoicingService:
     def __init__(self, pricing):
         self.pricing = pricing
 
+    @staticmethod
+    def _state(context):
+        state = read_company_state(context["root"], STOCK_INVOICING_FILE, context["company"]["id"],
+                                   "stock_invoicing", allow_bindings=True)
+        for section in [state["stock_invoicing"], *binding_sections(state).values()]:
+            _normalize_saved_section(section)
+        return state
+
+    @staticmethod
+    def _view(snapshot, state, context):
+        key = context["binding_key"]
+        section = binding_sections(state).get(key, {}) if key else state["stock_invoicing"]
+        return build_stock_invoicing_view(snapshot, {**state, "stock_invoicing": section})
+
+    def _write(self, context, snapshot, section):
+        root = context["root"]
+        with self.pricing._manual_write(context, root / STOCK_INVOICING_FILE, snapshot["revision"]) as identity:
+            current = self._state(context)
+            if current != context["stock_state"]:
+                raise _conflict("手填预估版本已变化，请重新读取。")
+            data = update_bound_state(current, "stock_invoicing", section, context)
+            write_state(root, STOCK_INVOICING_FILE, data, expected_identity=identity)
+            verified = self._state(context)
+            if verified != data:
+                raise _conflict("手填预估保存结果未知，请重新读取核对，不要重复提交。")
+            return {**self._view(snapshot, verified, context), "changed": True}
+
     def _load(self, company_id: str, on: str) -> tuple[dict, dict, dict]:
         snapshot, context = self.pricing._snapshot(company_id, pricing_date(on, default=True))
-        state_doc = read_company_state(context["root"], STOCK_INVOICING_FILE, company_id, "stock_invoicing")
-        view = build_stock_invoicing_view(snapshot, state_doc)
+        context["stock_state"] = self._state(context)
+        view = self._view(snapshot, context["stock_state"], context)
         if snapshot["revision"] != self.pricing._fingerprint(self.pricing._context(company_id)):
             raise _conflict()
         return view, snapshot, context
@@ -382,23 +417,10 @@ class CostStockInvoicingService:
             preview, after_doc, snapshot, context = self._preview(company_id, body)
             if body.get("preview_hash") != preview["preview_hash"]:
                 raise _conflict("预览内容已变化或未确认，请重新预览；手填预估未保存。")
-            existing = _normalize_saved_section(
-                read_company_state(context["root"], STOCK_INVOICING_FILE, company_id, "stock_invoicing")["stock_invoicing"]
-            )
-            if existing == after_doc["stock_invoicing"]:
-                view = build_stock_invoicing_view(
-                    snapshot,
-                    {"version": 1, "revision": preview["revision"], "company_id": company_id, "stock_invoicing": existing},
-                )
-                return {**view, "changed": False}
-            if preview["source_revision"] != self.pricing._fingerprint(self.pricing._context(company_id)):
-                raise _conflict()
-            write_state(context["root"], STOCK_INVOICING_FILE, after_doc, expected_identity=context["directories"]["input"]["."])
-            verified = read_company_state(context["root"], STOCK_INVOICING_FILE, company_id, "stock_invoicing")
-            if verified != after_doc:
-                raise _conflict("手填预估保存结果未知，请重新读取核对，不要重复提交。")
-            view = build_stock_invoicing_view(snapshot, verified)
-            return {**view, "changed": True}
+            current = self._view(snapshot, context["stock_state"], context)
+            if {"estimates": current["estimates"], "acknowledged_diffs": current["acknowledged_diffs"]} == after_doc["stock_invoicing"]:
+                return {**current, "changed": False}
+            return self._write(context, snapshot, after_doc["stock_invoicing"])
 
     def acknowledge(self, company_id: str, body: dict) -> dict:
         _body(body, ACK_FIELDS)
@@ -434,17 +456,4 @@ class CostStockInvoicingService:
             }
             if next_section["acknowledged_diffs"] == current["acknowledged_diffs"]:
                 return {**current, "changed": False}
-            if current["source_revision"] != self.pricing._fingerprint(self.pricing._context(company_id)):
-                raise _conflict()
-            after_doc = {
-                "version": 1,
-                "revision": current["revision"] + 1,
-                "company_id": company_id,
-                "stock_invoicing": next_section,
-            }
-            write_state(context["root"], STOCK_INVOICING_FILE, after_doc, expected_identity=context["directories"]["input"]["."])
-            verified = read_company_state(context["root"], STOCK_INVOICING_FILE, company_id, "stock_invoicing")
-            if verified != after_doc:
-                raise _conflict("差异确认结果未知，请重新读取核对，不要重复提交。")
-            view = build_stock_invoicing_view(snapshot, verified)
-            return {**view, "changed": True}
+            return self._write(context, snapshot, next_section)

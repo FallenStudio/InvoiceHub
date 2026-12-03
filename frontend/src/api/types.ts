@@ -364,6 +364,7 @@ export interface CompanySubdir {
   location?: FolderLocation;
   hidden?: boolean;
   can_promote_to_role?: boolean;
+  source_kind?: "local" | "server_source";
 }
 
 export interface Company {
@@ -380,6 +381,7 @@ export interface Company {
   current_taxpayer_label: string;
   monitored: boolean;
   monitored_subdir_key: string | null;
+  bound_source_roles?: string[];
 }
 
 export interface CompanyListPayload {
@@ -587,6 +589,11 @@ export interface CompanyDirectory extends CompanySubdir {
   target_id: string;
   active: boolean;
   read_only: boolean;
+  source_name?: string;
+  source_id?: string | null;
+  binding_revision?: number;
+  generation?: string | null;
+  last_verified_at?: string | null;
   projection: {
     summary_exists: boolean;
     summary_updated_at: string;
@@ -626,7 +633,7 @@ export interface InvoiceRow {
   status: string;
 }
 
-export interface InvoiceListStats { total: number; recognized: number; needs_review: number; duplicates: number; total_amount: string | number; total_amount_valid_count?: number; total_amount_missing_count?: number; total_amount_conflict_count?: number }
+export interface InvoiceListStats { total: number; recognized: number; needs_review: number; duplicates: number; total_amount: string | number | null; total_amount_valid_count?: number; total_amount_missing_count?: number; total_amount_conflict_count?: number }
 
 export interface InvoiceFilterOptions {
   projects: string[];

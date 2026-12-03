@@ -143,6 +143,7 @@
 - `SourceService.put_credential/_revoke_credential`：系统库和 JSON 无共同事务。从候选清理责任切换到旧引用退役的记录，与活动句柄和 revision 共同原子发布，防止失败将来源指向未写入的项。后续显式凭据事务可清理上次遗留项。守护测试见 `test_server_sources.py`。
 - `SFTP._password_channel` 与 `askpass.rs`：OpenSSH 会关闭启动时继承的额外 Unix 描述符。通过当前 worker 会话内的一次性本地连接，或 Windows 祖先进程的匿名管道，把密码送给 askpass，再由 OpenSSH 的匿名管道读取。临时私钥由握手退出与父进程取消路径共同清理。守护入口见 `test_sftp_source.py` 与宿主 askpass 测试。
 - `source_worker` / `SourceService._run/_commit`：网络 I/O 放可终止子进程，锁只管状态；取消以 epoch 拒绝迟到结果，磁盘发布先于内存指针，失败保留完整快照。守护取消/重启、发布失败和根替换测试；标准 SFTP v3 只能标弱版本，二次枚举不能冒充服务器事务。
+- `SourceService.company_bindings` 与 `CompanyViewService._invoice_source` 在一次公司请求内固定两侧代际。worker 用选中的源条目关联票头、成本和分类，避免同名文件错误归属。缺少当前绑定对应的代际时暂停消费。定价及预估保存借来源登记锁重核代际，再持本机文件锁提交绑定对应的人工区段。`test_source_bindings.py` 覆盖同内容等价、离线保留、零写回及跨绑定旧预览拒绝。
 - `SourceService.preview_content/release_preview` / `file_preview.release_job` / `ServerSourcesPanel`：离线需用户明确同意，租约绑定来源/revision/条目版本；关闭与切换只释放对应来源作业，不放宽本地活动目录权限。无号票使用不透明 entry_id 作为来源家族。守护 server_sources、sftp_source、server-sources.spec.ts 与原 file_preview/API 相邻回归。
 
 - `SourceService.entries` / `ServerSourcesPanel.load`：子树可读计数独立于筛选/分页，只有元信息的文件不能暗示有可读票面；收藏重开先恢复绑定/预算，避免默认值被再次保存覆盖。离线文件及标签入口明确提示副本。守护完整子树计数与 `server-sources.spec.ts` 的元信息、恢复及离线测试。

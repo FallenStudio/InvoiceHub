@@ -46,6 +46,8 @@
 
 入口：`storage/parse_cache.py`、`storage/generations.py`、`storage/source_cache.py`、`projections/incremental.py`、`services/source_worker.py`、`services/sources.py`、`api/routes/sources.py` 及 Vue `stores/sources.ts` / `Server*` 组件。最低验收：`test_cache_governance`、`test_incremental_projections`、`test_server_sources`、`test_sftp_source`、`server-sources.spec.ts`、`test_company_refresh`。BE-P3-01 凭据变更同时读[宿主规则](rules/TAURI_HOST.md)，执行 `test_tauri_host_rpc`、`test_ws14_about_and_redaction` 与 Cargo 测试，分别核对存取/替换/撤销、拒绝旧身份及导出包泄漏。
 
+BE-P3-02 跨模块只读绑定先读[服务器设计 §12](../SERVER_CONNECTION_AND_CACHE_DESIGN.md#read-only-source-bindings)、[做账](rules/BOOKKEEPING.md)与[成本](rules/COST_ANALYSIS.md)。从 `SourceService.company_bindings`、`services/source_binding.py`、`CompanyViewService._invoice_source` 进入，核对公司目录、账簿、项目、成本 V2、勾稽及本机人工状态 CAS。至少跑 `test_source_bindings`、`test_server_sources`、`test_company_views`、`test_company_{ledger,projects,costs,inventory,refresh}`、`test_cost_reconciliation`、`test_appstate_service_wiring`、`test_development_documentation`、全量 pytest 和 Vue 资源门禁。实服、原生选择器及正式打包需另验。
+
 <a id="task-browser-e2e"></a>
 
 ### 合成浏览器 E2E 门禁（ENG-05）

@@ -207,19 +207,20 @@ POST/PUT 同源、流式请求最多 2 MiB，顶层对象和字段严格校验�
 
 | 方法与路由 | 请求 / 返回与边界 |
 | --- | --- |
-| `GET /api/v1/sources` | 收藏、连接/同步/快照状态、已汇总范围 `summarized_scopes` 和协议能力；password、remote_write、change_cursor 均为 false |
+| `GET /api/v1/sources` | 收藏、连接/同步/快照状态、已汇总范围 `summarized_scopes`、分模块可用性与宿主凭据能力。标准 SMB/SFTP 的 `remote_write` 与 `change_cursor` 均为 false |
 | `GET /api/v1/sources/mounted-shares` | 只读枚举系统当前已挂载网络共享卷（macOS `/sbin/mount`、Windows 远程映射盘、Linux `/proc/mounts`），不主动发起网络挂载 |
 | `POST /api/v1/sources` | 名称、mounted 或 sftp 配置；只登记，不连接、不建立公司统计归属 |
 | `POST /api/v1/sources/pick` | 原生选择已挂载共享目录，只返回路径草稿；不可用返回脱敏 503 |
 | `GET /api/v1/sources/{sid}` | 查询状态、任务阶段/真实计数、代际、时效、覆盖能力与未接入模块 |
-| `PATCH /api/v1/sources/{sid}` | 带 revision 保存预算及显式公司/进销项角色上下文；运行中或版本变化拒绝 |
+| `POST /api/v1/sources/{sid}/settings/preview` | 零写预演预算与 `binding: {company_id, role, scope_parent_id, binding_revision}`，返回确定性 `preview_hash`。空范围表示来源根目录，空绑定表示解除归属 |
+| `PATCH /api/v1/sources/{sid}` | 同一设置提交 `revision`、`preview_hash` 与 `confirm: true`。来源、公司清单或范围版本变化返回 409，同公司同角色冲突返回 `binding_conflict` |
 | `DELETE /api/v1/sources/{sid}` | 带 revision 忘记来源；运行中或活动预览租约阻断，仅清本机来源缓存 |
 | `POST /api/v1/sources/{sid}/fingerprint` | 带 revision 显式确认已读取的主机指纹；候选变化拒绝 |
 | `POST /api/v1/sources/{sid}/tasks` | probe/scan/download/summary；download 支持单 `entry_id` 或批量 `entry_ids`（上限 100）；summary 支持可选 `parent_id` 按子目录增量汇总，full/verify 控制解析/内容核验 |
 | `POST /api/v1/sources/{sid}/cancel` | 请求取消独立 worker，保留完整快照和已完成副本 |
 | `POST /api/v1/sources/{sid}/disconnect` | 取消并切离线，epoch 拒绝迟到提交，不删除完整结果 |
 | `GET /api/v1/sources/{sid}/entries` | parent_id、keyword、page；200 项分页，返回面包屑、条目缓存态 `cached` 及当前目录含子目录的 `scope.files/bytes/readable_files`；可读数含受支持预览格式、与筛选和分页无关，不支持文件仍列元信息 |
-| `GET /api/v1/sources/{sid}/summary` | 按 `parent_id` 匹配本目录或最近祖先完整汇总，支持服务端全量 `keyword`/`file_ext`/`status`/`invoice_type`/`date_sort` 筛选排序与 `page`/`page_size` 分页，返回原生四项统计 `invoice_stats`、账簿、`cost_error` 与 `stale`，不冒充已接入公司模块 |
+| `GET /api/v1/sources/{sid}/summary` | 按 `parent_id` 匹配本目录或最近祖先完整汇总，支持服务端筛选排序与分页，返回 `invoice_stats`、账簿、`cost_error` 与 `stale`。此浏览范围独立于公司绑定范围 |
 | `POST /api/v1/sources/{sid}/selection-summary` | 按勾选 `entry_ids`（上限 1000）与 `generation` 核对同票去重除税/税额/价税合计及 `selection_cost_breakdown` 成本拆组；代际不符返回 409 |
 | `DELETE /api/v1/sources/{sid}/cache` | 显式清本机原始副本；任务和活动预览租约存在时拒绝，不改源文件或人工状态 |
 | `POST /api/v1/sources/{sid}/previews` | 支持单 `entry_id` 或批量 `entry_ids`（上限 100）与 `allow_stale`；只接受完整校验副本，离线须明确同意，返回来源绑定租约、多文件清单与 `keep_alive_url` |
@@ -230,7 +231,9 @@ POST/PUT 同源、流式请求最多 2 MiB，顶层对象和字段严格校验�
 | `GET /api/v1/sources/{sid}/previews/{job_id}/files/{file_number}/pages/{page}` | 多文件预览指定序号受限 PNG renderer，`private, no-store`，校验来源租约与条目版本 |
 | `DELETE /api/v1/sources/{sid}/previews/{job_id}` | 关闭/切换释放对应租约，不能释放本地或其它来源作业 |
 
-每来源一个任务、全局最多两个，网络 I/O 在可终止 spawn worker；30 秒无进展超时，health/cancel 不等待网络。完整枚举失败不是空目录或删除，来源发布先落盘再提升内存指针；重启中断显式未知。SFTP 验证固定主机密钥后才完成所选认证，标准 v3 仍只提供弱版本。公司绑定仅身份上下文，公司/成本/做账/税费模块仍未消费该来源；真实服务器、平台及成品另验。
+每来源一个任务、全局最多两个，网络 I/O 在可终止 spawn worker。30 秒无进展超时，health/cancel 不等待网络。失败保留上次完整结果，发布先落盘再提升内存指针。重启中断显式未知。SFTP 验证固定主机密钥后才完成所选认证，标准 v3 提供弱版本。真实服务器、平台及成品另验。
+
+BE-P3-02 由 `create_app` 将只读来源查询接到 `CompanyViewService`。一次公司请求固定两侧绑定，`directories`、`directories/{key}/invoices`、`ledger`、`projects`、`compare` 与 `cost-analysis/v2` 返回各自的来源元数据，包括 `source_kind`、`source_id`、`scope_parent_id`、`binding_revision`、`generation`、`last_complete_at`、`last_verified_at`、`snapshot_state` 与覆盖。公司清单的 `bound_source_roles` 供侧栏展示只读角色。在线待核验和离线均可显示上次完整代际。源身份冲突、缓存损坏及未汇总显式诊断。不适用的文件夹操作、源文件写入、刷新、凭证和导出能力返回 409 `read_only_remote_unsupported`。定价规则与手填预估的预览绑定来源修订，未知保存先 GET。
 
 BE-P3-01 新增 `PUT /api/v1/sources/{sid}/credential`，接受 `revision`、`auth_mode`（`ssh_agent`、`credential_password`、`credential_key`）以及仅凭据模式使用的 `secret`。`DELETE /api/v1/sources/{sid}/credential?revision=…` 撤销保存的凭据。切回 SSH Agent 时显式 PUT `ssh_agent`。来源资料返回 `auth_mode` 和已登记引用的 `has_credential`，系统条目已缺失时在连接任务返回 `auth_required`。无宿主返回 503 `credential_store_unavailable`，版本变化或运行中的任务拒绝写入。响应未知时先 GET 来源核对当前版本。
 

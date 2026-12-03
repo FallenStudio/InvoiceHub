@@ -110,6 +110,7 @@ def router() -> APIRouter:
     async def export_cost_migration(request: Request, company_id: str):
         body = await _v2_body(request)
         def export():
+            _state(request).company_views.require_local_source(company_id)
             if set(body) != {"revision", "pricing_date"}:
                 raise ValueError("请提供当前对照的成本修订与计划开票日。")
             view = CompanyCostService(_state(request).company_views).migration(company_id, on=body["pricing_date"])
@@ -156,6 +157,7 @@ def router() -> APIRouter:
     async def export_cost_record(request: Request, company_id: str, record_id: str):
         body = await _v2_body(request)
         def export():
+            _state(request).company_views.require_local_source(company_id)
             if set(body) != {"confirm", "content_hash"} or body.get("confirm") is not True:
                 raise ValueError("请明确确认下载的报价版本。")
             record = CostRecordService(CompanyCostService(_state(request).company_views)).read(company_id, record_id)["record"]
