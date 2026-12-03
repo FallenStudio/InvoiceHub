@@ -859,7 +859,7 @@ def merged_status_item(
             parts.append((item, Decimal("1")))
     covered = {member for member in members if lookup(member) and sorted(lookup(member).get("member_keys") or [member]) == [member]}
     # Members that were saved inside a bigger merged group that no longer exists: take their share.
-    for saved_key, saved in status_items.items():
+    for _saved_key, saved in status_items.items():
         if not isinstance(saved, dict):
             continue
         saved_members = saved.get("member_keys") or []
@@ -2380,7 +2380,7 @@ def _select_cost_analysis(candidates: list[tuple[Path, dict]], cache=None) -> tu
     attempts: list[dict] = []
     for source_path, metadata in sorted(candidates, key=lambda item: (_cost_source_priority(item[0]), str(item[0]).casefold())):
         version = COST_PARSER_VERSION + hashlib.sha256(json.dumps(metadata, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
-        raw = (cache.read("cost", source_path, version, lambda: analyze_cost_invoice(source_path, metadata=metadata))
+        raw = (cache.read("cost", source_path, version, lambda: analyze_cost_invoice(source_path, metadata=metadata))  # noqa: B023 -- cache.read calls it synchronously
                if cache else analyze_cost_invoice(source_path, metadata=metadata))
         analysis = _finalize_cost_analysis(dict(raw))
         analysis["source_format"] = source_path.suffix.lower().lstrip(".")
@@ -2507,7 +2507,7 @@ def _invoice_reference_summary(
         member_raw = {row["_member_key"]: row["_raw_values"] for row in group_rows}
         status_item = merged_status_item(
             status_items, status_key, dict(member_quantities),
-            lambda alias: _reference_status_item(status_items, alias, *member_raw.get(alias, ())),
+            lambda alias: _reference_status_item(status_items, alias, *member_raw.get(alias, ())),  # noqa: B023 -- merged_status_item calls it synchronously
         )
         rate_percent = group_rows[0].get("_output_tax_rate_percent") or ""
         output_tax_rate = _tax_rate_from_percent(rate_percent) if rate_percent else tax_profile.output_tax_rate

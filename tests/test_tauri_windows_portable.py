@@ -37,7 +37,7 @@ def test_stage_publish_retries_only_bounded_windows_sharing_errors(monkeypatch, 
         def fail(path, target):
             calls.append(1)
             error = OSError("synthetic failure")
-            error.winerror = code
+            error.winerror = code  # noqa: B023 -- called within this iteration
             raise error
 
         monkeypatch.setattr(Path, "rename", fail)

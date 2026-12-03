@@ -131,14 +131,22 @@ def test_structurally_corrupt_registry_never_reaches_writes(context, broken):
     path = app.state.invoice_hub.companies.registry_path
     raw = json.loads(path.read_text(encoding="utf-8"))
     company = raw["companies"][0]
-    if broken == "bool_revision": raw["revision"] = True
-    elif broken == "bool_schema": raw["schema_version"] = True
-    elif broken == "duplicate_id": raw["companies"].append(copy.deepcopy(company))
-    elif broken == "bad_subdir": company["subdirs"]["bank_flow_dir"] = "../outside"
-    elif broken == "missing_subdir": del company["subdirs"]["bank_flow_dir"]
-    elif broken == "nested_subdirs": company["subdirs"]["bank_flow_dir"] = "成本发票/银行"
-    elif broken == "bad_taxpayer": company["taxpayer_periods"] = [{"effective_from": "bad", "taxpayer_type": "general"}]
-    elif broken == "bad_periods_type": company["taxpayer_periods"] = 123
+    if broken == "bool_revision":
+        raw["revision"] = True
+    elif broken == "bool_schema":
+        raw["schema_version"] = True
+    elif broken == "duplicate_id":
+        raw["companies"].append(copy.deepcopy(company))
+    elif broken == "bad_subdir":
+        company["subdirs"]["bank_flow_dir"] = "../outside"
+    elif broken == "missing_subdir":
+        del company["subdirs"]["bank_flow_dir"]
+    elif broken == "nested_subdirs":
+        company["subdirs"]["bank_flow_dir"] = "成本发票/银行"
+    elif broken == "bad_taxpayer":
+        company["taxpayer_periods"] = [{"effective_from": "bad", "taxpayer_type": "general"}]
+    elif broken == "bad_periods_type":
+        company["taxpayer_periods"] = 123
     original = json.dumps(raw, ensure_ascii=False)
     path.write_text(original, encoding="utf-8")
     before = sorted(root.rglob("*"))

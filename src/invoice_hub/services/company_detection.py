@@ -251,7 +251,7 @@ class CompanyDetectionService:
                     job["created"].append(key)
                     job["in_progress"] = ""
                     self._save(job)
-                for key, relative in binding["subdirs"].items():
+                for relative in binding["subdirs"].values():
                     current = subdir_snapshot(root, relative)
                     if any(current[prefix] != observed[prefix] for prefix in current):
                         raise _error("目录身份已变化，已创建目录保留，请核对。")

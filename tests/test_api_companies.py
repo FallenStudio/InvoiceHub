@@ -327,7 +327,8 @@ def test_detect_candidates_require_explicit_choice_and_bind_every_candidate(clie
     for name in ('进项发票2025', '进项发票2026', '工资2025', '工资2026', '开票资料与抵扣'):
         (root / name).mkdir(parents=True)
     before = {str(path.relative_to(root)) for path in root.rglob('*')}
-    detect = lambda **choices: client.post('/api/v1/companies/detect', json={'root_dir': str(root), 'subdirs': choices})
+    def detect(**choices):
+        return client.post('/api/v1/companies/detect', json={'root_dir': str(root), 'subdirs': choices})
     initial = detect().json()
     rows = {item['key']: item for item in initial['subdirs']}
     assert rows['cost_invoice_dir']['candidates'] == ['进项发票2025', '进项发票2026']

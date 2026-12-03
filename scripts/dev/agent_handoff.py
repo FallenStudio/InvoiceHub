@@ -312,8 +312,10 @@ def validate_state(state):
     keys = [reference_key(ref) for ref in refs]
     if len(keys) != len(set(keys)):
         fail("INVALID_SCHEMA: duplicate references")
-    identifier(state["project"]); identifier(state["task"])
-    nonempty(state["title"], "title"); nonempty(state["updated_at"], "updated_at")
+    identifier(state["project"])
+    identifier(state["task"])
+    nonempty(state["title"], "title")
+    nonempty(state["updated_at"], "updated_at")
     if type(state["revision"]) is not int or state["revision"] < 1 or state["status"] not in STATUSES:
         fail("INVALID_SCHEMA: invalid revision/status")
     if state["owner"] is not None:
@@ -485,7 +487,8 @@ class Store:
             reject_link(path)
             path.mkdir(parents=True, exist_ok=True, mode=0o700)
         if os.name != "nt":
-            os.chmod(self.directory, 0o700); os.chmod(self.tasks, 0o700)
+            os.chmod(self.directory, 0o700)
+            os.chmod(self.tasks, 0o700)
 
     def task_dir(self, task):
         path = self.tasks / identifier(task)
@@ -535,7 +538,8 @@ class Store:
             validate_state(state)
             if state["project"] != self.project or state["task"] != task or state["revision"] != revision:
                 fail("INVALID_JOURNAL: task identity mismatch")
-            records.append({**event, "state": state}); previous = claimed
+            records.append({**event, "state": state})
+            previous = claimed
         if not records:
             fail("INVALID_JOURNAL: empty journal")
         return records
@@ -633,7 +637,9 @@ class Store:
         with journal.open("ab") as stream:
             if os.name != "nt":
                 os.chmod(journal, 0o600)
-            stream.write(encoded); stream.flush(); os.fsync(stream.fileno())
+            stream.write(encoded)
+            stream.flush()
+            os.fsync(stream.fileno())
         sync_dir(path)
         self.rebuild_projections(state["task"])
         return state
@@ -895,7 +901,8 @@ def run(args):
             workspace = resolve_workspace(args.workspace or state["snapshot"]["workspace"])
             store.ensure_available(workspace, (store.project, args.task))
             state["snapshot"] = result["snapshot"]
-            state["owner"] = args.actor; state["status"] = "active"
+            state["owner"] = args.actor
+            state["status"] = "active"
         elif args.command == "bind":
             if state["owner"] is not None:
                 require_owner(state, args.actor)
@@ -908,8 +915,10 @@ def run(args):
         else:
             require_owner(state, args.actor)
             if args.command == "checkpoint":
-                notes = read_json(args.input); validate_notes(notes)
-                state["notes"] = notes; state["status"] = args.status
+                notes = read_json(args.input)
+                validate_notes(notes)
+                state["notes"] = notes
+                state["status"] = args.status
                 state["snapshot"] = snapshot(state["snapshot"]["workspace"], state["snapshot"]["scope"], state["snapshot"]["no_git"])
                 if args.status in {"ready_for_handoff", "completed"}:
                     if not args.processes_checked:
@@ -921,14 +930,16 @@ def run(args):
                 if not args.processes_checked:
                     fail("PROCESS_CHECK_REQUIRED: inspect recorded processes before release")
                 if args.input:
-                    notes = read_json(args.input); validate_notes(notes)
+                    notes = read_json(args.input)
+                    validate_notes(notes)
                     state["notes"] = notes
                 if args.next:
                     state["notes"]["next_steps"] = [nonempty(args.next, "next")]
                 if not args.input and not args.next:
                     fail("NEXT_STEP_REQUIRED: provide --next or --input notes")
                 state["snapshot"] = snapshot(state["snapshot"]["workspace"], state["snapshot"]["scope"], state["snapshot"]["no_git"])
-                state["status"] = "ready_for_handoff"; state["owner"] = None
+                state["status"] = "ready_for_handoff"
+                state["owner"] = None
             elif args.command == "event":
                 existing = state["operations"].get(args.operation)
                 if existing and existing["state"] in {"confirmed", "failed_confirmed"}:

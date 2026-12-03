@@ -96,8 +96,8 @@ class DraftVoucher:
         return f"{self.voucher_date:%Y-%m}"
 
     def balanced(self) -> bool:
-        debit = sum((l.amount for l in self.lines if l.side == "借"), ZERO)
-        credit = sum((l.amount for l in self.lines if l.side == "贷"), ZERO)
+        debit = sum((line.amount for line in self.lines if line.side == "借"), ZERO)
+        credit = sum((line.amount for line in self.lines if line.side == "贷"), ZERO)
         return money(debit) == money(credit)
 
 
@@ -550,8 +550,8 @@ class DraftBuilder:
 
     def add(self, voucher: DraftVoucher) -> None:
         # 先借后贷（同方向保持生成顺序），与手工凭证的阅读习惯一致
-        voucher.lines = sorted(merge_lines(voucher.lines), key=lambda l: l.side != "借")
-        if any(not l.code for l in voucher.lines):
+        voucher.lines = sorted(merge_lines(voucher.lines), key=lambda line: line.side != "借")
+        if any(not line.code for line in voucher.lines):
             voucher.todo.insert(0, "有分录缺科目编码，先在捷锐补建科目或在审核表中改填")
             voucher.confidence = "低"
         if not voucher.balanced():
@@ -686,8 +686,8 @@ def build_drafts(
 
     # 发票是否已入账：按税额在读回的进项/待认证（借）与销项（贷）分录中逐一消耗匹配。
     # 读回了但范围之前的月份（如已结账的 6 月）里没入账的发票，补记到范围首月，并在待处理中说明。
-    pools = {"in": [l.debit for l in booked_all if l.code in (ledger.find(P_INPUT), ledger.find(P_PENDING_INPUT)) and l.debit],
-             "out": [l.credit for l in booked_all if l.code == ledger.find(P_OUTPUT) and l.credit]}
+    pools = {"in": [line.debit for line in booked_all if line.code in (ledger.find(P_INPUT), ledger.find(P_PENDING_INPUT)) and line.debit],
+             "out": [line.credit for line in booked_all if line.code == ledger.find(P_OUTPUT) and line.credit]}
 
     def already_booked(inv: Invoice, kind: str) -> bool:
         # 发票明细逐行税额四舍五入后相加，可能与票面（账套入账）税额差 1 分；容差内取最接近的一笔，仍是一对一消耗
@@ -855,7 +855,7 @@ def build_drafts(
                 basis.append(f"{family}：按品类记库存商品（沿用账套按品类设明细的习惯）")
             if lines[-1].name.startswith("库存商品"):  # 账套库存商品按数量核算（Q2 凭证带吨数）
                 lines[-1].qty, lines[-1].unit = quantities[(kind, family)]
-        lines.sort(key=lambda l: l.code or "~")  # 同一张票的多个品类按科目编码排列，和账套科目表顺序一致
+        lines.sort(key=lambda line: line.code or "~")  # 同一张票的多个品类按科目编码排列，和账套科目表顺序一致
         deduct_month, reason = _input_policy(inv, tax_data, month_status, output_tax)
         basis.append(reason)
         booked_in = book_month[inv.number]
@@ -1020,7 +1020,7 @@ def build_drafts(
                     lines.append(b.line("借", TAX_PATHS[tax.tax_name], tax.amount, slot=f"tax:{tax.tax_name}"))
                 else:
                     lines.append(b.line("借", "应付职工薪酬/应付社会保险费", tax.amount, slot=f"tax:{tax.tax_name}"))
-            lines.sort(key=lambda l: l.code)
+            lines.sort(key=lambda line: line.code)
             lines.append(bank_line)
             conf = sug.confidence
             base.append("税费所属期：" + "、".join(sorted({t.period for t in receipt.tax_lines})))
@@ -1198,8 +1198,8 @@ def build_drafts(
         st = [s for s in data.statements if f"{s.period_start:%Y-%m}" == month]
         bank_in = money(sum((r.inflow for r in st_rows), ZERO))
         bank_out = money(sum((r.outflow for r in st_rows), ZERO))
-        book_in = money(sum((l.debit for l in booked_bank if l.month == month), ZERO))
-        book_out = money(sum((l.credit for l in booked_bank if l.month == month), ZERO))
+        book_in = money(sum((line.debit for line in booked_bank if line.month == month), ZERO))
+        book_out = money(sum((line.credit for line in booked_bank if line.month == month), ZERO))
         draft_in = draft_out = ZERO
         for voucher in vouchers:
             if voucher.month != month:

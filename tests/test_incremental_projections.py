@@ -45,7 +45,8 @@ def test_ten_thousand_files_only_parse_five_changes(tmp_path, monkeypatch):
 def test_equal_length_time_replacement_and_parser_version(tmp_path):
     path = tmp_path / 'a.xml'
     path.write_text('alpha', encoding="utf-8")
-    parse = lambda: {'text': path.read_text(encoding="utf-8")}
+    def parse():
+        return {'text': path.read_text(encoding="utf-8")}
     with ParseCache(tmp_path) as cache:
         assert cache.read('test', path, 'v1', parse) == {'text': 'alpha'}
     stamp = path.stat()

@@ -648,8 +648,8 @@ class CompanyRegistryService:
             rename_root_on_disk = bool(payload.get("rename_root_on_disk"))
             if rename_root_on_disk and "root_dir" in payload:
                 raise _invalid("同时修改公司根目录路径与重命名硬盘文件夹不能合并提交，请分开操作。", "root_dir")
-            disk_commit = lambda: None
-            disk_rollback = lambda: None
+            disk_commit = lambda: None  # noqa: E731 -- replaced by the root-rename callbacks below
+            disk_rollback = lambda: None  # noqa: E731
             pending_disk_rename: tuple[Path, Path] | None = None
             if rename_root_on_disk:
                 new_root_name = clean_single_folder_name(payload.get("new_root_name"), "new_root_name")

@@ -93,7 +93,8 @@ def test_selection_settings_and_identity_guards(tmp_path):
 
 
 def test_restart_marks_partial_job_interrupted(tmp_path):
-    directory = tmp_path / "cache"; directory.mkdir()
+    directory = tmp_path / "cache"
+    directory.mkdir()
     path = directory / ("session-" + "a" * 32 + ".json")
     path.write_text(json.dumps({"status": "running", "completed": 0}), encoding="utf-8")
     TemporaryRecognitionService(directory, tmp_path)
@@ -129,7 +130,7 @@ def test_host_multi_picker_validates_response_and_uses_fixed_command(monkeypatch
     assert host_rpc.pick_temporary_files() == ["/synthetic/a.xml"]
     assert sent == [host_rpc.HostRpcCommand.PICK_TEMPORARY_FILES]
     for payload in (b'{}', b'{"ok":true,"paths":[2]}', b'not json'):
-        monkeypatch.setattr(host_rpc, "_send", lambda command: payload)
+        monkeypatch.setattr(host_rpc, "_send", lambda command: payload)  # noqa: B023 -- called within this iteration
         with pytest.raises(host_rpc.HostRpcError):
             host_rpc.pick_temporary_files()
 
@@ -170,7 +171,8 @@ def test_worker_publishes_first_result_before_second_finishes(tmp_path, monkeypa
         assert job["items"][0]["result"]["amount"] == "339.00"
         assert job["items"][1]["status"] == "pending"
     finally:
-        release.set(); thread.join(5)
+        release.set()
+        thread.join(5)
     assert svc.get(session_id)["status"] == "ready"
 
 
@@ -274,7 +276,8 @@ def test_preview_api_opaque_authority_and_safe_content(tmp_path, monkeypatch):
         assert "<script>" in reply.json()["text"]
         assert client.get(prefix, params={"session_id": "f" * 32}).status_code == 404
         assert client.get("/api/v1/temporary-recognition/files/unknown/preview").status_code == 404
-        pdf = tmp_path / "pages.pdf"; _write_pdf(pdf, [(400, 300)])
+        pdf = tmp_path / "pages.pdf"
+        _write_pdf(pdf, [(400, 300)])
         pdf_id = svc.register([str(pdf)])[0]["id"]
         page_url = f"/api/v1/temporary-recognition/files/{pdf_id}/preview/pages/1"
         reply = client.get(page_url)

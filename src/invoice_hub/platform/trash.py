@@ -60,7 +60,8 @@ def _windows_trash(path: Path) -> None:
     # are released. No PowerShell, external command, or extra packaged dependency.
     ptr, hr, dword = c.c_void_p, c.c_int32, c.c_uint32
     guid_type = c.c_ubyte * 16
-    guid = lambda value: guid_type.from_buffer_copy(uuid.UUID(value).bytes_le)
+    def guid(value):
+        return guid_type.from_buffer_copy(uuid.UUID(value).bytes_le)
     iid_sink = guid("04b0f1a7-9490-44bc-96e1-4296a31252e2")
     iid_unknown = guid("00000000-0000-0000-c000-000000000046")
     ole = c.OleDLL("ole32")
@@ -113,7 +114,8 @@ def _windows_trash(path: Path) -> None:
         observed["destination"] = bool(created)
         return 0
 
-    noop = lambda *args: 0
+    def noop(*args):
+        return 0
     signatures = [
         (hr, (ptr, c.POINTER(ptr)), query), (dword, (), add_ref), (dword, (), release),
         (hr, (), noop), (hr, (hr,), noop),

@@ -41,10 +41,12 @@ class PackageTests(unittest.TestCase):
             with tarfile.open(path, "w:gz") as tf:
                 data = b"synthetic-runtime"
                 member = tarfile.TarInfo("python/bin/python3.14")
-                member.mode = 0o755; member.size = len(data)
+                member.mode = 0o755
+                member.size = len(data)
                 tf.addfile(member, io.BytesIO(data))
                 link = tarfile.TarInfo("python/bin/python3")
-                link.type = tarfile.SYMTYPE; link.linkname = "python3.14"
+                link.type = tarfile.SYMTYPE
+                link.linkname = "python3.14"
                 tf.addfile(link)
         locked = {**builder.RUNTIMES[platform], "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
         return path, mock.patch.dict(builder.RUNTIMES, {platform: locked})

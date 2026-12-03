@@ -49,7 +49,8 @@ def test_the_page_writes_the_same_workbook_as_the_cli(tmp_path: Path):
     assert list(page_values) == list(cli_values)
     for title in cli_values:
         # Source hyperlinks point into each company's own folder; everything else is identical.
-        strip = lambda rows: [tuple(str(v).replace(str(cli), "<c>").replace(str(page), "<c>") if v else v for v in row) for row in rows]
+        def strip(rows):
+            return [tuple(str(v).replace(str(cli), "<c>").replace(str(page), "<c>") if v else v for v in row) for row in rows]
         assert strip(page_values[title]) == strip(cli_values[title]), title
 
 

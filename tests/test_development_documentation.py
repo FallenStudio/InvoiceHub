@@ -262,7 +262,7 @@ def _governed_files() -> set[str]:
 def _assert_fences_are_balanced(path: Path) -> int:
     active: tuple[str, int, str] | None = None
     mermaid_blocks = 0
-    for line_number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+    for _line_number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
         match = re.match(r"^\s*(`{3,}|~{3,})(.*)$", line)
         if not match:
             continue

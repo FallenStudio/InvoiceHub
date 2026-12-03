@@ -124,7 +124,7 @@ def build_summary(
     records = []
     with ProgressiveRows(preview_workspace or workspace_dir, "invoices") as preview:
         for index, path in enumerate(files, start=1):
-            record = (InvoiceRecord.model_validate(cache.read("invoice", path, PARSER_VERSION, lambda: extract_invoice_record(path).model_dump(), validate=InvoiceRecord.model_validate))
+            record = (InvoiceRecord.model_validate(cache.read("invoice", path, PARSER_VERSION, lambda: extract_invoice_record(path).model_dump(), validate=InvoiceRecord.model_validate))  # noqa: B023 -- cache.read calls it synchronously
                       if cache else extract_invoice_record(path))
             records.append(record)
             # Raw rows are browse-only; family corrections and manual overrides

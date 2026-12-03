@@ -288,7 +288,8 @@ class CompanyCostService:
             groups[_reference_key(row)].append(row)
         for row in canonical_reference_rows(sale_rows, cost["item_catalog"]):
             issued[_reference_key(row)].append(row)
-        family_for = lambda name: resolve_stock(name, book.ledger, book.mapping, goods_family)[0]
+        def family_for(name):
+            return resolve_stock(name, book.ledger, book.mapping, goods_family)[0]
         invalid = {family_for(row["name"]) + KEY_SEPARATOR + row["unit"] for row in inventory["excluded"]}
         complete = all(view["projection"]["cost_detail_exists"] and view["freshness"]["state"] not in {
             "stale", "never_built", "unknown", "missing_dir"} for view in context["sources"].values())

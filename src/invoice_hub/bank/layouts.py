@@ -169,7 +169,8 @@ def evaluate(table: Table, mapping: object) -> dict:
     parsed, breaks = [], []
     for line, cells in table.rows:
         try:
-            get = lambda key: cells[mapping[key]] if key in mapping else ""
+            def get(key):
+                return cells[mapping[key]] if key in mapping else ""  # noqa: B023 -- called within this iteration
             day, balance = _day(get("date")), _amount(get("balance"))
             if "amount" not in mapping:
                 incoming, outgoing = _amount(get("inflow"), blank=True), _amount(get("outflow"), blank=True)

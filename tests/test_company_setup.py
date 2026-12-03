@@ -181,7 +181,7 @@ def test_company_picker_is_a_draft_fixed_capability_with_origin_and_body_guards(
 
     for error in (RuntimeError("synthetic private host details"), subprocess.TimeoutExpired("synthetic-private-command", 125)):
         def fail(*_args, **_kwargs):
-            raise error
+            raise error  # noqa: B023 -- called within this iteration
         monkeypatch.setattr(company_registry, "pick_directory", fail)
         failed = client.post(route, headers=headers)
         assert failed.status_code == 503 and failed.json() == {"detail": "Native picker unavailable"}
@@ -229,14 +229,19 @@ def test_corrupt_nested_job_cannot_be_read_or_confirmed(context, damage):
     service = app.state.invoice_hub.companies.setup
     record = service._path(job["job_id"])
     raw = json.loads(record.read_text(encoding="utf-8"))
-    if damage == "binding": raw["binding"]["input"]["subdirs"]["bank_flow_dir"] = "../outside"
-    elif damage == "duplicate_item": raw["binding"]["items"][1] = raw["binding"]["items"][0]
-    elif damage == "timestamp": raw["created_at"] = float("nan")
-    elif damage == "signature": raw["binding"]["parent_signature"] = [True, 123]
+    if damage == "binding":
+        raw["binding"]["input"]["subdirs"]["bank_flow_dir"] = "../outside"
+    elif damage == "duplicate_item":
+        raw["binding"]["items"][1] = raw["binding"]["items"][0]
+    elif damage == "timestamp":
+        raw["created_at"] = float("nan")
+    elif damage == "signature":
+        raw["binding"]["parent_signature"] = [True, 123]
     elif damage == "created_paths":
         raw["created"] = ["../outside"]
         raw["created_signatures"] = {"../outside": [1, 123]}
-    elif damage == "bool_schema": raw["schema_version"] = True
+    elif damage == "bool_schema":
+        raw["schema_version"] = True
     original = json.dumps(raw, ensure_ascii=False)
     record.write_text(original, encoding="utf-8")
     for response in (client.get(f"/api/v1/companies/setup-jobs/{job['job_id']}"), confirm(client, job)):

@@ -382,7 +382,8 @@ class SFTP:
             self._directory(path)
         path += "/" + rel.split("/")[-1]
         before = self.attrs(path)
-        version = lambda a: [a.get("size"), a.get("mtime"), a.get("mode")]
+        def version(a):
+            return [a.get("size"), a.get("mtime"), a.get("mode")]
         if version(before) != entry["version"] or not stat.S_ISREG(before.get("mode", 0)):
             raise SourceError("SFTP 文件版本已变化或为链接，请刷新。", "source_changed")
         kind, cur = self.request(3, string(path) + u32(1) + u32(0))

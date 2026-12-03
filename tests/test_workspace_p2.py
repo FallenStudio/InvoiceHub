@@ -153,7 +153,8 @@ def test_bank_rejects_arbitrary_paths_changed_sources_and_mappings(env):
 def test_safe_reads_reject_parent_and_leaf_links(tmp_path):
     root = tmp_path / "root"
     outside = tmp_path / "outside"
-    root.mkdir(); outside.mkdir()
+    root.mkdir()
+    outside.mkdir()
     (outside / "secret.csv").write_text("synthetic", encoding="utf-8")
     (root / "link").symlink_to(outside, target_is_directory=True)
     (root / "leaf").symlink_to(outside / "secret.csv")

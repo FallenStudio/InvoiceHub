@@ -276,7 +276,7 @@ def read_review_xlsx(path: Path) -> list[ReviewedVoucher]:
     groups: "OrderedDict[tuple[str, str], ReviewedVoucher]" = OrderedDict()
     for row_no, row in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
         def get(name: str) -> Any:
-            return row[index[name]] if name in index and index[name] < len(row) else None
+            return row[index[name]] if name in index and index[name] < len(row) else None  # noqa: B023 -- called within this iteration
 
         if all(v in (None, "") for v in row):
             continue
@@ -337,7 +337,7 @@ def validate(voucher: ReviewedVoucher, ledger: Ledger, aux: dict[str, set[str]])
 
 def _signature(voucher: ReviewedVoucher) -> str:
     payload = [str(voucher.voucher_date)] + sorted(
-        f"{l['code']}|{l['debit'] or ''}|{l['credit'] or ''}|{l['supplier']}" for l in voucher.lines
+        f"{line['code']}|{line['debit'] or ''}|{line['credit'] or ''}|{line['supplier']}" for line in voucher.lines
     )
     return hashlib.sha256("\n".join(payload).encode()).hexdigest()[:16]
 

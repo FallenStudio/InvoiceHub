@@ -280,7 +280,8 @@ class HandoffTests(unittest.TestCase):
     def test_one_task_update_preserves_other_current_files(self):
         self.initialize()
         other = self.base / "other"
-        other.mkdir(); (other / "example.txt").write_text("another task", encoding="utf-8")
+        other.mkdir()
+        (other / "example.txt").write_text("another task", encoding="utf-8")
         self.cli("init", "--task", "second", "--workspace", str(other), "--title", "Second", "--goal", "Other",
                  "--actor", "agent-b", "--no-git", "--scope", "example.txt")
         other_current = self.store.task_dir("second") / "CURRENT.md"
@@ -305,7 +306,8 @@ class HandoffTests(unittest.TestCase):
         self.assertEqual(captures.call_count, 1)
 
     def test_invalid_delta_is_preserved_and_repair_cannot_clear_it(self):
-        self.initialize(); self.event("started", 1)
+        self.initialize()
+        self.event("started", 1)
         journal = self.store.task_dir("work") / "EVENTS.jsonl"
         lines = journal.read_bytes().splitlines()
         bad = json.loads(lines[-1])

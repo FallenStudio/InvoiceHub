@@ -263,7 +263,7 @@ def test_merge_lines_and_ledger_path_lookup(tmp_path: Path):
         DraftLine("借", "", "待确认", Decimal("1.00")),
         DraftLine("借", "", "待确认", Decimal("2.00")),
     ])
-    assert [(l.code, l.amount, l.slot) for l in lines] == [("221104", Decimal("15.50"), ""), ("", Decimal("1.00"), ""), ("", Decimal("2.00"), "")]
+    assert [(line.code, line.amount, line.slot) for line in lines] == [("221104", Decimal("15.50"), ""), ("", Decimal("1.00"), ""), ("", Decimal("2.00"), "")]
     goods = merge_lines([DraftLine("借", "140501", "盘螺", Decimal("10.00"), qty=Decimal("1.5"), unit="吨"),
                          DraftLine("借", "140501", "盘螺", Decimal("20.00"), qty=Decimal("2.5"), unit="吨")])
     assert (goods[0].amount, goods[0].qty, goods[0].unit) == (Decimal("30.00"), Decimal("4.0"), "吨")  # 合并不丢数量
@@ -300,7 +300,7 @@ def test_match_booked_merges_split_receipts_only_for_named_party():
     matched, left = match_booked(rows, booked, names)
     # 账套把两笔 50 万合成一张 100 万；同日 200 万与 4 万没有对应分录，留给补记
     assert {k: v.number for k, v in matched.items()} == {"a": "记-011", "b": "记-011"}
-    assert [l.number for l in left] == ["记-012"]
+    assert [line.number for line in left] == ["记-012"]
 
 
 def test_booked_month_only_drafts_missing_bank_rows(tmp_path: Path, capsys):

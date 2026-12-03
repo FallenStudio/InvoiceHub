@@ -16,7 +16,8 @@ ROOT = Path(__file__).resolve().parents[1]
 @pytest.fixture(scope='module')
 def prototype():
     html = (ROOT / 'docs/design/workspace-sidebar-prototype.html').read_text(encoding="utf-8")
-    between = lambda start, end: html[html.index(start):html.index(end, html.index(start))]
+    def between(start, end):
+        return html[html.index(start):html.index(end, html.index(start))]
     code = '\n'.join([
         between('const COMPANIES = [', 'const N = {}'),
         between('function rng(seed)', 'const money ='),
@@ -133,8 +134,8 @@ def test_actual_prototype_trade_stock_quantities_and_production_cost_rules(proto
                 # Prototype excludes all input VAT and lets overselling produce negative
                 # stock value. Production deliberately capitalises ordinary VAT and caps
                 # cost at the available amount; independently recompute those differences.
-                extra_tax = sum((Decimal(str(l['tax'])) for v in data['inv'] if v['m'] == month and not v.get('twin')
-                                 and v['total'] is not None and not v['special'] for l in v['lines'] if l['gi'] == index), Decimal(0))
+                extra_tax = sum((Decimal(str(line['tax'])) for v in data['inv'] if v['m'] == month and not v.get('twin')
+                                 and v['total'] is not None and not v['special'] for line in v['lines'] if line['gi'] == index), Decimal(0))
                 purchase = Decimal(str(shown['ba'])) + extra_tax
                 qty = Decimal(str(shown['oq'])) + Decimal(str(shown['bq']))
                 out_qty = Decimal(str(shown['sq']))

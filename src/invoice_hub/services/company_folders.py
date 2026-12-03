@@ -815,8 +815,8 @@ class CompanyFolderService:
             project_root = self.registry.config.root_dir
             rename_disk = bool(body.get("rename_disk", False))
             disk_renamed = False
-            commit_rename_cleanup: Callable[[], None] = lambda: None
-            rollback_rename: Callable[[], None] = lambda: None
+            commit_rename_cleanup: Callable[[], None] = lambda: None  # noqa: E731 -- replaced by the rename callbacks below
+            rollback_rename: Callable[[], None] = lambda: None  # noqa: E731
 
             if kind == "standard":
                 default_label = STANDARD_SUBDIRS[key][0]

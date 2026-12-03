@@ -651,7 +651,8 @@ def _carry_review(old: list[dict], path: Path) -> dict:
     pool: dict[tuple, list[dict]] = defaultdict(list)
     for item in old:
         pool[_identity(item)].append(item)
-    label = lambda item: f"{item['month']} 第 {item['number']} 号 {item['summaries'][0] if item['summaries'] else ''}".strip()
+    def label(item):
+        return f"{item['month']} 第 {item['number']} 号 {item['summaries'][0] if item['summaries'] else ''}".strip()
     kept, review_again, fresh, approvals, summaries = [], [], [], {}, {}
     for item in new:
         candidates = pool.get(_identity(item))

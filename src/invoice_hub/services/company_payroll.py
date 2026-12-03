@@ -130,7 +130,7 @@ def _people(rows: list[list]) -> list[dict]:
         if "姓名" not in cells:
             continue
         def find(*names: str) -> int | None:
-            return next((cells.index(name) for name in names if name in cells), None)
+            return next((cells.index(name) for name in names if name in cells), None)  # noqa: B023 -- called within this iteration
         name_col, id_col = cells.index("姓名"), find("证件号码", "身份证号码", "身份证号", "公民身份号码")
         base_col, month_col = find("缴费基数", "缴费工资"), find("费款所属期", "所属期")
         people = []
@@ -157,7 +157,8 @@ def read_excel(path: Path) -> tuple[list[dict], list[dict]]:
             if found:
                 start, columns = found
                 for data in rows[start:]:
-                    get = lambda key: data[columns[key]] if key in columns and columns[key] < len(data) else None
+                    def get(key):
+                        return data[columns[key]] if key in columns and columns[key] < len(data) else None  # noqa: B023 -- called within this iteration
                     month, insurance = _month(get("month")), _text(get("insurance"))
                     if not month or not insurance:
                         continue

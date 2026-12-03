@@ -23,7 +23,7 @@ def put_types(client, url, types):
 
 def service_rows(env):
     app, client, root, _cid, url = env
-    for number, day, project, amount in [("10", "2026-06-15", "项目甲", "600"),
+    for number, day, _project, amount in [("10", "2026-06-15", "项目甲", "600"),
             ("11", "2026-07-15", "项目甲", "1000"), ("12", "2026-07-16", "项目乙", "2000"),
             ("13", "2026-07-17", "", "300"), ("14", "2026-07-18", "项目丙", "500")]:
         path = invoice(root, "开具发票", number, day, "1", amount, "0", name="合成施工服务", spec="")

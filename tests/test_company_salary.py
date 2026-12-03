@@ -138,12 +138,14 @@ def test_explicit_total_preserves_unknown_breakdown_and_title_period(tmp_path):
     book = load_workbook(source)
     book.active.insert_rows(1)
     book.active.cell(1, 1, "2026年8月工资表")
-    book.save(source); book.close()
+    book.save(source)
+    book.close()
     [item] = salary.read_workbook(source.read_bytes())
     assert item["month"] == "2026-08" and item["totals"]["social"] is None and item["totals"]["gross"] == "10.00"
     book = load_workbook(source)
     book.active.cell(1, 1, None).value = None
-    book.save(source); book.close()
+    book.save(source)
+    book.close()
     with pytest.raises(ValueError, match="所属期"):
         salary.read_workbook(source.read_bytes())
 
@@ -157,7 +159,8 @@ def test_footer_and_multiple_sheets_are_checked(tmp_path):
     sheet = book.create_sheet("第二部门")
     sheet.append(HEADERS)
     sheet.append(ROWS[1])
-    book.save(source); book.close()
+    book.save(source)
+    book.close()
     assert salary.read_workbook(source.read_bytes())[0]["headcount"] == 2
 
 

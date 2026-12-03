@@ -881,11 +881,11 @@ class CostProjectionService:
                     current.pop(member, None)  # folded into this merged group's saved status
 
             def locked_part(field: str, current_total: Decimal) -> Decimal:
-                if invoiced_quantity <= 0:
+                if invoiced_quantity <= 0:  # noqa: B023 -- called within this iteration
                     return Decimal("0")
-                if quantity_changed or not _has_text(existing.get(field)):
-                    return current_total * ratio
-                return max(_decimal(existing.get(field)), Decimal("0"))
+                if quantity_changed or not _has_text(existing.get(field)):  # noqa: B023
+                    return current_total * ratio  # noqa: B023
+                return max(_decimal(existing.get(field)), Decimal("0"))  # noqa: B023
 
             keep_item = (
                 invoiced_quantity > 0

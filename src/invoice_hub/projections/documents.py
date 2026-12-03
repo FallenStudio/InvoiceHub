@@ -92,7 +92,8 @@ def _inbound_detail_rows(rows: list[dict]) -> list[dict]:
         return rows
     # Repeated lines inside one source are real detail rows. Only identical complete
     # source groups may collapse; different groups require review, never summation.
-    signature = lambda group: Counter(tuple(sorted((key, str(value)) for key, value in row.items() if key != "源文件")) for row in group)
+    def signature(group):
+        return Counter(tuple(sorted((key, str(value)) for key, value in row.items() if key != "源文件")) for row in group)
     selected = next(iter(sources.values()))
     expected = signature(selected)
     if any(signature(group) != expected for group in sources.values()):

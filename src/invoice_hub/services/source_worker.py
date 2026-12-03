@@ -181,11 +181,12 @@ def summarize(connection, root, profile, data, report):
         # A second complete enumeration closes the scan/download window for this scope.
         # Scoped comparison avoids unrelated changes in sibling folders aborting this folder.
         fresh = connection.entries(report)
-        compact = lambda entries: sorted(
-            (e["relative"], e["kind"], e["version"])
-            for e in entries
-            if not scope_prefix or e["relative"].startswith(scope_prefix)
-        )
+        def compact(entries):
+            return sorted(
+                (e["relative"], e["kind"], e["version"])
+                for e in entries
+                if not scope_prefix or e["relative"].startswith(scope_prefix)
+            )
         if compact(fresh) != compact(data["entries"]):
             raise SourceError("汇总期间当前目录内容已变化，请刷新目录后重试。", "source_changed")
         items = []
