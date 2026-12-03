@@ -14,7 +14,7 @@
 | 首批接哪些 Agent | **WorkBuddy 优先**，其次 Codex、Claude Code（§7） | 已确认（2026-11-09） |
 | 云端模型能否看到未脱敏数据 | 不单独决定，纳入 §5.6 的字段范围：每个 Agent 可选完整 / 脱敏 / 只看汇总 | 随控制模型确认 |
 | MCP 成立后的第一份端到端自动化流程 | 电子税务局（数电票）蓝字自动化开票、精确验收与回写闭环（严禁自动点击「发票开具」，详见 [自动化工作台设计](AUTOMATION_WORKFLOWS_AND_SPECIALIZATION_DESIGN.md) 与 [AUTO-02](PRODUCT_BACKLOG.md#auto-02)） | 已确认（2026-11-30） |
-| 税务知识库与业务问答的 MCP 联动 | 采用离线只读 SQLite 知识包（方案 A）+ 静态三层预解读与外部 Agent MCP 深度问答（模式 1，不内置大模型），向已配对 Agent 暴露 L0 只读税务知识、原文直塞与脱敏公司画像工具（详见 [税务公开知识库与 MCP 设计](TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md) 与 [TAX-02](PRODUCT_BACKLOG.md#tax-02)） | 已确认（2026-12-01） |
+| 税务知识库与业务问答的 MCP 联动 | 采用**联网优先按需访问 + 适量有界离线缓存**（默认 64 MiB LRU + 钉选）+ 三层预解读与外部 Agent MCP 深度问答（模式 1，不内置大模型），向已配对 Agent 暴露 L0 只读税务知识、原文直塞与脱敏公司画像工具（详见 [税务公开知识库与 MCP 设计](TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md) 与 [TAX-02](PRODUCT_BACKLOG.md#tax-02)） | 已确认（2026-12-01，2026-12-03 修订缓存边界） |
 
 ## 1. 参照：Vibe Island 的接入形态
 

@@ -23,6 +23,17 @@
 - 从 `codex/ws-14-about-and-redaction@cce1855` 开工。烟测在启动前复核固定端口及跨 HOME 共用的单实例套接字，通过 LaunchServices 明确指定 DMG 复制件。启动器提前退出时报告退出码及隔离启动探针是否存在。
 - 本机 v1.0.0 arm64 DMG 通过离线验包。实际带 quarantine 的复制件启动时，系统记录 Gatekeeper 拒绝并终止进程，`open -W` 返回 0。未取得隔离 health，monitor 与退出验收仍待具备首次打开许可的样本。本次未覆盖真实默认配置、Windows BAT、浏览器前台与原生选择器。
 
+### 2026-12-03 落盘 v1.0 后后端分阶段 Codex 开工规格并修订税务知识库为联网优先加适量离线缓存（纯文档）
+
+- 需求与起点：延续 `codex/ws-14-about-and-redaction`（提交 `cce1855`，位于 `main@b44f1f2` 之上叠加 `WS-13`、`COST-08/05` 与 `WS-14` 三项本地提交），将多阶段后端开发路线整理为可供 Codex 直接逐票开工的工程规格文档；同时按用户指示，将 `TAX-01 / TAX-02` 税务公开知识库与 12366 问答由“全量离线 SQLite 整包（原方案 A）”调整为**“联网正常访问为主 + 适量有界离线缓存”**，避免过高的本地磁盘占用与维护包体负担。
+- 采用方案：
+  - **新增后端分阶段开工规格（`docs/POST_V1_BACKEND_CODEX_SPEC.md`）**：按 `1 → 6 → 3 → 2 → 4 || 5` 顺序拆分 Wave A–D 共 19 项工程票（`BE-P2-01` 至 `BE-P5B-05`），明确基线分支确认门禁（区分已修复待实机验收的 `BUG-01/03/04/05/06` / `ENG-10` 与继续暂缓的 `AGENT-03` / 公网 `FEEDBACK-01`）、`AppState` 薄组装根（`test_appstate_service_wiring.py`）、写链路双锁 + CAS、四层存储隔离、`Decimal` 与零污染铁律，以及各票已核实源码锚点、契约、并行组合与最低测试门禁。
+  - **修订税务知识库与 MCP 架构（`docs/TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md`）**：改为可插拔 `TaxKnowledgeProvider`（默认 `OfficialWhitelistProvider` 用户按需直连官方域名白名单 + 防 SSRF/XSS + 零企业 PII 出站；预留 `RemoteIndexProvider`）配合 `runtime/local_state/tax_kb/cache.sqlite` 有界缓存（默认 64 MiB、16–256 MiB 可调 LRU + 手动钉选豁免淘汰、FTS5 仅索引已缓存子集、断网降级显式返回 `offline_cache` / `TAX_KB_OFFLINE_UNCACHED`）；完整保留模式 1（不内置大模型）、A/B 权威隔离、原文全文直塞、修订置顶、`clause_ref` 机检与禁 LLM 口算税额红线。
+  - **同步索引、待办与规则真值**：同步更新 `docs/PRODUCT_BACKLOG.md`、`docs/architecture/rules/TAX_WORKBENCH.md`、`docs/architecture/AGENT_TASK_MAP.md`、`docs/architecture/FILE_MAP.md`，以及 `TAX_WORKBENCH_DESIGN.md`、`TAX_POLICY_SOURCES_AND_REVIEW.md`、`TAX_WORKBENCH_VALUE_AND_READINESS.md`、`AGENT_ACCESS_DESIGN.md`、`SETTINGS_ARCHITECTURE_DESIGN.md` 中的关联表述与锚点。
+- 验证范围与未覆盖项：
+  - 已验证：`.venv/bin/python -m pytest tests/test_development_documentation.py`、新增/修订文档本地链接与封闭栅栏核查、`git diff --check`。
+  - 未覆盖项：本轮为纯文档规划与设计修订，未修改任何前后端代码、配置文件、打包脚本或运行态，故未执行产品全回归；未覆盖真实默认配置、正式 Windows BAT、浏览器前台拉起、系统原生选择器弹窗及双平台打包成品；未执行 `git commit`、`git push` 或合并 `main`。
+
 ### 2026-12-03 落地「关于与更新」4 卡片离线弹窗升级与诊断支持包真实脱敏（WS-14）
 
 - 需求与起点：在已完成 Phase 1（`615233a` on `codex/cost-08-stock-invoicing`）后切出功能分支 `codex/ws-14-about-and-redaction`，按既定第 2 优先日程执行 [设置中心架构设计 §5](docs/SETTINGS_ARCHITECTURE_DESIGN.md#ws-14-about-design)（`WS-14`）：升级原生「关于与更新」页面信息架构并补全离线更新日志/隐私/致谢弹窗，同时修复 `diagnostics.py::export_support_package()` 尚未真实脱敏用户主目录、系统用户名、公司目录与日志敏感字段的问题，同步更新 `PRIVACY.md`、`THIRD_PARTY_NOTICES.md` 与双平台打包白名单。

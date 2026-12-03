@@ -267,6 +267,7 @@
 | `frontend/src/toast.ts` | 原型底部提示条（2.4 秒自动消失），只用于成功 / 中性反馈；App 渲染 |
 | `docs/design/WORKSPACE_UI_STANDARD.md` | 工作区前端设计硬性标准：令牌、排版、布局、组件、交互状态、深色 / 窄屏与验收清单；新前端必须遵守 |
 | `docs/WORKSPACE_PROTOTYPE_BACKEND_SPEC.md` | 原型后端缺口开发方向（B1—B8：目录统计、资料夹预检测、标签计数、做账期间索引与导出预览、凭证墙对流水、成本按公司身份、银行版式、增值税申报），交给 Codex 实施 |
+| `docs/POST_V1_BACKEND_CODEX_SPEC.md` | v1.0.0 后后端分阶段 Codex 开工规格（Wave A–D：`BE-P2-01` 至 `BE-P5B-05`），写明实时基线边界、AppState 薄组装根与双锁 CAS 铁律、模块落点、接口契约与最低验收 |
 | `frontend/src/components/MonthPicker.vue` | 年份 + 12 月弹层，保留原生 `type=month` 输入的标签与边界 |
 
 ## 2026-11-16 WS-03 / WS-04 新增文件
@@ -350,7 +351,7 @@
 | `docs/TAX_ALGORITHMS_AND_POLICY.md` | Decimal、价税、月度 VAT、附加、印花、季度所得税公式，官方依据和独立预期 | 记录已核对与待补证边界，不是现行生产规则包 |
 | `docs/TAX_POLICY_SOURCES_AND_REVIEW.md` | 政策来源分级（A 官方原文 / B 解释与征管口径 / C 线索 / D 视频号自媒体）、四层政策中心、变更流水线、订阅与待办、覆盖声明与漏报保障、版本差异、运营成本与核验签署 | 设计与治理规格；本轮未执行抓取、轮询或外部请求，不新增未核验文号；D5 的前置约束 |
 | `docs/TAX_WORKBENCH_VALUE_AND_READINESS.md` | 决策文档：会计痛点、计算器就绪度与草稿定位核查、政策中心价值与护城河、最小可用形态、开发者重新评估清单与停止条件 | 记录当前事实与判断，不是设计规格；结论可被实现推翻，推翻时同步更新本页 |
-| `docs/TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md` | 税务工作台双核演进设计：方案 A 中心化构建只读 SQLite 知识包（5 表 + FTS5 混合检索 + 修订废止图谱 + 覆盖声明，零服务器离线可用）、Vue 3 双栏原文与三层静态预解读卡、模式 1 外部 Agent MCP L0 只读税务知识与脱敏画像工具集 | 设计提案（未实现；2026-12-01 确认方案 A + 模式 1），落地拆分见 PRODUCT_BACKLOG 的 TAX-01 / TAX-02 |
+| `docs/TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md` | 税务工作台双核演进设计：联网优先按需访问（官方域名白名单 / 可选轻量索引，零企业 PII 出站）+ 适量有界本地离线缓存（`cache.sqlite`，64 MiB LRU + 钉选，FTS5 检索已缓存子集与修订废止图谱）、Vue 3 双栏原文与三层解读卡、模式 1 外部 Agent MCP L0 只读税务知识与脱敏画像工具集 | 设计提案（未实现；2026-12-03 修订为联网优先+有界缓存 + 模式 1），落地拆分见 PRODUCT_BACKLOG 的 TAX-01 / TAX-02 |
 | `docs/design/tax-calculator-prototype.html` | 小图标/入口位置、紧凑 20 键、预设/自定义税率输入、税种切换/勾选、独立滚动的翻面/结果、资料选择模拟 | 自定义只校验输入并标记待重算；位置偏好仅会话内；选择器不打开真实系统窗口；不进入 `web/` 或包资源清单，无税务运算、业务 IO 或生产 API；图标 ISC 来源参照 `website/assets/LICENSE-lucide` |
 
 ## 多公司工作区设计原型（2026-11-01）
