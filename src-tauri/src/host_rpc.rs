@@ -922,9 +922,9 @@ fn handle_request(
         HostRpcCommand::UpdateInstall => updater
             .install()
             .map_err(|_| HostRpcAuthorizationError::CommandRejected),
-        HostRpcCommand::Credential(action) => {
-            Ok(HostRpcReply::immediate(HostRpcResponse::Credential(action.execute())))
-        }
+        HostRpcCommand::Credential(action) => Ok(HostRpcReply::immediate(
+            HostRpcResponse::Credential(action.execute()),
+        )),
         HostRpcCommand::SetAppIcon(icon) => {
             let backend = app_handle
                 .try_state::<BackendHost>()
@@ -1481,13 +1481,26 @@ mod tests {
         }
         let owned = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
         let auth = super::HostRpcAuthorizer::from_test_token([7; 32], owned.clone());
-        for name in ["credential_put", "credential_get", "credential_has", "credential_delete"] {
-            assert!(auth.authorize(super::HOST_RPC_ORIGIN, &[7; 32], name).is_ok());
-            assert!(auth.authorize("https://example.invalid", &[7; 32], name).is_err());
-            assert!(auth.authorize(super::HOST_RPC_ORIGIN, &[8; 32], name).is_err());
+        for name in [
+            "credential_put",
+            "credential_get",
+            "credential_has",
+            "credential_delete",
+        ] {
+            assert!(auth
+                .authorize(super::HOST_RPC_ORIGIN, &[7; 32], name)
+                .is_ok());
+            assert!(auth
+                .authorize("https://example.invalid", &[7; 32], name)
+                .is_err());
+            assert!(auth
+                .authorize(super::HOST_RPC_ORIGIN, &[8; 32], name)
+                .is_err());
         }
         owned.store(false, std::sync::atomic::Ordering::Release);
-        assert!(auth.authorize(super::HOST_RPC_ORIGIN, &[7; 32], "credential_get").is_err());
+        assert!(auth
+            .authorize(super::HOST_RPC_ORIGIN, &[7; 32], "credential_get")
+            .is_err());
     }
 
     #[test]
