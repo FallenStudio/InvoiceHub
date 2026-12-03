@@ -1,5 +1,12 @@
 # InvoiceHub 注释与设计原因地图
 
+## 2026-12-03 成本参考 helper 收敛（BE-P2-03）
+
+| 文件与符号 | 原因与不变量 | 守护 |
+|---|---|---|
+| `projections/cost_analysis.py::normalize_status_fields`、`STATUS_FIELD_ALIASES` | 工作簿重建与 `/costs` 页面读取同一份 `成本开票状态.json`，旧字段名（`locked_*`、`markup_rate`）只在当前字段为空时补入；两处各写一份时容易只改一边，导致页面与工作簿对同一旧文件读出不同快照。 | `test_summary_and_costs` 旧 SHA1 键、旧快照字段与工作簿回退用例 |
+| `projections/costs.py::_decimal_text`、`_legacy_plain_reference_key` | 与 `cost_analysis` 同名函数并不等价：前者按上下文默认半偶舍入，已保存的已开快照用它写出；后者保留值内部的不换行空格，用于命中旧拼写保存的状态。合并会改变既有快照文本或漏读旧状态，差异登记为 [BUG-08](../PRODUCT_BACKLOG.md#bug-08)。 | 成本状态读写与别名回归 |
+
 ## 2026-12-03 本机排障与对外支持包脱敏职责分离及随包离线文档源（WS-14）
 
 | 文件与符号 | 原因与不变量 | 守护 |

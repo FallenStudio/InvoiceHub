@@ -174,7 +174,7 @@ flowchart TD
 |---|---|
 | 首先阅读 | 数据算法第 8、9 节；接口流程第 3.3、6.6 节；[成本](rules/COST_ANALYSIS.md) |
 | 首要入口 | `projections/cost_analysis.py::parse_cost_rows_from_words`、`_cost_validation`、`_select_cost_analysis`、`project_spec_summary`、`_invoice_reference_summary`；`projections/costs.py::CostProjectionService`；`services/costs.py::CostService.cost_snapshot/save_cost_reference_status` |
-| 必须联动 | `cost_analysis.py` 与 `costs.py` 的重复公式/兼容键；`domain/models.py`、成本 CSV/XLSX 五 sheet、状态 JSON、cost API、page-costs、单据入库来源；纳税人类型以公司清单为准，新增 `CostProjectionService`/`MonitorSynchronizer` 构造必须传入 `company_taxpayer`（`targets/companies.py`） |
+| 必须联动 | `cost_analysis.py` 与 `costs.py` 的公式/兼容键：状态别名（`normalize_status_fields`）、参考键、加价率与锁定判断已共用 `cost_analysis` 实现；`costs.py` 仍各自保留 `_decimal_text`（半偶舍入）、`_legacy_plain_reference_key`（保留内部不换行空格）与 `_locked_reference_part`，分组键和已保存状态的差异见 [BUG-07](../PRODUCT_BACKLOG.md#bug-07)/[BUG-08](../PRODUCT_BACKLOG.md#bug-08)；`domain/models.py`、成本 CSV/XLSX 五 sheet、状态 JSON、cost API、page-costs、单据入库来源；纳税人类型以公司清单为准，新增 `CostProjectionService`/`MonitorSynchronizer` 构造必须传入 `company_taxpayer`（`targets/companies.py`） |
 | 产物与消费者 | `watch_dir/成本发票明细.csv`、`成本发票汇总.xlsx`、`成本开票状态.json`、详情/选择成本拆分、单据 |
 | 最低自动化 | 完整 `tests/test_summary_and_costs.py`，成本相关 `tests/test_invoice_classification.py` 和 `tests/test_api_contract.py`；页面字段变化再跑 `test_frontend_contract.py` |
 | 真实验收 | 页面四标签互斥、TSV 复制、行级加价草稿/保存/刷新、实际工作簿五 sheet；真实业务版式检查校验差异 |

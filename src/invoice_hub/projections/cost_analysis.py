@@ -2154,6 +2154,25 @@ def _normalize_metadata_index(invoice_metadata: object) -> dict[str, dict]:
     return index
 
 
+# Older status files used these names; the workbook rebuild and the /costs page
+# (projections/costs.py) both read them, so the mapping lives in one place.
+STATUS_FIELD_ALIASES = {
+    "locked_reference_amount": "invoiced_reference_amount",
+    "locked_reference_tax_amount": "invoiced_reference_tax",
+    "locked_reference_total_with_tax": "invoiced_reference_total_with_tax",
+    "markup_rate": "reference_markup_rate",
+}
+
+
+def normalize_status_fields(item: dict) -> dict:
+    """Copy of one saved status with blank current fields filled from their legacy names."""
+    normalized = dict(item)
+    for old_field, new_field in STATUS_FIELD_ALIASES.items():
+        if _clean_text(normalized.get(new_field)) == "" and _clean_text(normalized.get(old_field)) != "":
+            normalized[new_field] = normalized[old_field]
+    return normalized
+
+
 def _load_reference_status(path: Path) -> dict[str, dict]:
     path = Path(path)
     if not path.exists():
@@ -2172,18 +2191,8 @@ def _load_reference_status(path: Path) -> dict[str, dict]:
         normalized_key = _clean_text(item.get("reference_key")) or _clean_text(key)
         if not normalized_key:
             continue
-        normalized = dict(item)
+        normalized = normalize_status_fields(item)
         normalized.setdefault("reference_key", normalized_key)
-        field_aliases = {
-            "locked_reference_amount": "invoiced_reference_amount",
-            "locked_reference_tax_amount": "invoiced_reference_tax",
-            "locked_reference_total_with_tax": "invoiced_reference_total_with_tax",
-        }
-        for old_field, new_field in field_aliases.items():
-            if _clean_text(normalized.get(new_field)) == "" and _clean_text(normalized.get(old_field)) != "":
-                normalized[new_field] = normalized[old_field]
-        if _clean_text(normalized.get("reference_markup_rate")) == "" and _clean_text(normalized.get("markup_rate")) != "":
-            normalized["reference_markup_rate"] = normalized["markup_rate"]
         items[normalized_key] = normalized
     return items
 

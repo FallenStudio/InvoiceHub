@@ -2,6 +2,13 @@
 
 ## 未发布
 
+### 2026-12-03 收敛成本参考的重复 helper，登记两处页面与工作簿口径差异（BE-P2-03）
+
+- 需求：规格 `BE-P2-03` 第 2 项，在 v1 与 V2 行为逐字节不变的前提下，把 `projections/cost_analysis.py` 与 `projections/costs.py` 重复的分组与状态归一 helper 收敛为同一实现。
+- 采用方案：两文件有 8 个同名函数，逐个比对后只合并可证明等价的部分。状态旧字段别名抽为 `cost_analysis.normalize_status_fields` 与 `STATUS_FIELD_ALIASES`，工作簿与页面的状态读取共用；`costs.py` 改为导入 `cost_analysis` 的参考键、键值归一、加价率元数据、锁定判断与票号提取，删除本地副本。`_decimal_text`（半偶与 `ROUND_HALF_UP` 舍入不同）、`_legacy_plain_reference_key`（是否保留内部不换行空格）与 `_locked_reference_part`（无法解析值的处理不同）行为不等价，保留两份并加注释说明；两个 `_write_reference_status` 职责不同（重建只保留公司设置，页面保存还写税务设置、品目表与移除清单），也不合并。
+- 发现并登记、本轮未修：[BUG-07](docs/PRODUCT_BACKLOG.md#bug-07) 页面沿用保存时的开票状态，新增同键发票后仍显示“已开具”，工作簿已显示“部分开具”；[BUG-08](docs/PRODUCT_BACKLOG.md#bug-08) 工作簿按品名原样分组而页面折叠内部空白，品名只差空格的两行共用一条已开快照，合成例中已开参考价税合计从 2440.8 变为 4881.6。两项均为合成复现，修复会改变页面或工作簿输出，不纳入本次零行为变化提交。
+- 验证：改前与改后 helper 对 20,000 组随机状态、品目键与 3,000 个随机状态文件（含平铺、损坏、非字典布局）输出全部一致；成本、分类、API、前端契约、渐进读取、V2、定价、进销存、凭证、核销与来源绑定共 481 项测试通过；`ruff`、`compileall` 与 `git diff --check` 通过。未运行浏览器回归（未改前端与接口字段）。
+
 ### 2026-12-03 扩大 ruff 静态检查第一批（ENG-06 / BE-P2-03）
 
 - 需求与起点：按后端分阶段开工规格 `BE-P2-03` 第 1 项，从 `codex/ws-09-source-bindings@cd98e6f` 切出 `codex/p2-backend-hygiene`，以不改行为的单独格式化提交启用 `ruff` `E7` 与精选 `B` 规则。

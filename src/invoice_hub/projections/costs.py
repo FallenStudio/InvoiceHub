@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import copy
-import hashlib
 import re
 import shutil
 from functools import wraps
@@ -56,6 +55,12 @@ from invoice_hub.projections.cost_analysis import (
     effective_tax_profile,
     TAXPAYER_LABELS,
     _write_workbook,
+    normalize_status_fields,
+    _reference_key as _reference_key_from_values,
+    _reference_key_values,
+    _row_markup_meta,
+    _truthy,
+    _valid_invoice_number,
 )
 from invoice_hub.projections.cost_outbound import OUTBOUND_SUMMARY_NAME, _empty_summary as _empty_outbound_summary, load_outbound_summary, read_outbound_summary
 from invoice_hub.storage.files import atomic_write_json, read_csv_rows, read_json_object, write_csv_rows
@@ -89,6 +94,8 @@ def _user_quantity(value: object) -> Decimal:
 
 
 def _decimal_text(value: Decimal, places: str = "0.001") -> str:
+    # Not cost_analysis._decimal_text: that one rounds half-up, this one uses the context
+    # default (half-even). Saved 已开 snapshots were written with this rounding.
     rounded = value.quantize(Decimal(places))
     text = format(rounded, "f")
     if "." in text:
@@ -100,17 +107,10 @@ def _float_number(value: Decimal, places: str = "0.01") -> float:
     return float(value.quantize(Decimal(places)))
 
 
-def _reference_key_values(*values: object) -> list[str]:
-    return [re.sub(r"\s+", " ", str(value or "").replace("\u00a0", " ").strip()).strip() for value in values]
-
-
 def _legacy_plain_reference_key(*values: object) -> str:
+    # Keeps a non-breaking space inside a value, unlike the cost_analysis alias, so
+    # statuses saved under either legacy spelling are still found.
     return "|".join(str(value or "").strip() for value in values)
-
-
-def _reference_key_from_values(*values: object) -> str:
-    raw = "\x1f".join(_reference_key_values(*values))
-    return hashlib.sha1(raw.encode("utf-8")).hexdigest()
 
 
 def _reference_key(row: dict[str, Any]) -> str:
@@ -142,20 +142,10 @@ def _reference_aliases(row: dict[str, Any]) -> list[str]:
 
 
 def _normalize_status_item(raw_key: str, item: dict[str, Any]) -> dict[str, Any]:
-    normalized = dict(item)
+    normalized = normalize_status_fields(item)
     normalized_key = str(normalized.get("reference_key") or normalized.get("key") or raw_key or "").strip()
     if normalized_key:
         normalized.setdefault("reference_key", normalized_key)
-    field_aliases = {
-        "locked_reference_amount": "invoiced_reference_amount",
-        "locked_reference_tax_amount": "invoiced_reference_tax",
-        "locked_reference_total_with_tax": "invoiced_reference_total_with_tax",
-    }
-    for old_field, new_field in field_aliases.items():
-        if str(normalized.get(new_field) or "").strip() == "" and str(normalized.get(old_field) or "").strip() != "":
-            normalized[new_field] = normalized[old_field]
-    if str(normalized.get("reference_markup_rate") or "").strip() == "" and str(normalized.get("markup_rate") or "").strip() != "":
-        normalized["reference_markup_rate"] = normalized["markup_rate"]
     return normalized
 
 
@@ -181,31 +171,8 @@ def _read_reference_status_payload(path: Path) -> dict:
     return payload if isinstance(payload, dict) else {}
 
 
-def _truthy(value: object) -> bool:
-    if isinstance(value, bool):
-        return value
-    return str(value or "").strip().casefold() in {"1", "true", "yes", "y", "locked", "已锁定", "锁定"}
-
-
 def _has_text(value: object) -> bool:
     return str(value or "").strip() != ""
-
-
-def _row_markup_meta(status: dict[str, Any], fallback_rate: object, fallback_locked: bool = False) -> dict[str, Any]:
-    rate = normalize_reference_markup_rate(fallback_rate)
-    if _has_text(status.get("reference_markup_rate_percent")):
-        rate = normalize_reference_markup_percent(status.get("reference_markup_rate_percent"))
-    elif _has_text(status.get("reference_markup_rate")):
-        rate = normalize_reference_markup_rate(status.get("reference_markup_rate"), fallback_rate)
-    elif _has_text(status.get("markup_rate")):
-        rate = normalize_reference_markup_rate(status.get("markup_rate"), fallback_rate)
-    locked = _truthy(status.get("reference_markup_locked", fallback_locked))
-    return {
-        "rate": rate,
-        "display": reference_markup_display(rate),
-        "percent": reference_markup_percent_text(rate),
-        "locked": locked,
-    }
 
 
 def _write_reference_status(
@@ -245,11 +212,6 @@ def _write_reference_status(
         else:
             payload.pop("reference_exclusions", None)
     atomic_write_json(path, payload)
-
-
-def _valid_invoice_number(value: object) -> str:
-    match = re.search(r"(?<!\d)(\d{8,20})(?!\d)", str(value or ""))
-    return match.group(1) if match else ""
 
 
 def _cost_source_groups_from_summary(summary_csv: Path) -> dict[str, set[str]]:
