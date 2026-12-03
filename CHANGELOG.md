@@ -2,6 +2,11 @@
 
 ## 未发布
 
+### 2026-12-03 定位 macOS 预览包隔离启动提前退出（BE-P2-01）
+
+- 从 `codex/ws-14-about-and-redaction@cce1855` 开工。烟测在启动前复核固定端口及跨 HOME 共用的单实例套接字，通过 LaunchServices 明确指定 DMG 复制件。启动器提前退出时报告退出码及隔离启动探针是否存在。
+- 本机 v1.0.0 arm64 DMG 通过离线验包。实际带 quarantine 的复制件启动时，系统记录 Gatekeeper 拒绝并终止进程，`open -W` 返回 0。未取得隔离 health，monitor 与退出验收仍待具备首次打开许可的样本。本次未覆盖真实默认配置、Windows BAT、浏览器前台与原生选择器。
+
 ### 2026-12-03 落地「关于与更新」4 卡片离线弹窗升级与诊断支持包真实脱敏（WS-14）
 
 - 需求与起点：在已完成 Phase 1（`615233a` on `codex/cost-08-stock-invoicing`）后切出功能分支 `codex/ws-14-about-and-redaction`，按既定第 2 优先日程执行 [设置中心架构设计 §5](docs/SETTINGS_ARCHITECTURE_DESIGN.md#ws-14-about-design)（`WS-14`）：升级原生「关于与更新」页面信息架构并补全离线更新日志/隐私/致谢弹窗，同时修复 `diagnostics.py::export_support_package()` 尚未真实脱敏用户主目录、系统用户名、公司目录与日志敏感字段的问题，同步更新 `PRIVACY.md`、`THIRD_PARTY_NOTICES.md` 与双平台打包白名单。

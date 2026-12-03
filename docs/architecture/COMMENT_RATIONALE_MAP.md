@@ -903,3 +903,5 @@ Windows验包测试中的假凭据在运行时拼接：保持生成文件的扫�
 ## 2026-11-16 设计提案与原型（非生产能力）
 
 服务器原型 `docs/design/server-connection-prototype.js` 以 Shadow DOM/独立状态保护原有模块；最新修订移除独立服务器工作区及模块捕获拦截，只打开右侧文件面板。当前目录标签/下拉选择只改变根内缓存视图，不修改连接根或 monitor；目录边界匹配防相邻目录串统计，空目录与无缓存/错误区分。updatePanelBoundary 测量原主内容区左缘，窗口 resize 与 ResizeObserver 跟随公司栏宽度，普通和放大面板都不覆盖左栏；网页全屏已移除。epoch 拒绝迟到任务，完整任务后才发布代际；缓存按协议/服务器/账号/根隔离，同来源重连复用，严格合成样本可持久化，自填配置只留内存。离线 DOM 检查覆盖目录、边界、来源、缓存与异常；真实浏览器视觉仍待验。生产 cursor 与代际同提交的原因及故障矩阵见[设计 §11—12](../SERVER_CONNECTION_AND_CACHE_DESIGN.md)。
+
+macOS 单实例插件 2.4.3 按 Bundle ID 在系统临时目录寻址，跨 HOME 共享。烟测仅检查套接字目录项；连接可能激活现有窗口，删除可能破坏正在运行的实例。回归见 `tests/test_tauri_public_preview_smoke.py`。

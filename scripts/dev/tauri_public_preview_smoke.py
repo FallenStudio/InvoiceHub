@@ -317,6 +317,18 @@ def _assert_port_available() -> None:
         probe.close()
 
 
+def _assert_single_instance_available(socket_path: Path) -> None:
+    # Plugin 2.4.3 uses a fixed /tmp socket across HOME values. Even connecting
+    # to check liveness could notify the real host, so leave stale entries alone.
+    try:
+        socket_path.lstat()
+    except FileNotFoundError:
+        return
+    except OSError as exc:
+        raise PublicPreviewSmokeError("could not inspect the desktop single-instance socket") from exc
+    raise PublicPreviewSmokeError("desktop single-instance socket already exists; launch skipped")
+
+
 def _port_is_available() -> bool:
     try:
         _assert_port_available()
@@ -455,10 +467,19 @@ def _wait_for_ready(
     contract: AppContract,
     sample: SamplePaths,
     timeout: float,
+    launch_process: subprocess.Popen[bytes],
 ) -> int:
     deadline = time.monotonic() + timeout
     last_error = "localhost did not answer"
     while time.monotonic() < deadline:
+        exit_code = launch_process.poll()
+        if exit_code is not None:
+            # Only inspect evidence inside the sample. A zero exit from open -W
+            # also occurs after Gatekeeper terminates a quarantined application.
+            probe = "present" if (sample.runtime_dir / "startup_probe.log").is_file() else "absent"
+            raise PublicPreviewSmokeError(
+                f"LaunchServices exited before isolated health (status {exit_code}, isolated startup probe {probe})"
+            )
         try:
             return _validate_owned_health(_request_json(HEALTH_PATH), contract, sample)
         except PublicPreviewSmokeError as exc:
@@ -640,6 +661,7 @@ def _launch_via_launch_services(
         str(sample.stdout_path),
         "--stderr",
         str(sample.stderr_path),
+        "-a",
         str(contract.app_bundle),
     ]
     try:
@@ -854,8 +876,10 @@ def run_smoke(app: Path, dmg: Path, receipt: Path, timeout: float = 60.0) -> dic
         monitor_stopped = False
         structured_shutdown = False
         try:
+            _assert_port_available()
+            _assert_single_instance_available(Path("/tmp") / (BUNDLE_IDENTIFIER.replace(".", "_") + "_si.sock"))
             launch_process = _launch_via_launch_services(contract, sample, environment)
-            backend_pid = _wait_for_ready(contract, sample, timeout)
+            backend_pid = _wait_for_ready(contract, sample, timeout, launch_process)
             host_pid = _host_pid_for_backend(backend_pid, contract)
             monitor_pid = _start_owned_monitor(contract, sample)
             _stop_owned_monitor(contract, sample)

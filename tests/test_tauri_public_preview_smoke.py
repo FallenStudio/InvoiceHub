@@ -179,7 +179,7 @@ def test_launch_uses_launchservices_with_an_isolated_release_environment(
     assert f"HOME={sample.home}" in command
     assert "INVOICE_HUB_DISABLE_OPEN=1" in command
     assert "INVOICE_HUB_DEV_STATE_ROOT" not in command
-    assert str(contract.app_bundle) == command[-1]
+    assert command[-2:] == ["-a", str(contract.app_bundle)]
     assert captured["kwargs"]["env"] == environment
 
 
@@ -296,3 +296,22 @@ def test_platform_gate_rejects_everything_except_macos_arm64() -> None:
     with pytest.raises(module.PublicPreviewSmokeError, match="macOS arm64"):
         module._assert_macos_arm64("darwin", "x86_64")
     module._assert_macos_arm64("darwin", "arm64")
+
+
+def test_single_instance_preflight_preserves_even_a_dangling_entry(tmp_path: Path) -> None:
+    module = _load_module()
+    entry = tmp_path / "single-instance.sock"
+    module._assert_single_instance_available(entry)
+    entry.symlink_to(tmp_path / "missing")
+    with pytest.raises(module.PublicPreviewSmokeError, match="launch skipped"):
+        module._assert_single_instance_available(entry)
+    assert entry.is_symlink()
+
+
+@pytest.mark.parametrize("status", [0, 1])
+def test_exited_launcher_never_probes_localhost(tmp_path: Path, status: int) -> None:
+    from unittest.mock import Mock
+
+    module = _load_module()
+    with pytest.raises(module.PublicPreviewSmokeError, match=f"before isolated health .*{status}"):
+        module._wait_for_ready(None, module.prepare_sample(tmp_path), 60, Mock(poll=lambda: status))

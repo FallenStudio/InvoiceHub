@@ -1237,6 +1237,8 @@ monitor start/status/stop 与固定 `stop_monitor` shutdown，后者会使 SSE �
 阻止 Uvicorn 退出。Windows workflow 只允许 GitHub-hosted runner 从精确 Tag 手动触发，只上传
 Actions artifact；发布到 GitHub Release 仍须单独授权。
 
+当前烟测在 LaunchServices 启动前复核固定端口与单实例套接字，通过 `-a` 指定临时复制件。等待期间若 `open -W` 已退出，报告状态码与隔离 runtime 下的启动探针存在性并终止本次样本。
+
 ## 7. 接口变更检查表
 
 修改任一接口、事件、页面状态或产物字段时，按以下链路检查：
