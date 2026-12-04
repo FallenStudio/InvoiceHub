@@ -2,6 +2,13 @@
 
 ## 未发布
 
+### 2026-12-04 服务器来源可选可靠变更游标与幂等事件日志（WS-08 / BE-P3-03）
+
+- 需求与起点：按后端开工规格 `BE-P3-03`，从 `codex/p2-backend-hygiene@56c90cf` 切出 `codex/ws-08-change-cursor`。上一执行者完成实现后未提交即交接，本轮经交接工具核对现场无漂移后接手复验、补齐收尾文档并提交。
+- 采用方案：`storage/source_adapters` 新增可选 `ChangeCursorProtocol`（`begin_baseline()`、`changes(cursor, scope)`、`ChangeCursor`/`SourceChange`/`ChangePage`、`ChangeCursorInvalid`），能力按适配器声明而非按协议推断；新建 `storage/source_journal.py`，校验事件页、按稳定 `file_id` 折叠 upsert/tombstone、校验最终目录树，并在 `change-journal.sqlite3` 以 `(source_id, journal_id, sequence)` 记录有界回执摘要，同序不同内容拒绝。回执不是同步进度：`committed_cursor` 只随 `sources.py` 的完整候选 `snapshot.json` 原子替换提交。首次连接先取水位再完整枚举并回放枚举期间变更；后续连接只拉日志，仅下载解析增改项。序号断档、换日志、`scope_revision` 变化、游标过期、冲突或超限回退一次完整核对，完成前不推断删除；已知权限收缩暂停旧预览与公司消费。标准挂载共享/SFTP 不实现游标，继续报告 `change_cursor=false`，API 不暴露原始游标或服务器 ID，未新增 UI。
+- 验证：合成游标适配器专项 16 项通过，覆盖首次闭合无间隙、二次连接目录枚举 0、只下载 2 项/解析 4 项、断档/过期/换日志/换范围自动回退、权限失败保留完整清单并阻断旧预览、副本失败、投影写失败不提交、清单替换前后进程中断回放不丢变化、重叠页幂等与冲突拒绝；来源/服务器相邻、`test_appstate_service_wiring` 与文档契约 73 项通过；`ruff check src tests scripts`、`compileall`、`git diff --check` 通过。
+- 未覆盖：无真实游标适配器与实服（权限、保留期、性能）验收；未运行全量 pytest、Vue、Node、Rust 与浏览器回归（未改前端与宿主）；未覆盖真实默认配置、正式 Windows BAT、浏览器前台、原生选择器与打包产物；CI 未运行（未推送）。
+
 ### 2026-12-03 Windows 安装器（ENG-11 / BE-P2-02）延后并登记开工前核查（纯文档）
 
 - 所有者决定 Windows 单文件安装器等新版本稳定后再定，`BE-P2-02` 未改代码。开工前阅读锁定的 Tauri CLI `2.11.4`（`tauri-bundler 2.9.4`）NSIS 源码，发现三处须先处理：工作流设置的 WebView2 环境变量未被 bundler 读取，哈希门禁可能未绑定实际嵌入文件（待 Windows 构建日志确认）；`currentUser` 默认安装目录与桌面用户数据目录同为 `%LOCALAPPDATA%\InvoiceHub`；安装器只结束桌面主程序，后端与独立 monitor 的 Python 进程可能占用文件。详情登记在 [ENG-11](docs/PRODUCT_BACKLOG.md#eng-11)。

@@ -5,7 +5,9 @@ import stat
 import subprocess
 import sys
 import time
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Protocol, runtime_checkable
 
 from invoice_hub.storage.parse_cache import identity, signature
 
@@ -84,6 +86,59 @@ class SourceError(ValueError):
     def __init__(self, message, code="source_unavailable"):
         super().__init__(message)
         self.code = code
+
+
+class ChangeCursorInvalid(SourceError):
+    def __init__(self, reason="journal_discontinuous"):
+        code = reason if reason in {
+            "cursor_expired", "journal_changed", "scope_changed", "permission_changed",
+            "journal_discontinuous", "journal_conflict", "journal_limit",
+        } else "journal_discontinuous"
+        super().__init__("变更日志无法可靠续接，需完整核对来源。", code)
+
+
+@dataclass(frozen=True)
+class ChangeCursor:
+    token: str
+    journal_id: str
+    scope_revision: str
+    sequence: int
+
+
+@dataclass(frozen=True)
+class SourceChange:
+    sequence: int
+    file_id: str
+    entry: dict | None  # None is an explicit tombstone, never an authorization failure.
+
+
+@dataclass(frozen=True)
+class ChangePage:
+    events: tuple[SourceChange, ...]
+    terminal_cursor: ChangeCursor
+    has_more: bool = False
+
+
+@runtime_checkable
+class ChangeCursorProtocol(Protocol):
+    """Optional capability on a read-only adapter, not inferred from its transport.
+
+    begin_baseline pins the next entries() to a complete view of the authorized
+    source root at the returned cursor. Each row has a stable file_id and an
+    opaque strong version string that copy() must verify. A move supplies the
+    full new row for each affected ID (including descendants of a directory).
+    """
+
+    def begin_baseline(self) -> ChangeCursor: ...
+
+    def changes(self, cursor: ChangeCursor, scope: str) -> ChangePage:
+        """Return contiguous scope-local events; overlaps must be identical.
+
+        The terminal cursor covers exactly the events in this page. A gap,
+        truncation or changed authorization must not be represented as an
+        empty page or a set of deletes. Raise ChangeCursorInvalid if needed.
+        """
+        ...
 
 
 def safe_name(name):

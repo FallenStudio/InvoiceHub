@@ -187,11 +187,14 @@
 | `src/invoice_hub/storage/source_adapters/__init__.py` | 只读挂载共享适配、系统已挂载共享卷发现及可移植路径/文件边界 |
 | `src/invoice_hub/storage/source_adapters/sftp.py` | 固定 OpenSSH SFTP v3、指纹和只读操作。按来源认证方式使用 SSH Agent、askpass 或受限临时私钥 |
 | `src/invoice_hub/storage/source_cache.py` | 原始副本预算、LRU 自动回收与活动预览租约保护、孤儿/中断残留与旧汇总代际回收（ENG-09） |
+| `src/invoice_hub/storage/source_adapters/__init__.py` | 只读挂载适配与 BE-P3-03 可选 `ChangeCursorProtocol`；标准挂载/SFTP 不声明游标 |
+| `src/invoice_hub/storage/source_journal.py` | 有界分页/连续性校验、按稳定文件身份折叠并持久记录候选事件回执；不决定已提交游标 |
 | `src/invoice_hub/extraction/ocr_client.py` | PaddleOCR 官方 API / 自建 HTTP 客户端、内容哈希 SQLite 结果缓存与发票算术/税率严格校验（OCR-01） |
 | `tests/test_cache_governance.py` | ENG-09 完整代际、ParseCache 与服务器来源缓存 LRU/租约保护/中断恢复回归 |
+| `tests/test_source_change_cursor.py` | 合成日志适配器经真实 spawn worker，守护首轮闭合、续接无枚举、范围投影与权限、幂等回执/失效回退和替换前后进程中断 |
 | `tests/test_ocr_paddle.py` | OCR-01 PaddleOCR 官方/自建、密钥隔离、哈希缓存、字段校验、错误诊断与社保截图识别测试 |
-| `src/invoice_hub/services/source_worker.py` | spawn 来源 I/O、单/批量下载与按目录范围的只读票头/成本汇总（混合目录容错、跳过 `._*`） |
-| `src/invoice_hub/services/sources.py` | 独立 SourceProfile、凭据句柄事务、按目录汇总、筛选/排序/分页、勾选合计拆组与预览续租 |
+| `src/invoice_hub/services/source_worker.py` | spawn 来源 I/O、单/批量下载与按目录范围的只读票头/成本汇总（混合目录容错、跳过 `._*`）；有游标时构建尚未发布的目录与汇总候选 |
+| `src/invoice_hub/services/sources.py` | 独立 SourceProfile、凭据句柄事务、按目录汇总、筛选/排序/分页、勾选合计拆组与预览续租；游标来源的 `snapshot.json` 原子发布目录、汇总与同步点 |
 | `src/invoice_hub/api/routes/sources.py` | 来源 API、已挂载共享枚举、同源写入与原生 picker 门禁，不透明条目授权 |
 | `frontend/src/stores/sources.ts` | 服务器来源共享 Pinia 状态（收藏列表、挂载卷发现、任务同步通知） |
 | `frontend/src/components/ServerConnectModal.vue` | 独立 `WsModal` 服务器连接弹窗（SMB 挂载共享自动发现/收藏/SSH Agent 配置，无密码输入） |

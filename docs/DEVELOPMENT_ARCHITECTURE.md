@@ -15,6 +15,8 @@
 
 BE-P3-02 在开发线接入服务器来源绑定。公司目录、账簿、项目、成本 V2 与勾稽从来源服务读取各角色的完整代际。远程投影与本机活动监控各自独立，公司人工定价及开票预估按绑定修订保存。接口和验收见[服务器设计](SERVER_CONNECTION_AND_CACHE_DESIGN.md#read-only-source-bindings)。
 
+BE-P3-03 在开发线接入[可选来源变更游标](SERVER_CONNECTION_AND_CACHE_DESIGN.md#source-change-cursor)：独立 worker 校验日志、暂存回执及候选，来源清单原子切换目录、汇总指针与游标；不改活动 monitor 或标准 SMB/SFTP 的能力。当前仅合成适配器行使该分支。
+
 ## 开发工具接力入口
 
 [通用交接协议](AGENT_HANDOFF.md) 与任务导航的交接行定义独立开发小工具。它以仓库外 JSONL 为任务事实、Markdown/JSON 为可重建交接视图，复用现有文档导航，不接入 InvoiceHub 产品 API、数据库或源发票目录。

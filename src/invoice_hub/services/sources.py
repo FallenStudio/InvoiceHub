@@ -212,10 +212,13 @@ class SourceService:
                             handles.add(handle)
                     if profile.get("sync") in RUNNING:
                         profile.update(sync="failed", error="上次任务中断，完整快照已保留；请重新连接。", error_code="interrupted")
-                    profile["connection"] = "offline"
                     self.profiles[sid] = profile
                     snapshot = self._dir(sid) / "snapshot.json"
-                    self.snapshots[sid] = self._read(snapshot) if snapshot.exists() else {}
+                    self.snapshots[sid] = self._read(snapshot) if snapshot.is_symlink() or snapshot.exists() else {}
+                    current = self.snapshots[sid]
+                    if "committed_cursor" in current and current.get("fingerprint") == profile.get("fingerprint"):
+                        profile["root_identity"] = current["root_identity"]
+                    profile["connection"] = "auth_required" if self._cursor_access_blocked(profile) else "offline"
                     for part in self._dir(sid).glob("*.part"):
                         part.unlink()
                     for stage in self._dir(sid).glob(".summary-*"):
@@ -228,10 +231,15 @@ class SourceService:
 
     @staticmethod
     def _read(path):
-        if path.is_symlink() or path.stat().st_size > 64 * 1024 * 1024:
+        info = path.lstat()
+        if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or path.is_junction()
+                or info.st_size > 64 * 1024 * 1024):
             raise SourceError("来源状态文件无效，未覆盖原件。")
         try:
-            return json.loads(path.read_text(encoding="utf-8"))
+            value = json.loads(path.read_text(encoding="utf-8"))
+            if not isinstance(value, dict):
+                raise ValueError("expected object")
+            return value
         except (ValueError, OSError):
             raise SourceError("来源状态无法读取，未覆盖原件。") from None
 
@@ -323,6 +331,47 @@ class SourceService:
         self._save({**self.profiles, profile["id"]: updated})
         profile.update(changes)
 
+    def _write_snapshot(self, sid, snapshot, *, check_current=False):
+        path = self._dir(sid) / "snapshot.json"
+        for candidate in (path, path.with_suffix(".json.tmp")):
+            try:
+                info = candidate.lstat()
+            except FileNotFoundError:
+                continue
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or candidate.is_junction():
+                raise SourceError("来源快照路径不安全。", "unsafe_path")
+        if check_current:
+            saved = self._read(path) if path.exists() else {}
+            previous = self.snapshots[sid]
+            keys = ("manifest_id", "generation", "committed_cursor", "summaries")
+            if any(saved.get(key) != previous.get(key) for key in keys):
+                raise SourceError("本机来源快照已在另一会话发布，请重新启动后核对。", "revision_conflict")
+        atomic_write_json(path, snapshot)
+
+    @staticmethod
+    def _summaries(profile, snapshot):
+        if "summaries" in snapshot:
+            # Cursor generations use the snapshot as their sole pointer; the
+            # registry can still have older pointers after an interrupted save.
+            return dict(snapshot["summaries"]) if snapshot.get("fingerprint") == profile.get("fingerprint") else {}
+        summaries = dict(profile.get("summaries") or {})
+        if profile.get("summary") and "" not in summaries:
+            summaries[""] = profile["summary"]
+        return summaries
+
+    def _cursor_access_blocked(self, profile):
+        blocked = profile.get("blocked_cursor_manifest")
+        return bool(blocked and blocked == self.snapshots[profile["id"]].get("manifest_id"))
+
+    def _block_cursor_access(self, profile):
+        manifest_id = self.snapshots[profile["id"]].get("manifest_id")
+        if manifest_id and not self._cursor_access_blocked(profile):
+            # Tie denial to the threatened manifest: a successful atomic rebase
+            # replaces it even if the process dies before saving task status.
+            profile["blocked_cursor_manifest"] = manifest_id
+            return True
+        return False
+
     def _active_pinned_objects(self, sid) -> set[str]:
         """Collect object keys currently held by live preview leases and prune expired leases."""
         pinned: set[str] = set()
@@ -348,9 +397,9 @@ class SourceService:
             result.update(auth_mode=profile.get("auth_mode", "ssh_agent"), has_credential=bool(profile.get("credential_id")))
         result["fingerprints"] = list(profile.get("candidate_keys", {}))
         snapshot = self.snapshots.get(profile["id"], {})
-        summaries = dict(profile.get("summaries") or {})
-        if profile.get("summary") and "" not in summaries:
-            summaries[""] = profile["summary"]
+        summaries = self._summaries(profile, snapshot)
+        if "summaries" in snapshot:
+            result.update(summary=summaries.get("", ""), summaries=summaries)
         binding = profile.get("binding")
         company_modules = bool(binding and len(self._profiles_for_binding(binding)) == 1)
         result.update(snapshot="none" if not snapshot else "current" if profile["connection"] == "online" and not profile.get("error") and profile["sync"] == "idle" else "unknown",
@@ -545,7 +594,7 @@ class SourceService:
                     eviction = evict_objects(self._dir(sid), snapshot["cached"], budget=plan["cache_budget"],
                                              pinned_objects=self._active_pinned_objects(sid))
                     if eviction["evicted_entries"]:
-                        atomic_write_json(self._dir(sid) / "snapshot.json", snapshot)
+                        self._write_snapshot(sid, snapshot, check_current="summaries" in snapshot)
                 except OSError as exc:
                     raise SourceError("设置已保存，副本回收未完成。请读取当前来源状态。", "cache_cleanup_failed") from exc
             return self._public(profile)
@@ -576,9 +625,11 @@ class SourceService:
         connection = profile["connection"]
         metadata = {"source_kind": "server_source", "source_id": sid, "binding_revision": binding["binding_revision"],
                     "scope_parent_id": scope, "name": profile["name"], "connection": connection}
-        if connection in BLOCKED:
-            return ReadOnlyProjectionSnapshot(**metadata, snapshot_state="unknown", coverage={"reason": connection})
-        generation = (profile.get("summaries") or {}).get(scope) or (profile.get("summary") if not scope else None)
+        if connection in BLOCKED or self._cursor_access_blocked(profile):
+            reason = "auth_required" if self._cursor_access_blocked(profile) else connection
+            return ReadOnlyProjectionSnapshot(**metadata, snapshot_state="unknown", coverage={"reason": reason})
+        snapshot = self.snapshots[sid]
+        generation = self._summaries(profile, snapshot).get(scope)
         if not generation:
             return ReadOnlyProjectionSnapshot(**metadata, coverage={"reason": "summary_required"})
         try:
@@ -600,7 +651,6 @@ class SourceService:
                     or any(item.get("source_path") != item["entry_id"] for item in items)
                     or any(row.get("源文件") not in entry_ids for row in detail + checks)):
                 raise ValueError("invalid projection identity")
-            snapshot = self.snapshots[sid]
             current = (view["source_generation"] == snapshot.get("generation") and connection == "online"
                        and profile["sync"] == "idle" and not profile.get("error"))
             failed_count = view["cost_failed_count"]
@@ -628,7 +678,7 @@ class SourceService:
             if profile.get("fingerprint") and profile["fingerprint"] != fingerprint:
                 self._finish_credential_cleanup(profile)
                 # Previous complete views belong to the previously authorized server.
-                changes.update(summary="", summaries={})
+                changes.update(summary="", summaries={}, root_identity=None, blocked_cursor_manifest=None)
                 handle = profile.get("credential_id")
                 if handle:
                     if not host_rpc.credential_store_available():
@@ -652,7 +702,7 @@ class SourceService:
             if kind not in {"probe", "scan", "download", "summary"} or (kind == "probe" and profile["protocol"] != "sftp"):
                 raise SourceError("任务类型无效。")
             snapshot = self.snapshots[sid]
-            if kind in {"summary", "download"} and (not snapshot or profile["connection"] != "online"):
+            if kind in {"summary", "download"} and (not snapshot or profile["connection"] != "online" or self._cursor_access_blocked(profile)):
                 raise SourceError("请先连接并完整刷新目录。", "offline")
             if kind != "probe" and profile["protocol"] == "sftp" and not profile.get("host_key"):
                 raise SourceError("请先读取并确认主机密钥指纹。", "auth_required")
@@ -662,6 +712,11 @@ class SourceService:
                     "all_cached": snapshot.get("cached", {}),
                     "pinned_objects": sorted(self._active_pinned_objects(sid)),
                     "generation": snapshot.get("generation", ""), "verify": verify, "full": full}
+            if kind in {"scan", "summary"}:
+                data["summaries"] = self._summaries(profile, snapshot)
+                if snapshot.get("fingerprint") == profile.get("fingerprint"):
+                    data["committed_cursor"] = snapshot.get("committed_cursor")
+                    data["cursor_root_identity"] = snapshot.get("root_identity")
             if kind == "download":
                 batch_ids = list(dict.fromkeys(entry_ids or []))
                 if batch_ids:
@@ -688,18 +743,13 @@ class SourceService:
                 data["scope_prefix"] = parent["relative"] + "/"
                 data["scope_name"] = parent["name"]
             binding = profile.get("binding")
-            if kind == "summary" and binding and binding["scope_parent_id"] == parent_id:
-                try:
-                    company = self.companies.get_company(binding["company_id"])["company"]
-                except CompanyRegistryError:
-                    # Removing a company does not revoke standalone source
-                    # browsing. No candidate from this run is a company snapshot.
-                    company = None
-                if company is not None:
-                    from invoice_hub.targets.companies import current_month, taxpayer_type_for
-                    data["binding"] = binding
-                    data["taxpayer"] = {"taxpayer_type": taxpayer_type_for(company["taxpayer_periods"], current_month()),
-                                        "periods": company["taxpayer_periods"], "month": current_month(), "company_name": company["name"]}
+            if binding and kind in {"scan", "summary"}:
+                scope = binding["scope_parent_id"]
+                if scope in data["summaries"] or (kind == "summary" and scope == parent_id):
+                    context = self._summary_context(binding)
+                    data["summary_contexts"] = {scope: context}
+                    if kind == "summary" and scope == parent_id:
+                        data.update(context)
             self._replace(profile, epoch=profile["epoch"] + 1, task_id=uuid.uuid4().hex,
                           sync="connecting" if kind in {"scan", "probe"} else "downloading",
                           error="", error_code="", progress={"phase": "connecting"},
@@ -711,6 +761,19 @@ class SourceService:
             task["thread"] = thread
             thread.start()
             return self._public(profile)
+
+    def _summary_context(self, binding):
+        from invoice_hub.targets.companies import current_month, taxpayer_type_for
+
+        try:
+            company = self.companies.get_company(binding["company_id"])["company"]
+        except CompanyRegistryError:
+            # A removed company must not authorize a new company projection;
+            # standalone source browsing can still use the same entries.
+            return {}
+        month, periods = current_month(), company["taxpayer_periods"]
+        return {"binding": binding, "taxpayer": {"taxpayer_type": taxpayer_type_for(periods, month),
+                                                "periods": periods, "month": month, "company_name": company["name"]}}
 
     @staticmethod
     def _kill(process):
@@ -734,6 +797,7 @@ class SourceService:
         parent, child = context.Pipe()
         process = scratch = None
         result, error, last = None, None, time.monotonic()
+        cache_updates = published = False
         try:
             secret = None
             if kind != "probe" and saved.get("credential_id"):
@@ -774,7 +838,11 @@ class SourceService:
                             entry_id, info = progress.pop("cache_entry", ""), progress.pop("cache_info", None)
                             if entry_id and info and data["generation"] == self.snapshots[sid].get("generation"):
                                 self.snapshots[sid].setdefault("cached", {})[entry_id] = info
+                                cache_updates = True
                             profile.update(progress=progress, sync=progress["phase"])
+                            if (progress.get("reconcile_reason") in {"scope_changed", "permission_changed"}
+                                    and self._block_cursor_access(profile)):
+                                self._save()
                 elif not process.is_alive():
                     raise SourceError("来源工作进程中断，保留上次完整结果。", "interrupted")
         except host_rpc.CredentialStoreUnavailable:
@@ -797,24 +865,34 @@ class SourceService:
                         error = {"code": "storage_failed", "message": "SFTP 临时认证目录清理失败。"}
             with self.lock:
                 profile = self._get(sid)
-                if profile["epoch"] == saved["epoch"]:
+                if profile["epoch"] == saved["epoch"] and profile["revision"] == saved["revision"]:
+                    if not error and task["cancel"].is_set():
+                        error = {"code": "cancelled", "message": "任务已取消，保留上次完整结果。"}
                     if error:
                         code = error["code"]
                         profile.update(sync="cancelled" if code == "cancelled" else "failed", error=error["message"], error_code=code,
                                        connection=code if code in BLOCKED else "offline")
+                        if code == "auth_required":
+                            self._block_cursor_access(profile)
                     elif result is not None:
                         try:
                             self._commit(sid, profile, kind, data, result)
-                        except (SourceError, ValueError, OSError):
-                            profile.update(sync="failed", error="结果发布失败，保留上次完整结果；请核对磁盘和来源状态。", error_code="publish_failed")
+                            published = True
+                        except SourceError as exc:
+                            profile.update(sync="failed", error=str(exc), error_code=exc.code)
+                        except (ValueError, OSError):
+                            profile.update(sync="failed", error="结果发布异常；请核对磁盘并重查当前完整快照。", error_code="publish_failed")
                     try:
                         self._save()
                     except (OSError, SourceError):
                         profile.update(sync="failed", error="任务状态保存失败，请核对磁盘空间。", error_code="storage_failed")
-                if self.snapshots[sid].get("generation"):
+                if not published and cache_updates and data["generation"] == self.snapshots[sid].get("generation"):
+                    # Legacy downloads may preserve completed copies on failure;
+                    # cursor candidates never update the published cache via progress.
                     try:
                         with self._registry_write():
-                            atomic_write_json(self._dir(sid) / "snapshot.json", self.snapshots[sid])
+                            snapshot = self.snapshots[sid]
+                            self._write_snapshot(sid, snapshot, check_current="summaries" in snapshot)
                     except (OSError, ValueError):
                         profile.update(sync="failed", error="副本索引保存失败，完整汇总仍保留。", error_code="storage_failed")
                 self.tasks.pop(sid, None)
@@ -824,9 +902,21 @@ class SourceService:
     def _commit(self, sid, profile, kind, data, result):
         # Disk publication precedes visible pointers. A failed atomic write must not
         # promote an in-memory generation that will disappear after a restart.
-        snapshot = copy.deepcopy(self.snapshots[sid])
+        previous = self.snapshots[sid]
+        cursor_snapshot = result.get("cursor_snapshot")
+        snapshot = copy.deepcopy(previous) if cursor_snapshot is None else cursor_snapshot
         updated = dict(profile)
-        if kind == "probe":
+        if cursor_snapshot is not None:
+            fingerprint = profile.get("fingerprint")
+            current_cursor = previous.get("committed_cursor") if previous.get("fingerprint") == fingerprint else None
+            if (kind not in {"scan", "summary"} or data["generation"] != previous.get("generation", "")
+                    or data.get("committed_cursor") != current_cursor or snapshot["fingerprint"] != fingerprint):
+                raise SourceError("来源代际已变化，迟到的变更候选未发布。", "revision_conflict")
+            updated.update(root_identity=snapshot["root_identity"], connection="online", sync="idle",
+                           summary="", summaries={}, blocked_cursor_manifest=None)
+            if kind == "summary":
+                updated["last_verified_at"] = snapshot["last_complete_at"]
+        elif kind == "probe":
             updated.update(candidate_keys=result["keys"], connection="offline", sync="idle")
             if profile.get("fingerprint") and profile["fingerprint"] not in result["keys"]:
                 updated.update(connection="host_key_changed", error="主机密钥变化，旧授权已阻断；请联系管理员核对。", error_code="host_key_changed")
@@ -840,7 +930,11 @@ class SourceService:
                       and previous_cache[e["id"]]["version"] == e["version"]}
             snapshot = {"generation": uuid.uuid4().hex, "entries": entries, "cached": cached,
                         "fingerprint": fingerprint, "strength": result["strength"], "last_complete_at": utc_now_text()}
-            updated.update(root_identity=result["root_identity"], connection="online", sync="idle")
+            if "summaries" in previous:
+                # A source that loses its cursor capability must not revive older
+                # registry pointers. A fresh legacy summary can populate this map.
+                snapshot["summaries"] = {} if "committed_cursor" in previous else self._summaries(profile, previous)
+            updated.update(root_identity=result["root_identity"], connection="online", sync="idle", blocked_cursor_manifest=None)
         else:
             if data["generation"] != snapshot.get("generation"):
                 raise SourceError("来源代际已变化，迟到任务未发布。", "revision_conflict")
@@ -857,37 +951,40 @@ class SourceService:
                     raise SourceError("公司绑定已变化，迟到的汇总未发布。", "revision_conflict")
                 scope_parent_id = str(result.get("scope_parent_id") or "")
                 generation = result["summary"]["generation"]
-                summaries = dict(updated.get("summaries") or {})
-                if updated.get("summary") and "" not in summaries:
-                    summaries[""] = updated["summary"]
+                summaries = self._summaries(profile, snapshot)
                 summaries[scope_parent_id] = generation
-                updated["summaries"] = summaries
-                if not scope_parent_id:
-                    updated["summary"] = generation
+                if "summaries" in snapshot:
+                    snapshot["summaries"] = summaries
+                else:
+                    updated["summaries"] = summaries
+                    if not scope_parent_id:
+                        updated["summary"] = generation
             updated.update(connection="online", sync="idle", last_verified_at=utc_now_text())
         with self._registry_write():
-            if snapshot:
-                atomic_write_json(self._dir(sid) / "snapshot.json", snapshot)
-            self._save({**self.profiles, sid: updated})
-        profile.update(updated)
-        self.snapshots[sid] = snapshot
+            if snapshot and kind != "probe":
+                self._write_snapshot(sid, snapshot, check_current="summaries" in snapshot)
+            if "summaries" not in snapshot or kind == "probe":
+                self._save({**self.profiles, sid: updated})
+            # For cursor sources the replace above commits entries, views and
+            # cursor together. The separate task-status save cannot roll it back.
+            profile.update(updated)
+            self.snapshots[sid] = snapshot
         # Best-effort post-commit garbage collection: reclaim orphan objects and superseded
         # summary generations without blocking or touching active preview leases.
         try:
-            active_gens = {g for g in (updated.get("summaries") or {}).values() if g}
-            if updated.get("summary"):
-                active_gens.add(updated["summary"])
-            prune_summary_generations(self._dir(sid), active_gens)
-            if isinstance(snapshot.get("cached"), dict):
-                eviction = evict_objects(
-                    self._dir(sid),
-                    snapshot["cached"],
-                    budget=updated.get("cache_budget", DEFAULT_BUDGET),
-                    pinned_objects=self._active_pinned_objects(sid),
-                )
-                if eviction["evicted_entries"] and snapshot.get("generation"):
-                    atomic_write_json(self._dir(sid) / "snapshot.json", snapshot)
-        except OSError:
+            with self._registry_write():
+                active_gens = {g for g in self._summaries(profile, snapshot).values() if g}
+                prune_summary_generations(self._dir(sid), active_gens)
+                if isinstance(snapshot.get("cached"), dict):
+                    eviction = evict_objects(
+                        self._dir(sid),
+                        snapshot["cached"],
+                        budget=updated.get("cache_budget", DEFAULT_BUDGET),
+                        pinned_objects=self._active_pinned_objects(sid),
+                    )
+                    if eviction["evicted_entries"] and snapshot.get("generation"):
+                        self._write_snapshot(sid, snapshot, check_current="summaries" in snapshot)
+        except (OSError, SourceError):
             pass
 
     def cancel(self, sid, *, disconnect=False):
@@ -931,9 +1028,7 @@ class SourceService:
     def _resolve_summary(self, sid, parent_id=""):
         profile = self._get(sid)
         crumbs, prefix = self._breadcrumbs(sid, parent_id)
-        summaries = dict(profile.get("summaries") or {})
-        if profile.get("summary") and "" not in summaries:
-            summaries[""] = profile["summary"]
+        summaries = self._summaries(profile, self.snapshots[sid])
         # Prefer the narrowest summary covering parent_id (exact scope first, then nearest ancestor).
         chosen_scope = ""
         generation = ""
@@ -963,7 +1058,8 @@ class SourceService:
             children = [e for e in scoped if "/" not in e["relative"][len(prefix):] and keyword.casefold() in e["name"].casefold()]
             children.sort(key=lambda e: (e["kind"] != "directory", e["name"]))
             page_items = [
-                {**item, "cached": bool(item["kind"] == "file" and cached_map.get(item["id"], {}).get("version") == item["version"])}
+                {**({key: item[key] for key in ("id", "relative", "name", "size", "kind")} if "file_id" in item else item),
+                 "cached": bool(item["kind"] == "file" and cached_map.get(item["id"], {}).get("version") == item["version"])}
                 for item in children[(page - 1) * 200:page * 200]
             ]
             return {"source": self._public(profile), "items": page_items, "count": len(children), "page": page,
@@ -1024,7 +1120,8 @@ class SourceService:
                 "generation": generation,
                 "source_generation": result.get("source_generation", ""),
                 "last_complete_at": result["last_complete_at"],
-                "stale": result["source_generation"] != snapshot.get("generation") or profile["connection"] != "online",
+                "stale": (result["source_generation"] != snapshot.get("generation") or profile["connection"] != "online"
+                          or ("committed_cursor" in snapshot and (profile["sync"] != "idle" or bool(profile.get("error"))))),
                 "items": page_items,
                 "count": len(filtered),
                 "total_count": len(scoped_items),
@@ -1090,6 +1187,8 @@ class SourceService:
     def preview(self, sid, entry_id="", *, entry_ids=None, allow_stale=False):
         with self.lock:
             profile = self._get(sid)
+            if self._cursor_access_blocked(profile):
+                raise SourceError("来源授权范围待核对，旧预览已暂停。", "auth_required")
             if profile["connection"] in BLOCKED:
                 raise SourceError("来源身份或认证需重新核对，旧预览授权已阻断。", profile["connection"])
             ids = list(dict.fromkeys(entry_ids)) if entry_ids else ([entry_id] if entry_id else [])
@@ -1148,7 +1247,8 @@ class SourceService:
     def _verify_preview_lease(self, sid, job_id, file_number=None):
         lease = self.leases.get(job_id)
         profile = self._get(sid)
-        if not lease or lease[0] != sid or lease[2] != profile["revision"] or profile["connection"] in BLOCKED:
+        if (not lease or lease[0] != sid or lease[2] != profile["revision"]
+                or profile["connection"] in BLOCKED or self._cursor_access_blocked(profile)):
             raise SourceError("来源预览授权已失效。", "not_found")
         entries = lease[1]
         if file_number is not None:
@@ -1190,15 +1290,16 @@ class SourceService:
                     raise SourceError("请等待预览作业过期后清理，活动副本仍有租约。", "busy")
 
     def clear_cache(self, sid):
-        with self.lock:
+        with self.lock, self._registry_write():
             self._get(sid)
             self._require_cache_idle(sid)
+            snapshot = {**self.snapshots[sid], "cached": {}}
+            if snapshot.get("generation"):
+                self._write_snapshot(sid, snapshot, check_current="summaries" in snapshot)
+            self.snapshots[sid] = snapshot
             objects = self._dir(sid) / "objects"
             if objects.exists():
                 shutil.rmtree(objects)
-            self.snapshots[sid]["cached"] = {}
-            if self.snapshots[sid].get("generation"):
-                atomic_write_json(self._dir(sid) / "snapshot.json", self.snapshots[sid])
             return {"ok": True}
 
     def release_preview(self, sid, job_id):

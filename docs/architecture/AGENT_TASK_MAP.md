@@ -48,6 +48,8 @@
 
 BE-P3-02 跨模块只读绑定先读[服务器设计 §12](../SERVER_CONNECTION_AND_CACHE_DESIGN.md#read-only-source-bindings)、[做账](rules/BOOKKEEPING.md)与[成本](rules/COST_ANALYSIS.md)。从 `SourceService.company_bindings`、`services/source_binding.py`、`CompanyViewService._invoice_source` 进入，核对公司目录、账簿、项目、成本 V2、勾稽及本机人工状态 CAS。至少跑 `test_source_bindings`、`test_server_sources`、`test_company_views`、`test_company_{ledger,projects,costs,inventory,refresh}`、`test_cost_reconciliation`、`test_appstate_service_wiring`、`test_development_documentation`、全量 pytest 和 Vue 资源门禁。实服、原生选择器及正式打包需另验。
 
+BE-P3-03 的游标先读[服务器设计 §7、§11](../SERVER_CONNECTION_AND_CACHE_DESIGN.md#source-change-cursor)，从 `storage/source_adapters/__init__.py::ChangeCursorProtocol`、`storage/source_journal.py`、`source_worker.synchronize_cursor` 和 `SourceService._commit` 进入。最低专项 `test_source_change_cursor`，与 `test_server_sources`、`test_sftp_source`、`test_source_bindings`、`test_cache_governance`、`test_company_refresh`、接口/装配/文档门禁及 `server-sources.spec.ts` 交叉回归；断档和权限回退、下载/投影失败、原子替换前后重启须有断言。合成适配器结果不计真实协议验收。
+
 <a id="task-browser-e2e"></a>
 
 ### 合成浏览器 E2E 门禁（ENG-05）
