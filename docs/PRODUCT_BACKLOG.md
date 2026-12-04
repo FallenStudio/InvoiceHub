@@ -129,7 +129,7 @@
 | [ENG-08](#eng-08) | 路由直接依赖领域服务，删除 AppState 转发门面 | P2 | 已完成（2026-11-10，已随 `v1.0.0` 发布） | v1.0.0 |
 | [ENG-09](#eng-09) | 完整代际与原始解析缓存的容量治理 | P2 | 已完成（2026-11-24，已随 `v1.0.0` 发布） | v1.0.0 |
 | [ENG-10](#eng-10) | 正式版 8766 端口冲突识别与引导恢复（保留桌面失败转默认浏览器兜底） | P1 | `v1.0.0` 已发布（代码与契约上线，剩余实机冲突弹窗复核归入第 2 优先） | v1.0.0 |
-| [ENG-11](#eng-11) | Windows 单文件一键安装器完善（复用现有 NSIS 预览链或 Inno Setup，保留独立用户数据目录） | P2 | 待评估（纯工程体验待办，2026-12-02 核实源码后登记） | v1.1+ |
+| [ENG-11](#eng-11) | Windows 单文件一键安装器完善（复用现有 NSIS 预览链或 Inno Setup，保留独立用户数据目录） | P2 | 延后（2026-12-03 所有者决定等新版本稳定后再定；已登记三项开工前核查） | v1.1+ |
 
 ## 成本分析与开票参考（COST）
 
@@ -662,7 +662,12 @@
 
 ### ENG-11 Windows 单文件一键安装器完善（复用现有 NSIS 预览链或 Inno Setup，保留独立用户数据目录）
 
-- 优先级 / 状态 / 目标版本：P2 / 待评估（2026-12-02 核实源码现状后登记，尚未排期开发） / v1.1+。
+- 优先级 / 状态 / 目标版本：P2 / 延后（2026-12-03 所有者决定等新版本稳定后再定，`BE-P2-02` 未开工）/ v1.1+。
+- 2026-12-03 开工前核查（读锁定的 Tauri CLI `2.11.4` 即 `tauri-bundler 2.9.4` 的 NSIS 源码，未在 Windows 上构建）：
+  1. **WebView2 哈希门禁可能没有绑定实际嵌入文件。** `tauri_windows_public_preview.ps1` 与工作流校验下载文件后设置 `TAURI_WEBVIEW2_BOOTSTRAPPER_PATH`，但 bundler 的 NSIS 与 Windows 工具源码都不读这个变量（Tauri 仓库代码检索也无命中）。`offlineInstaller` 由 `download_webview2_offline_installer` 按内置 URL 下载到 Tauri 工具缓存，文件已存在时直接复用。开工时须在 Windows 构建日志中确认实际嵌入的文件，改为预置该缓存路径或换用其他安装模式，并让 receipt 记录真实嵌入文件的哈希。
+  2. **默认安装目录与用户数据同目录。** 模板 `currentUser` 默认装到 `$LOCALAPPDATA\${PRODUCTNAME}`，即 `%LOCALAPPDATA%\InvoiceHub`，与宿主 `backend.rs::desktop_state_paths_for` 的配置和运行态根目录相同；release profile 不做两者互不包含的检查。改到 `%LOCALAPPDATA%\Programs\InvoiceHub\` 需要自带模板（锁定版本模板 977 行，升级 Tauri 时须同步）或其他方案，开工时先定。卸载只删资源清单并非递归 `RMDir`，“删除应用数据”勾选框删的是 `%APPDATA%`/`%LOCALAPPDATA%` 下的 `com.invoicehub.desktop`，不会删 `InvoiceHub` 配置。
+  3. **覆盖安装可能被残留进程占用。** 模板 `CheckIfAppIsRunning` 只结束当前用户的 `invoicehub-desktop.exe`；宿主未用 Job Object，强制结束宿主后后端与独立 monitor 的 `python.exe` 可能继续占用安装目录。需要 `NSIS_HOOK_PREINSTALL` / `NSIS_HOOK_PREUNINSTALL` 先请求后端结构化关闭，再经 `invoice_hub.monitoring.control stop` 停 monitor 并确认退出。
+  - 已确认可用：bundler 内置 `SimpChinese` 语言文件，NSIS 配置支持 `languages`、`installerHooks`、`startMenuFolder` 与 `template`，WebView2 模式可选 `skip`、`downloadBootstrapper`、`embedBootstrapper`、`offlineInstaller`、`fixedRuntime`。
 - 问题与证据：
   - 当前公开的 `v1.0.0` Windows 产物为约 110 MB 的便携压缩包（`InvoiceHub-v1.0.0-windows-x64-portable.zip`），普通非技术用户容易在压缩包预览窗内直接双击 `InvoiceHub.exe`（未完整解压导致同级清单、内置 Python 或 Java 21 缺失报错），且缺少桌面快捷方式、开始菜单入口与系统标准卸载项，解压目录也容易落入 OneDrive 或无写权限位置。
   - 核实当前源码确认两项基础其实已经具备：（1）Tauri 桌面宿主（[backend.rs](../src-tauri/src/backend.rs)）已将用户配置（`config/app.local.json`）、运行态与 SQLite（`runtime/`）及 `webview/` 固定分离到 `%LOCALAPPDATA%\InvoiceHub\`（macOS 为 `~/Library/Application Support/InvoiceHub/`），无需大改业务路径架构（仅老一代非 Tauri BAT 便携链仍在目录内写 `./运行状态`）；（2）仓库已存在一套 current-user Tauri NSIS 预览链（[tauri.windows-preview.conf.json](../src-tauri/tauri.windows-preview.conf.json)、[tauri_windows_preview_stage.py](../scripts/dev/tauri_windows_preview_stage.py)、[tauri_windows_public_preview.ps1](../scripts/dev/tauri_windows_public_preview.ps1) 与 [WINDOWS_PUBLIC_PREVIEW_CONFIG.json](release/WINDOWS_PUBLIC_PREVIEW_CONFIG.json)），但当前脚手架强绑定 SignPath 两次签名（`$SignApplication` / `$SignInstaller` 必填），并内嵌约 213 MB 的 WebView2 `offlineInstaller`（导致整包暴涨至 ~320 MB），且缺少简体中文向导与覆盖安装前优雅停止独立 `monitor` 的显式处理。

@@ -2,6 +2,11 @@
 
 ## 未发布
 
+### 2026-12-03 Windows 安装器（ENG-11 / BE-P2-02）延后并登记开工前核查（纯文档）
+
+- 所有者决定 Windows 单文件安装器等新版本稳定后再定，`BE-P2-02` 未改代码。开工前阅读锁定的 Tauri CLI `2.11.4`（`tauri-bundler 2.9.4`）NSIS 源码，发现三处须先处理：工作流设置的 WebView2 环境变量未被 bundler 读取，哈希门禁可能未绑定实际嵌入文件（待 Windows 构建日志确认）；`currentUser` 默认安装目录与桌面用户数据目录同为 `%LOCALAPPDATA%\InvoiceHub`；安装器只结束桌面主程序，后端与独立 monitor 的 Python 进程可能占用文件。详情登记在 [ENG-11](docs/PRODUCT_BACKLOG.md#eng-11)。
+- 验证：文档契约测试与 `git diff --check`；未在 Windows 构建或安装（本机无 PowerShell 7 与 NSIS）。
+
 ### 2026-12-03 收敛成本参考的重复 helper，登记两处页面与工作簿口径差异（BE-P2-03）
 
 - 需求：规格 `BE-P2-03` 第 2 项，在 v1 与 V2 行为逐字节不变的前提下，把 `projections/cost_analysis.py` 与 `projections/costs.py` 重复的分组与状态归一 helper 收敛为同一实现。
