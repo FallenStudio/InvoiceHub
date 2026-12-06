@@ -2,6 +2,14 @@
 
 ## 未发布
 
+### 2026-12-06 税务公开知识库联网优先运行时与有界离线缓存（TAX-01 K1 / BE-P4-03）
+
+- 需求与起点：按规格 `BE-P4-03`，在 Antigravity 线程额度耗尽后由 Claude Code 经交接工具接手（P4-05 已提交为 `89be7d7`），从 `codex/p4-05-invoicing-rules@89be7d7` 切出 `codex/tax-01-kb-runtime`，按用户确认的串行顺序 P4-05 → P4-03 → P4-01 继续。
+- 采用方案：新建 `storage/tax_kb_cache.py`，在 `runtime/local_state/tax_kb/cache.sqlite`（WAL）保存设计 §3 的表，增加公开 id `doc_key`、关系目标键回填与检索候选表；按 `byte_size` 合计执行 LRU，钉选豁免且钉选总量受上限约束（默认 64 MiB，16–256 MiB）；A/B 权威级与来源类型强制一致、C/D 级拒收；预解读条款引用机检，原文变化或校验失败即置 `stale`；只有 A 级可关联计税规则；FTS5 用 trigram 分词并对短词回退 LIKE；种子包校验 schema 与 SHA-256，整包全有或全无。新建 `services/tax_kb_providers.py`：7 个硬编码官方主机，HTTPS、无凭据、默认端口；传输层不跟随重定向，由提供方逐跳复核，解析到非公网地址即在连接前阻断；单跳 8 秒加守护线程限时、2 MiB 上限；HTML 只保留文本并重新转义尖括号；保守权威分级（无文号不升 A 级），效力状态与修订关系不从网页文字推断；出站检索词含已登记公司名、税号、长数字编号或金额时直接拒绝。新建 `services/tax_kb.py` 与 `api/routes/tax_kb.py`：8 条路由挂在 `app.state.tax_kb`，联网结果写穿缓存，断网、源故障或联网关闭时降级为 `offline_cache` 并提示未全覆盖，过期文档返回旧全文并标 `stale`，未缓存且离线返回 503 `TAX_KB_OFFLINE_UNCACHED`；公司匹配只在本机缓存中按纳税人身份标签进行；设置使用 revision CAS，写端点同源校验。
+- 有意未做：官方站点在线检索入口默认未配置（`search_endpoints` 为空），因为各站检索页结构未经实站核验，检索因此报告 `TAX_KB_ONLINE_SEARCH_UNCONFIGURED` 并降级为本机缓存；打开已知官方链接、钉选与种子导入不受影响。该项及公司地区码/会计准则/税费种维度登记在 [TAX-01](docs/PRODUCT_BACKLOG.md#tax-01)。
+- 验证：`test_tax_kb` 10 项通过（合成官方页面与进程内 HTTP mock，真实 socket 与 DNS 在测试中被阻断），覆盖白名单与仿冒域名、逐跳重定向与循环、内网解析阻断、出站 PII 拦截与坏公司清单停止联网、XSS 清洗、联网写穿→断网 `offline_cache`、304 续期、LRU 保留钉选与上限冲突、修订置顶与问答挂接、种子校验与全有或全无、`clause_ref` 伪造与 `stale` 传播、HTTP 同源/CAS/415/no-store；全量 pytest 1676 项通过、17 项跳过、24 个子测试通过；`test_appstate_service_wiring`、文档契约、`ruff check src tests scripts`、`compileall`、`git diff --check` 通过。
+- 未覆盖：未连接真实官方站点（未验证真实页面解析、编码、ETag 与限流）；无 Vue 阅读器与 MCP 工具（TAX-02 / BE-P4-04）；未运行前端、Rust、浏览器与打包验收（未改动）；未覆盖真实默认配置、正式 Windows BAT、原生选择器；CI 未运行（未推送）。
+
 ### 2026-12-04 开票与用票确定性业务层第 1 部分：纯规则、状态机与模板填写（AUTO-02 / BE-P4-05）
 
 - 需求与起点：按规格 `BE-P4-05` 第 1 部分（无外部依赖），用户 2026-12-04 确认 Phase 4 串行顺序为 P4-05 纯规则 → P4-03 → P4-01，从 `codex/ws-08-change-cursor@6d60f64` 切出 `codex/p4-05-invoicing-rules`。

@@ -1,5 +1,22 @@
 # InvoiceHub 接口与运行流程
 
+## 2026-12-06 税务公开知识库 K1 接口（TAX-01 / BE-P4-03）
+
+服务挂在 `app.state.tax_kb`，不进 `AppState`；全部 `/api/v1/tax-kb/` 响应 `Cache-Control: private, no-store`。错误统一为 `detail={code,message,...}`。
+
+| 接口 | 语义 |
+|---|---|
+| `GET /api/v1/tax-kb/status` | 运行模式 `online_first` / `offline_only`、`online_search_configured`、7 个白名单源最近记录状态（未访问为 `unknown`）、缓存占用/上限/篇数/钉选数与设置；只有 `?probe=true` 才联网探测。 |
+| `GET /api/v1/tax-kb/documents` | `q≤100`、`authority_level`、`source_type`、`region_code`（含全国 `000000`）、`tax_tag`、`effective_status`、`include_invalid`、`page`、`page_size≤100`。`mode`：`online`（联网结果，未缓存项 `cached:false`）、`cache_fresh`（30 分钟搜索 TTL 命中）、`offline_cache`（断网、源失败、未配置检索入口或联网关闭，附 `degraded_reason` 与未全覆盖提示）、`local_cache`（空检索词浏览缓存）。检索词含已登记公司名、税号、长数字编号或金额 → 422 `TAX_KB_QUERY_PII`（只回类别，不回原值）。 |
+| `GET /api/v1/tax-kb/documents/{doc_id}` | `doc_id` 为外部键 SHA-256 前 24 位，只接受缓存或检索候选中的 id（不是任意 URL 代理）。新鲜缓存 `mode=cache`；过期则带 ETag 联网，304 续期；联网失败返回旧全文并标 `stale:true`、`mode=offline_cache`；未缓存且离线 → 503 `TAX_KB_OFFLINE_UNCACHED`；未知 id → 404。返回完整 `content_md`、置顶 `revision_alerts`（全文废止→部分废止→替代→修订）、`related_qa`、`relations`、`insight`（含 `review_label`）与 `linked_rules`（含 `stale`）。 |
+| `GET /api/v1/tax-kb/companies/{company_id}/matches` | 只在本机缓存中按纳税人身份标签与全国范围匹配，必附 `match_reasons`；公司清单暂无地区码、会计准则、税费种认定，列入 `unavailable_dimensions`；不联网。 |
+| `PUT /api/v1/tax-kb/cache/settings` | `{revision, cache_budget_mib 16–256, online_enabled, default_region_code}`；revision 不符 409 `TAX_KB_REVISION_CONFLICT`；新上限低于钉选占用 409 `TAX_KB_BUDGET_BELOW_PINNED`；调小立即回收未钉选项。 |
+| `POST /api/v1/tax-kb/documents/{doc_id}/pin` | `{pinned: bool}`；钉选总量将超上限 409 `TAX_KB_PIN_BUDGET`；未缓存 404。 |
+| `POST /api/v1/tax-kb/cache/clear` | `{keep_pinned: bool=true}`；同时清空搜索 TTL 与候选登记。 |
+| `POST /api/v1/tax-kb/seed/import` | `{schema:"invoicehub.tax_kb.seed/1", sha256, documents[]}`，SHA-256 覆盖规范化 `documents` JSON；只收白名单原文链接、A/B 级；超上限 413 `TAX_KB_SEED_OVER_BUDGET`；任一条无效则整包不导入。请求体上限 16 MiB。 |
+
+写端点经 `_require_same_origin_write`（跨源 403），非 JSON 415、超限 413。联网只发生在用户检索、打开全文或 `probe=true` 时，没有后台任务。
+
 ## 2026-12-03 「关于与更新」离线阅读接口、扩展外链白名单与支持包脱敏契约（WS-14）
 
 - **纯本地只读关于与离线阅读接口**（`api/routes/settings.py` → `AboutService` → `about_documents.py`，全部严禁发起任何网络请求）：

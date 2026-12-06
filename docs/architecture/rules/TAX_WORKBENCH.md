@@ -3,7 +3,7 @@
 本页是 [AGENTS.md](../../../AGENTS.md) 按任务引用的强制功能规则；命中本专题时须在修改前完整读取。规则维护在本页，入口摘要不能替代正文。
 
 - 适用问题：税务设计、公司绑定、Decimal、政策规则、CalculationTrace、自定义税率、公开法规知识库、12366 问答与税务 MCP 联动。
-- 代码与验收定位：完整政策引擎与公开知识库均仍为设计；工作区 B8 手工基础见 company_tax.py、CompanyTax.vue 和 test_workspace_p2.py；任务导航税务设计行、docs/TAX_WORKBENCH_DESIGN.md、docs/TAX_ALGORITHMS_AND_POLICY.md、docs/TAX_POLICY_SOURCES_AND_REVIEW.md、docs/TAX_WORKBENCH_VALUE_AND_READINESS.md、docs/TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md。Python 模块目录（extraction/projections/monitoring/services/bookkeeping/runners/platform/release）相对 `src/invoice_hub/`，其余路径相对仓库根。
+- 代码与验收定位：完整政策引擎仍为设计；公开知识库只有 K1 后端底座（`storage/tax_kb_cache.py`、`services/tax_kb_providers.py`、`services/tax_kb.py`、`api/routes/tax_kb.py`、`test_tax_kb.py`，2026-12-06），Vue 阅读器、MCP 工具与已核验的在线检索入口未做；工作区 B8 手工基础见 company_tax.py、CompanyTax.vue 和 test_workspace_p2.py；任务导航税务设计行、docs/TAX_WORKBENCH_DESIGN.md、docs/TAX_ALGORITHMS_AND_POLICY.md、docs/TAX_POLICY_SOURCES_AND_REVIEW.md、docs/TAX_WORKBENCH_VALUE_AND_READINESS.md、docs/TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md。Python 模块目录（extraction/projections/monitoring/services/bookkeeping/runners/platform/release）相对 `src/invoice_hub/`，其余路径相对仓库根。
 - 导航：[任务入口](../AGENT_TASK_MAP.md#task-tax) · [架构总入口](../../DEVELOPMENT_ARCHITECTURE.md) · [文件地图](../FILE_MAP.md) · [接口与流程](../INTERFACES_AND_FLOWS.md) · [数据与算法](../DATA_AND_ALGORITHMS.md) · [设计原因](../COMMENT_RATIONALE_MAP.md)。
 
 ## 税务工作台与税务计算器规则
@@ -35,9 +35,10 @@
 
 ## 公开知识库、12366 问答与 Agent MCP 联动边界（2026-12-03 修订）
 
-税务工作台公开知识库采用**「联网优先按需访问 + 适量有界离线缓存」**（2026-12-03 修订，取代全量离线 SQLite 整包：缓存存于 `runtime/local_state/tax_kb/cache.sqlite`，默认 64 MiB LRU + 手动钉选豁免淘汰）与模式 1（三层预解读卡 + 外部 Agent MCP 深度问答，不内置大模型），详见[公开知识库与 MCP 设计](../../TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md)（仍为未实现设计提案）。必须遵守：
+税务工作台公开知识库采用**「联网优先按需访问 + 适量有界离线缓存」**（2026-12-03 修订，取代全量离线 SQLite 整包：缓存存于 `runtime/local_state/tax_kb/cache.sqlite`，默认 64 MiB LRU + 手动钉选豁免淘汰）与模式 1（三层预解读卡 + 外部 Agent MCP 深度问答，不内置大模型），详见[公开知识库与 MCP 设计](../../TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md)（2026-12-06 起 K1 后端底座已在开发线实现，阅读器、MCP 与 K3/K4 仍为设计）。必须遵守：
 - 联网仅允许按用户显式检索/阅读动作触发，硬编码官方域名白名单与防 SSRF 校验，严禁后台无人值守全网爬虫；**任何公网出站请求严禁携带公司名称、税号或业务账面明细**；断网降级为本地已缓存子集时须明确提示，禁止伪称已覆盖全部官方政策。
 - 公开 Git 仓库与测试夹具不得提交大批量抓取的政策网页全文或 `cache.sqlite` 缓存库；本地缓存容量必须严格有界、可清空；HTML 正文入库/渲染前须清洗脚本防 XSS。
 - 严格区分 `A_STATUTE`（法定/规范性原文）、`B_OFFICIAL_QA / B_INTERPRETATION`（12366 问答与官方解读）与 `ai_draft` 预解读草稿；C/D 级自媒体永不入库；B 级问答与 `ai_draft` 不得自动进入可计算规则包或视觉冒充官方定论；预解读实操/避坑条目须通过原文条款号存在性机检。
 - 单篇政策经前端或 MCP 提供给外部 Agent 时必须全文直塞（不切片防漏“但书”）并置顶返回关联的修订/废止/部分失效关系，离线且未缓存时返回显式错误而不是残缺文本。
+- K1 后端实现约束（2026-12-06）：检索/打开全文/`probe=true` 之外不联网；官方检索入口默认未配置，新增入口或主机须先实站核验并补合成夹具，测试禁止连公网；页面文字不推断效力状态与修订关系（默认 `UNKNOWN`、无关系），无文号的非 12366 页面一律 B 级；公司清单不可读时停止联网。
 - 税务知识 MCP 工具归属 L0 只读并严格遵守 `AGENT-01` 脱敏与范围控制；严禁由大模型口算税额、替具体公司拍板优惠资格或生成筹划/节税方案，涉及具体金额测算须外包给后端 Python `Decimal` 确定性引擎。

@@ -1,5 +1,14 @@
 # InvoiceHub 数据结构与算法
 
+## 2026-12-06 税务公开知识库有界缓存（TAX-01 / BE-P4-03）
+
+- **存储**：`runtime/local_state/tax_kb/cache.sqlite`（WAL），表结构按[设计 §3](../TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md)，实现差异：`tax_kb_documents.doc_key`（外部键 SHA-256 前 24 位，作公开 id）、`tax_kb_relations.to_external_key`（目标未缓存时保存，目标入库后回填 `to_doc_id`）、新增 `tax_kb_candidates`（检索返回的候选 URL，最多 5000 行），`tax_kb_fts` 采用 `trigram` 分词（`unicode61` 会把连续汉字当一个词）；不足 3 字的检索词改用 `LIKE`。`tax_kb_meta` 保存 `schema_version`、`budget_bytes`、`online_enabled`、`default_region_code`、`settings_revision`。
+- **容量算法**：`byte_size = 256 + 外部键/文号/标题/标签/发文机关/正文/链接 UTF-8 字节 + 关系 JSON 字节`；上限按 `SUM(byte_size)` 计（不是文件大小）。每次写入后按 `last_accessed_at ASC, id ASC` 删除未钉选行直到不超上限，刚写入的行不参与本轮回收；钉选总量不得超过上限（钉选 409、调低上限 409）。搜索 TTL 表 30 分钟过期且最多 500 行。
+- **新鲜度**：联网文档 `expires_at = fetched_at + 7 天`，种子 `NULL`（不自动刷新）；过期后带 `If-None-Match` 复核，304 只续期。`content_hash = SHA-256(issuer NUL title NUL content_md)` 变化时，同文 `tax_kb_insights` 置 `stale`；`linked_rules[].stale = last_checked_hash ≠ content_hash`。
+- **权威分级**：12366 主机 → `B_OFFICIAL_QA/FAQ`；其余白名单主机只有提取到文号且标题不含“解读/答记者问”才为 `A_STATUTE/REGULATION`，否则 `B_INTERPRETATION/INTERPRETATION`。效力状态与修订关系不从网页文字推断，默认 `UNKNOWN`、无关系；只有种子或未来索引显式提供。
+- **条款机检**：去除全部空白后，`action_steps` 每项 `clause_ref` 必须是原文子串，`pitfalls`、`cpa_notes` 有引用时同样校验；被拒的更新回滚，既有解读另起事务置 `stale`。
+- **出站防泄漏**：NFKC 归一后拒绝：已登记公司全称或去后缀名（≥4 字）、15–20 位含数字的字母数字串、≥8 位连续数字、`¥/￥` 后接数字、两位小数、≥5 位数字加“元”。公开政策阈值如“10万元”放行。
+
 ## 2026-12-04 开票前置门禁、红字/入账状态机与模板填写（AUTO-02 / BE-P4-05 第 1 部分）
 
 - **输入模型**：`DraftLine`（行号、品名、19 位编码、`rate_kind∈{taxable,exempt,non_taxable,zero_rate}`、`Decimal` 金额/税额/税率小数/数量/单价、优惠政策类型、折扣绑定 `discount_of`）与 `BlueDraft`（票种、整票含税口径、可用额度及口径、纳税人身份、特定业务、可选已签署编码树）。浮点数、未知票种/口径与重复行号直接 `INV-INPUT` 阻断。

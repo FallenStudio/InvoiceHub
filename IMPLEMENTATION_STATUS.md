@@ -6,6 +6,7 @@
 - **核心底座与工作区**：多公司工作区（WS-01—07/10—14，含原生 4 组 13 项 Vue 设置中心、「关于与更新」4 卡片离线弹窗与支持包真实脱敏、常驻吸底横向滚动条）、成本分析 V2（COST-01—06/08，含服务项目毛利、BUG-06 服务/库存隔离、同口径合同价偏差百分比与「库存与开票」四态严格核销视图）、逐文件原始解析缓存与完整代际（WS-08）、SMB/SFTP 只读试验版（WS-09）、代际/缓存/来源副本容量治理（ENG-09）、PaddleOCR 官方 API / 自建服务与社保截图识别（OCR-01）、默认软件无关的「通用凭证表」标准导出（BK-01）、固定 8766 端口冲突引导恢复（ENG-10）、Windows Rust clippy `-D warnings`（ENG-01）与 Linux 合成浏览器 E2E 门禁（ENG-05）均已接入当前开发线。
 - **应用内反馈与明确未包含项**：应用内产品反馈代码已接入，中转服务待部署决策（[FEEDBACK-01](docs/PRODUCT_BACKLOG.md#feedback-01)）；完整税务政策引擎 D0–D5、外置 Agent MCP 网关（`AGENT-01—04`）与服务器跨公司业务消费均不在 `v1.0.0` 范围内。
 - **macOS 预览包烟测**：启动前检查固定端口与单实例套接字，启动器提前退出时检查临时 HOME 内的启动探针。v1.0.0 DMG 已离线验包，带 quarantine 的本机样本被 Gatekeeper 终止，隔离 health 与完整生命周期仍待验收。
+- **税务公开知识库（TAX-01 K1 后端，开发线）**：`/api/v1/tax-kb/*` 8 条路由、`runtime/local_state/tax_kb/cache.sqlite` 有界缓存（默认 64 MiB LRU + 钉选）、官方域名白名单提供方与出站防泄漏已接入并有离线单测；官方在线检索入口默认未配置（检索降级为本机缓存，打开已知官方链接与种子导入可用），无页面与 MCP 工具，未连真实官方站点验证（[TAX-01](docs/PRODUCT_BACKLOG.md#tax-01)）。
 - **开票业务层（AUTO-02 第 1 部分，开发线）**：`src/invoice_hub/invoicing/` 纯规则、状态机与用户提供空白官方模板的表头映射填写已接入并有离线单测；无 API/页面/MCP，政策数值未签署，未用真实官方模板验证（[AUTO-02](docs/PRODUCT_BACKLOG.md#auto-02)）。
 - **工程静态门禁**：`ruff check src tests scripts`（本地与 CI 同口径）启用 E9/F、E7 与 B，暂不含 B904/B905、E4 与 I（[ENG-06](docs/PRODUCT_BACKLOG.md#eng-06) 第一批）。
 - **验收口径提醒**：自动化测试与合成浏览器回归不替代最终用户验收；真实业务副本金额对账、正式 Windows BAT、双平台原生弹窗、Windows 克隆补验与双平台正式成品验收进度以 [迁移缺口与三轮清单](docs/MIGRATION_GAP_CHECKLIST.md) 为准。

@@ -1,5 +1,20 @@
 # InvoiceHub 注释与设计原因地图
 
+## 2026-12-06 税务公开知识库的出站与缓存边界（TAX-01 / BE-P4-03）
+
+| 文件与符号 | 原因与不变量 | 守护 |
+|---|---|---|
+| `tax_kb_providers.py::validate_url`、`OfficialWhitelistProvider._get` | 重定向由 provider 逐跳复核，传输层禁止自动跟随；否则白名单页面可把请求弹到外站或内网。 | 白名单/重定向/循环用例 |
+| `tax_kb_providers.py::check_public_resolution` | 白名单主机名解析到回环或私网即视为 hosts 篡改或 DNS 重绑定，在打开连接前阻断。解析与连接之间仍有时间窗，白名单为固定政府域名，风险接受。 | 内网解析用例（传输零调用） |
+| `tax_kb_providers.py::check_outbound_query`、`TaxKnowledgeService._guard` | 命中即拒绝而非剥离，避免改写后的查询仍带残片；理由只回类别。公司清单不可读时 provider 拒绝联网，只降级本地。 | PII 与坏清单用例 |
+| `tax_kb_providers.py::_Sanitizer`、`_escape_markup` | 只保留文本，丢弃全部标签、属性与链接；实体解码后的 `<script>` 文本重新转义，任何 Markdown 渲染器都读不到标签。 | XSS 用例 |
+| `tax_kb_providers.py::classify` | 误判为 A 级会让解读支撑计税规则，误判为 B 级只多一次人工复核，因此无文号一律 B。 | 写穿用例 A 级断言、`link_rule` B 级拒绝 |
+| `tax_kb_providers.py::OfficialWhitelistProvider.search_endpoints` | 默认空：官方检索页结构未经实站核验，宁可报告 `TAX_KB_ONLINE_SEARCH_UNCONFIGURED` 并降级，也不猜测入口。打开已知 URL 与种子不受影响。 | HTTP 契约用例 |
+| `tax_kb_cache.py::doc_key_for`、`candidate` | API 只收不透明 id，未缓存文档必须先出现在检索候选中，路由不能被当作白名单站点任意路径的抓取代理。 | 未知 id 404 |
+| `tax_kb_cache.py::_evict`、`_check_pin_room`、`set_budget` | 钉选豁免 LRU，所以钉选总量必须受上限约束，否则上限永远无法兑现。 | LRU 用例 |
+| `tax_kb_cache.py::put_insight` | 失败写入在同一事务内会被回滚，置 `stale` 必须另起事务才能留下。 | `clause_ref` 用例 |
+| `tax_kb.py::TaxKnowledgeService.document` | 过期但可读时返回旧全文并标 `stale`；未缓存时报 503，不返回空正文冒充成功。 | 写穿→断网用例 |
+
 ## 2026-12-04 开票业务层的保守判定与模板列位（AUTO-02 / BE-P4-05）
 
 | 文件与符号 | 原因与不变量 | 守护 |

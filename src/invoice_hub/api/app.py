@@ -20,6 +20,8 @@ from invoice_hub.api.routes.sources import router as sources_router
 from invoice_hub.services.sources import SourceService
 from invoice_hub.api.routes.feedback import router as feedback_router
 from invoice_hub.services.feedback import FeedbackService
+from invoice_hub.api.routes.tax_kb import router as tax_kb_router
+from invoice_hub.services.tax_kb import TaxKnowledgeService
 from invoice_hub.services.file_preview import FilePreviewService
 from invoice_hub.api.workspace import embed_workspace_page, workspace_appearance_policy, workspace_skin_isolated
 from invoice_hub.services.temporary_recognition import TemporaryRecognitionService
@@ -153,7 +155,11 @@ def create_app(
     app.include_router(sources_router(sources, _require_same_origin_write, _require_native_picker_origin))
     feedback = FeedbackService(state.layout.runtime_dir / "local_state" / "feedback.sqlite3", os.environ.get("INVOICE_HUB_FEEDBACK_URL", ""), state.about.about)
     app.include_router(feedback_router(feedback))
+    # Independent subsystem: the registry is read only for the outbound no-PII guard and local matching.
+    tax_kb = TaxKnowledgeService(state.layout.runtime_dir / "local_state" / "tax_kb" / "cache.sqlite", companies=state.companies)
+    app.include_router(tax_kb_router(tax_kb, _require_same_origin_write))
     app.state.feedback = feedback
+    app.state.tax_kb = tax_kb
     app.state.server_sources = sources
     app.state.temporary_recognition = temporary
     app.state.invoice_hub = state
@@ -169,7 +175,7 @@ def create_app(
         response = await call_next(request)
         version = str(request.query_params.get("v") or "").strip()
         path = request.url.path
-        if path.startswith(("/api/v1/temporary-recognition/", "/api/v1/sources", "/api/v1/invoices/trash-jobs")) or request.query_params.get("workspace_embed") == "1":
+        if path.startswith(("/api/v1/temporary-recognition/", "/api/v1/sources", "/api/v1/invoices/trash-jobs", "/api/v1/tax-kb/")) or request.query_params.get("workspace_embed") == "1":
             response.headers["Cache-Control"] = "private, no-store"
         is_static_asset = path.startswith("/static/")
         is_skin_asset = path.startswith("/api/v1/skins/") and "/files/" in path

@@ -1,5 +1,15 @@
 # InvoiceHub 完整文件地图
 
+## 2026-12-06 税务公开知识库 K1 后端底座（TAX-01 / BE-P4-03）
+
+| 文件 | 职责与联动 |
+|---|---|
+| `src/invoice_hub/storage/tax_kb_cache.py` | `TaxKnowledgeCache`：`runtime/local_state/tax_kb/cache.sqlite`（WAL）有界缓存；A/B 权威级与来源类型校验（C/D 拒收）、按 `byte_size` 的 LRU（钉选豁免）、钉选/上限冲突 409、修订关系回填、`clause_ref` 机检与 `stale` 传播、trigram FTS5 与短词 LIKE 回退、搜索 TTL 与候选登记、来源可达性、仅 A 级可建 `rule_links`、种子全有或全无导入。 |
+| `src/invoice_hub/services/tax_kb_providers.py` | `TaxKnowledgeProvider` 协议；`OfficialWhitelistProvider` 硬编码 7 个官方主机、逐跳重定向复核、解析到非公网即阻断、单跳 8s+守护线程限时、2 MiB 上限、HTML 仅留文本的 Markdown 清洗、文号/发布日期提取与保守权威分级；`check_outbound_query` 出站防泄漏；`RemoteIndexProvider` 预留槽位。默认未配置在线检索入口。 |
+| `src/invoice_hub/services/tax_kb.py` | `TaxKnowledgeService`：联网优先检索与 `cache_fresh` / `offline_cache` / `local_cache` 降级、详情写穿与 304 续期、过期缓存诚实降级、`TAX_KB_OFFLINE_UNCACHED`、本地公司抽象标签匹配、设置 revision CAS、钉选/清理/种子导入；公司清单只读，不可读时停止联网。 |
+| `src/invoice_hub/api/routes/tax_kb.py` | 8 条 `/api/v1/tax-kb/*` 路由；写端点同源校验、JSON 415/413/400 边界与 `TaxKnowledgeError` → `{code,message}`；由 app 工厂挂到 `app.state.tax_kb`。 |
+| `tests/test_tax_kb.py` | 合成官方页面与进程内 HTTP mock（真实 socket/DNS 被阻断）：白名单/重定向/内网解析、出站 PII、XSS 清洗、写穿→断网降级、LRU 保留钉选、修订置顶、`clause_ref` 伪造、种子校验与 HTTP 契约。 |
+
 ## 2026-12-04 开票与用票确定性业务层第 1 部分（AUTO-02 / BE-P4-05）
 
 | 文件 | 职责与联动 |
