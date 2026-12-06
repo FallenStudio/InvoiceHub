@@ -50,6 +50,12 @@ BE-P3-02 跨模块只读绑定先读[服务器设计 §12](../SERVER_CONNECTION_
 
 BE-P3-03 的游标先读[服务器设计 §7、§11](../SERVER_CONNECTION_AND_CACHE_DESIGN.md#source-change-cursor)，从 `storage/source_adapters/__init__.py::ChangeCursorProtocol`、`storage/source_journal.py`、`source_worker.synchronize_cursor` 和 `SourceService._commit` 进入。最低专项 `test_source_change_cursor`，与 `test_server_sources`、`test_sftp_source`、`test_source_bindings`、`test_cache_governance`、`test_company_refresh`、接口/装配/文档门禁及 `server-sources.spec.ts` 交叉回归；断档和权限回退、下载/投影失败、原子替换前后重启须有断言。合成适配器结果不计真实协议验收。
 
+<a id="task-invoicing"></a>
+
+### 开票与用票确定性业务层（AUTO-02 / BE-P4-05）
+
+先读[开票业务层设计](../INVOICE_BUSINESS_LAYER_DESIGN.md)与[成本规则](rules/COST_ANALYSIS.md)。入口 `src/invoice_hub/invoicing/`：规则改 `rules.py` / `red_letter.py` / `usage_risk.py`，新增或改写规则码须同步 `explanations.py::EXPLANATIONS`；模板改 `templates.py`，不得内置官方列位。最低验收 `test_invoicing_rules`、`test_invoicing_templates`、`test_development_documentation`。税率、扣除率、编码简称等政策值须经[税务规则](rules/TAX_WORKBENCH.md)签署后由调用方传入。第 2 部分接入服务/路由/暂存时追加接口契约、`test_invoicing_staging` 与 `COST-08` 回归。
+
 <a id="task-browser-e2e"></a>
 
 ### 合成浏览器 E2E 门禁（ENG-05）

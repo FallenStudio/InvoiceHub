@@ -1,5 +1,14 @@
 # InvoiceHub 注释与设计原因地图
 
+## 2026-12-04 开票业务层的保守判定与模板列位（AUTO-02 / BE-P4-05）
+
+| 文件与符号 | 原因与不变量 | 守护 |
+|---|---|---|
+| `invoicing/templates.py` 模块说明、`TEMPLATE_KINDS` | 仓库没有经核实的官方模板副本，所有者 2026-12-04 确认不写死列：用户提供从电税下载的空白模板，按表头名称或显式映射定位；候选名只用于匹配。对不上就拒绝，避免把编造的列位当官方契约。 | `test_invoicing_templates` 映射/必填列/歧义用例 |
+| `invoicing/templates.py::_cell_value`、`_verify_round_trip` | Excel 以双精度存数，超过 15 位有效数字会被静默截断；19 位编码若写成数字会变科学计数。故超限拒绝、编码写文本，并在交付前重新读回核对。 | 精度与读回用例 |
+| `invoicing/rules.py::_b03`、`_b04`、`_b08`；`red_letter.py::red_letter_path` | 额度口径、纳税人身份、未收录的特定业务要素及买方用途/入账标签未知时一律走更严格路径（阻断或双方确认），与「宁可空，不要脏值」一致；放宽会产生电税拒开或误红冲。 | `test_invoicing_rules` 未知状态参数化用例 |
+| `invoicing/usage_risk.py::agricultural_check`、`explanations.py::POLICY_REVIEWED` | 设计源是 2022 版操作指引，扣除率、税率、编码简称未经 A 级签署，不内置任何政策数值；解释均标未复核。 | 农产品与解释目录用例 |
+
 ## 2026-12-03 成本参考 helper 收敛（BE-P2-03）
 
 | 文件与符号 | 原因与不变量 | 守护 |

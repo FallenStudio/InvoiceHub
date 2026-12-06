@@ -1,5 +1,12 @@
 # InvoiceHub 数据结构与算法
 
+## 2026-12-04 开票前置门禁、红字/入账状态机与模板填写（AUTO-02 / BE-P4-05 第 1 部分）
+
+- **输入模型**：`DraftLine`（行号、品名、19 位编码、`rate_kind∈{taxable,exempt,non_taxable,zero_rate}`、`Decimal` 金额/税额/税率小数/数量/单价、优惠政策类型、折扣绑定 `discount_of`）与 `BlueDraft`（票种、整票含税口径、可用额度及口径、纳税人身份、特定业务、可选已签署编码树）。浮点数、未知票种/口径与重复行号直接 `INV-INPUT` 阻断。
+- **误差与口径**：`|数量×单价−金额| ≤ 0.01`；不含税口径 `税额≈金额×税率`，含税口径 `税额≈金额×税率/(1+税率)`，误差均 ≤ 0.01；价税合计在含税口径为金额之和、不含税口径为金额加税额。额度口径必须显式给出 `total_with_tax` 或 `amount_without_tax`，缺失即阻断。折扣行须为负、不超过被折扣行且税率一致。
+- **状态机**：红冲路径 `blocked | direct | mutual_confirmation`，任一买方标签未知即双方确认；确认单 `pending→confirmed/rejected`，创建后满 72h 仍 pending 即 `expired` 且不可再确认；号段 `assigned_to_issuer→return_pending→taxpayer_pool→cancelled/returned/blank_voided`；入账标识 `未入账→已入账⇄已入账撤销`，未入账不可调整，`已入账` 或未知锁住单方直冲。
+- **模板填写**：扫描前 30 行，取匹配字段数最多（≥2）的唯一行为表头；表头归一去空白与首尾 `*`，先用用户映射再用候选名。带 `*` 的未映射列、字段缺必要列、多列同字段、合并表头、表头下有内容、含宏或 >10 MiB 均拒绝。金额须精确到分，数值 ≤15 位有效数字（Excel 双精度上限），19 位编码以文本写入；写后重新加载逐格比对。核对清单含模板/输出 SHA-256、表头行、列映射、未映射列、行数、`Decimal` 合计与需确认的预警。
+
 ## 2026-12-03 诊断支持包确定性脱敏管道（WS-14）
 
 - **职责边界与容错**（`services/diagnostics.py::SupportPackageRedactor`、`DiagnosticsService._build_support_redactor`）：

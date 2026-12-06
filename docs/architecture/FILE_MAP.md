@@ -1,5 +1,20 @@
 # InvoiceHub 完整文件地图
 
+## 2026-12-04 开票与用票确定性业务层第 1 部分（AUTO-02 / BE-P4-05）
+
+| 文件 | 职责与联动 |
+|---|---|
+| `src/invoice_hub/invoicing/__init__.py` | 纯领域包说明：零浏览器、零电税、零公司文件 I/O，不提供任何开具、作废或提交动作。 |
+| `src/invoice_hub/invoicing/explanations.py` | `Finding`（block/warn/info）与 `EXPLANATIONS` 三层解释目录；所有 `INV-*` 码必须登记，引用 2022 指南章节并标 `POLICY_REVIEWED=False`。 |
+| `src/invoice_hub/invoicing/rules.py` | 蓝字前置门禁 `check_blue_draft`（`INV-B01`–`B06`、`B08`）、删除守卫（`B07`）与多格式按票号分组（`B09`）；纯 `Decimal`，拒收浮点，未知事实阻断。 |
+| `src/invoice_hub/invoicing/red_letter.py` | 红冲路径判定（`INV-R01/R02/R04`）、72h 确认单状态（`R03`）、纸票作废守卫（`R05`）与号段角色状态机（`R06`）。 |
+| `src/invoice_hub/invoicing/usage_risk.py` | 三色风险勾选门禁及 `INV-U01`–`U08`：用途确认范围、不可撤销勾选、农产品边界（不内置扣除率）、逐期回退、跨期到票、四类预警、海关稽核与入账标识状态机/对账。 |
+| `src/invoice_hub/invoicing/templates.py` | 填写用户提供的空白官方 Excel 模板：按表头名称或用户映射定位列，不内置官方列位；必填列缺失、表头歧义、非空模板、宏或门禁阻断即拒绝，写后逐格读回核对并输出核对清单。 |
+| `tests/test_invoicing_rules.py` | `INV-B01`–`B09`、`R01`–`R06`、`U01`–`U08`、三色风险与解释目录完整性的纯函数回归。 |
+| `tests/test_invoicing_templates.py` | 合成模板（非官方副本）回归：表头识别/映射、必填列与歧义拒绝、宏与超大文件拒绝、门禁阻断不导出、精度与读回、批量流水号与项目信息。 |
+
+联动：本部分无 API、服务或前端接入；第 2 部分（`services/invoicing_automation.py`、`api/routes/invoicing.py`、暂存与 `COST-08` 回写）及 MCP 工具注册待后续。
+
 ## 2026-12-03 「关于与更新」4 卡片离线弹窗升级与诊断支持包真实脱敏（WS-14）
 
 | 文件 | 职责与联动 |

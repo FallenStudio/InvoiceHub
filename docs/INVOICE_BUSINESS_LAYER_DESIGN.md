@@ -1,4 +1,6 @@
-# 开票与用票业务层量化规则架构设计（未实现）
+# 开票与用票业务层量化规则架构设计（第 1 部分已在开发线实现）
+
+> **2026-12-04 实现进度**：`BE-P4-05` 第 1 部分已在开发线落地为纯领域包 `src/invoice_hub/invoicing/`（规则、状态机、三层解释、用户提供的空白官方模板按表头填写），尚无 API、页面、暂存或 MCP 工具。§5 模板不内置官方列位；政策数值仍待签署。见[数据与算法](architecture/DATA_AND_ALGORITHMS.md)。
 
 > 本文为 `v1.0.0` 上线后的领域业务层架构设计，**不代表已实现产品能力**。现行能力与接口以[实现状态](../IMPLEMENTATION_STATUS.md)、[接口与流程](architecture/INTERFACES_AND_FLOWS.md)与源码为准；关联路线与待办见[未来工作总览 AUTO-01—04](PRODUCT_BACKLOG.md#auto-01)与[自动化工作台设计](AUTOMATION_WORKFLOWS_AND_SPECIALIZATION_DESIGN.md)。
 >
