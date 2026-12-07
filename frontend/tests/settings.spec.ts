@@ -223,6 +223,36 @@ function makeFixtures() {
     },
     temporary: { ok: true, settings: { batch_limit: 20, auto_open: true } },
     tags: { ok: true, revision: 1, tags: [] },
+    taxKbStatus: {
+      mode: "online_first",
+      provider: "official_whitelist",
+      online_search_configured: false,
+      sources: [
+        {
+          source_id: "chinatax",
+          name: "国家税务总局",
+          host: "www.chinatax.gov.cn",
+          authority_level: "A_STATUTE",
+          status: "unknown",
+          last_online_ok_at: null as string | null,
+          last_error: null as string | null,
+        },
+      ],
+      cache: {
+        budget_bytes: 64 * 1024 ** 2,
+        used_bytes: 4096,
+        document_count: 2,
+        pinned_count: 1,
+        pinned_bytes: 2048,
+        path_hint: "runtime/local_state/tax_kb/cache.sqlite",
+      },
+      settings: {
+        revision: 1,
+        cache_budget_mib: 64,
+        online_enabled: true,
+        default_region_code: "000000",
+      },
+    },
   };
 }
 
@@ -346,6 +376,39 @@ async function mountSettings(initialHash = "", customHandler?: (req: RecordedReq
         return new Response(JSON.stringify(fixtures.temporary));
       }
       if (url.startsWith("/api/v1/invoice-tags")) return new Response(JSON.stringify(fixtures.tags));
+      if (url.startsWith("/api/v1/tax-kb/status")) {
+        if (url.includes("probe=true")) {
+          fixtures.taxKbStatus.sources[0]!.status = "online";
+          fixtures.taxKbStatus.sources[0]!.last_online_ok_at = "2026-12-07T11:00:00Z";
+        }
+        return new Response(JSON.stringify(fixtures.taxKbStatus));
+      }
+      if (url === "/api/v1/tax-kb/cache/settings" && method === "PUT") {
+        const body = parsedBody as { revision: number; cache_budget_mib: number; online_enabled: boolean; default_region_code: string };
+        fixtures.taxKbStatus.settings = {
+          revision: body.revision + 1,
+          cache_budget_mib: body.cache_budget_mib,
+          online_enabled: body.online_enabled,
+          default_region_code: body.default_region_code,
+        };
+        fixtures.taxKbStatus.mode = body.online_enabled ? "online_first" : "offline_only";
+        fixtures.taxKbStatus.cache.budget_bytes = body.cache_budget_mib * 1024 ** 2;
+        return new Response(JSON.stringify({ settings: fixtures.taxKbStatus.settings, evicted: 0, cache: fixtures.taxKbStatus.cache }));
+      }
+      if (url === "/api/v1/tax-kb/cache/clear" && method === "POST") {
+        const keepPinned = Boolean((parsedBody as { keep_pinned?: boolean })?.keep_pinned);
+        fixtures.taxKbStatus.cache.document_count = keepPinned ? fixtures.taxKbStatus.cache.pinned_count : 0;
+        fixtures.taxKbStatus.cache.used_bytes = keepPinned ? fixtures.taxKbStatus.cache.pinned_bytes : 0;
+        if (!keepPinned) {
+          fixtures.taxKbStatus.cache.pinned_count = 0;
+          fixtures.taxKbStatus.cache.pinned_bytes = 0;
+        }
+        return new Response(JSON.stringify({ removed: 1, ...fixtures.taxKbStatus.cache }));
+      }
+      if (url === "/api/v1/tax-kb/seed/import" && method === "POST") {
+        fixtures.taxKbStatus.cache.document_count += 1;
+        return new Response(JSON.stringify({ imported: 1, ...fixtures.taxKbStatus.cache }));
+      }
       return new Response(JSON.stringify({ ok: true }));
     }),
   );
@@ -374,11 +437,11 @@ afterEach(() => {
 });
 
 describe("native Vue WorkspaceSettings (WS-13)", () => {
-  it("renders all 13 grouped categories with zero iframes, no exposed code blocks, and keyboard navigation", async () => {
+  it("renders all 14 grouped categories with zero iframes, no exposed code blocks, and keyboard navigation", async () => {
     const { wrapper, requests } = await mountSettings();
     expect(wrapper.find("iframe").exists()).toBe(false);
     const tabs = wrapper.findAll('[role="tab"]');
-    expect(tabs).toHaveLength(13);
+    expect(tabs).toHaveLength(14);
     expect(tabs[0]!.attributes("aria-selected")).toBe("true");
     // Primary settings screens must never expose developer <code> blocks or top-level KV tables outside <details>.
     expect(wrapper.findAll("code")).toHaveLength(0);
@@ -882,6 +945,74 @@ describe("native Vue WorkspaceSettings (WS-13)", () => {
     expect(requests.some((req) => req.url === "/api/v1/sources/src_sftp" && req.method === "GET")).toBe(true);
 
     // De-noise guard remains unbroken.
+    expect(wrapper.findAll("code")).toHaveLength(0);
+    for (const dl of wrapper.findAll("dl.settings-kv")) {
+      expect(dl.element.closest("details")).not.toBeNull();
+    }
+  });
+
+  it("manages tax-kb cache settings, 409 CAS reload, clear/seed import, and probe without <code> leakage", async () => {
+    let return409Once = false;
+    const { wrapper, requests, fixtures } = await mountSettings("#tax-kb", (req) => {
+      if (req.url === "/api/v1/tax-kb/cache/settings" && req.method === "PUT" && return409Once) {
+        return409Once = false;
+        return new Response(
+          JSON.stringify({ detail: { code: "TAX_KB_REVISION_CONFLICT", message: "设置已被其他窗口修改，请刷新后重试。", revision: 2 } }),
+          { status: 409 },
+        );
+      }
+      return undefined;
+    });
+
+    const panel = wrapper.get("#ws-settings-panel-tax-kb");
+    expect(panel.text()).toContain("国家税务总局");
+    expect(panel.text()).toContain("官方站点在线全文搜索端点尚未配置");
+
+    // 1) Toggle offline + budget preset + save CAS.
+    await panel.findAll("button").find((b) => b.text() === "仅离线缓存")!.trigger("click");
+    await panel.findAll("button").find((b) => b.text() === "128 MiB")!.trigger("click");
+    await panel.findAll("button").find((b) => b.text() === "保存知识库设置")!.trigger("click");
+    await flushPromises();
+    const putCall = requests.find((req) => req.url === "/api/v1/tax-kb/cache/settings" && req.method === "PUT");
+    expect(putCall?.body).toMatchObject({ revision: 1, cache_budget_mib: 128, online_enabled: false });
+
+    // 2) 409 conflict triggers status reload cleanly.
+    return409Once = true;
+    await panel.findAll("button").find((b) => b.text() === "256 MiB")!.trigger("click");
+    await panel.findAll("button").find((b) => b.text() === "保存知识库设置")!.trigger("click");
+    await flushPromises();
+    expect(panel.get('[role="alert"]').text()).toContain("已被其他窗口修改");
+
+    // 3) Clear unpinned & modal-confirmed clear all.
+    await panel.findAll("button").find((b) => b.text() === "清理未钉选缓存")!.trigger("click");
+    await flushPromises();
+    expect(requests.some((req) => req.url === "/api/v1/tax-kb/cache/clear" && (req.body as { keep_pinned?: boolean }).keep_pinned === true)).toBe(true);
+
+    await panel.findAll("button").find((b) => b.text() === "清空全部缓存…")!.trigger("click");
+    await flushPromises();
+    await panel.findAll("button").find((b) => b.text() === "确认清空全部")!.trigger("click");
+    await flushPromises();
+    expect(requests.some((req) => req.url === "/api/v1/tax-kb/cache/clear" && (req.body as { keep_pinned?: boolean }).keep_pinned === false)).toBe(true);
+
+    // 4) Seed JSON import + source probe + open reader jump.
+    const fileInput = panel.get('input[type="file"]');
+    const seedFile = {
+      name: "seed.json",
+      text: async () => JSON.stringify({ schema: "invoicehub.tax_kb.seed/1", sha256: "abc", documents: [] }),
+    };
+    Object.defineProperty(fileInput.element, "files", { value: [seedFile], configurable: true });
+    await fileInput.trigger("change");
+    await flushPromises();
+    expect(requests.some((req) => req.url === "/api/v1/tax-kb/seed/import" && req.method === "POST")).toBe(true);
+
+    await panel.findAll("button").find((b) => b.text() === "探测官方源状态")!.trigger("click");
+    await flushPromises();
+    expect(fixtures.taxKbStatus.sources[0]!.status).toBe("online");
+
+    await panel.findAll("button").find((b) => b.text() === "打开知识库阅读器")!.trigger("click");
+    expect(wrapper.emitted("navigate")?.some((args) => args[0] === "/tax-kb")).toBe(true);
+
+    // Zero <code> and zero exposed <dl class="settings-kv"> across the entire Settings panel.
     expect(wrapper.findAll("code")).toHaveLength(0);
     for (const dl of wrapper.findAll("dl.settings-kv")) {
       expect(dl.element.closest("details")).not.toBeNull();

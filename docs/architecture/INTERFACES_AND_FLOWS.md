@@ -37,7 +37,7 @@
 | `POST /api/v1/tax-kb/cache/clear` | `{keep_pinned: bool=true}`；同时清空搜索 TTL 与候选登记。 |
 | `POST /api/v1/tax-kb/seed/import` | `{schema:"invoicehub.tax_kb.seed/1", sha256, documents[]}`，SHA-256 覆盖规范化 `documents` JSON；只收白名单原文链接、A/B 级；超上限 413 `TAX_KB_SEED_OVER_BUDGET`；任一条无效则整包不导入。请求体上限 16 MiB。 |
 
-写端点经 `_require_same_origin_write`（跨源 403），非 JSON 415、超限 413。联网只发生在用户检索、打开全文或 `probe=true` 时，没有后台任务。
+写端点经 `_require_same_origin_write`（跨源 403），非 JSON 415、超限 413。联网只发生在用户检索、打开全文或 `probe=true` 时，没有后台任务。前端 `frontend/src/api/client.ts`（`ApiError.data` 保留结构化 `reasons`/`revision`）与 `stores/taxKb.ts` 经 `/workspace/tax-kb`、做账「税费 › 公开税法知识库 / 本公司适用政策」及设置 `#tax-kb` 消费全部 8 条路由：正文采用零 `v-html` 受控块解析、外链仅允许 `https://`、修订置顶、`[依据：clause_ref]` 原文块定位高亮、`ai_draft` 隔离展示及剪贴板 MCP 提问模板。
 
 ## 2026-12-03 「关于与更新」离线阅读接口、扩展外链白名单与支持包脱敏契约（WS-14）
 

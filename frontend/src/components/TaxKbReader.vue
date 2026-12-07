@@ -1,0 +1,535 @@
+<script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
+import { copyTextToClipboard } from "../settingsHelpers";
+import {
+  AUTHORITY_LABELS,
+  EFFECTIVE_LABELS,
+  RELATION_LABELS,
+  REVIEW_STATUS_LABELS,
+  regionLabel,
+  type TaxKbDocumentDetailPayload,
+  type TaxKbInsightStep,
+} from "../stores/taxKb";
+import {
+  buildTaxKbAgentPrompt,
+  findClauseBlockIndex,
+  parseTaxKbMarkdown,
+  sanitizeHttpsUrl,
+} from "../taxKbMarkdown";
+import { toast } from "../toast";
+import TaxKbInlineRuns from "./TaxKbInlineRuns.vue";
+import WorkspaceIcon from "./WorkspaceIcon.vue";
+
+const props = withDefaults(
+  defineProps<{
+    detail: TaxKbDocumentDetailPayload | null;
+    loading: boolean;
+    error: string;
+    errorCode: string;
+    pinBusy?: boolean;
+    companyName?: string | null;
+    companyTaxpayerLabel?: string | null;
+  }>(),
+  { pinBusy: false, companyName: null, companyTaxpayerLabel: null },
+);
+
+const emit = defineEmits<{
+  back: [];
+  openDoc: [docId: string];
+  togglePin: [docId: string, pinned: boolean];
+  retry: [];
+}>();
+
+const rightCollapsed = ref(false);
+const mobilePane = ref<"original" | "insight">("original");
+const highlightedBlockId = ref("");
+const clauseMissNote = ref("");
+const selectedExcerpt = ref("");
+const bodyContainer = ref<HTMLElement | null>(null);
+let highlightTimer: ReturnType<typeof setTimeout> | undefined;
+
+const doc = computed(() => props.detail?.document ?? null);
+const safeRawUrl = computed(() => sanitizeHttpsUrl(doc.value?.raw_url));
+const blocks = computed(() => parseTaxKbMarkdown(doc.value?.content_md ?? ""));
+const insight = computed(() => props.detail?.insight ?? null);
+const relatedQa = computed(() => props.detail?.related_qa ?? []);
+const revisionAlerts = computed(() => props.detail?.revision_alerts ?? []);
+const relatedOutgoing = computed(() => props.detail?.relations.outgoing ?? []);
+const linkedRules = computed(() => props.detail?.linked_rules ?? []);
+
+const showRevisionBanner = computed(() => {
+  if (!doc.value) return false;
+  return revisionAlerts.value.length > 0 || doc.value.effective_status !== "VALID";
+});
+
+const reviewTone = computed(() => {
+  const status = insight.value?.review_status;
+  if (status === "human_reviewed") return "pill-ok";
+  if (status === "stale") return "pill-danger";
+  return "pill-warn";
+});
+
+watch(
+  () => doc.value?.doc_id,
+  () => {
+    highlightedBlockId.value = "";
+    clauseMissNote.value = "";
+    selectedExcerpt.value = "";
+    mobilePane.value = "original";
+    clearTimeout(highlightTimer);
+  },
+);
+
+onBeforeUnmount(() => clearTimeout(highlightTimer));
+
+function captureSelection(): void {
+  const selection = window.getSelection?.();
+  if (!selection || selection.isCollapsed) return;
+  const container = bodyContainer.value;
+  if (container && selection.anchorNode && !container.contains(selection.anchorNode)) return;
+  const text = selection.toString().replace(/\s+/g, " ").trim();
+  if (text.length >= 2) {
+    selectedExcerpt.value = text.slice(0, 500);
+  }
+}
+
+function clearSelectionExcerpt(): void {
+  selectedExcerpt.value = "";
+  window.getSelection?.()?.removeAllRanges();
+}
+
+async function copyAgentPrompt(options: {
+  excerpt?: string;
+  clauseRef?: string;
+  question?: string;
+}): Promise<void> {
+  if (!doc.value) return;
+  const prompt = buildTaxKbAgentPrompt({
+    docId: doc.value.doc_id,
+    title: doc.value.title,
+    docNo: doc.value.doc_no,
+    effectiveStatus: EFFECTIVE_LABELS[doc.value.effective_status] ?? doc.value.effective_status,
+    authorityLevel: doc.value.authority_level,
+    selectedExcerpt: options.excerpt,
+    clauseRef: options.clauseRef,
+    focusQuestion: options.question,
+    companyName: props.companyName,
+    companyTaxpayerLabel: props.companyTaxpayerLabel,
+  });
+  try {
+    await copyTextToClipboard(prompt);
+    toast("已复制带原文上下文与 MCP 工具提示的问题模板");
+  } catch {
+    toast("写入剪贴板失败，请手动复制", "error");
+  }
+}
+
+async function jumpToClause(clauseRef: string): Promise<void> {
+  const index = findClauseBlockIndex(blocks.value, clauseRef);
+  if (index < 0) {
+    clauseMissNote.value = `未在当前缓存正文中精确定位「${clauseRef}」，请对照完整原文核实。`;
+    return;
+  }
+  const block = blocks.value[index];
+  if (!block) return;
+  clauseMissNote.value = "";
+  mobilePane.value = "original";
+  await nextTick();
+  highlightedBlockId.value = block.id;
+  clearTimeout(highlightTimer);
+  highlightTimer = setTimeout(() => {
+    highlightedBlockId.value = "";
+  }, 5000);
+  const el = bodyContainer.value?.querySelector<HTMLElement>(`[data-kb-block-id="${block.id}"]`);
+  el?.scrollIntoView?.({ behavior: "smooth", block: "center" });
+}
+
+function safeHrefOf(raw?: string | null): string {
+  return sanitizeHttpsUrl(raw);
+}
+
+function stepItemsWithLabels(steps: readonly TaxKbInsightStep[] | undefined): readonly TaxKbInsightStep[] {
+  return steps ?? [];
+}
+</script>
+
+<template>
+  <section class="tax-kb-reader" aria-label="税务政策双栏阅读器">
+    <div class="tax-kb-reader__bar">
+      <div class="tax-kb-reader__bar-left">
+        <button type="button" class="ghost" @click="emit('back')">← 返回列表</button>
+        <div v-if="doc" class="period-segment tax-kb-mobile-switch" role="group" aria-label="视图切换">
+          <button
+            type="button"
+            :aria-pressed="mobilePane === 'original'"
+            @click="mobilePane = 'original'"
+          >A 级原文</button>
+          <button
+            type="button"
+            :aria-pressed="mobilePane === 'insight'"
+            @click="mobilePane = 'insight'"
+          >解读与问答</button>
+        </div>
+      </div>
+
+      <div v-if="doc" class="tax-kb-reader__bar-actions">
+        <button
+          type="button"
+          class="ghost"
+          @click="rightCollapsed = !rightCollapsed"
+        >{{ rightCollapsed ? "展开解读" : "收起解读" }}</button>
+        <button
+          type="button"
+          :aria-pressed="doc.pinned"
+          :disabled="pinBusy"
+          :aria-busy="pinBusy"
+          @click="emit('togglePin', doc.doc_id, !doc.pinned)"
+        >{{ doc.pinned ? "已钉选常驻" : "钉选离线常驻" }}</button>
+        <button
+          type="button"
+          class="primary"
+          @click="copyAgentPrompt({})"
+        ><WorkspaceIcon name="copy" />复制给 Agent（含 MCP）</button>
+        <a
+          v-if="safeRawUrl"
+          class="tax-kb-ext-link"
+          :href="safeRawUrl"
+          target="_blank"
+          rel="noopener noreferrer"
+        >官方原文 ↗</a>
+      </div>
+    </div>
+
+    <div v-if="loading" class="tax-kb-reader__state" aria-busy="true">
+      <p class="muted">正在读取税务政策原文与关联图谱…</p>
+    </div>
+
+    <div v-else-if="errorCode === 'TAX_KB_OFFLINE_UNCACHED'" class="empty-state tax-kb-reader__state" role="alert">
+      <b>当前离线或官方站点不可达，且本机未缓存此原文</b>
+      <p class="muted">{{ error || "当前文档仅在在线检索列表中出现，本机尚未缓存正文。请恢复网络连接或切换回在线模式后再阅读。" }}</p>
+      <div class="actions">
+        <button type="button" class="primary" @click="emit('retry')">重新尝试获取</button>
+        <button type="button" class="ghost" @click="emit('back')">返回列表</button>
+      </div>
+    </div>
+
+    <div v-else-if="error" class="tax-kb-reader__state">
+      <p class="banner banner--error" role="alert">{{ error }}</p>
+      <div class="actions">
+        <button type="button" @click="emit('retry')">重试</button>
+        <button type="button" class="ghost" @click="emit('back')">返回列表</button>
+      </div>
+    </div>
+
+    <template v-else-if="detail && doc">
+      <div v-if="showRevisionBanner" class="tax-kb-alert" role="alert">
+        <strong>政策效力与修订置顶提醒</strong>
+        <p v-if="doc.effective_status !== 'VALID'">
+          当前文档效力状态：<strong>{{ EFFECTIVE_LABELS[doc.effective_status] ?? doc.effective_status }}</strong>，请务必对照现行有效文件执行。
+        </p>
+        <ul v-if="revisionAlerts.length">
+          <li v-for="(alert, idx) in revisionAlerts" :key="`${alert.doc_id || 'rel'}-${idx}`">
+            <span class="tag pill-danger">{{ RELATION_LABELS[alert.relation_type] ?? alert.relation_type }}</span>
+            <span>{{ alert.title || alert.doc_no || "相关修订文件" }}</span>
+            <span v-if="alert.affected_clauses" class="muted">（涉及：{{ alert.affected_clauses }}）</span>
+            <span v-if="alert.note" class="muted">— {{ alert.note }}</span>
+            <button
+              v-if="alert.doc_id"
+              type="button"
+              class="link"
+              @click="emit('openDoc', alert.doc_id)"
+            >打开该文件</button>
+          </li>
+        </ul>
+      </div>
+
+      <p v-if="detail.stale || detail.mode === 'offline_cache'" class="overview-notice overview-notice--warn" role="status">
+        当前显示本机已缓存原文（最近抓取：{{ doc.fetched_at }}；因离线模式或官方源暂不可达，正文可能已有更新，请在联网后核验）。
+      </p>
+
+      <div
+        class="tax-kb-split"
+        :class="{
+          'tax-kb-split--collapsed': rightCollapsed,
+          'is-mobile-original': mobilePane === 'original',
+          'is-mobile-insight': mobilePane === 'insight',
+        }"
+      >
+        <article
+          ref="bodyContainer"
+          class="tax-kb-original"
+          aria-label="A 级政策原文区"
+          @mouseup="captureSelection"
+          @keyup="captureSelection"
+        >
+          <header class="tax-kb-doc-head">
+            <div class="tax-kb-doc-head__badges">
+              <span class="tag pill-ok">{{ AUTHORITY_LABELS[doc.authority_level] ?? doc.authority_level }}</span>
+              <span
+                class="tag"
+                :class="doc.effective_status === 'VALID' ? 'pill-ok' : doc.effective_status === 'INVALID' ? 'pill-danger' : 'pill-warn'"
+              >{{ EFFECTIVE_LABELS[doc.effective_status] ?? doc.effective_status }}</span>
+              <span class="tag">{{ regionLabel(doc.region_code) }}</span>
+              <span v-for="t in doc.tax_tags" :key="t" class="tag">{{ t }}</span>
+            </div>
+            <h1>{{ doc.title }}</h1>
+            <p class="muted tax-kb-doc-meta">
+              <span v-if="doc.doc_no">文号：{{ doc.doc_no }} · </span>
+              <span>发文机关：{{ doc.issuer }}</span>
+              <span v-if="doc.publish_date"> · 发文：{{ doc.publish_date }}</span>
+              <span v-if="doc.effective_from"> · 生效：{{ doc.effective_from }}</span>
+              <span v-if="doc.effective_to"> · 失效：{{ doc.effective_to }}</span>
+            </p>
+          </header>
+
+          <div v-if="selectedExcerpt" class="tax-kb-selection-bar" role="status">
+            <span>已划选原文（{{ selectedExcerpt.length }} 字）：「{{ selectedExcerpt.slice(0, 60) }}{{ selectedExcerpt.length > 60 ? "…" : "" }}」</span>
+            <div class="actions">
+              <button
+                type="button"
+                class="primary"
+                @click="copyAgentPrompt({ excerpt: selectedExcerpt })"
+              >复制给 Agent 结合本公司分析</button>
+              <button type="button" class="ghost" @click="clearSelectionExcerpt">清除</button>
+            </div>
+          </div>
+
+          <p v-if="clauseMissNote" class="overview-notice overview-notice--warn" role="status">{{ clauseMissNote }}</p>
+
+          <div class="tax-kb-md">
+            <template v-for="block in blocks" :key="block.id">
+              <component
+                :is="`h${Math.max(2, Math.min(6, block.level || 2))}`"
+                v-if="block.kind === 'heading'"
+                :data-kb-block-id="block.id"
+                class="tax-kb-md__block"
+                :class="{ 'is-highlighted': highlightedBlockId === block.id }"
+              >
+                <TaxKbInlineRuns :nodes="block.inlines" />
+              </component>
+
+              <blockquote
+                v-else-if="block.kind === 'blockquote'"
+                :data-kb-block-id="block.id"
+                class="tax-kb-md__block"
+                :class="{ 'is-highlighted': highlightedBlockId === block.id }"
+              >
+                <TaxKbInlineRuns :nodes="block.inlines" />
+              </blockquote>
+
+              <pre
+                v-else-if="block.kind === 'code'"
+                :data-kb-block-id="block.id"
+                class="tax-kb-md__block tax-kb-md__code"
+                :class="{ 'is-highlighted': highlightedBlockId === block.id }"
+              >{{ block.text }}</pre>
+
+              <div
+                v-else-if="block.kind === 'table'"
+                :data-kb-block-id="block.id"
+                class="tax-kb-md__block tax-kb-md__table-wrap"
+                :class="{ 'is-highlighted': highlightedBlockId === block.id }"
+              >
+                <table>
+                  <thead>
+                    <tr>
+                      <th v-for="(cell, ci) in block.headers" :key="ci">
+                        <TaxKbInlineRuns :nodes="cell" />
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr v-for="(row, ri) in block.rows" :key="ri">
+                      <td v-for="(cell, ci) in row" :key="ci">
+                        <TaxKbInlineRuns :nodes="cell" />
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+              <component
+                :is="block.ordered ? 'ol' : 'ul'"
+                v-else-if="block.kind === 'list'"
+                :data-kb-block-id="block.id"
+                class="tax-kb-md__block"
+                :class="{ 'is-highlighted': highlightedBlockId === block.id }"
+              >
+                <li v-for="(itemNodes, li) in block.items" :key="li">
+                  <TaxKbInlineRuns :nodes="itemNodes" />
+                </li>
+              </component>
+
+              <p
+                v-else
+                :data-kb-block-id="block.id"
+                class="tax-kb-md__block"
+                :class="{ 'is-highlighted': highlightedBlockId === block.id }"
+              >
+                <TaxKbInlineRuns :nodes="block.inlines" />
+              </p>
+            </template>
+          </div>
+        </article>
+
+        <aside v-if="!rightCollapsed" class="tax-kb-insight" aria-label="B 级辅助解读与 12366 问答区">
+          <div class="tax-kb-isolation-header">
+            <strong>层级隔离说明：右侧为 B 级辅助参考</strong>
+            <span v-if="insight" class="tag" :class="reviewTone">
+              {{ REVIEW_STATUS_LABELS[insight.review_status] ?? insight.review_status }}
+            </span>
+            <p class="muted">
+              {{ insight ? insight.review_label : "以下仅展示关联问答与规则引用；所有政策执行与计算口径严格以左侧 A 级官方原文为准。" }}
+            </p>
+          </div>
+
+          <template v-if="insight">
+            <details class="tax-kb-card" open>
+              <summary>一句话结论</summary>
+              <p>{{ insight.one_sentence }}</p>
+            </details>
+
+            <details v-if="insight.applicability_checklist.length" class="tax-kb-card" open>
+              <summary>适用条件清单（{{ insight.applicability_checklist.length }}）</summary>
+              <ul>
+                <li v-for="(item, idx) in insight.applicability_checklist" :key="idx">{{ item }}</li>
+              </ul>
+            </details>
+
+            <details v-if="insight.action_steps.length" class="tax-kb-card" open>
+              <summary>实操步骤与依据条款（{{ insight.action_steps.length }}）</summary>
+              <ol>
+                <li v-for="(step, idx) in stepItemsWithLabels(insight.action_steps)" :key="idx">
+                  <p>{{ step.text }}</p>
+                  <button
+                    v-if="step.clause_ref"
+                    type="button"
+                    class="tax-kb-clause-btn"
+                    @click="jumpToClause(step.clause_ref)"
+                  >依据：{{ step.clause_ref }}</button>
+                </li>
+              </ol>
+            </details>
+
+            <details v-if="insight.pitfalls.length || insight.cpa_notes.length" class="tax-kb-card">
+              <summary>常见踩坑与实务备注（{{ insight.pitfalls.length + insight.cpa_notes.length }}）</summary>
+              <div v-if="insight.pitfalls.length" class="tax-kb-sublist">
+                <strong>常见踩坑</strong>
+                <ul>
+                  <li v-for="(item, idx) in insight.pitfalls" :key="`pit-${idx}`">
+                    <span>{{ item.text }}</span>
+                    <button
+                      v-if="item.clause_ref"
+                      type="button"
+                      class="tax-kb-clause-btn"
+                      @click="jumpToClause(item.clause_ref)"
+                    >依据：{{ item.clause_ref }}</button>
+                  </li>
+                </ul>
+              </div>
+              <div v-if="insight.cpa_notes.length" class="tax-kb-sublist">
+                <strong>CPA / 实务备注</strong>
+                <ul>
+                  <li v-for="(item, idx) in insight.cpa_notes" :key="`cpa-${idx}`">
+                    <span>{{ item.text }}</span>
+                    <button
+                      v-if="item.clause_ref"
+                      type="button"
+                      class="tax-kb-clause-btn"
+                      @click="jumpToClause(item.clause_ref)"
+                    >依据：{{ item.clause_ref }}</button>
+                  </li>
+                </ul>
+              </div>
+            </details>
+          </template>
+          <div v-else class="tax-kb-card">
+            <p class="muted">当前文档暂无结构化预解读卡片，请结合左侧原文与下方 MCP 提问模板核实。</p>
+          </div>
+
+          <section v-if="relatedQa.length" class="tax-kb-card" aria-label="12366 实务问答">
+            <strong>12366 官方实务问答（{{ relatedQa.length }}）</strong>
+            <ul class="tax-kb-rel-list">
+              <li v-for="(qa, idx) in relatedQa" :key="`${qa.doc_id || 'qa'}-${idx}`">
+                <span>{{ qa.title || qa.doc_no || "12366 问答" }}</span>
+                <small v-if="qa.note" class="muted">{{ qa.note }}</small>
+                <div class="actions">
+                  <button
+                    v-if="qa.doc_id"
+                    type="button"
+                    class="link"
+                    @click="emit('openDoc', qa.doc_id)"
+                  >打开问答原文</button>
+                  <a
+                    v-else-if="safeHrefOf(qa.raw_url)"
+                    :href="safeHrefOf(qa.raw_url)"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >官方链接 ↗</a>
+                </div>
+              </li>
+            </ul>
+          </section>
+
+          <section v-if="relatedOutgoing.length" class="tax-kb-card" aria-label="关联文件与引文">
+            <strong>关联引文与衍生文件（{{ relatedOutgoing.length }}）</strong>
+            <ul class="tax-kb-rel-list">
+              <li v-for="(rel, idx) in relatedOutgoing" :key="`${rel.doc_id || rel.doc_no || 'out'}-${idx}`">
+                <span class="tag">{{ RELATION_LABELS[rel.relation_type] ?? rel.relation_type }}</span>
+                <span>{{ rel.title || rel.doc_no || "关联文件" }}</span>
+                <span v-if="!rel.cached" class="tag">未缓存</span>
+                <div class="actions">
+                  <button
+                    v-if="rel.doc_id"
+                    type="button"
+                    class="link"
+                    @click="emit('openDoc', rel.doc_id)"
+                  >打开文件</button>
+                  <a
+                    v-else-if="safeHrefOf(rel.raw_url)"
+                    :href="safeHrefOf(rel.raw_url)"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >官方链接 ↗</a>
+                </div>
+              </li>
+            </ul>
+          </section>
+
+          <section v-if="linkedRules.length" class="tax-kb-card" aria-label="本地确定性规则关联">
+            <strong>本地确定性计税规则关联（{{ linkedRules.length }}）</strong>
+            <ul class="tax-kb-rel-list">
+              <li v-for="rule in linkedRules" :key="rule.rule_id">
+                <span>规则：{{ rule.rule_id }}</span>
+                <span v-if="rule.clause_ref" class="muted">（{{ rule.clause_ref }}）</span>
+                <span v-if="rule.stale" class="tag pill-warn">原文变化 · 规则待重核</span>
+              </li>
+            </ul>
+          </section>
+
+          <section class="tax-kb-card" aria-label="Agent 快捷提问">
+            <strong>复制给外部 Agent（经 MCP 只读查询）</strong>
+            <div class="tax-kb-quick-asks">
+              <button
+                type="button"
+                @click="copyAgentPrompt({ question: '请结合本公司纳税人身份与原文条款，逐条核对是否符合适用前提与限制条件。' })"
+              >结合本公司核对适用前提</button>
+              <button
+                type="button"
+                @click="copyAgentPrompt({ question: '请列出本政策对应的申报表栏次口径、留存备查资料与生效截止日期。' })"
+              >拆解申报口径与备查清单</button>
+              <button
+                type="button"
+                @click="copyAgentPrompt({ question: '请对照修订或废止关系，梳理新旧政策衔接边界与常见实务误区。' })"
+              >对比新旧政策衔接边界</button>
+            </div>
+          </section>
+
+          <p class="tax-kb-compliance-footer">
+            合规声明：本页面仅提供官方政策原文检索与 B 级辅助参考，不替代官方税务机关意见，不执行自动算税或在线申报，禁止由大语言模型脱离确定性规则直接推算税额。
+          </p>
+        </aside>
+      </div>
+    </template>
+  </section>
+</template>

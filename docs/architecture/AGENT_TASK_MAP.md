@@ -52,9 +52,9 @@ BE-P3-03 的游标先读[服务器设计 §7、§11](../SERVER_CONNECTION_AND_CA
 
 <a id="task-tax-kb"></a>
 
-### 税务公开知识库 K1 后端（TAX-01 / BE-P4-03）
+### 税务公开知识库 K1（TAX-01 / BE-P4-03 + Vue 双栏阅读器）
 
-先读[税务规则](rules/TAX_WORKBENCH.md)与[知识库设计 §2–§4、§7](../TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md)。入口 `storage/tax_kb_cache.py`（表结构、LRU、钉选、机检）、`services/tax_kb_providers.py`（白名单、重定向、清洗、出站防泄漏）、`services/tax_kb.py`（模式切换与匹配）、`api/routes/tax_kb.py`。新增官方主机或检索入口须先实站核验并补合成夹具，测试不得连公网；任何出站参数都要经过 `check_outbound_query`。最低验收 `test_tax_kb`、`test_appstate_service_wiring`、`test_development_documentation`。Vue 双栏页与 MCP 工具（TAX-02 / BE-P4-04）未做。
+先读[税务规则](rules/TAX_WORKBENCH.md)与[知识库设计 §2–§4、§6–§7](../TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md)。后端入口 `storage/tax_kb_cache.py`（表结构、LRU、钉选、机检）、`services/tax_kb_providers.py`（白名单、重定向、清洗、出站防泄漏）、`services/tax_kb.py`（模式切换与匹配）、`api/routes/tax_kb.py`；前端入口 `frontend/src/stores/taxKb.ts`、`taxKbMarkdown.ts`（零 `v-html`）、`TaxKnowledgeBase.vue`、`TaxKbReader.vue`、`SettingsTaxKbPanel.vue` 与 `WorkspaceModule.vue` 税费三子页签。新增官方主机或检索入口须先实站核验并补合成夹具，测试不得连公网；任何出站参数都要经过 `check_outbound_query`。最低验收 `test_tax_kb`、`test_appstate_service_wiring`、`test_development_documentation`、`frontend/tests/{tax-kb,settings}.spec.ts` 及 `scripts/dev/wave0_sources_taxkb_e2e.mjs`。MCP 工具（TAX-02 / BE-P4-04）与真实官方站检索入口待做。
 
 <a id="task-invoicing"></a>
 

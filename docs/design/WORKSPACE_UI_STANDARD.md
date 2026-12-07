@@ -90,6 +90,8 @@
 
 成本V2（2026-11-21 后续）：`CostItemTypes.vue` 复用宽 WsModal/field/grid/actions 展示类型变更预览；`CostAnalysis.vue` 的服务项目毛利和价格证据复用现有 grid、details 与警告/待核对状态。没有新增视觉令牌；390px只在表格容器内横向滚动，数据来源与未知值完全由后端给出。
 
+税务公开知识库（2026-12-07 `TAX-01` K1 前端）：`TaxKnowledgeBase.vue`、`TaxKbReader.vue`、`TaxKbInlineRuns.vue` 与 `SettingsTaxKbPanel.vue` 复用现有 `--surface`/`--surface-2`/`--line`/`--text`/`--muted`/`--green`/`--amber`/`--red`/`--ws-lime-deep`/`--ws-selected` 变量新增 `.pill-danger` 与 `.tax-kb-*` 样式（未新增颜色令牌）；桌面采用 65%/35% 可折叠双栏，`@media (max-width:960px)`（覆盖 390px）切换为「A 级原文 / 解读与问答」分段切换按钮并禁用横向溢出；已在 `wave0_sources_taxkb_e2e.mjs` 实跑 Chrome 验证 1440px 浅色、`website-dark`、`?no_skin=1` 及 390px 窄屏。
+
 `BankLayouts.vue` 复用宽 WsModal，按原型 `openMapping` 布局：一张表内每列表头上方一个下拉 + 来源小签（`.chip--ok` 表头词典命中 / 已确认版式 / 手动指定，`.chip--warn` 方向由余额链确认 / 未使用），下方原始列名与至多五行样例；方向判定用 `.checkline`（成立绿、不成立红），`save_blockers` 逐条红色 checkline 并禁存。三类样式在组件内以共享令牌重建，不写原型硬编码色值。2026-11-17 起：`WsModal` 传送到 `<body>`，凡 `#app` 前缀的按钮规则须同时写 `.ws-modal` 选择器，否则弹窗主按钮退化为普通按钮。`CompanyTax.vue` 复用总览指标、表格与宽编辑弹窗，null 显示“未测算 / 未录入”、零显示 0.00，显式标明手工假设和覆盖期间；做账“税费”表按原型 `bkTax` 一行一税种、点击行展开“怎么算的”，状态胶囊只按后端字段是否为空命名（已缴 / 已申报待缴 / 待申报 / 规则待复核 / 缺资料），不推算金额。`InvoiceTagsEditor.vue` 增右对齐“使用中”列与资料不可用提示，原型令牌继续共用。
 
 ## 2026-12-07 预览居中缩放与遮罩、顶部 2 秒 Toast、底部撤销 Snackbar、300ms Tooltip 与红点徽标

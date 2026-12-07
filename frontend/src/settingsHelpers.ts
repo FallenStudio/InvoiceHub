@@ -29,6 +29,7 @@ export type SettingsSectionId =
   | "companies"
   | "ocr"
   | "sources"
+  | "tax-kb"
   | "runtime"
   | "diagnostics"
   | "about";
@@ -72,6 +73,7 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroupMeta> = [
     items: [
       { id: "ocr", label: "OCR 识别", group: "connect" },
       { id: "sources", label: "服务器与缓存", group: "connect" },
+      { id: "tax-kb", label: "税务知识库", group: "connect" },
     ],
   },
   {

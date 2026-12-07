@@ -6,6 +6,7 @@ import WorkspaceIcon from "./components/WorkspaceIcon.vue";
 import WorkspaceSidebar from "./components/WorkspaceSidebar.vue";
 import WorkspaceModule from "./components/WorkspaceModule.vue";
 import HomeView from "./views/HomeView.vue";
+import TaxKnowledgeBase from "./components/TaxKnowledgeBase.vue";
 import TemporaryRecognitionView from "./views/TemporaryRecognitionView.vue";
 import { skinBypassRequested } from "./appearance";
 import { MODULES, moduleForPath, workspaceDestination, type ModuleId } from "./modules";
@@ -319,6 +320,11 @@ function showShutdown(): void { shutdownOpen.value = true; }
       <template v-for="item in MODULES" :key="item.id">
         <WorkspaceModule v-if="modules.visits.has(item.id)" v-show="shown === item.id" :module="item.id" :path="item.path" :label="item.label" :active="shown === item.id" :recovery="recovery" @navigate="navigate" @appearance="appearance?.syncFromServer()" @state-changed="refreshData" @open-feedback="openFeedback" @open-server-connect="serverConnectOpen = true" @open-server-panel="openServerPanelFor" />
       </template>
+      <TaxKnowledgeBase
+        v-if="modules.visits.has('tax-kb')"
+        v-show="shown === 'tax-kb'"
+        @open-settings="navigate('/settings#tax-kb')"
+      />
       <ServerSourcesPanel
         :open="serverOpen"
         @close="serverOpen = false"

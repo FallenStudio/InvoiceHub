@@ -44,6 +44,7 @@ import SettingsPathsPanel from "./SettingsPathsPanel.vue";
 import SettingsPreferencesPanel from "./SettingsPreferencesPanel.vue";
 import SettingsRuntimePanel from "./SettingsRuntimePanel.vue";
 import SettingsSourcesPanel from "./SettingsSourcesPanel.vue";
+import SettingsTaxKbPanel from "./SettingsTaxKbPanel.vue";
 import SettingsTemporaryPanel from "./SettingsTemporaryPanel.vue";
 import WorkspaceIcon from "./WorkspaceIcon.vue";
 
@@ -492,6 +493,10 @@ onBeforeUnmount(() => {
               @open-connect="emit('openServerConnect')"
               @open-source-panel="emit('openServerPanel', $event)"
             />
+          </div>
+
+          <div id="ws-settings-panel-tax-kb" v-show="activeSection === 'tax-kb'" role="tabpanel" aria-labelledby="ws-settings-tab-tax-kb">
+            <SettingsTaxKbPanel @open-reader="emit('navigate', '/tax-kb')" />
           </div>
 
           <div id="ws-settings-panel-runtime" v-show="activeSection === 'runtime'" role="tabpanel" aria-labelledby="ws-settings-tab-runtime">

@@ -3,7 +3,7 @@
 本页是 [AGENTS.md](../../../AGENTS.md) 按任务引用的强制功能规则；命中本专题时须在修改前完整读取。规则维护在本页，入口摘要不能替代正文。
 
 - 适用问题：税务设计、公司绑定、Decimal、政策规则、CalculationTrace、自定义税率、公开法规知识库、12366 问答与税务 MCP 联动。
-- 代码与验收定位：完整政策引擎仍为设计；公开知识库只有 K1 后端底座（`storage/tax_kb_cache.py`、`services/tax_kb_providers.py`、`services/tax_kb.py`、`api/routes/tax_kb.py`、`test_tax_kb.py`，2026-12-06），Vue 阅读器、MCP 工具与已核验的在线检索入口未做；工作区 B8 手工基础见 company_tax.py、CompanyTax.vue 和 test_workspace_p2.py；任务导航税务设计行、docs/TAX_WORKBENCH_DESIGN.md、docs/TAX_ALGORITHMS_AND_POLICY.md、docs/TAX_POLICY_SOURCES_AND_REVIEW.md、docs/TAX_WORKBENCH_VALUE_AND_READINESS.md、docs/TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md。Python 模块目录（extraction/projections/monitoring/services/bookkeeping/runners/platform/release）相对 `src/invoice_hub/`，其余路径相对仓库根。
+- 代码与验收定位：完整政策引擎仍为设计；公开知识库 K1 已包含后端底座（`storage/tax_kb_cache.py`、`services/tax_kb_providers.py`、`services/tax_kb.py`、`api/routes/tax_kb.py`、`test_tax_kb.py`，2026-12-06）及 Vue 3 双栏阅读器与设置中心 `#tax-kb`（`frontend/src/{taxKbMarkdown.ts,stores/taxKb.ts}`、`TaxKnowledgeBase.vue`、`TaxKbReader.vue`、`SettingsTaxKbPanel.vue`、`tax-kb.spec.ts`、`wave0_sources_taxkb_e2e.mjs`，2026-12-07），MCP 工具与已核验的真实官方站点在线检索入口未做；工作区 B8 手工基础见 company_tax.py、CompanyTax.vue 和 test_workspace_p2.py；任务导航税务设计行、docs/TAX_WORKBENCH_DESIGN.md、docs/TAX_ALGORITHMS_AND_POLICY.md、docs/TAX_POLICY_SOURCES_AND_REVIEW.md、docs/TAX_WORKBENCH_VALUE_AND_READINESS.md、docs/TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md。Python 模块目录（extraction/projections/monitoring/services/bookkeeping/runners/platform/release）相对 `src/invoice_hub/`，其余路径相对仓库根。
 - 导航：[任务入口](../AGENT_TASK_MAP.md#task-tax) · [架构总入口](../../DEVELOPMENT_ARCHITECTURE.md) · [文件地图](../FILE_MAP.md) · [接口与流程](../INTERFACES_AND_FLOWS.md) · [数据与算法](../DATA_AND_ALGORITHMS.md) · [设计原因](../COMMENT_RATIONALE_MAP.md)。
 
 ## 税务工作台与税务计算器规则
@@ -35,7 +35,7 @@
 
 ## 公开知识库、12366 问答与 Agent MCP 联动边界（2026-12-03 修订）
 
-税务工作台公开知识库采用**「联网优先按需访问 + 适量有界离线缓存」**（2026-12-03 修订，取代全量离线 SQLite 整包：缓存存于 `runtime/local_state/tax_kb/cache.sqlite`，默认 64 MiB LRU + 手动钉选豁免淘汰）与模式 1（三层预解读卡 + 外部 Agent MCP 深度问答，不内置大模型），详见[公开知识库与 MCP 设计](../../TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md)（2026-12-06 起 K1 后端底座已在开发线实现，阅读器、MCP 与 K3/K4 仍为设计）。必须遵守：
+税务工作台公开知识库采用**「联网优先按需访问 + 适量有界离线缓存」**（2026-12-03 修订，取代全量离线 SQLite 整包：缓存存于 `runtime/local_state/tax_kb/cache.sqlite`，默认 64 MiB LRU + 手动钉选豁免淘汰）与模式 1（三层预解读卡 + 外部 Agent MCP 深度问答，不内置大模型），详见[公开知识库与 MCP 设计](../../TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md)（2026-12-06 起 K1 后端底座、2026-12-07 起 Vue 双栏阅读器与设置面板已在开发线实现，MCP 与 K3/K4 仍为设计）。必须遵守：
 - 联网仅允许按用户显式检索/阅读动作触发，硬编码官方域名白名单与防 SSRF 校验，严禁后台无人值守全网爬虫；**任何公网出站请求严禁携带公司名称、税号或业务账面明细**；断网降级为本地已缓存子集时须明确提示，禁止伪称已覆盖全部官方政策。
 - 公开 Git 仓库与测试夹具不得提交大批量抓取的政策网页全文或 `cache.sqlite` 缓存库；本地缓存容量必须严格有界、可清空；HTML 正文入库/渲染前须清洗脚本防 XSS。
 - 严格区分 `A_STATUTE`（法定/规范性原文）、`B_OFFICIAL_QA / B_INTERPRETATION`（12366 问答与官方解读）与 `ai_draft` 预解读草稿；C/D 级自媒体永不入库；B 级问答与 `ai_draft` 不得自动进入可计算规则包或视觉冒充官方定论；预解读实操/避坑条目须通过原文条款号存在性机检。

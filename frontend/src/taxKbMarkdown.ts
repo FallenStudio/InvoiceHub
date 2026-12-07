@@ -1,0 +1,273 @@
+// Safe pure-TypeScript Markdown block/inline AST parser for public tax documents (TAX-01).
+// Deliberately renders zero raw HTML (zero v-html) so untrusted upstream markup cannot inject DOM/scripts.
+
+export interface TaxKbInlineNode {
+  kind: "text" | "strong" | "em" | "code" | "link";
+  text: string;
+  href?: string;
+}
+
+export interface TaxKbBlockNode {
+  id: string;
+  kind: "heading" | "paragraph" | "list" | "blockquote" | "code" | "table";
+  level?: number;
+  ordered?: boolean;
+  language?: string;
+  text: string;
+  inlines?: TaxKbInlineNode[];
+  items?: TaxKbInlineNode[][];
+  headers?: TaxKbInlineNode[][];
+  rows?: TaxKbInlineNode[][][];
+}
+
+export function sanitizeHttpsUrl(raw?: string | null): string {
+  const value = String(raw || "").trim();
+  if (!value) return "";
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "https:" || url.username || url.password) return "";
+    return url.toString();
+  } catch {
+    return "";
+  }
+}
+
+export function compactClauseText(value: string): string {
+  return value.replace(/\s+/g, "");
+}
+
+function parseTableCells(line: string): string[] {
+  const trimmed = line.trim().replace(/^\|/, "").replace(/\|$/, "");
+  return trimmed.split("|").map((cell) => cell.trim());
+}
+
+function isTableSeparator(line: string): boolean {
+  const trimmed = line.trim();
+  if (!trimmed.includes("|")) return false;
+  const cells = parseTableCells(trimmed);
+  return cells.length > 0 && cells.every((cell) => /^:?-{2,}:?$/.test(cell));
+}
+
+export function parseInlineNodes(source: string): TaxKbInlineNode[] {
+  const nodes: TaxKbInlineNode[] = [];
+  const pattern = /(\*\*[^*\n]+?\*\*|`[^`\n]+?`|\[[^\]\n]+?\]\([^\s)]+?\)|\*[^*\n]+?\*)/g;
+  let cursor = 0;
+
+  for (const match of source.matchAll(pattern)) {
+    const start = match.index ?? 0;
+    if (start > cursor) {
+      nodes.push({ kind: "text", text: source.slice(cursor, start) });
+    }
+    const token = match[0];
+    if (token.startsWith("**") && token.endsWith("**")) {
+      nodes.push({ kind: "strong", text: token.slice(2, -2) });
+    } else if (token.startsWith("`") && token.endsWith("`")) {
+      nodes.push({ kind: "code", text: token.slice(1, -1) });
+    } else if (token.startsWith("*") && token.endsWith("*")) {
+      nodes.push({ kind: "em", text: token.slice(1, -1) });
+    } else if (token.startsWith("[")) {
+      const splitIdx = token.indexOf("](");
+      const label = splitIdx > 1 ? token.slice(1, splitIdx) : token;
+      const rawHref = splitIdx > 1 ? token.slice(splitIdx + 2, -1) : "";
+      const safeHref = sanitizeHttpsUrl(rawHref);
+      if (safeHref) {
+        nodes.push({ kind: "link", text: label, href: safeHref });
+      } else {
+        nodes.push({ kind: "text", text: label });
+      }
+    }
+    cursor = start + token.length;
+  }
+
+  if (cursor < source.length) {
+    nodes.push({ kind: "text", text: source.slice(cursor) });
+  }
+  return nodes.length ? nodes : [{ kind: "text", text: source }];
+}
+
+function isBlockStarter(line: string): boolean {
+  return (
+    /^\s*```/.test(line) ||
+    /^\s{0,3}#{1,6}\s+/.test(line) ||
+    /^\s*>\s?/.test(line) ||
+    /^\s*([-*+]|\d+\.)\s+/.test(line)
+  );
+}
+
+export function parseTaxKbMarkdown(markdown: string): TaxKbBlockNode[] {
+  const lines = String(markdown || "").replace(/\r\n/g, "\n").split("\n");
+  const blocks: TaxKbBlockNode[] = [];
+  let i = 0;
+
+  const pushBlock = (block: Omit<TaxKbBlockNode, "id">) => {
+    blocks.push({ id: `kb-block-${blocks.length}`, ...block });
+  };
+
+  while (i < lines.length) {
+    const line = lines[i] ?? "";
+    if (!line.trim()) {
+      i += 1;
+      continue;
+    }
+
+    // 1. Fenced code blocks
+    const fence = line.match(/^\s*```([\w-]*)\s*$/);
+    if (fence) {
+      const lang = fence[1] || "";
+      const codeLines: string[] = [];
+      i += 1;
+      while (i < lines.length && !/^\s*```\s*$/.test(lines[i] ?? "")) {
+        codeLines.push(lines[i] ?? "");
+        i += 1;
+      }
+      if (i < lines.length) i += 1;
+      pushBlock({ kind: "code", language: lang, text: codeLines.join("\n") });
+      continue;
+    }
+
+    // 2. Headings
+    const heading = line.match(/^\s{0,3}(#{1,6})\s+(.+?)\s*$/);
+    if (heading) {
+      const text = heading[2] ?? "";
+      pushBlock({
+        kind: "heading",
+        level: Math.min(6, Math.max(1, heading[1]?.length ?? 2)),
+        text,
+        inlines: parseInlineNodes(text),
+      });
+      i += 1;
+      continue;
+    }
+
+    // 3. Tables (header line + separator line)
+    if (line.includes("|") && i + 1 < lines.length && isTableSeparator(lines[i + 1] ?? "")) {
+      const headerCells = parseTableCells(line);
+      const rows: TaxKbInlineNode[][][] = [];
+      const rawLines = [line];
+      i += 2;
+      while (i < lines.length && (lines[i] ?? "").includes("|") && (lines[i] ?? "").trim() !== "") {
+        const rowLine = lines[i] ?? "";
+        rawLines.push(rowLine);
+        rows.push(parseTableCells(rowLine).map((cell) => parseInlineNodes(cell)));
+        i += 1;
+      }
+      pushBlock({
+        kind: "table",
+        headers: headerCells.map((cell) => parseInlineNodes(cell)),
+        rows,
+        text: rawLines.join("\n"),
+      });
+      continue;
+    }
+
+    // 4. Blockquote
+    if (/^\s*>\s?/.test(line)) {
+      const quoteLines: string[] = [];
+      while (i < lines.length && /^\s*>\s?/.test(lines[i] ?? "")) {
+        quoteLines.push((lines[i] ?? "").replace(/^\s*>\s?/, ""));
+        i += 1;
+      }
+      const text = quoteLines.join(" ").trim();
+      pushBlock({ kind: "blockquote", text, inlines: parseInlineNodes(text) });
+      continue;
+    }
+
+    // 5. Ordered / Unordered lists
+    const listMatch = line.match(/^\s*([-*+]|\d+\.)\s+(.+)$/);
+    if (listMatch) {
+      const ordered = /\d+\./.test(listMatch[1] ?? "");
+      const itemTexts: string[] = [];
+      while (i < lines.length) {
+        const current = lines[i] ?? "";
+        const nextMatch = ordered
+          ? current.match(/^\s*\d+\.\s+(.+)$/)
+          : current.match(/^\s*[-*+]\s+(.+)$/);
+        if (!nextMatch) break;
+        itemTexts.push((nextMatch[1] ?? "").trim());
+        i += 1;
+      }
+      pushBlock({
+        kind: "list",
+        ordered,
+        items: itemTexts.map((item) => parseInlineNodes(item)),
+        text: itemTexts.join("\n"),
+      });
+      continue;
+    }
+
+    // 6. Paragraph
+    const paraLines: string[] = [line.trim()];
+    i += 1;
+    while (
+      i < lines.length &&
+      (lines[i] ?? "").trim() !== "" &&
+      !isBlockStarter(lines[i] ?? "") &&
+      !((lines[i] ?? "").includes("|") && i + 1 < lines.length && isTableSeparator(lines[i + 1] ?? ""))
+    ) {
+      paraLines.push((lines[i] ?? "").trim());
+      i += 1;
+    }
+    const text = paraLines.join(" ");
+    pushBlock({ kind: "paragraph", text, inlines: parseInlineNodes(text) });
+  }
+
+  return blocks;
+}
+
+export function findClauseBlockIndex(blocks: readonly TaxKbBlockNode[], clauseRef: string): number {
+  const needle = compactClauseText(clauseRef);
+  if (!needle) return -1;
+  return blocks.findIndex((block) => compactClauseText(block.text).includes(needle));
+}
+
+export interface TaxKbPromptOptions {
+  docId: string;
+  title: string;
+  docNo?: string | null;
+  effectiveStatus: string;
+  authorityLevel: string;
+  selectedExcerpt?: string;
+  clauseRef?: string;
+  focusQuestion?: string;
+  companyName?: string | null;
+  companyTaxpayerLabel?: string | null;
+}
+
+export function buildTaxKbAgentPrompt(options: TaxKbPromptOptions): string {
+  const excerpt = String(options.selectedExcerpt || "")
+    .replace(/[\x00-\x1f\x7f]/g, " ")
+    .replace(/[<>]/g, "")
+    .trim()
+    .slice(0, 500);
+  const clause = String(options.clauseRef || "").replace(/[\x00-\x1f\x7f]/g, " ").trim().slice(0, 200);
+  const question = options.focusQuestion?.trim() || "请结合原文核对适用边界、征期口径与实务注意事项";
+  const authorityText =
+    options.authorityLevel === "A_STATUTE"
+      ? "A 级官方政策原文"
+      : options.authorityLevel === "B_OFFICIAL_QA"
+        ? "B 级官方 12366 实务问答（仅供参考，以 A 级原文为准）"
+        : "B 级官方解读（仅供参考，以 A 级原文为准）";
+
+  const lines = [
+    `请通过 InvoiceHub 只读 MCP 工具检索并分析以下税务公开文档（严格区分 A 级原文与 B 级辅助参考；不要脱离原文或由模型自行推算税额）：`,
+    `- 文档编号 doc_id：${options.docId}`,
+    `- 政策标题：${options.title}${options.docNo ? `（文号：${options.docNo}）` : ""}`,
+    `- 权威级别 / 当前效力：${authorityText} / ${options.effectiveStatus}`,
+  ];
+  if (clause) {
+    lines.push(`- 重点核对条款：${clause}`);
+  }
+  if (excerpt) {
+    lines.push(`- 用户划选原文摘录：「${excerpt}」`);
+  }
+  if (options.companyTaxpayerLabel) {
+    lines.push(
+      `- 脱敏公司画像范围：${options.companyName ? `「${options.companyName}」` : "当前选中公司"}（纳税人身份：${options.companyTaxpayerLabel}；具体数据请通过 MCP 工具 \`invoicehub.get_company_tax_profile\` 获取，勿外传敏感税号/明文流水）`,
+    );
+  }
+  lines.push(
+    `- 建议调用工具：\`invoicehub.get_tax_policy_full\`（读取完整正文、修订提醒及关联问答）${options.companyTaxpayerLabel ? " 与 `invoicehub.get_company_tax_profile`" : ""}。`,
+    `- 具体问题：${question}`,
+  );
+  return lines.join("\n");
+}

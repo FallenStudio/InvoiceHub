@@ -21,6 +21,22 @@
 
 联动修改：后端 `monitoring/daemon.py`（无锁事件队列、`PollingObserver` 回退、稳定文件等待与有限重试）、`monitoring/state.py`（移除 Windows PowerShell `NotifyIcon` 改为 `NOTIFY_IN_APP` SQLite/SSE 通知）、`services/monitor_bridge.py`（子进程 `PYTHONPATH` 兜底）、`services/monitor_control.py` / `services/app_state.py` / `api/app.py` / `api/main.py`（启动/切换监控自动拉起，不增改 `AppState` 公开契约）、`services/company_refresh.py` / `api/routes/companies.py` / `api/routes/monitor.py`（全目录 `mode="incremental" | "full"` 刷新与重建）、`platform/trash.py` / `services/invoice_trash.py` / `services/workspace_files.py` / `services/company_folders.py` / `api/routes/{invoices,workspace_files,company_folders,companies}.py`（内部回收路径与 4 条安全还原路由）、`platform/host_rpc.py` / `api/routes/system.py` / `storage/repository.py`；Tauri 宿主 `src-tauri/src/{app_icon,host_rpc,main}.rs`（纯 Rust RGBA 图标右上角红点绘制与 `SetNotificationBadge` 命令）；前端 `frontend/src/{main.ts,App.vue,toast.ts,prototype.css,api/types.ts}`、`frontend/src/stores/companies.ts`、`frontend/src/views/{HomeView,TemporaryRecognitionView}.vue` 与工作区目录/预览/设置/成本组件、回归测试 `tests/test_monitoring.py` / `tests/test_company_refresh.py` / `frontend/tests/{app,selection-summary-and-refresh}.spec.ts`，以及构建产物 `web/static/app/`。
 
+## 2026-12-07 税务公开知识库 Vue 3 双栏阅读器与设置面板（TAX-01 K1 前端）
+
+| 文件 | 职责与联动 |
+|---|---|
+| `frontend/src/taxKbMarkdown.ts` | 纯 TypeScript 安全 Markdown 解析器（零 `v-html`、`https://` 外链白名单校验、`compactClauseText` / `findClauseBlockIndex` 条款锚定定位）与脱敏 MCP 提问构造器 `buildTaxKbAgentPrompt`。 |
+| `frontend/src/stores/taxKb.ts` | 税务公开知识库 Pinia 状态库：对接 `/api/v1/tax-kb/*` 8 条接口、请求轮次竞态丢弃、409 冲突/422 PII/`503 TAX_KB_OFFLINE_UNCACHED` 解析及中文字典。 |
+| `frontend/src/components/TaxKbInlineRuns.vue` | 受控行内 Markdown 节点渲染子组件（加粗/斜体/代码标记/HTTPS 安全外链，不生成原生 HTML）。 |
+| `frontend/src/components/TaxKbReader.vue` | 65/35 税务政策双栏阅读器（可折叠右栏、390px 分段切换、修订/废止置顶横幅、`[依据：clause_ref]` 跳转高亮、划词/快捷 MCP 复制、钉选常驻、`ai_draft` 隔离标识、12366 问答与未缓存离线态）。 |
+| `frontend/src/components/TaxKnowledgeBase.vue` | 知识库主视图（联网/缓存条、三层权威 Tab、PII 拦截警告、地区/税种/效力筛选、公司适用政策匹配、挂接 `<TaxKbReader>` 与做账「税费」及 `/tax-kb` 直达路由）。 |
+| `frontend/src/components/SettingsTaxKbPanel.vue` | 设置 › 税务知识库（`#tax-kb`）：联网开关、16—256 MiB 上限 CAS、清理未钉选/弹窗确认全部清空、SHA-256 种子 JSON 导入、7 个官方白名单源探测；遵守零 `<code>` 与技术详情默认折叠。 |
+| `frontend/tests/tax-kb.spec.ts` | TAX-01 K1 前端单测：防 XSS 与安全链接、PII 422 原因、修订置顶、条款跳转高亮、钉选与预算 409、离线未缓存 503、划词/快捷 MCP 复制、`ai_draft` 隔离及公司本地匹配。 |
+| `scripts/dev/wave0_sources_taxkb_fixture.py` | 独立合成 FastAPI E2E 夹具：小规模公司档案、挂载/SFTP 双来源及 SHA-256 签名种子包（不触碰本机默认配置）。 |
+| `scripts/dev/wave0_sources_taxkb_e2e.mjs` | Wave 0 W0-2/W0-3 真实 Chrome E2E：设置 14 项 `#sources` 与 `#tax-kb`、阅读器双栏与条款高亮、做账「税费」三标签切换、浅/深/`?no_skin=1`/390px 零溢出与零报错。 |
+
+联动修改：`frontend/src/api/client.ts`（`ApiError.data` 保留结构化 `detail` 字典字段 `reasons`/`revision`）、`frontend/src/settingsHelpers.ts`（扩展为 4 组 14 项含 `tax-kb`）、`WorkspaceSettings.vue`、`WorkspaceModule.vue`（做账「税费」保留默认 `CompanyTax` 并挂接「公开税法知识库 / 本公司适用政策」）、`modules.ts`、`router.ts`、`App.vue`、`.tax-kb-*` 与 `.pill-danger` 样式（`prototype.css`）、`settings.spec.ts`（14 项设置与 `#tax-kb` 面板回归）及构建产物 `web/static/app/`。
+
 ## 2026-12-06 税务公开知识库 K1 后端底座（TAX-01 / BE-P4-03）
 
 | 文件 | 职责与联动 |
@@ -1092,8 +1108,8 @@
 | `frontend/src/components/ProjectRenameModal.vue` | 项目重命名/合并预览确认弹窗：校验名称、先预览受影响人工/备注发票数与关联服务成本条数，再带 `preview_hash` 确认保存，不改动源发票。 | 由 `CompanyProjects.vue`、`WorkspaceSidebar.vue` 复用。 |
 | `frontend/src/components/CompanyVouchers.vue` | “凭证草稿”分区：选择审核表与月份、只看有问题的；每张凭证一张卡片，逐格编辑摘要 / 科目编码 / 借贷 / 供应商，输入时显示借贷合计（只作显示），审核下拉（待审核 / 通过 / 不导入）；每张凭证可改所属期与记账日期（改月时日期移到月末并提示重新编号）；草稿核对表折叠只读显示；发票凭证的原始单据与同期 / 跨期、“改记入期”；“生成草稿…”面板（起止年月、统一记月末、序时账读回与科目表快照，结果列出沿用 / 需重审 / 新增 / 消失）；“导出已审核…”面板列出各月通过张数、可填账套已用到的号、必填制单人，确认后导出并逐项显示结果（有未保存改动时禁用）；保存只提交改动行、审核状态与所属期 / 日期并带 revision，冲突时刷新提示，审核通过被拒时保留改动并在凭证旁列出后端原因。 | `/api/v1/companies/{id}/voucher-drafts*`。 |
 | `frontend/src/components/InvoiceTagsEditor.vue` | 发票标签管理：颜色、名称、意义的增删改，整表保存带 revision，删除时说明会移除已打标记，冲突时刷新；提供“更新使用计数”忙态与 toast 反馈。 | `stores/tags.ts`，`/api/v1/invoice-tags`；首页“发票标签”标签与 `WorkspaceSettings.vue` `#tags` 分类。 |
-| `frontend/src/settingsHelpers.ts` | 原生设置中心共享纯辅助函数：4 组 13 项路由哈希解析、偏好归一化、监控/触发/关闭方式中文标签、目录短名与隐藏列中文映射、桌面宿主桥判断、皮肤色卡与剪贴板回退。 | `WorkspaceSettings.vue` 及 `Settings*Panel.vue`。 |
-| `frontend/src/components/WorkspaceSettings.vue` | 全局原生 Vue 设置中心（WS-13，零 `iframe`，单滚动容器）：4 组 13 项吸顶侧栏/窄屏横栏与键盘导航、路由哈希与左栏 `↑` 激活、去代码块化中文概览与快捷直达、并行聚合读取（单据使用 `selection_only=true`）与 SSE 静默刷新。 | `WorkspaceModule.vue`、`App.vue`、`InvoiceTagsEditor.vue` 及 11 个 `Settings*Panel.vue`。 |
+| `frontend/src/settingsHelpers.ts` | 原生设置中心共享纯辅助函数：4 组 14 项（含 `tax-kb`）路由哈希解析、偏好归一化、监控/触发/关闭方式中文标签、目录短名与隐藏列中文映射、桌面宿主桥判断、皮肤色卡与剪贴板回退。 | `WorkspaceSettings.vue` 及 `Settings*Panel.vue`。 |
+| `frontend/src/components/WorkspaceSettings.vue` | 全局原生 Vue 设置中心（WS-13，零 `iframe`，单滚动容器）：4 组 14 项吸顶侧栏/窄屏横栏与键盘导航、路由哈希与左栏 `↑` 激活、去代码块化中文概览与快捷直达、并行聚合读取（单据使用 `selection_only=true`）与 SSE 静默刷新。 | `WorkspaceModule.vue`、`App.vue`、`InvoiceTagsEditor.vue` 及 12 个 `Settings*Panel.vue`。 |
 | `frontend/src/components/SettingsPathsPanel.vue` | 设置 › 发票目录：`watch_dir` 未保存草稿保护/原生选择器/检查/保存、最近目录管理、一键规范重命名发票文件（含跳过原因中文映射），以及默认折叠的汇总产物路径清单。 | `/api/v1/settings*`；由 `WorkspaceSettings.vue` 挂载。 |
 | `frontend/src/components/SettingsRuntimePanel.vue` | 设置 › 运行与监控：本地服务与独立监控中文状态、监控启停/重建/打开日志与运行目录、外部宿主只读保护、复用 `ShutdownDialog.vue` 的独立关闭入口，以及默认折叠的进程 PID/锁文件/心跳详情。 | `/api/v1/bridge/*`、`ShutdownDialog.vue`；由 `WorkspaceSettings.vue` 挂载。 |
 | `frontend/src/components/SettingsDocumentsPanel.vue` | 设置 › 单据设置：出库发票目录草稿保护/选择器/保存/历史，以及入/出库默认信息分块独立草稿保存（无顶部路径墙）。 | `/api/v1/documents/*`；由 `WorkspaceSettings.vue` 挂载。 |
@@ -1105,7 +1121,7 @@
 | `frontend/src/components/SettingsSourcesPanel.vue` | 设置 › 服务器与缓存：集中管理挂载共享/SFTP 只读来源、SSH 主机指纹核对信任、通过 `SourceCredentialEditor.vue` 管理 SFTP 系统凭据、单源离线缓存上限（64 MiB—10 GiB）、保留目录范围的两步 `settings/preview` + `confirm: true` 保存与未知写入锁定、手动核对/全重建任务、`SourceBindingStatus.vue` 模块接入态、默认折叠技术详情、清空离线缓存与 `WsModal` 确认移除。 | `/api/v1/sources*`、`stores/sources.ts`、`stores/companies.ts`、`SourceCredentialEditor.vue`、`SourceBindingStatus.vue`、`WsModal.vue`；由 `WorkspaceSettings.vue` 挂载。 |
 | `frontend/src/components/SettingsDiagnosticsPanel.vue` | 设置 › 诊断与支持：控件优先呈现配置健康检查、支持包导出、诊断摘要复制与系统浏览器打开 `/backend`；内部路径清单与原始 `<pre>` 诊断文本收入默认折叠披露区。 | `/api/v1/diagnostics/*`、`/api/v1/settings/open-local-page`；由 `WorkspaceSettings.vue` 挂载。 |
 | `frontend/src/components/SettingsAboutPanel.vue` | 设置 › 关于与更新：版本/平台标识与默认折叠技术详情、外链（官网/GitHub/更新日志/前往下载）与反馈弹窗触发、手工检查更新并即时同步 `stores/system.ts`、macOS/Tauri 委托安装更新与降级提示。 | `/api/v1/about*`、`/api/v1/update/*`、`/api/v1/settings/open-local-page`；由 `WorkspaceSettings.vue` 挂载。 |
-| `frontend/tests/settings.spec.ts` | WS-13 原生设置中心组件回归：零 `iframe`、13 项分组键盘导航、去代码块化结构断言（零裸露 `<code>` / 顶部 KV 墙 / 未折叠 `<pre>`）、目录/单据/OCR/服务器（含两步 `settings/preview` + `confirm: true`、SFTP 只写凭据保存/撤销/503 不可用、未知 PATCH 锁定只读重查、内容核验与全重建）交互、工作区滚动条/隐藏列/侧栏重置、公司总览直达、偏好↔运行关闭联动、图标/皮肤导入、诊断支持包与关于更新。 | Vitest + Vue Test Utils；守护 `WorkspaceSettings.vue`、`Settings*Panel.vue`、`SourceCredentialEditor.vue`、`SourceBindingStatus.vue`、`ShutdownDialog.vue`、`stores/workspace.ts`。 |
+| `frontend/tests/settings.spec.ts` | WS-13 原生设置中心组件回归：零 `iframe`、14 项分组键盘导航、去代码块化结构断言（零裸露 `<code>` / 顶部 KV 墙 / 未折叠 `<pre>`）、目录/单据/OCR/服务器（含两步 `settings/preview` + `confirm: true`、SFTP 只写凭据保存/撤销/503 不可用、未知 PATCH 锁定只读重查、内容核验与全重建）/税务知识库（CAS/409/清理/种子/探测）交互、工作区滚动条/隐藏列/侧栏重置、公司总览直达、偏好↔运行关闭联动、图标/皮肤导入、诊断支持包与关于更新。 | Vitest + Vue Test Utils；守护 `WorkspaceSettings.vue`、`Settings*Panel.vue`、`SourceCredentialEditor.vue`、`SourceBindingStatus.vue`、`ShutdownDialog.vue`、`stores/workspace.ts`。 |
 | `frontend/src/stores/tags.ts` | 标签定义的 Pinia store：读取、整表保存（带 revision，冲突时重读）与按 id 查找。 | `InvoiceTagsEditor.vue`、`DirectoryInvoices.vue`。 |
 | `frontend/src/components/CompanySettings.vue` | 公司名称、根目录重定位（支持原生目录选择器与打开目录）、可选安全硬盘重命名（同步迁移手改覆盖）、六类相对目录映射（含 `baseSubdirs` 防覆盖基线）与纳税人身份生效期编辑，以及调用 `CompanyDeleteModal.vue` 执行移除或移入系统回收站；只在切换公司时重置草稿；显示成本汇总表是否已按新身份重写。 | `stores/companies.ts::update/remove/openCompanyRoot/pickFolderDirectory`；`CompanyDeleteModal.vue`。 |
 | `frontend/src/styles.css` | 共用经典皮肤变量的外框 / 表单 / 浮层样式、模块列、工作区侧栏与标签、窄屏布局（900px 以下侧栏改抽屉，640px 以下模块列横排）。 | 仅作用于 `/workspace`。 |

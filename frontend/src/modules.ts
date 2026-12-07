@@ -20,7 +20,7 @@ export function workspaceDestination(href: string): string | null {
   let url: URL;
   try { url = new URL(href, location.href); } catch { return null; }
   if (url.origin !== location.origin || url.username || url.password) return null;
-  if (url.pathname !== "/" && !moduleForPath(url.pathname)) return null;
+  if (url.pathname !== "/" && url.pathname !== "/tax-kb" && !moduleForPath(url.pathname)) return null;
   url.searchParams.delete("workspace_embed");
   url.searchParams.delete("workspace_view");
   return `${url.pathname}${url.search}${url.hash}`;

@@ -1,6 +1,6 @@
 # 设置中心信息架构、去噪标准与后续模块设置规划
 
-> **文档状态**：2026-12-01 定稿，2026-12-02 增补第 5 节「关于与更新」升级与诊断脱敏蓝图（`WS-14`）。本文档第 1—3 节记录已随 `WS-13` 落地的设置中心去代码块化标准与 4 组 13 项全量汇集现状；第 4—6 节为面向后续版本新模块与体验升级的设置规划蓝图（**未实现**，随对应功能里程碑按需启用，现状一律以源码、测试与 [实现状态](../IMPLEMENTATION_STATUS.md) 为准）。
+> **文档状态**：2026-12-01 定稿，2026-12-02 增补第 5 节「关于与更新」升级与诊断脱敏蓝图（`WS-14`），2026-12-07 随 `TAX-01` K1 前端在「连接与识别」增补 `#tax-kb` 税务知识库（扩展至 **4 组 14 项**；#sources 亦接入两步 `settings/preview` + SFTP 凭据与状态组件）。本文档第 1—3 节记录已落地的设置中心去代码块化标准与全量汇集现状；第 4—6 节为面向后续版本新模块与体验升级的设置规划蓝图（**未实现部分**随对应功能里程碑按需启用，现状一律以源码、测试与 [实现状态](../IMPLEMENTATION_STATUS.md) 为准）。
 
 - 相关入口：[未来工作总览](PRODUCT_BACKLOG.md) · [页面规则](architecture/rules/WEB_UI.md) · [工作区前端设计标准](design/WORKSPACE_UI_STANDARD.md) · [文件地图](architecture/FILE_MAP.md)
 
@@ -13,7 +13,7 @@
 1. **控件优先**：打开任一设置分类，首屏直接展示可操作的开关、选择器、输入框或明确的用户排障按钮，禁止在控件上方重复铺设只读汇总 `<dl class="settings-kv">` 状态表。
 2. **去代码块化**：普通设置主视区禁止暴露 `<code>`、`<pre>`、英文内部枚举（如 `not_running`、`STARTUP_SYNC`、`ready · background`）、档案哈希（`active_target_id`）、内部文件名（`preferences.json`、`server_state.json`、`processed_files.json`、`manual_overrides.json`）与开发者打包提示。
 3. **技术细节默认折叠**：确需保留给排障/支持使用的字段（产物文件全路径、监控进程 PID/锁文件/停止标记/日志路径、本机回环地址与档案 ID、原始诊断摘要 `<pre>`、构建 Build ID 与 API 契约版本）统一收进默认折叠的 `<details class="settings-details">` 披露区。
-4. **中文可读、草稿安全**：所有运行态、触发方式、列名称与错误提示均为清晰中文；全部 13 个面板通过 `v-show` 保活并内置脏草稿守卫，跨分类切换与后台 SSE 刷新不得覆盖未保存输入。
+4. **中文可读、草稿安全**：所有运行态、触发方式、列名称与错误提示均为清晰中文；全部 14 个面板通过 `v-show` 保活并内置脏草稿守卫，跨分类切换与后台 SSE 刷新不得覆盖未保存输入。
 5. **诚实能力门控**：尚未实现的新模块不在设置页侧栏放置灰掉的“敬请期待”假开关，仅在本文档与 Backlog 预留分组与设计槽位，功能落地时平滑接入。
 
 ---
@@ -130,7 +130,7 @@
 
 ## 6. 未来设置中心工程演进机制（触发条件与扩展契约）
 
-当前 13 项分类已通过 `SETTINGS_GROUPS`（[settingsHelpers.ts](../frontend/src/settingsHelpers.ts)）分组维护，结构轻巧清晰。**当「连接与识别」组新增至 2 个以上未来模块（即 `AGENT-01` + `TAX-01` 或 `AUTO-01` 落地、总分类超过 15 项）时**，按以下轻量机制平滑升级，避免重新膨胀：
+当前已扩展至 14 项分类并仍通过 `SETTINGS_GROUPS`（[settingsHelpers.ts](../frontend/src/settingsHelpers.ts)）分组维护，结构轻巧清晰。**当「连接与识别」组继续新增未来模块（例如 `AGENT-01` 与 `AUTO-01` 落地、总分类超过 15 项）时**，按以下轻量机制平滑升级，避免重新膨胀：
 
 1. **声明式设置注册表（`frontend/src/settingsRegistry.ts`）**：
    - 将每个设置子面板抽象为标准描述符：`{ id, group, label, scope: 'global' | 'device_ui' | 'company_index', keywords: string[], capabilityKey?, component }`。

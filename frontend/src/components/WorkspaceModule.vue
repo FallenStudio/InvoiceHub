@@ -9,6 +9,7 @@ import CompanyTax from "./CompanyTax.vue";
 import CompanyPayroll from "./CompanyPayroll.vue";
 import CompanyCompare from "./CompanyCompare.vue";
 import CompanyCostsV2 from "./CompanyCostsV2.vue";
+import TaxKnowledgeBase from "./TaxKnowledgeBase.vue";
 import WorkspaceSettings from "./WorkspaceSettings.vue";
 import WatchSwitchConfirm from "./WatchSwitchConfirm.vue";
 import WorkspaceIcon from "./WorkspaceIcon.vue";
@@ -35,6 +36,9 @@ watch(() => company.value?.id, id => { if (id) visitedCompanies.value.add(id); }
 const switching = ref(false);
 const bookTabs = [{ id: "voucher", label: "凭证" }, { id: "stock", label: "库存" }, { id: "salary", label: "工资社保" }, { id: "tax", label: "税费" }, { id: "mapping", label: "映射规则" }, { id: "setup", label: "账套设置" }];
 function selectSection(id: string): void { section.value = id; opened.value.add(id); }
+// Preserve CompanyTax ("records") as default subtab so existing E2E & tax flows see records immediately.
+const taxSubSection = ref<"records" | "library" | "matches">("records");
+watch(() => company.value?.id, () => { taxSubSection.value = "records"; });
 // Legacy modules still consume the single active target. A different company must
 // never relabel that data; show a deliberate handoff until its API is company-aware.
 const activeSource = computed(() => !!company.value?.monitored && (!subdir.value || company.value.monitored_subdir_key === subdir.value.key));
@@ -91,6 +95,9 @@ const switchPath = computed(() => subdir.value?.path ?? company.value?.subdirs.f
     <div v-else-if="!company" class="module-empty">
       <WorkspaceIcon :name="module === 'bookkeeping' ? 'book' : module === 'costs' ? 'costs' : 'folder'" />
       <h2>{{ label }}</h2><p>从左侧选择{{ module === 'bookkeeping' ? '一家公司开始做账' : '公司或目录' }}。每个模块分别记住自己选中的对象和页面位置，去别的模块再回来不会丢。</p>
+      <button v-if="module === 'bookkeeping'" type="button" class="ghost" @click="emit('navigate', '/tax-kb')">
+        浏览公开税务知识库与 12366 问答
+      </button>
     </div>
     <div v-if="module === 'bookkeeping' && company" class="module-company-content bookkeeping-workspace" :class="{ 'bookkeeping-workspace--classic': classicVisible }">
       <!-- Only step 1 has a company-level fact here (subdir presence); later steps stay neutral
@@ -109,7 +116,38 @@ const switchPath = computed(() => subdir.value?.path ?? company.value?.subdirs.f
           <CompanyPayroll v-if="opened.has('salary')" v-show="section === 'salary'" :company="item" :month="modules.book[item.id]?.month" />
         </div>
       </template>
-      <CompanyTax v-if="section === 'tax'" :company="company" :start="book?.month" :end="book?.month" />
+      <template v-if="section === 'tax'">
+        <div class="tabs tax-kb-subtabs" role="tablist" aria-label="税费与公开政策">
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="taxSubSection === 'records'"
+            @click="taxSubSection = 'records'"
+          >税费记录与手工测算</button>
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="taxSubSection === 'library'"
+            @click="taxSubSection = 'library'"
+          >公开税法知识库</button>
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="taxSubSection === 'matches'"
+            @click="taxSubSection = 'matches'"
+          >本公司适用政策</button>
+        </div>
+        <CompanyTax v-if="taxSubSection === 'records'" :company="company" :start="book?.month" :end="book?.month" />
+        <TaxKnowledgeBase
+          v-else
+          :company-id="company.id"
+          :company-name="company.name"
+          :company-taxpayer-label="company.current_taxpayer_label || null"
+          embedded
+          :initial-mode="taxSubSection === 'matches' ? 'matches' : 'library'"
+          @open-settings="emit('navigate', '/settings#tax-kb')"
+        />
+      </template>
       <p v-if="['mapping', 'setup'].includes(section)" class="overview-notice">下方沿用现有账套设置和映射功能，实际作用目录以下方设置为准。</p>
     </div>
     <div v-if="module === 'costs' && company" class="module-company-content cost-workspace">

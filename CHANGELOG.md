@@ -2,6 +2,15 @@
 
 ## 未发布
 
+### 2026-12-07 税务公开知识库 Vue 3 双栏阅读器与设置中心缓存管理面板（TAX-01 K1 前端）
+
+- **任务需求**：在已落地的 `BE-P4-03` 税务公开知识库 8 条 `/api/v1/tax-kb/*` 后端接口之上，补齐零 `v-html` 安全的 Vue 3 列表与 65/35 双栏阅读器、做账「税费」联动子标签与直达路由，以及设置中心 `#tax-kb` 缓存/官方源管理面板，并完成 Chrome 浏览器浅色/`website-dark`/`?no_skin=1`/390px 端到端回归。
+- **执行过程与采用方案**：
+  - **纯前端安全解析与状态库**：新建 `frontend/src/taxKbMarkdown.ts`（受控块级/行内 Markdown 解析，零 `v-html`、只放行 `https://` 链接、`compactClauseText`/`findClauseBlockIndex` 条款匹配与脱敏 `buildTaxKbAgentPrompt` 提问构造器）与 `frontend/src/stores/taxKb.ts`（8 条接口动作、请求轮次竞态保护与中文字典）；同时在 `frontend/src/api/client.ts` 为 `ApiError` 向后兼容新增 `data` 字典字段，无损保留 FastAPI `HTTPException` 返回的 `reasons` 与 `revision`。
+  - **双栏阅读与多视图联动**：新建 `TaxKbInlineRuns.vue`、`TaxKbReader.vue`（65/35 桌面双栏可折叠与 390px 分段切换、修订/废止置顶提醒、A/B 级与 `ai_draft` / `human_reviewed` / `stale` 隔离徽标、点击 `[依据：clause_ref]` 原文块定位高亮、划词与 3 组快捷 MCP 复制、钉选离线常驻、12366 问答与 `TAX_KB_OFFLINE_UNCACHED` 未缓存态）及 `TaxKnowledgeBase.vue`（联网/缓存条、三层权威 Tab、PII 422 原因警示、地区/税种/效力筛选与「本公司适用政策」；在 `embedded` 挂载与切换标签时调用 `store.clearDocument()` 防止跨视图残留旧阅读文档）。挂载于独立直达路由 `/tax-kb` 与 `WorkspaceModule.vue` 「做账 › 税费」（保留 `CompanyTax.vue` 作为默认子标签以守护既有做账/税费回归）。
+  - **设置中心第 14 项面板与样式**：新建 `SettingsTaxKbPanel.vue`（接入 `settingsHelpers.ts` 与 `WorkspaceSettings.vue` 第 14 项 `#tax-kb`，含联网开关、16—256 MiB 预算 CAS 与 409 重读、清理未钉选/弹窗确认全部清空、SHA-256 种子 JSON 导入与 7 个官方白名单源探测，遵守零 `<code>` 与默认折叠 `<details>`）；在 `prototype.css` 复用现有变量新增 `.pill-danger` 与 `.tax-kb-*` 响应式规则；补充 `frontend/tests/tax-kb.spec.ts`、`settings.spec.ts` 及独立隔离浏览器回归 `scripts/dev/wave0_sources_taxkb_{fixture.py,e2e.mjs}`。
+- **验证范围与未覆盖项**：本机完成 `pnpm --dir frontend run typecheck`、Vitest 29 组 224 项（含 `tax-kb.spec.ts` 与 `settings.spec.ts` 14 项设置断言）、`pnpm --dir frontend run build`、Node 42 项、`test_tax_kb` / `test_server_sources` / `test_sftp_source` / `test_source_bindings` / `test_source_change_cursor` / `test_workspace_frontend` / `test_development_documentation` / `test_appstate_service_wiring` / `test_browser_e2e` 专项 `pytest`、`ruff check src tests scripts`、`compileall`、`git diff --check`，以及 `BROWSER_E2E_BROWSER=chrome` 下 `wave0_sources_taxkb_e2e.mjs`（覆盖 W0-2 `#sources` + W0-3 `#tax-kb`/双栏阅读器/做账三子标签及浅色、`website-dark`、`?no_skin=1`、390px 零溢出与零报错）和 `workspace`/`costs`/`classic` 既有套件；真实官方税务站点联网检索（`search_endpoints` 默认未配置）、外部 Agent MCP 工具（`TAX-02`）、真实 SFTP 与桌面宿主系统凭据库真机存取、Playwright 自带 Chromium 二进制、Windows 正式入口与双平台打包产物均未在本轮实测（未推送 CI）。
+
 ### 2026-12-07 服务器来源 SFTP 系统凭据界面、设置两步预演确认与绑定/游标只读状态 UI（WS-09 / WS-08）
 
 - **任务需求**：将已落地的 `BE-P3-01/02/03` 服务器凭据与来源状态能力接入 Vue 前端，解决设置页保存来源缺少两步预演确认的契约缺口，补齐 SFTP 密码/私钥托管与撤销入口、只读模块接线状态、游标能力标识及手动内容核验/全重建操作。

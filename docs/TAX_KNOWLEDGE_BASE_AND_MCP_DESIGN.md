@@ -1,6 +1,6 @@
 # 税务工作台公开知识库、12366 业务问答与 Agent MCP 联动设计（未实现）
 
-> **实现进度（2026-12-06）**：Phase K1 后端底座（有界缓存、白名单提供方、服务与 `/api/v1/tax-kb/*` 路由）已在开发线实现，接口见[接口与流程](architecture/INTERFACES_AND_FLOWS.md)；官方在线检索入口默认未配置（未经实站核验），Vue 双栏阅读器、K2 MCP 工具与 K3/K4 均未实现。
+> **实现进度（2026-12-07）**：Phase K1 后端底座（有界缓存、白名单提供方、服务与 `/api/v1/tax-kb/*` 路由）及 Vue 3 双栏阅读器与 `#tax-kb` 设置面板（`TaxKnowledgeBase.vue`、`TaxKbReader.vue`、`TaxKbInlineRuns.vue`、`SettingsTaxKbPanel.vue`、`taxKbMarkdown.ts`、`stores/taxKb.ts`，入口位于 `/workspace/tax-kb` 与「做账 › 税费」子标签，设置位于 `#tax-kb`）已在开发线实现，接口见[接口与流程](architecture/INTERFACES_AND_FLOWS.md)；官方在线检索入口默认未配置（未经实站核验），K2 MCP 工具与 K3/K4 仍未实现。
 >
 > 2026-12-01（**2026-12-03 架构修订**：知识库由“全量离线 SQLite 整包”调整为**“联网正常访问为主 + 适量有界离线缓存”**）· 本文为 `v1.0.0` 上线后税务工作台的最新架构演进提案，**不代表已实现产品能力**。现行能力以[实现状态](../IMPLEMENTATION_STATUS.md)、[税务规则](architecture/rules/TAX_WORKBENCH.md)与源码（`services/company_tax.py` B8 手工基础）为准；待办拆分见[未来工作总览 TAX-01 / TAX-02](PRODUCT_BACKLOG.md#tax-01)与[后端 Codex 开工规格](POST_V1_BACKEND_CODEX_SPEC.md)。
 >

@@ -13,6 +13,7 @@ const home = (to: RouteLocation) => ({ path: "/", query: to.query });
 export const routes = [
   { path: "/", name: "home", component: HomeView, meta: { title: "首页" } },
   { path: "/temporary", name: "temporary", component: TemporaryRecognitionView, meta: { title: "临时识别" } },
+  { path: "/tax-kb", name: "tax-kb", component: ClassicModuleView, meta: { title: "税务公开知识库" } },
   ...MODULES.map((item) => ({ path: item.path, name: item.id, component: ClassicModuleView, meta: { title: item.label } })),
   // Earlier module paths now live in the home sidebar and tabs.
   { path: "/companies", redirect: home },

@@ -10,6 +10,8 @@ export class ApiError extends Error {
     readonly code = "",
     // Structured per-item reasons ({error: {details}}), e.g. vouchers that cannot be approved.
     readonly details: unknown[] = [],
+    // Structured FastAPI HTTPException detail dictionary ({code, message, ...extra}).
+    readonly data: Record<string, unknown> | null = null,
   ) {
     super(message);
     this.name = "ApiError";
@@ -42,10 +44,10 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     });
     const payload: unknown = await response.json().catch(() => null);
     if (!response.ok) {
-      throw new ApiError(errorMessage(payload) ?? `请求失败（HTTP ${response.status}）`, response.status, errorCode(payload), errorDetails(payload));
+      throw new ApiError(errorMessage(payload) ?? `请求失败（HTTP ${response.status}）`, response.status, errorCode(payload), errorDetails(payload), errorData(payload));
     }
     if (isRecord(payload) && payload.ok === false && !options.acceptPartial) {
-      throw new ApiError(errorMessage(payload) ?? "请求未完成", response.status, errorCode(payload), errorDetails(payload));
+      throw new ApiError(errorMessage(payload) ?? "请求未完成", response.status, errorCode(payload), errorDetails(payload), errorData(payload));
     }
     return payload as T;
   } catch (error) {
@@ -79,4 +81,11 @@ function errorCode(payload: unknown): string {
 
 function errorDetails(payload: unknown): unknown[] {
   return isRecord(payload) && isRecord(payload.error) && Array.isArray(payload.error.details) ? payload.error.details : [];
+}
+
+function errorData(payload: unknown): Record<string, unknown> | null {
+  if (!isRecord(payload)) return null;
+  if (isRecord(payload.detail)) return payload.detail;
+  if (isRecord(payload.error)) return payload.error;
+  return null;
 }
