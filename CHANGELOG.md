@@ -2,6 +2,15 @@
 
 ## 未发布
 
+### 2026-12-07 服务器来源 SFTP 系统凭据界面、设置两步预演确认与绑定/游标只读状态 UI（WS-09 / WS-08）
+
+- **任务需求**：将已落地的 `BE-P3-01/02/03` 服务器凭据与来源状态能力接入 Vue 前端，解决设置页保存来源缺少两步预演确认的契约缺口，补齐 SFTP 密码/私钥托管与撤销入口、只读模块接线状态、游标能力标识及手动内容核验/全重建操作。
+- **执行过程与采用方案**：
+  - 扩展 `frontend/src/stores/sources.ts` 的 `ServerSource` 与 `ServerSourceCapabilities` 类型与读取、`validateCredentialInput`（1023B 密码 / 8192B OpenSSH/PEM 私钥校验）、`saveSourceCredential`、`revokeSourceCredential` 与 `saveSourceSettingsWithPreview`（`POST /settings/preview` + `PATCH confirm: true`）。
+  - 新增共享组件 `SourceCredentialEditor.vue`（SSH Agent / 密码 / 私钥 `.period-segment` 切换，提交/切换/卸载后立即清空输入、503 `credential_store_unavailable` 友好提示与 409/未知响应只读重查锁定）和 `SourceBindingStatus.vue`（快照新鲜度、离线沿用、`change_cursor` vs `目录轻量核对`、`last_verified_at`、只读已接/未接入模块徽标）。
+  - 升级 `SettingsSourcesPanel.vue`（接入两步预演确认、保留 `scope_parent_id`/`binding_revision`、未知 5xx 写入锁定+`recheckSource`、显式「刷新目录 / 校验全部内容 / 强制完整重建」、挂载凭据/状态组件并将技术详情收入默认折叠 `<details>`，保持零 `<code>`）、`ServerSourcesPanel.vue`（`auth_required` 时顶部突出凭据录入、常态置于折叠设置区、同步显示状态与最后核验时间）、`ServerConnectModal.vue`（保持无密码框、展示能力感知提示与 SFTP 收藏认证徽标）及 `ServerDirectoryPanel.vue`（显示游标模式与最后核验时间）；同步扩充 `settings.spec.ts` 与 `server-sources.spec.ts` 单测并更新对应设计/架构文档与 `FILE_MAP.md`。
+- **验证范围与未覆盖项**：完成 `pnpm --dir frontend run typecheck`、全套 Vitest（含 `settings.spec.ts` / `server-sources.spec.ts` 新增 SFTP 凭据与预演 CAS 用例）、`pnpm --dir frontend run build`、来源/文档专项 `pytest`、`ruff check`、`compileall` 与 `git diff --check`；真实 SFTP 服务器网络握手、macOS Keychain / Windows Credential Manager 桌面宿主真机凭据存取与打包产物尚未运行实测（Wave 0 最后阶段还将以合成 SFTP 来源跑 Google Chrome 端到端回归）。
+
 ### 2026-12-07 发票预览居中缩放与遮罩、顶部 2 秒 Toast、删除底部撤销条、300ms Tooltip、监控自动同步与托盘未读红点
 
 - **任务需求**：

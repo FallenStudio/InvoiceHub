@@ -170,6 +170,14 @@ function makeFixtures() {
     },
     sources: {
       ok: true,
+      capabilities: {
+        mounted: true,
+        sftp_agent: true,
+        private_key: true,
+        password: true,
+        remote_write: false,
+        change_cursor: false,
+      },
       sources: [
         {
           id: "src_1",
@@ -183,13 +191,24 @@ function makeFixtures() {
           task_id: "",
           fingerprints: [],
           generation: "g1",
-          snapshot: "s1",
+          snapshot: "current",
           last_complete_at: "2026-12-01 10:00",
+          last_verified_at: "2026-12-01 10:05",
           coverage: "full",
           entry_count: 120,
           cached_count: 42,
           cache_budget: 512 * 1024 ** 2,
-          binding: null as { company_id: string; role: string } | null,
+          cache_usage: { objects: 42, bytes: 12 * 1024 ** 2, files: 42 },
+          summarized_scopes: [""],
+          binding: null as { company_id: string; role: string; scope_parent_id?: string; binding_revision?: number } | null,
+          modules: {
+            company_directories: true,
+            company_ledger: false,
+            company_projects: false,
+            company_costs_v2: false,
+            company_inventory: false,
+            company_compare: false,
+          },
         },
       ],
     },
@@ -264,13 +283,22 @@ async function mountSettings(initialHash = "", customHandler?: (req: RecordedReq
       if (url === "/api/v1/ocr/service-status") return new Response(JSON.stringify(fixtures.ocrStatus));
       if (url === "/api/v1/companies") return new Response(JSON.stringify(fixtures.companies));
       if (url === "/api/v1/sources" && method === "GET") return new Response(JSON.stringify(fixtures.sources));
+      if (url === "/api/v1/sources/src_1" && method === "GET") {
+        return new Response(JSON.stringify({ ok: true, source: fixtures.sources.sources[0] }));
+      }
+      if (url === "/api/v1/sources/src_1/settings/preview" && method === "POST") {
+        return new Response(JSON.stringify({ ok: true, preview_hash: "plan_src_1" }));
+      }
       if (url === "/api/v1/sources/src_1" && method === "PATCH") {
-        const patch = (parsedBody ?? {}) as { cache_budget?: number; binding?: { company_id: string; role: string } | null };
+        const patch = (parsedBody ?? {}) as { cache_budget?: number; binding?: { company_id: string; role: string; scope_parent_id?: string; binding_revision?: number } | null };
         const item = fixtures.sources.sources[0]!;
         item.cache_budget = patch.cache_budget ?? item.cache_budget;
-        item.binding = patch.binding ?? null;
+        item.binding = patch.binding ? { ...patch.binding, binding_revision: (item.binding?.binding_revision ?? 0) + 1 } : null;
         item.revision += 1;
         return new Response(JSON.stringify({ ok: true, source: { ...item } }));
+      }
+      if (url === "/api/v1/sources/src_1/tasks" && method === "POST") {
+        return new Response(JSON.stringify({ ok: true, source: { ...fixtures.sources.sources[0] } }));
       }
       if (url === "/api/v1/sources/src_1/cache" && method === "DELETE") {
         fixtures.sources.sources[0]!.cached_count = 0;
@@ -645,19 +673,34 @@ describe("native Vue WorkspaceSettings (WS-13)", () => {
       ),
     ).toBe(true);
 
-    // 2) Server sources & offline cache settings.
+    // 2) Server sources & offline cache settings (two-step preview CAS + tasks + binding status).
     await wrapper.get("#ws-settings-tab-sources").trigger("click");
     const sourcesPanel = wrapper.get("#ws-settings-panel-sources");
     expect(sourcesPanel.text()).toContain("办公室共享盘");
+    expect(sourcesPanel.text()).toContain("目录轻量核对");
+    expect(sourcesPanel.text()).toContain("目录：只读已接");
     await sourcesPanel.findAll("button").find((b) => b.text() === "1 GiB")!.trigger("click");
     await sourcesPanel.get("select").setValue("comp_a");
     await sourcesPanel.findAll("button").find((b) => b.text() === "保存来源设置")!.trigger("click");
     await flushPromises();
+    expect(requests.some((req) => req.url === "/api/v1/sources/src_1/settings/preview" && req.method === "POST")).toBe(true);
     const patchCall = requests.find((req) => req.url === "/api/v1/sources/src_1" && req.method === "PATCH");
     expect(patchCall?.body).toMatchObject({
       cache_budget: 1024 * 1024 ** 2,
+      confirm: true,
+      preview_hash: "plan_src_1",
       binding: { company_id: "comp_a", role: "cost_invoice_dir" },
     });
+
+    await sourcesPanel.findAll("button").find((b) => b.text() === "校验全部内容")!.trigger("click");
+    await flushPromises();
+    const verifyCall = requests.find((req) => req.url === "/api/v1/sources/src_1/tasks" && req.method === "POST");
+    expect(verifyCall?.body).toEqual({ kind: "summary", verify: true });
+
+    await sourcesPanel.findAll("button").find((b) => b.text() === "强制完整重建")!.trigger("click");
+    await flushPromises();
+    const fullCall = requests.filter((req) => req.url === "/api/v1/sources/src_1/tasks" && req.method === "POST").at(-1);
+    expect(fullCall?.body).toEqual({ kind: "summary", full: true });
 
     await sourcesPanel.findAll("button").find((b) => b.text() === "清空离线缓存")!.trigger("click");
     await flushPromises();
@@ -700,5 +743,148 @@ describe("native Vue WorkspaceSettings (WS-13)", () => {
     await companiesPanel.findAll("button").find((b) => b.text() === "成本 V2 规则")!.trigger("click");
     expect(modules.selections.costs?.companyId).toBe("comp_a");
     expect(wrapper.emitted("navigate")?.some((args) => args[0] === "/costs")).toBe(true);
+  });
+
+  it("manages SFTP write-only credentials, handles 503 store unavailability, and locks unknown PATCH writes without <code> leakage", async () => {
+    const sftpSource = {
+      id: "src_sftp",
+      name: "远端SFTP资料库",
+      protocol: "sftp" as const,
+      root: "/invoices",
+      host: "files.example.test",
+      port: 22,
+      username: "reader",
+      revision: 3,
+      connection: "auth_required",
+      sync: "idle",
+      error: "",
+      error_code: "auth_required",
+      task_id: "",
+      auth_mode: "ssh_agent" as "ssh_agent" | "credential_password" | "credential_key",
+      has_credential: false,
+      fingerprints: [],
+      generation: "g1",
+      snapshot: "unknown",
+      last_complete_at: "2026-12-01 09:00",
+      last_verified_at: "2026-12-01 09:10",
+      coverage: "full",
+      entry_count: 10,
+      cached_count: 2,
+      cache_budget: 512 * 1024 ** 2,
+      cache_usage: { objects: 2, bytes: 1024 * 1024, files: 2 },
+      summarized_scopes: [],
+      binding: null,
+      modules: { company_directories: false },
+    };
+    let failNextCredentialUnavailable = false;
+    let failNextPatchUnknown = true;
+
+    const { wrapper, requests } = await mountSettings("#sources", (req) => {
+      if (req.url === "/api/v1/sources" && req.method === "GET") {
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            capabilities: {
+              mounted: true,
+              sftp_agent: true,
+              private_key: true,
+              password: true,
+              remote_write: false,
+              change_cursor: true,
+            },
+            sources: [sftpSource],
+          }),
+        );
+      }
+      if (req.url === "/api/v1/sources/src_sftp" && req.method === "GET") {
+        return new Response(JSON.stringify({ ok: true, source: { ...sftpSource } }));
+      }
+      if (req.url === "/api/v1/sources/src_sftp/credential" && req.method === "PUT") {
+        if (failNextCredentialUnavailable) {
+          failNextCredentialUnavailable = false;
+          return new Response(
+            JSON.stringify({ detail: { code: "credential_store_unavailable", message: "当前未检测到系统凭据库" } }),
+            { status: 503 },
+          );
+        }
+        const payload = req.body as { auth_mode: "ssh_agent" | "credential_password" | "credential_key" };
+        sftpSource.auth_mode = payload.auth_mode;
+        sftpSource.has_credential = payload.auth_mode !== "ssh_agent";
+        sftpSource.connection = "online";
+        sftpSource.error_code = "";
+        sftpSource.revision += 1;
+        return new Response(JSON.stringify({ ok: true, source: { ...sftpSource } }));
+      }
+      if (req.url.startsWith("/api/v1/sources/src_sftp/credential?") && req.method === "DELETE") {
+        sftpSource.has_credential = false;
+        sftpSource.connection = "auth_required";
+        sftpSource.revision += 1;
+        return new Response(JSON.stringify({ ok: true, source: { ...sftpSource } }));
+      }
+      if (req.url === "/api/v1/sources/src_sftp/settings/preview" && req.method === "POST") {
+        return new Response(JSON.stringify({ ok: true, preview_hash: "plan_sftp" }));
+      }
+      if (req.url === "/api/v1/sources/src_sftp" && req.method === "PATCH" && failNextPatchUnknown) {
+        failNextPatchUnknown = false;
+        return new Response(JSON.stringify({ detail: "写入超时" }), { status: 500 });
+      }
+      return undefined;
+    });
+
+    const panel = wrapper.get("#ws-settings-panel-sources");
+    expect(panel.text()).toContain("可靠变更游标");
+    expect(panel.text()).toContain("需要配置或重新保存 SFTP 认证凭据");
+
+    // 1) Save password credential -> input wiped from DOM immediately & sent cleanly.
+    await panel.findAll("button").find((b) => b.text() === "系统凭据 · 密码")!.trigger("click");
+    const pwInput = panel.get('input[type="password"]');
+    await pwInput.setValue("demo-sftp-pass");
+    await panel.findAll("button").find((b) => b.text() === "保存系统凭据")!.trigger("click");
+    await flushPromises();
+    expect((pwInput.element as HTMLInputElement).value).toBe("");
+    const credPut = requests.find((req) => req.url === "/api/v1/sources/src_sftp/credential" && req.method === "PUT");
+    expect(credPut?.body).toEqual({
+      revision: 3,
+      auth_mode: "credential_password",
+      secret: "demo-sftp-pass",
+    });
+
+    // 2) Revoke stored credential via DELETE.
+    await panel.findAll("button").find((b) => b.text() === "撤销已存凭据")!.trigger("click");
+    await flushPromises();
+    expect(requests.some((req) => req.url === "/api/v1/sources/src_sftp/credential?revision=4" && req.method === "DELETE")).toBe(true);
+
+    // 3) 503 credential_store_unavailable surfaces desktop Keychain/Credential Manager notice cleanly.
+    failNextCredentialUnavailable = true;
+    await panel.findAll("button").find((b) => b.text() === "系统凭据 · 密码")!.trigger("click");
+    await panel.get('input[type="password"]').setValue("another-secret");
+    await panel.findAll("button").find((b) => b.text() === "保存系统凭据")!.trigger("click");
+    await flushPromises();
+    expect(panel.text()).toContain("未检测到桌面宿主系统凭据库");
+
+    // 4) Switch back to ssh_agent omits secret field.
+    await panel.findAll("button").find((b) => b.text() === "SSH Agent")!.trigger("click");
+    sftpSource.auth_mode = "credential_password";
+    await flushPromises();
+    await panel.findAll("button").find((b) => b.text() === "系统凭据 · 密码")!.trigger("click");
+    await panel.findAll("button").find((b) => b.text() === "SSH Agent")!.trigger("click");
+    await panel.findAll("button").find((b) => b.text() === "切回 SSH Agent")!.trigger("click");
+    await flushPromises();
+    const agentPut = requests.filter((req) => req.url === "/api/v1/sources/src_sftp/credential" && req.method === "PUT").at(-1);
+    expect(agentPut?.body).toMatchObject({ auth_mode: "ssh_agent" });
+    expect((agentPut?.body as Record<string, unknown>).secret).toBeUndefined();
+
+    // 5) Unknown 5xx PATCH triggers read-only GET recheck without replaying PATCH.
+    await panel.findAll("button").find((b) => b.text() === "1 GiB")!.trigger("click");
+    await panel.findAll("button").find((b) => b.text() === "保存来源设置")!.trigger("click");
+    await flushPromises();
+    expect(requests.filter((req) => req.url === "/api/v1/sources/src_sftp" && req.method === "PATCH")).toHaveLength(1);
+    expect(requests.some((req) => req.url === "/api/v1/sources/src_sftp" && req.method === "GET")).toBe(true);
+
+    // De-noise guard remains unbroken.
+    expect(wrapper.findAll("code")).toHaveLength(0);
+    for (const dl of wrapper.findAll("dl.settings-kv")) {
+      expect(dl.element.closest("details")).not.toBeNull();
+    }
   });
 });

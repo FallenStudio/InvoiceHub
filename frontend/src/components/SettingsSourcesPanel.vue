@@ -1,10 +1,20 @@
 <script setup lang="ts">
 import { reactive, ref, watch } from "vue";
-import { request } from "../api/client";
+import { ApiError, request } from "../api/client";
 import { errorText } from "../format";
 import { useCompaniesStore } from "../stores/companies";
-import { CONNECTION_LABELS, isSourceRunning, type ServerSource, useSourcesStore } from "../stores/sources";
+import {
+  CONNECTION_LABELS,
+  fetchSourceById,
+  formatBytes,
+  isSourceRunning,
+  saveSourceSettingsWithPreview,
+  type ServerSource,
+  useSourcesStore,
+} from "../stores/sources";
 import { toast } from "../toast";
+import SourceBindingStatus from "./SourceBindingStatus.vue";
+import SourceCredentialEditor from "./SourceCredentialEditor.vue";
 import WsModal from "./WsModal.vue";
 
 const emit = defineEmits<{
@@ -23,6 +33,7 @@ interface SourceDraft {
 }
 
 const drafts = reactive<Record<string, SourceDraft>>({});
+const unknownById = reactive<Record<string, boolean>>({});
 const busyId = ref("");
 const actionError = ref("");
 const actionNotice = ref("");
@@ -84,8 +95,32 @@ function connectionTone(connection: string): string {
   return "";
 }
 
-async function saveSource(source: ServerSource): Promise<void> {
+function onSourceUpdated(updated: ServerSource): void {
+  unknownById[updated.id] = false;
+  sourcesStore.upsert(updated);
+  sourcesStore.notifyUpdated();
+  void companiesStore.load();
+}
+
+async function recheckSource(source: ServerSource): Promise<void> {
   if (busyId.value) return;
+  busyId.value = `recheck:${source.id}`;
+  actionError.value = "";
+  actionNotice.value = "";
+  try {
+    const fresh = await fetchSourceById(source.id);
+    onSourceUpdated(fresh);
+    syncDrafts([fresh]);
+    actionNotice.value = `已重新核对「${source.name}」的当前状态。`;
+  } catch (cause) {
+    actionError.value = errorText(cause) || "重查来源状态失败";
+  } finally {
+    busyId.value = "";
+  }
+}
+
+async function saveSource(source: ServerSource): Promise<void> {
+  if (busyId.value || unknownById[source.id]) return;
   const draft = draftOf(source);
   const mb = Math.round(Number(draft.budgetMb));
   if (!Number.isFinite(mb) || mb < 64 || mb > 10240) {
@@ -96,21 +131,82 @@ async function saveSource(source: ServerSource): Promise<void> {
   actionError.value = "";
   actionNotice.value = "";
   try {
-    const result = await request<{ source: ServerSource }>(`/api/v1/sources/${encodeURIComponent(source.id)}`, {
-      method: "PATCH",
-      body: {
-        revision: source.revision,
-        cache_budget: mb * 1024 ** 2,
-        binding: draft.companyId ? { company_id: draft.companyId, role: draft.role } : null,
-      },
+    const prev = source.binding;
+    const preserveScope =
+      prev && prev.company_id === draft.companyId && prev.role === draft.role
+        ? prev.scope_parent_id ?? ""
+        : "";
+    const saved = await saveSourceSettingsWithPreview(source.id, {
+      revision: source.revision,
+      cache_budget: mb * 1024 ** 2,
+      binding: draft.companyId
+        ? {
+            company_id: draft.companyId,
+            role: draft.role,
+            scope_parent_id: preserveScope,
+            binding_revision: prev?.binding_revision ?? 0,
+          }
+        : null,
     });
     draft.dirty = false;
-    sourcesStore.upsert(result.source);
-    sourcesStore.notifyUpdated();
+    onSourceUpdated(saved);
     actionNotice.value = `已保存「${source.name}」的缓存与绑定设置。`;
     toast(`已保存「${source.name}」设置`);
   } catch (cause) {
-    actionError.value = errorText(cause) || "保存服务器来源设置失败";
+    if (cause instanceof ApiError && cause.status >= 400 && cause.status < 500) {
+      actionError.value = errorText(cause) || "保存服务器来源设置失败";
+      if (cause.status === 409) {
+        try {
+          const fresh = await fetchSourceById(source.id);
+          draft.dirty = false;
+          onSourceUpdated(fresh);
+          syncDrafts([fresh]);
+        } catch {
+          // Keep conflict error message visible if reload also fails.
+        }
+      }
+      return;
+    }
+    // Unknown write outcome (network drop / 5xx): lock writes and query read-only state without replaying.
+    unknownById[source.id] = true;
+    actionError.value = `${errorText(cause) || "保存状态未知"}（结果待核对，已锁定重发并正在查询当前来源状态。）`;
+    try {
+      const fresh = await fetchSourceById(source.id);
+      draft.dirty = false;
+      onSourceUpdated(fresh);
+      syncDrafts([fresh]);
+    } catch {
+      // Keep unknown lock active so the user can retry read-only status query.
+    }
+  } finally {
+    busyId.value = "";
+  }
+}
+
+async function reconcileSource(
+  source: ServerSource,
+  kind: "scan" | "summary",
+  extra: Record<string, unknown> = {},
+): Promise<void> {
+  if (busyId.value || isSourceRunning(source)) return;
+  busyId.value = `task:${source.id}:${kind}`;
+  actionError.value = "";
+  actionNotice.value = "";
+  try {
+    const result = await request<{ source: ServerSource }>(
+      `/api/v1/sources/${encodeURIComponent(source.id)}/tasks`,
+      {
+        method: "POST",
+        body: { kind, ...extra },
+      },
+    );
+    sourcesStore.upsert(result.source);
+    sourcesStore.notifyUpdated();
+    const label = extra.full ? "强制完整重建" : extra.verify ? "校验全部内容" : "刷新目录";
+    actionNotice.value = `已启动「${source.name}」${label}任务。`;
+    toast(`已启动${label}`);
+  } catch (cause) {
+    actionError.value = errorText(cause) || "启动服务器核对任务失败";
   } finally {
     busyId.value = "";
   }
@@ -223,10 +319,12 @@ async function confirmRemoveSource(): Promise<void> {
 
       <p v-if="source.error" class="banner banner--error" role="alert">{{ source.error }}</p>
 
+      <SourceBindingStatus :source="source" :capabilities="sourcesStore.capabilities" />
+
       <div v-if="source.fingerprints.length" class="overview-notice overview-notice--warn" role="status">
         <div class="settings-fp-list">
           <strong>需要核对 SSH 主机指纹</strong>
-          <small class="muted">请通过管理员独立渠道核对指纹后再点击信任。</small>
+          <small class="muted">请通过管理员独立渠道核对指纹后再点击信任；确认新指纹后如之前保存过系统凭据，需重新保存一次以绑定新指纹。</small>
           <div v-for="fp in source.fingerprints" :key="fp" class="settings-fp-row">
             <span class="settings-path">{{ fp }}</span>
             <button
@@ -237,6 +335,14 @@ async function confirmRemoveSource(): Promise<void> {
           </div>
         </div>
       </div>
+
+      <SourceCredentialEditor
+        v-if="source.protocol === 'sftp'"
+        :source="source"
+        :capabilities="sourcesStore.capabilities"
+        :disabled="Boolean(busyId)"
+        @updated="onSourceUpdated"
+      />
 
       <div class="settings-form-grid">
         <label class="field">
@@ -295,10 +401,32 @@ async function confirmRemoveSource(): Promise<void> {
         <button
           type="button"
           class="primary"
-          :disabled="Boolean(busyId) || isSourceRunning(source) || !draftOf(source).dirty"
+          :disabled="Boolean(busyId) || isSourceRunning(source) || Boolean(unknownById[source.id]) || !draftOf(source).dirty"
           :aria-busy="busyId === `save:${source.id}`"
           @click="saveSource(source)"
         >{{ busyId === `save:${source.id}` ? "保存中…" : "保存来源设置" }}</button>
+        <button
+          v-if="unknownById[source.id]"
+          type="button"
+          :disabled="Boolean(busyId)"
+          :aria-busy="busyId === `recheck:${source.id}`"
+          @click="recheckSource(source)"
+        >{{ busyId === `recheck:${source.id}` ? "查询中…" : "重查来源状态" }}</button>
+        <button
+          type="button"
+          :disabled="Boolean(busyId) || isSourceRunning(source)"
+          @click="reconcileSource(source, 'scan')"
+        >刷新目录</button>
+        <button
+          type="button"
+          :disabled="Boolean(busyId) || isSourceRunning(source) || source.connection !== 'online'"
+          @click="reconcileSource(source, 'summary', { verify: true })"
+        >校验全部内容</button>
+        <button
+          type="button"
+          :disabled="Boolean(busyId) || isSourceRunning(source) || source.connection !== 'online'"
+          @click="reconcileSource(source, 'summary', { full: true })"
+        >强制完整重建</button>
         <button
           type="button"
           :disabled="Boolean(busyId) || isSourceRunning(source)"
@@ -312,6 +440,24 @@ async function confirmRemoveSource(): Promise<void> {
           @click="removeTarget = source"
         >移除来源</button>
       </div>
+
+      <details class="settings-details">
+        <summary>技术详情</summary>
+        <dl class="settings-kv">
+          <template v-if="source.host">
+            <dt>SFTP 地址</dt>
+            <dd>{{ source.username ? `${source.username}@` : "" }}{{ source.host }}:{{ source.port ?? 22 }}</dd>
+          </template>
+          <dt>修订版本</dt>
+          <dd>r{{ source.revision }}（绑定 r{{ source.binding?.binding_revision ?? 0 }}）</dd>
+          <dt>快照代际</dt>
+          <dd>{{ source.generation || "尚未生成" }}</dd>
+          <dt>本机缓存占用</dt>
+          <dd>{{ formatBytes(source.cache_usage?.bytes ?? 0) }} · {{ source.cache_usage?.files ?? source.cached_count }} 个文件</dd>
+          <dt>已汇总目录数</dt>
+          <dd>{{ source.summarized_scopes?.length ?? 0 }}</dd>
+        </dl>
+      </details>
     </article>
 
     <article class="settings-card">

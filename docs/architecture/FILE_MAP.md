@@ -242,10 +242,12 @@
 | `src/invoice_hub/services/source_worker.py` | spawn 来源 I/O、单/批量下载与按目录范围的只读票头/成本汇总（混合目录容错、跳过 `._*`）；有游标时构建尚未发布的目录与汇总候选 |
 | `src/invoice_hub/services/sources.py` | 独立 SourceProfile、凭据句柄事务、按目录汇总、筛选/排序/分页、勾选合计拆组与预览续租；游标来源的 `snapshot.json` 原子发布目录、汇总与同步点 |
 | `src/invoice_hub/api/routes/sources.py` | 来源 API、已挂载共享枚举、同源写入与原生 picker 门禁，不透明条目授权 |
-| `frontend/src/stores/sources.ts` | 服务器来源共享 Pinia 状态（收藏列表、挂载卷发现、任务同步通知） |
-| `frontend/src/components/ServerConnectModal.vue` | 独立 `WsModal` 服务器连接弹窗（SMB 挂载共享自动发现/收藏/SSH Agent 配置，无密码输入） |
-| `frontend/src/components/ServerSourcesPanel.vue` | 右侧轻量文件浏览与单文件标签预览栏、按目录增量汇总及一键打开主工作区入口 |
-| `frontend/src/components/ServerDirectoryPanel.vue` | 主工作区只读服务器目录标签（原生 4 KPI、多维筛选排序分页、显示列自定义、TSV 复制、勾选与批量预览编排） |
+| `frontend/src/stores/sources.ts` | 服务器来源共享 Pinia 状态（收藏列表、宿主凭据/游标能力、挂载卷发现、两步设置预演确认 `saveSourceSettingsWithPreview`、SFTP 凭据 `PUT/DELETE` 与输入校验、任务同步通知） |
+| `frontend/src/components/SourceCredentialEditor.vue` | 共享 SFTP 只写认证凭据管理组件（SSH Agent / 系统凭据密码 / 私钥模式切换、只写表单提交/切换/卸载立即清空、503 凭据库不可用与 409/未知响应只读重查锁定） |
+| `frontend/src/components/SourceBindingStatus.vue` | 共享服务器只读状态徽标条（快照新鲜度/离线沿用、变更游标 vs 目录轻量核对能力、`last_verified_at` 及分模块只读已接/未接入清单） |
+| `frontend/src/components/ServerConnectModal.vue` | 独立 `WsModal` 服务器连接弹窗（SMB 挂载共享自动发现/收藏、SFTP 连接定义与能力提示；自身不提供密码输入，保存后引导到凭据面板） |
+| `frontend/src/components/ServerSourcesPanel.vue` | 右侧轻量文件浏览与单文件标签预览栏、按目录增量汇总、`auth_required` 突出凭据引导、`SourceBindingStatus` 与一键打开主工作区入口 |
+| `frontend/src/components/ServerDirectoryPanel.vue` | 主工作区只读服务器目录标签（原生 4 KPI、多维筛选排序分页、显示列自定义、游标能力/最后核验时间展示、TSV 复制、勾选与批量预览编排） |
 | `frontend/src/components/ServerSelectionBar.vue` | 服务器只读勾选操作条与宽弹窗「合计详情」（同票去重金额 + 成本明细拆组，无写操作） |
 | `frontend/src/components/ServerPreviewDrawer.vue` | 来源隔离的多文件原票预览抽屉（100 文件分组、缩略图、XML 纯文本、闲置续租与关闭释放租约） |
 | `frontend/tests/server-sources.spec.ts` | 来源面板、连接弹窗、主工作区视图、筛选/勾选合计/批量预览与只读边界测试 |
@@ -1100,10 +1102,10 @@
 | `frontend/src/components/SettingsTemporaryPanel.vue` | 设置 › 临时识别：每批上限（1–50）与自动打开结果草稿保护及保存。 | `/api/v1/temporary-recognition/settings`；由 `WorkspaceSettings.vue` 挂载。 |
 | `frontend/src/components/SettingsCompaniesPanel.vue` | 设置 › 公司配置总览：遵守多公司隔离红线的只读状态索引（监控身份、纳税人身份、文件夹可用性与目录就绪度），提供添加公司与一键直达单公司档案/成本 V2/做账凭证入口。 | `stores/companies.ts`、`stores/workspace.ts`、`stores/modules.ts`；由 `WorkspaceSettings.vue` 挂载。 |
 | `frontend/src/components/SettingsOcrPanel.vue` | 设置 › OCR 识别：原生完整编辑 PaddleOCR 官方 API / 自建服务 / 停用模式、服务地址、超时（3—120 秒）、Access Token 录入与清除、云端隐私确认、按公司勾选启用云端 OCR，以及从偏好归位的 OCR 默认候选目录。 | `/api/v1/ocr/settings|pick-folder|open-log-dir`、`/api/v1/preferences`、`stores/companies.ts`；由 `WorkspaceSettings.vue` 挂载。 |
-| `frontend/src/components/SettingsSourcesPanel.vue` | 设置 › 服务器与缓存：集中管理挂载共享/SFTP 只读来源、SSH 主机指纹核对信任、单源离线缓存上限（64 MiB—10 GiB）、公司目录角色绑定、清空离线缓存与 `WsModal` 确认移除。 | `/api/v1/sources*`、`stores/sources.ts`、`stores/companies.ts`、`WsModal.vue`；由 `WorkspaceSettings.vue` 挂载。 |
+| `frontend/src/components/SettingsSourcesPanel.vue` | 设置 › 服务器与缓存：集中管理挂载共享/SFTP 只读来源、SSH 主机指纹核对信任、通过 `SourceCredentialEditor.vue` 管理 SFTP 系统凭据、单源离线缓存上限（64 MiB—10 GiB）、保留目录范围的两步 `settings/preview` + `confirm: true` 保存与未知写入锁定、手动核对/全重建任务、`SourceBindingStatus.vue` 模块接入态、默认折叠技术详情、清空离线缓存与 `WsModal` 确认移除。 | `/api/v1/sources*`、`stores/sources.ts`、`stores/companies.ts`、`SourceCredentialEditor.vue`、`SourceBindingStatus.vue`、`WsModal.vue`；由 `WorkspaceSettings.vue` 挂载。 |
 | `frontend/src/components/SettingsDiagnosticsPanel.vue` | 设置 › 诊断与支持：控件优先呈现配置健康检查、支持包导出、诊断摘要复制与系统浏览器打开 `/backend`；内部路径清单与原始 `<pre>` 诊断文本收入默认折叠披露区。 | `/api/v1/diagnostics/*`、`/api/v1/settings/open-local-page`；由 `WorkspaceSettings.vue` 挂载。 |
 | `frontend/src/components/SettingsAboutPanel.vue` | 设置 › 关于与更新：版本/平台标识与默认折叠技术详情、外链（官网/GitHub/更新日志/前往下载）与反馈弹窗触发、手工检查更新并即时同步 `stores/system.ts`、macOS/Tauri 委托安装更新与降级提示。 | `/api/v1/about*`、`/api/v1/update/*`、`/api/v1/settings/open-local-page`；由 `WorkspaceSettings.vue` 挂载。 |
-| `frontend/tests/settings.spec.ts` | WS-13 原生设置中心组件回归：零 `iframe`、13 项分组键盘导航、去代码块化结构断言（零裸露 `<code>` / 顶部 KV 墙 / 未折叠 `<pre>`）、目录/单据/OCR/服务器草稿与交互、工作区滚动条/隐藏列/侧栏重置、公司总览直达、偏好↔运行关闭联动、图标/皮肤导入、诊断支持包与关于更新。 | Vitest + Vue Test Utils；守护 `WorkspaceSettings.vue`、`Settings*Panel.vue`、`ShutdownDialog.vue`、`stores/workspace.ts`。 |
+| `frontend/tests/settings.spec.ts` | WS-13 原生设置中心组件回归：零 `iframe`、13 项分组键盘导航、去代码块化结构断言（零裸露 `<code>` / 顶部 KV 墙 / 未折叠 `<pre>`）、目录/单据/OCR/服务器（含两步 `settings/preview` + `confirm: true`、SFTP 只写凭据保存/撤销/503 不可用、未知 PATCH 锁定只读重查、内容核验与全重建）交互、工作区滚动条/隐藏列/侧栏重置、公司总览直达、偏好↔运行关闭联动、图标/皮肤导入、诊断支持包与关于更新。 | Vitest + Vue Test Utils；守护 `WorkspaceSettings.vue`、`Settings*Panel.vue`、`SourceCredentialEditor.vue`、`SourceBindingStatus.vue`、`ShutdownDialog.vue`、`stores/workspace.ts`。 |
 | `frontend/src/stores/tags.ts` | 标签定义的 Pinia store：读取、整表保存（带 revision，冲突时重读）与按 id 查找。 | `InvoiceTagsEditor.vue`、`DirectoryInvoices.vue`。 |
 | `frontend/src/components/CompanySettings.vue` | 公司名称、根目录重定位（支持原生目录选择器与打开目录）、可选安全硬盘重命名（同步迁移手改覆盖）、六类相对目录映射（含 `baseSubdirs` 防覆盖基线）与纳税人身份生效期编辑，以及调用 `CompanyDeleteModal.vue` 执行移除或移入系统回收站；只在切换公司时重置草稿；显示成本汇总表是否已按新身份重写。 | `stores/companies.ts::update/remove/openCompanyRoot/pickFolderDirectory`；`CompanyDeleteModal.vue`。 |
 | `frontend/src/styles.css` | 共用经典皮肤变量的外框 / 表单 / 浮层样式、模块列、工作区侧栏与标签、窄屏布局（900px 以下侧栏改抽屉，640px 以下模块列横排）。 | 仅作用于 `/workspace`。 |

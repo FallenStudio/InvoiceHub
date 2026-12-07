@@ -3,6 +3,8 @@ import { computed, ref } from "vue";
 import { request } from "../api/client";
 import { errorText } from "../format";
 
+export type SourceAuthMode = "ssh_agent" | "credential_password" | "credential_key";
+
 export interface ServerSourceProgress {
   phase: string;
   completed?: number;
@@ -13,29 +15,46 @@ export interface ServerSourceProgress {
   downloaded?: number;
 }
 
+export interface ServerSourceCapabilities {
+  mounted: boolean;
+  sftp_agent: boolean;
+  private_key: boolean;
+  password: boolean;
+  remote_write: boolean;
+  change_cursor: boolean;
+}
+
 export interface ServerSource {
   id: string;
   name: string;
   protocol: "mounted" | "sftp";
   root: string;
+  host?: string;
+  port?: number;
+  username?: string;
   revision: number;
   connection: string;
   sync: string;
   error: string;
   error_code?: string;
   task_id: string;
+  auth_mode?: SourceAuthMode;
+  has_credential?: boolean;
   fingerprints: string[];
   fingerprint?: string;
   generation: string;
   snapshot: string;
+  scan_complete?: boolean;
   last_complete_at: string;
   last_verified_at?: string;
   coverage: string;
   entry_count: number;
   cached_count: number;
   cache_budget: number;
+  cache_usage?: { objects?: number; bytes?: number; files?: number };
   summarized_scopes?: string[];
   binding?: { company_id: string; role: string; scope_parent_id?: string; binding_revision?: number } | null;
+  modules?: Record<string, boolean>;
   progress?: ServerSourceProgress;
 }
 
@@ -158,6 +177,9 @@ export interface ServerPreviewJob {
   files?: ServerPreviewFile[];
 }
 
+export const MAX_SFTP_PASSWORD_BYTES = 1023;
+export const MAX_SFTP_KEY_BYTES = 8192;
+
 export const RUNNING_SYNC_STATES = new Set(["connecting", "scanning", "downloading", "parsing", "publishing"]);
 
 export const PHASE_LABELS: Record<string, string> = {
@@ -180,6 +202,36 @@ export const CONNECTION_LABELS: Record<string, string> = {
   root_changed: "根目录身份变化",
 };
 
+export const AUTH_MODE_LABELS: Record<SourceAuthMode, string> = {
+  ssh_agent: "SSH Agent",
+  credential_password: "系统凭据 · 密码",
+  credential_key: "系统凭据 · 私钥",
+};
+
+export const SNAPSHOT_LABELS: Record<string, string> = {
+  none: "尚无快照",
+  current: "快照最新",
+  unknown: "离线 / 待核验",
+  stale: "可能过期",
+};
+
+export const SOURCE_READONLY_MODULES: ReadonlyArray<{ key: string; label: string }> = [
+  { key: "company_directories", label: "目录" },
+  { key: "company_ledger", label: "账簿" },
+  { key: "company_projects", label: "项目" },
+  { key: "company_costs_v2", label: "成本 V2" },
+  { key: "company_inventory", label: "进销存" },
+  { key: "company_compare", label: "勾稽" },
+];
+
+export const SOURCE_BLOCKED_MODULES: ReadonlyArray<{ key: string; label: string }> = [
+  { key: "bookkeeping", label: "做账" },
+  { key: "tax", label: "税费" },
+  { key: "workspace_search", label: "全局搜索" },
+  { key: "export", label: "导出" },
+  { key: "remote_write", label: "远程写入" },
+];
+
 export function isSourceRunning(source?: ServerSource | null): boolean {
   return !!source && RUNNING_SYNC_STATES.has(source.sync);
 }
@@ -190,8 +242,119 @@ export function formatBytes(value: number): string {
   return `${(value / 1024 ** 2).toFixed(1)} MiB`;
 }
 
+export function isCredentialStoreSupported(
+  capabilities: ServerSourceCapabilities | null,
+  mode: SourceAuthMode,
+): boolean {
+  if (!capabilities || mode === "ssh_agent") return true;
+  if (mode === "credential_password") return Boolean(capabilities.password);
+  return Boolean(capabilities.private_key);
+}
+
+export function validateCredentialInput(mode: SourceAuthMode, rawSecret: string): string {
+  if (mode === "ssh_agent") return "";
+  if (!rawSecret || rawSecret.includes("\0")) {
+    return "请填写有效的 SFTP 凭据（不能包含空字符）。";
+  }
+  const encoder = new TextEncoder();
+  if (mode === "credential_password") {
+    if (rawSecret.includes("\r") || rawSecret.includes("\n")) {
+      return "密码不能包含换行符。";
+    }
+    if (encoder.encode(rawSecret).length > MAX_SFTP_PASSWORD_BYTES) {
+      return `密码长度不能超过 ${MAX_SFTP_PASSWORD_BYTES} 字节。`;
+    }
+    return "";
+  }
+  const normalized = `${rawSecret.replace(/\r\n/g, "\n").replace(/^\n+|\n+$/g, "")}\n`;
+  if (encoder.encode(normalized).length > MAX_SFTP_KEY_BYTES) {
+    return `私钥长度不能超过 ${MAX_SFTP_KEY_BYTES} 字节。`;
+  }
+  const firstBreak = normalized.indexOf("\n");
+  const header = firstBreak >= 0 ? normalized.slice(0, firstBreak) : "";
+  const trimmedTail = normalized.replace(/\n+$/, "");
+  const lastBreak = trimmedTail.lastIndexOf("\n");
+  const footer = lastBreak >= 0 ? trimmedTail.slice(lastBreak + 1) : "";
+  const labels = ["OPENSSH PRIVATE KEY", "RSA PRIVATE KEY", "EC PRIVATE KEY", "PRIVATE KEY"];
+  const validPem = labels.some(
+    (label) => header === `-----BEGIN ${label}-----` && footer === `-----END ${label}-----`,
+  );
+  if (!validPem) {
+    return "请粘贴完整的 OpenSSH 或 PEM 私钥文本（含 BEGIN/END 头尾行；带口令私钥请改用 SSH Agent）。";
+  }
+  return "";
+}
+
+export async function fetchSourceById(sourceId: string): Promise<ServerSource> {
+  const result = await request<{ source: ServerSource }>(`/api/v1/sources/${encodeURIComponent(sourceId)}`);
+  return result.source;
+}
+
+export interface SourceSettingsPatch {
+  revision: number;
+  cache_budget: number;
+  binding: {
+    company_id: string;
+    role: string;
+    scope_parent_id?: string;
+    binding_revision?: number;
+  } | null;
+}
+
+export async function saveSourceSettingsWithPreview(
+  sourceId: string,
+  payload: SourceSettingsPatch,
+): Promise<ServerSource> {
+  const url = `/api/v1/sources/${encodeURIComponent(sourceId)}`;
+  // Two-step CAS per BE-P3-02: preview binding/budget plan first, then confirm with preview_hash.
+  const plan = await request<{ preview_hash: string }>(`${url}/settings/preview`, {
+    method: "POST",
+    body: payload,
+  });
+  const result = await request<{ source: ServerSource }>(url, {
+    method: "PATCH",
+    body: {
+      ...payload,
+      preview_hash: plan.preview_hash,
+      confirm: true,
+    },
+  });
+  return result.source;
+}
+
+export async function saveSourceCredential(
+  sourceId: string,
+  revision: number,
+  authMode: SourceAuthMode,
+  secret?: string,
+): Promise<ServerSource> {
+  const body =
+    authMode === "ssh_agent"
+      ? { revision, auth_mode: authMode }
+      : { revision, auth_mode: authMode, secret };
+  const result = await request<{ source: ServerSource }>(
+    `/api/v1/sources/${encodeURIComponent(sourceId)}/credential`,
+    {
+      method: "PUT",
+      body,
+    },
+  );
+  return result.source;
+}
+
+export async function revokeSourceCredential(sourceId: string, revision: number): Promise<ServerSource> {
+  const result = await request<{ source: ServerSource }>(
+    `/api/v1/sources/${encodeURIComponent(sourceId)}/credential?revision=${encodeURIComponent(String(revision))}`,
+    {
+      method: "DELETE",
+    },
+  );
+  return result.source;
+}
+
 export const useSourcesStore = defineStore("sources", () => {
   const sources = ref<ServerSource[]>([]);
+  const capabilities = ref<ServerSourceCapabilities | null>(null);
   const mountedShares = ref<MountedShare[]>([]);
   const selectedId = ref("");
   const loadError = ref("");
@@ -226,8 +389,13 @@ export const useSourcesStore = defineStore("sources", () => {
     loading.value = true;
     loadError.value = "";
     try {
-      const data = await request<{ sources: ServerSource[]; error?: string }>("/api/v1/sources");
+      const data = await request<{
+        sources: ServerSource[];
+        capabilities?: ServerSourceCapabilities;
+        error?: string;
+      }>("/api/v1/sources");
       sources.value = data.sources ?? [];
+      if (data.capabilities) capabilities.value = data.capabilities;
       if (data.error) loadError.value = data.error;
       if (selectedId.value && !sources.value.some((item) => item.id === selectedId.value)) {
         selectedId.value = sources.value[0]?.id ?? "";
@@ -259,6 +427,7 @@ export const useSourcesStore = defineStore("sources", () => {
 
   return {
     sources,
+    capabilities,
     mountedShares,
     selectedId,
     selected,

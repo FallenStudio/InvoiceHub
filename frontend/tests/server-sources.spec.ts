@@ -513,4 +513,98 @@ describe("服务器只读来源面板与工作区视图", () => {
     expect(wrapper.emitted("connected")?.[0]).toEqual([sid]);
     wrapper.unmount();
   });
+
+  it("在右侧服务器面板内提供 SFTP 只写系统凭据录入与撤销，连接弹窗按能力提示但不暴露明文密码框", async () => {
+    const sftpId = "e".repeat(32);
+    const sftpSource = {
+      id: sftpId,
+      name: "财务SFTP",
+      protocol: "sftp" as const,
+      root: "/invoices",
+      host: "files.example.test",
+      port: 22,
+      username: "reader",
+      revision: 2,
+      connection: "auth_required",
+      sync: "idle",
+      error: "请先完成 SFTP 登录认证",
+      error_code: "auth_required",
+      auth_mode: "ssh_agent" as "ssh_agent" | "credential_password" | "credential_key",
+      has_credential: false,
+      fingerprints: [],
+      generation: "g1",
+      snapshot: "unknown",
+      last_complete_at: "2026-12-01T00:00:00Z",
+      last_verified_at: "2026-12-01T01:00:00Z",
+      cached_count: 0,
+      entry_count: 1,
+      cache_budget: 256 * 1024 ** 2,
+      modules: { company_directories: true, company_ledger: false },
+    };
+    const okJson = (body: unknown, status = 200) =>
+      new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+    const fetch = vi.fn(async (url: string, init?: RequestInit) => {
+      const path = String(url);
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (path === "/api/v1/sources") {
+        return okJson({
+          ok: true,
+          capabilities: { mounted: true, sftp_agent: true, private_key: true, password: true, remote_write: false, change_cursor: false },
+          sources: [sftpSource],
+        });
+      }
+      if (path === `/api/v1/sources/${sftpId}/credential` && method === "PUT") {
+        sftpSource.auth_mode = "credential_password";
+        sftpSource.has_credential = true;
+        sftpSource.connection = "online";
+        sftpSource.error = "";
+        sftpSource.error_code = "";
+        sftpSource.revision += 1;
+        return okJson({ ok: true, source: { ...sftpSource } });
+      }
+      if (path.startsWith(`/api/v1/sources/${sftpId}/credential?`) && method === "DELETE") {
+        sftpSource.has_credential = false;
+        sftpSource.connection = "auth_required";
+        sftpSource.error_code = "auth_required";
+        sftpSource.revision += 1;
+        return okJson({ ok: true, source: { ...sftpSource } });
+      }
+      if (path.includes("/entries")) {
+        return okJson({ source: sftpSource, items: [], count: 0, page: 1, scope: { files: 0, bytes: 0, readable_files: 0 }, breadcrumbs: [{ id: "", name: sftpSource.name }] });
+      }
+      if (path.includes("/summary")) return okJson({ available: false });
+      return okJson({ ok: true, shares: [] });
+    });
+    vi.stubGlobal("fetch", fetch);
+
+    const pinia = createPinia();
+    const wrapper = mount(ServerSourcesPanel, { props: { open: true }, global: { plugins: [pinia] } });
+    await flushPromises();
+    expect(wrapper.text()).toContain("目录：只读已接");
+    expect(wrapper.text()).toContain("需要配置或重新保存 SFTP 认证凭据");
+
+    await wrapper.findAll("button").find((b) => b.text() === "系统凭据 · 密码")!.trigger("click");
+    const pwInput = wrapper.get('input[type="password"]');
+    await pwInput.setValue("panel-secret");
+    await wrapper.findAll("button").find((b) => b.text() === "保存系统凭据")!.trigger("click");
+    await flushPromises();
+    expect((pwInput.element as HTMLInputElement).value).toBe("");
+    expect(fetch.mock.calls.some(([u, init]) => String(u).endsWith("/credential") && init?.method === "PUT")).toBe(true);
+
+    // After authentication succeeds, credential editor moves into <details class="source-settings"> and stays functional.
+    await wrapper.findAll("button").find((b) => b.text() === "撤销已存凭据")!.trigger("click");
+    await flushPromises();
+    expect(fetch.mock.calls.some(([u, init]) => String(u).includes("/credential?revision=3") && init?.method === "DELETE")).toBe(true);
+    wrapper.unmount();
+
+    const modal = mount(ServerConnectModal, {
+      props: { open: true },
+      global: { plugins: [pinia], stubs: { Teleport: true } },
+    });
+    await flushPromises();
+    await modal.findAll('[role="tab"]')[1]!.trigger("click");
+    expect(modal.text()).toContain("支持 SSH Agent 及系统凭据库托管密码或私钥");
+    expect(modal.find('input[type="password"]').exists()).toBe(false);
+    modal.unmount();
+  });
 });

@@ -15,6 +15,8 @@ import {
   type ServerSummaryPayload,
   useSourcesStore,
 } from "../stores/sources";
+import SourceBindingStatus from "./SourceBindingStatus.vue";
+import SourceCredentialEditor from "./SourceCredentialEditor.vue";
 import WorkspaceIcon from "./WorkspaceIcon.vue";
 
 const props = defineProps<{ open: boolean }>();
@@ -58,6 +60,11 @@ const running = computed(() => isSourceRunning(source.value));
 const progress = computed(() => source.value?.progress);
 const currentDirName = computed(() => listing.value?.breadcrumbs.at(-1)?.name ?? source.value?.name ?? "服务器目录");
 const directSubdirs = computed(() => (listing.value?.items ?? []).filter((item) => item.kind === "directory"));
+const needsCredentialSetup = computed(
+  () =>
+    source.value?.protocol === "sftp" &&
+    (source.value.connection === "auth_required" || source.value.error_code === "auth_required"),
+);
 const progressPercent = computed(() => {
   if (!running.value) return 0;
   const p = progress.value;
@@ -89,6 +96,13 @@ function syncSettingsForm(current: ServerSource | null): void {
   role.value = current?.binding?.role ?? "cost_invoice_dir";
   budget.value = Math.round((current?.cache_budget ?? 1024 ** 3) / 1024 ** 2);
   bindingScope.value = current?.binding?.scope_parent_id ?? "";
+}
+
+function onSourceUpdated(updated: ServerSource): void {
+  store.upsert(updated);
+  store.notifyUpdated();
+  syncSettingsForm(updated);
+  void companies.load();
 }
 
 async function load(): Promise<void> {
@@ -535,6 +549,8 @@ onBeforeUnmount(() => {
       <template v-else>
         <p v-if="source.error" class="banner banner--error" role="alert">{{ source.error }}</p>
 
+        <SourceBindingStatus :source="source" :capabilities="store.capabilities" compact />
+
         <div v-if="running" class="source-progress" role="status">
           <div class="source-progress__row">
             <span>
@@ -550,6 +566,7 @@ onBeforeUnmount(() => {
 
         <div v-if="source.fingerprints.length" class="fingerprints">
           <p>请通过管理员提供的独立渠道核对指纹；确认后方可连接。</p>
+          <p v-if="source.protocol === 'sftp'" class="muted">确认新主机指纹后，如之前保存过系统凭据，请重新保存一次以绑定新指纹。</p>
           <div v-for="fp in source.fingerprints" :key="fp" class="fingerprint-row">
             <code>{{ fp }}</code>
             <button
@@ -559,6 +576,15 @@ onBeforeUnmount(() => {
             >{{ source.fingerprint === fp ? "已确认" : "已核对，信任此指纹" }}</button>
           </div>
         </div>
+
+        <SourceCredentialEditor
+          v-if="needsCredentialSetup && source"
+          :source="source"
+          :capabilities="store.capabilities"
+          :disabled="busy"
+          compact
+          @updated="onSourceUpdated"
+        />
 
         <!-- Directory browsing tab -->
         <template v-if="activeTab === 'directory'">
@@ -704,6 +730,14 @@ onBeforeUnmount(() => {
               <button type="button" class="ghost" :disabled="!!running || source.connection !== 'online' || busy" @click="start('summary', { parent_id: parent, full: true })">完整重建</button>
               <button type="button" class="ghost" :disabled="!!running || busy" @click="forget">移除收藏</button>
             </div>
+            <SourceCredentialEditor
+              v-if="source.protocol === 'sftp' && !needsCredentialSetup"
+              :source="source"
+              :capabilities="store.capabilities"
+              :disabled="busy"
+              compact
+              @updated="onSourceUpdated"
+            />
           </details>
         </template>
 
@@ -740,6 +774,7 @@ onBeforeUnmount(() => {
     <footer v-if="source" class="server-panel__footer muted">
       <span>{{ PHASE_LABELS[source.sync] ?? source.sync }}</span>
       <span v-if="source.snapshot !== 'none'"> · 清单截至 {{ source.last_complete_at }}</span>
+      <span v-if="source.last_verified_at"> · 最后核验 {{ source.last_verified_at }}</span>
       <span> · 只读不写服务器</span>
     </footer>
   </aside>

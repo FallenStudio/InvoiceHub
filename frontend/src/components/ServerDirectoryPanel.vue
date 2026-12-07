@@ -457,8 +457,11 @@ onBeforeUnmount(() => {
 
     <div class="toolbar directory-toolbar">
       <span class="tag">{{ summary?.available ? (summary.stale ? "上次汇总（未核验）" : "完整只读汇总") : "尚未汇总" }}</span>
+      <span class="tag">{{ store.capabilities?.change_cursor ? "可靠变更游标" : "目录轻量核对" }}</span>
       <span v-if="summary?.available" class="muted">
-        上次汇总 {{ summary.last_complete_at || "—" }} · 解析 {{ summary.stats?.parsed ?? 0 }} / 复用 {{ summary.stats?.reused ?? 0 }}
+        上次汇总 {{ summary.last_complete_at || "—" }}
+        <template v-if="source?.last_verified_at"> · 最后核验 {{ source.last_verified_at }}</template>
+        · 解析 {{ summary.stats?.parsed ?? 0 }} / 复用 {{ summary.stats?.reused ?? 0 }}
       </span>
       <button type="button" class="ghost" @click="emit('openPanel', props.sourceId)">
         <WorkspaceIcon name="folder" />文件侧栏
