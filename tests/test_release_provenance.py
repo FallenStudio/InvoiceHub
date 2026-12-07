@@ -52,6 +52,7 @@ def _source_repository(tmp_path: Path) -> tuple[Path, str]:
         "src/invoice_hub/__init__.py",
         "web/index.html",
         "scripts/tools/jierui_voucher_import.py",
+        "scripts/tools/invoicehub.py",
         "docs/jierui/facts.json",
     }:
         path = root / name

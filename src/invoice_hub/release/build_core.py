@@ -27,6 +27,7 @@ INCLUDE_FILES = (
     "IMPLEMENTATION_STATUS.md",
     "pyproject.toml",
     "scripts/tools/jierui_voucher_import.py",
+    "scripts/tools/invoicehub.py",
     "requirements/windows-x64-py314.lock",
     "启动一站式发票汇总系统.bat",
     "停止一站式发票汇总系统.bat",

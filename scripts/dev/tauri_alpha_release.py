@@ -49,6 +49,7 @@ SOURCE_COPY_ALLOWLIST = (
     Path("web"),
     Path("docs/jierui"),
     Path("scripts/tools/jierui_voucher_import.py"),
+    Path("scripts/tools/invoicehub.py"),
     Path("pyproject.toml"),
     Path("requirements/macos-arm64-py314.lock"),
     Path("LICENSE"),

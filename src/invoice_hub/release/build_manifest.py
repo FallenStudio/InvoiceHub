@@ -49,6 +49,7 @@ BUILD_INPUTS = (
     "src",
     "web",
     "scripts/tools/jierui_voucher_import.py",
+    "scripts/tools/invoicehub.py",
     "docs/jierui",
     "pyproject.toml",
     *WEBSITE_BUILD_INPUTS,

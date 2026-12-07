@@ -36,6 +36,7 @@ def _copy_source_tree(tmp_path: Path) -> Path:
         "web",
         "docs/jierui",
         "scripts/tools/jierui_voucher_import.py",
+        "scripts/tools/invoicehub.py",
         "pyproject.toml",
         "src-tauri/tauri.conf.json",
         "src-tauri/tauri.dev.conf.json",
@@ -131,6 +132,7 @@ def test_stage_creates_a_development_manifest_and_allowlisted_core(tmp_path: Pat
     assert not (result.core_root / "website/README.md").exists()
     assert (result.core_root / "docs/jierui").is_dir()
     assert (result.core_root / "scripts/tools/jierui_voucher_import.py").is_file()
+    assert (result.core_root / "scripts/tools/invoicehub.py").is_file()
     for forbidden in ("config", "runtime", "发票文件", ".venv", "invoice-hub-package.json"):
         assert not (result.core_root / forbidden).exists()
     assert not any(path.name == "__pycache__" for path in result.core_root.rglob("*"))

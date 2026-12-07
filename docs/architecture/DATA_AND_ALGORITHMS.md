@@ -1,5 +1,16 @@
 # InvoiceHub 数据结构与算法
 
+## 2026-12-07 Agent 授权设置与输出视图（BE-P4-01）
+
+- `settings.agent_gateway.v1`：version/revision、agents（agent_id → source/token_hash/revoked/target_id/level/created_at）与 rules。令牌明文在 `runtime/local_state/agent/<source>.json`，HMAC 密钥在 `<agent_id>.json`；均以私有权限原子发布。SQLite 仍只存设置、任务、事件和缓存，发票与做账文件没有新主存储。
+- 每次管理 apply 在领域 RLock → `bookkeeping_write_lock` 中重算 preview_hash、lstat 与 revision，并以 `BEGIN IMMEDIATE` 的 settings revision CAS 提交。坏 JSON/重复键/坏规则/坏凭据拒写。配对先提交元数据再发布令牌；文件发布失败不能使未提交令牌获得权限。
+- 规则维度 agent_id/target_id/company_id/period/module，通配为 `*`。先最高具体程度，再 deny > ask > allow；同等规则合并最小行数/每日限额和关闭字段并集。detail_level 限制 summary_only < redacted < full，默认未命中 ask。
+- `tasks.task_type=agent_approval`：detail 只有范围、工具名与请求粒度；状态从 pending_approval 到 approved / approval_denied / approval_timeout / agent_not_paired 等最终状态，completed_at 可查询。默认 600 秒，hour 授权 expires_at 为当前秒+3600，session 只驻内存，always 追加规则。`settings.agent_usage.v1` 保存本地日期与每 Agent 当日计数，不记录业务参数。
+- 网关不做金额算术；所有数值字符串、未知 null 复用服务。summary_only 递归筛选结构合计白名单，明细数组不保留条目；redacted 仅保留已知数值、日期、固定形状 ID，其他文字/动态键使用既有 HMAC 化名或自由文本白名单，最后全载荷扫描；full 仅删除 denied_fields。路径代号→私有路径只在会话内有界保存（1024），化名碰撞拒绝返回，不写投影与 SQLite。
+- 设置以严格运行时模型校验（不依赖 assert，`python -O` 仍拒绝坏版本/字段）；取得独占端点后将遗留 pending 授权标为 `approval_interrupted`，不会重放原工具调用。
+- 适配器 revision 是原配置与 Skill 原始字节的规范 SHA-256；after_hash 绑定两个候选。原始备份和 fragment 所有权 manifest 只在 Agent 私有目录。transaction 在首个配置写入前标 pending，正常完成 completed，可确认回滚 rolled_back，歧义 recovery_required；后两种未知状态 pending/recovery_required 拒绝继续写。原配置其他成员不重新序列化。
+- 生命周期和读取独立于 AppState 公开方法；调用前后活动 target、身份与策略 revision 必须闭合。服务读取可重建缓存不属于业务写入，但源发票、CSV/XLSX/人工 JSON 必须保持字节不变。
+
 ## 2026-12-06 税务公开知识库有界缓存（TAX-01 / BE-P4-03）
 
 - **存储**：`runtime/local_state/tax_kb/cache.sqlite`（WAL），表结构按[设计 §3](../TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md)，实现差异：`tax_kb_documents.doc_key`（外部键 SHA-256 前 24 位，作公开 id）、`tax_kb_relations.to_external_key`（目标未缓存时保存，目标入库后回填 `to_doc_id`）、新增 `tax_kb_candidates`（检索返回的候选 URL，最多 5000 行），`tax_kb_fts` 采用 `trigram` 分词（`unicode61` 会把连续汉字当一个词）；不足 3 字的检索词改用 `LIKE`。`tax_kb_meta` 保存 `schema_version`、`budget_bytes`、`online_enabled`、`default_region_code`、`settings_revision`。

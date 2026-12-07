@@ -1,5 +1,31 @@
 # InvoiceHub 完整文件地图
 
+## 2026-12-07 本机 Agent L0 网关（BE-P4-01）
+
+| 文件 | 职责与联动 |
+|---|---|
+| `src/invoice_hub/cli.py` | `invoicehub mcp` 和 `invoicehub agent call`；只连接现有网关，不创建 AppState 或拉起后台。 |
+| `src/invoice_hub/mcp/__init__.py` | 无导入副作用的 MCP 包入口。 |
+| `src/invoice_hub/mcp/protocol.py` | 有界 UTF-8 换行 JSON-RPC、initialize/initialized、工具发现与工具结果。 |
+| `src/invoice_hub/mcp/client.py` | 同一 root/config/runtime 的只读路径解析、私有凭据与本机连接；无自动重试。 |
+| `src/invoice_hub/mcp/tools.py` | 封闭 14 个 L0 的严格 Pydantic Schema、≤200 分页与数据不是指令的描述。 |
+| `src/invoice_hub/mcp/transport.py` | 内部有界帧、严格 JSON、Unix peer UID 与 Windows 管道客户端。 |
+| `src/invoice_hub/platform/agent_pipe.py` | Windows 当前 SID、protected DACL、双向进程 SID 与非远程 Named Pipe。 |
+| `src/invoice_hub/services/agent_gateway.py` | 独立生命周期、令牌会话、工具服务复用、授权任务、限额、调用前后范围/策略复核。 |
+| `src/invoice_hub/services/agent_store.py` | 私有令牌/化名密钥、SQLite 哈希元数据、规则/吊销双锁和 revision CAS。 |
+| `src/invoice_hub/services/agent_policy.py` | 具体程度与 deny/ask/allow、明细级别、关闭字段和限额的纯决策。 |
+| `src/invoice_hub/services/agent_redaction.py` | 网关返回单独脱敏、稳定 HMAC、动态键保护、汇总白名单与 fail-closed 扫描。 |
+| `src/invoice_hub/services/agent_adapters.py` | 三种客户端配置/Skill 的零写 diff、精确插入/移除、私有备份、双锁 CAS 与失败事务状态。 |
+| `src/invoice_hub/api/routes/agents.py` | 同源管理 API；不接受 Agent 令牌作为 HTTP 授权。 |
+| `scripts/tools/invoicehub.py` | 源码与发布核心共用的启动器，设置随包 src 后转交 CLI。 |
+| `tests/test_agent_gateway.py` | 配对/授权/吊销/策略漂移/限额、全部 L0 HTTP 服务字段一致与真实发票投影零写入。 |
+| `tests/test_agent_policy.py` | 规则优先级/期限/粒度、稳定化名、汇总、未知字段与扫描阻断。 |
+| `tests/test_agent_adapters.py` | 三客户端字节保留、CAS、链接/坏文件/冲突、Skill 所有权与失败恢复状态。 |
+| `tests/test_mcp_stdio.py` | MCP 握手/帧边界、真实 stdio/CLI 子进程与关闭应用时零启动/零配置写入。 |
+| `docs/architecture/rules/AGENT_ACCESS.md` | 本机 Agent 授权例外与强制接入边界。 |
+
+联动已有 `api/app.py` lifespan、`pyproject.toml` console script、`release/build_core.py` / `build_manifest.py` / 两类 Windows 验包白名单与三类 Tauri staging 白名单；不扩展 AppState 公开方法。
+
 ## 2026-12-06 税务公开知识库 K1 后端底座（TAX-01 / BE-P4-03）
 
 | 文件 | 职责与联动 |

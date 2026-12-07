@@ -57,6 +57,7 @@ _CORE_FILES = {
     BUILD_MANIFEST_NAME,
     PACKAGE_MANIFEST_NAME,
     "scripts/tools/jierui_voucher_import.py",
+    "scripts/tools/invoicehub.py",
 }
 _CORE_SUBTREES = {"src", "web", "docs/jierui"}
 _MACOS_SUFFIXES = {".app", ".dmg", ".pkg", ".swift", ".dylib", ".framework", ".xcframework", ".xcodeproj"}

@@ -62,6 +62,7 @@ CORE_COPY_ALLOWLIST = (
     Path("web"),
     Path("docs/jierui"),
     Path("scripts/tools/jierui_voucher_import.py"),
+    Path("scripts/tools/invoicehub.py"),
     Path("pyproject.toml"),
     LOCK_RELATIVE_PATH,
 )

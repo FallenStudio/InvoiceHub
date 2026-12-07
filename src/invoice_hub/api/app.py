@@ -15,6 +15,9 @@ from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
+from invoice_hub.api.routes.agents import router as agents_router
+from invoice_hub.services.agent_gateway import AgentGateway
+from invoice_hub.services.agent_adapters import AgentAdapters
 from invoice_hub.api.temporary_recognition import router as temporary_router
 from invoice_hub.api.routes.sources import router as sources_router
 from invoice_hub.services.sources import SourceService
@@ -140,11 +143,15 @@ def create_app(
     state.company_views.source_bindings = sources.company_bindings
     state.company_views.bound_source_roles = sources.bound_roles
     state.company_views.source_binding_write_lock = sources.binding_write_lock
+    gateway = AgentGateway(state)
+    adapters = AgentAdapters(gateway.store.root / "adapters", root, state.layout.runtime_dir)
     @asynccontextmanager
     async def lifespan(_app):
+        await run_in_threadpool(gateway.start)
         try:
             yield
         finally:
+            await run_in_threadpool(gateway.close)
             await run_in_threadpool(state.company_views.refresh.close)
             await run_in_threadpool(sources.close)
             await run_in_threadpool(temporary.close)
@@ -158,6 +165,9 @@ def create_app(
     # Independent subsystem: the registry is read only for the outbound no-PII guard and local matching.
     tax_kb = TaxKnowledgeService(state.layout.runtime_dir / "local_state" / "tax_kb" / "cache.sqlite", companies=state.companies)
     app.include_router(tax_kb_router(tax_kb, _require_same_origin_write))
+    app.include_router(agents_router(gateway, adapters))
+    app.state.agent_gateway = gateway
+    app.state.agent_adapters = adapters
     app.state.feedback = feedback
     app.state.tax_kb = tax_kb
     app.state.server_sources = sources
@@ -175,7 +185,7 @@ def create_app(
         response = await call_next(request)
         version = str(request.query_params.get("v") or "").strip()
         path = request.url.path
-        if path.startswith(("/api/v1/temporary-recognition/", "/api/v1/sources", "/api/v1/invoices/trash-jobs", "/api/v1/tax-kb/")) or request.query_params.get("workspace_embed") == "1":
+        if path.startswith(("/api/v1/temporary-recognition/", "/api/v1/sources", "/api/v1/invoices/trash-jobs", "/api/v1/tax-kb/", "/api/v1/agents")) or request.query_params.get("workspace_embed") == "1":
             response.headers["Cache-Control"] = "private, no-store"
         is_static_asset = path.startswith("/static/")
         is_skin_asset = path.startswith("/api/v1/skins/") and "/files/" in path

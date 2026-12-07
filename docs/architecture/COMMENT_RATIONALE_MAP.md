@@ -1,5 +1,16 @@
 # InvoiceHub 注释与设计原因地图
 
+## 2026-12-07 本机 Agent 信任与失败边界（BE-P4-01）
+
+| 文件与符号 | 原因与不变量 | 守护 |
+|---|---|---|
+| `mcp/client.py::GatewayClient.call`、`protocol.py` | 先连接现有网关再读凭据；MCP 发现可独立完成，未启动不构造 AppState、不拉起 daemon，stdout 只有协议帧。 | `test_mcp_stdio` 真实子进程与停止场景 |
+| `agent_store.py::private_json`、`apply` | secret 的临时文件也须先具备私有权限；元数据 CAS 提交后才发布令牌，不能存在已发出的未授权令牌。坏原文件不是空设置。 | `test_agent_gateway` 私有权限、坏文件与 CAS |
+| `agent_gateway.py::_ask`、`call` | 用户等待期间规则可被收紧，读取期间目录/身份也可变；审批后重读限制、服务前后复核 revision，避免旧授权泄漏新范围。任务先落库再显示待批。 | 五种选择、超时/吊销、deny 与读取漂移用例 |
+| `agent_redaction.py::filter` | 数值外观不能证明字段是金额；动态键也可能是客户名。只信字段白名单，过滤仅作用于返回，泄漏扫描命中则拒绝整个结果。 | `test_agent_policy` 未知数字/键与扫描、真实投影零写入 |
+| `agent_adapters.py::_atomic`、`apply` | Claude 用户配置位于 home，不能为保护一个文件 chmod 整个 home；写入须私有备份、意图和已知像回滚，陌生并发编辑绝不覆盖。 | 三客户端字节保留、故障注入与 pending 阻断 |
+| `platform/agent_pipe.py::_descriptor`、`verify_peer` | 管道名和来源标签不是身份；只授权当前 SID 并双向核验对端进程，不允许 TCP 或远程管道降级。 | 当前为源码/编译门禁，Windows 运行待验 |
+
 ## 2026-12-06 税务公开知识库的出站与缓存边界（TAX-01 / BE-P4-03）
 
 | 文件与符号 | 原因与不变量 | 守护 |

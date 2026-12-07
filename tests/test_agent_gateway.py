@@ -1,0 +1,354 @@
+import json
+import os
+import tempfile
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from invoice_hub.api.app import create_app
+from invoice_hub.mcp.client import GatewayClient
+from invoice_hub.services.agent_policy import AgentError
+from invoice_hub.services.agent_store import SETTING, read_private
+
+
+@pytest.fixture
+def hub(monkeypatch):
+    monkeypatch.setattr("invoice_hub.services.background_sync.BackgroundSyncService.run_background_diagnostics", lambda *a: None)
+    # Keep AF_UNIX below the platform's sockaddr_un limit, independently of pytest's long test names.
+    folder = Path(tempfile.gettempdir()).resolve() if os.name == "nt" else Path("/tmp").resolve()
+    with tempfile.TemporaryDirectory(prefix="ih-", dir=folder) as root:
+        app = create_app(Path(root))
+        with TestClient(app) as http:
+            yield app.state.agent_gateway, http, app.state.invoice_hub
+
+
+def pair(gateway, level="full", source="codex"):
+    plan = gateway.store.preview("pair", {"source": source, "target_id": gateway.state.active_profile.id, "detail_level": level})
+    code = gateway.begin_pair(plan)["pair_code"]
+    result = gateway.confirm_pair(code)
+    credentials = read_private(gateway.store.root / (source + ".json"))
+    session = gateway.open_session(credentials["agent_id"], credentials["token"], source)
+    return session, credentials, result
+
+
+def rules(gateway, values):
+    return gateway.apply(gateway.store.preview("rules", {"rules": values}))
+
+
+def call(gateway, session, tool="health", **args):
+    return gateway.call(session, "invoicehub." + tool, {"target_id": gateway.state.active_profile.id, "detail_level": "full", **args})
+
+
+def wait_pending(gateway):
+    deadline = time.monotonic() + 3
+    while time.monotonic() < deadline:
+        values = gateway.approvals()
+        if values:
+            return values[0]
+        threading.Event().wait(.01)
+    pytest.fail("approval did not appear")
+
+
+def test_pair_cas_once_private_files_and_revoke(hub):
+    gateway, http, state = hub
+    session, credentials, result = pair(gateway)
+    assert gateway.status == "running"
+    assert credentials["token"] not in json.dumps(result)
+    assert credentials["token"] not in state.repo.get_setting(SETTING)
+    assert state.repo.get_setting(SETTING).count("token_hash") == 1
+    if os.name != "nt":
+        assert gateway.store.root.stat().st_mode & 0o777 == 0o700
+        assert (gateway.store.root / "gateway.sock").stat().st_mode & 0o777 == 0o600
+        assert (gateway.store.root / "codex.json").stat().st_mode & 0o777 == 0o600
+    for token, source in (("wrong", "codex"), (credentials["token"], "workbuddy")):
+        with pytest.raises(AgentError, match="AGENT_NOT_PAIRED"):
+            gateway.open_session(credentials["agent_id"], token, source)
+    plan = gateway.store.preview("revoke", {"agent_id": session["agent_id"]})
+    gateway.apply(plan)
+    assert session["cancel"].is_set()
+    with pytest.raises(AgentError, match="AGENT_NOT_PAIRED"):
+        call(gateway, session)
+    with pytest.raises(AgentError, match="STALE_REVISION"):
+        gateway.apply(plan)
+    with pytest.raises(AgentError, match="AGENT_NOT_PAIRED"):
+        gateway.confirm_pair("unknown")
+    assert http.post("/api/v1/agents/apply", headers={"Origin": "https://invalid.example"}, json=plan).status_code == 403
+    assert "no-store" in http.get("/api/v1/agents").headers["cache-control"]
+
+
+@pytest.mark.parametrize("choice", ["once", "session", "hour", "always", "deny"])
+def test_five_approval_choices_and_persisted_status(hub, choice):
+    gateway, http, state = hub
+    session, _, _ = pair(gateway)
+    rules(gateway, [])
+    with ThreadPoolExecutor(1) as pool:
+        future = pool.submit(call, gateway, session)
+        task = wait_pending(gateway)
+        assert set(task["detail"]) == {"agent_id", "target_id", "company_id", "period", "detail_level", "module", "tool"}
+        rid = task["task_id"]
+        assert http.post(f"/api/v1/agents/approvals/{rid}/resolve", json={"choice": choice}).status_code == 200
+        if choice == "deny":
+            with pytest.raises(AgentError, match="APPROVAL_DENIED"):
+                future.result(3)
+        else:
+            assert future.result(3)["ok"]
+        assert http.get(f"/api/v1/agents/approvals/{rid}").json()["status"] == ("approval_denied" if choice == "deny" else "approved")
+        assert bool(gateway.store.read()["rules"]) == (choice in {"hour", "always"})
+        if choice in {"session", "hour", "always"}:
+            assert call(gateway, session)["ok"]
+        if choice == "hour":
+            assert 3590 < gateway.store.read()["rules"][0]["expires_at"] - time.time() <= 3600
+        if choice == "once":
+            gateway.approval_timeout = 0
+            with pytest.raises(AgentError, match="APPROVAL_TIMEOUT"):
+                call(gateway, session)
+
+
+def test_timeout_revoke_and_changed_policy_while_waiting(hub):
+    gateway, http, state = hub
+    session, _, _ = pair(gateway)
+    rules(gateway, [])
+    gateway.approval_timeout = .02
+    with pytest.raises(AgentError, match="APPROVAL_TIMEOUT") as error:
+        call(gateway, session)
+    rid = error.value.request_id
+    assert http.get(f"/api/v1/agents/approvals/{rid}").json()["status"] == "approval_timeout"
+    assert not gateway.pending
+    gateway.approval_timeout = 10
+    with ThreadPoolExecutor(1) as pool:
+        future = pool.submit(call, gateway, session)
+        task = wait_pending(gateway)
+        rules(gateway, [{"agent_id": session["agent_id"], "action": "deny"}])
+        gateway.resolve(task["task_id"], "always")
+        with pytest.raises(AgentError, match="SCOPE_DENIED"):
+            future.result(3)
+        rules(gateway, [])
+        future = pool.submit(call, gateway, session)
+        task = wait_pending(gateway)
+        gateway.apply(gateway.store.preview("revoke", {"agent_id": session["agent_id"]}))
+        with pytest.raises(AgentError, match="AGENT_NOT_PAIRED"):
+            future.result(3)
+        assert state.get_task(task["task_id"])["status"] == "agent_not_paired"
+
+
+def test_closed_tools_scope_limits_and_simulation(hub, monkeypatch):
+    gateway, http, state = hub
+    session, _, _ = pair(gateway)
+    for name in ("open-file", "server/shutdown", "bookkeeping_generate", "update/check", "set_watch_dir", "wait_for_events"):
+        with pytest.raises(AgentError, match="SCOPE_DENIED"):
+            call(gateway, session, name)
+    for args in ({"page_size": 201}, {"page_size": True}, {"unknown": "do something"}, {"period": "2026-13"}):
+        with pytest.raises(AgentError, match="INVALID_ARGUMENTS"):
+            call(gateway, session, "list_invoices", **args)
+    with pytest.raises(AgentError, match="SCOPE_DENIED"):
+        call(gateway, session, target_id="foreign")
+    monkeypatch.setattr(state.companies, "get_company", lambda cid: {"company": {"monitored": False}})
+    with pytest.raises(AgentError, match="SCOPE_DENIED"):
+        call(gateway, session, company_id="unbound")
+    context = dict(target_id=state.active_profile.id, company_id="", period="", module="system", detail_level="full")
+    assert gateway.simulate(session["agent_id"], context)["action"] == "allow"
+    rules(gateway, [{"action": "allow", "detail_level": "full", "daily_calls": 1, "max_rows": 2}])
+    with pytest.raises(AgentError, match="AGENT_LIMIT_EXCEEDED"):
+        call(gateway, session, "list_invoices", page_size=3)
+    monkeypatch.setattr(state, "health", lambda: {"ok": True})
+    call(gateway, session)
+    with pytest.raises(AgentError, match="AGENT_LIMIT_EXCEEDED"):
+        call(gateway, session)
+
+
+def test_revision_changes_during_read_fail_closed(hub, monkeypatch):
+    gateway, _, state = hub
+    session, _, _ = pair(gateway)
+    def read():
+        rules(gateway, [{"action": "deny"}])
+        return {"seller": "synthetic-private-party"}
+    monkeypatch.setattr(state, "health", read)
+    with pytest.raises(AgentError, match="STALE_REVISION"):
+        call(gateway, session)
+
+
+def test_domain_staleness_and_private_service_failures_are_structured(hub, monkeypatch):
+    from invoice_hub.services.errors import StaleInvoiceSelectionError
+    gateway, _, state = hub
+    session, _, _ = pair(gateway)
+    secret = "synthetic-private-business-path"
+    for error, code in ((StaleInvoiceSelectionError(secret), "STALE_REVISION"), (RuntimeError(secret), "SERVICE_UNAVAILABLE")):
+        def fail(*args, error=error):
+            raise error
+        monkeypatch.setattr(state.costs, "cost_view", fail)
+        with pytest.raises(AgentError, match=code) as raised:
+            call(gateway, session, "cost_view")
+        assert secret not in json.dumps(raised.value.payload())
+
+
+def test_corrupt_settings_credentials_and_links_are_preserved(hub):
+    gateway, _, state = hub
+    _, credentials, _ = pair(gateway)
+    token_file = gateway.store.root / "codex.json"
+    token_file.write_bytes(b"{broken")
+    with pytest.raises(AgentError, match="AGENT_NOT_PAIRED"):
+        pair(gateway)
+    assert token_file.read_bytes() == b"{broken"
+    raw = '{"version":1,"version":1}'
+    state.repo.set_setting(SETTING, raw)
+    with pytest.raises(AgentError, match="AGENT_SETTINGS_CORRUPT"):
+        gateway.store.preview("revoke", {"agent_id": credentials["agent_id"]})
+    assert state.repo.get_setting(SETTING) == raw
+
+
+def test_real_transport_hub_stopped_unpaired_and_no_secret_support_package(hub):
+    gateway, _, state = hub
+    client = GatewayClient("codex", str(state.layout.runtime_dir))
+    with pytest.raises(AgentError, match="AGENT_NOT_PAIRED"):
+        client.call("invoicehub.health", {})
+    _, credentials, _ = pair(gateway)
+    assert client.call("invoicehub.health", {"target_id": state.active_profile.id, "detail_level": "full"}) == state.health()
+    client.close()
+    from zipfile import ZipFile
+    package = state.diagnostics.export_support_package()
+    with ZipFile(package["package_path"]) as archive:
+        content = b"".join(archive.read(name) for name in archive.namelist())
+        assert credentials["token"].encode() not in content
+        assert b"token_hash" not in content
+    gateway.close()
+    with pytest.raises(AgentError, match="HUB_NOT_RUNNING"):
+        client.call("invoicehub.health", {})
+
+
+@pytest.mark.parametrize("tool,service,method,url,verb,args", [
+    ("health", "", "health", "/health", "get", {}),
+    ("list_invoices", "invoices", "list_invoices", "/invoices?page=1&page_size=100", "get", {}),
+    ("invoice_detail", "invoices", "invoice_detail", "/invoices/0", "get", {"invoice_key": "0"}),
+    ("selection_summary", "selection", "invoice_selection_summary", "/invoices/selection-summary", "post", {"items": [{"invoice_key": "0", "source_path": "synthetic.xml"}]}),
+    ("cost_view", "costs", "cost_view", "/cost-analysis/view", "get", {}),
+    ("consistency_report", "invoices", "consistency_report", "/consistency-report", "get", {}),
+    ("document_preview", "documents", "document_inbound_preview", "/documents/inbound/preview?invoice_number=synthetic", "get", {"invoice_number": "synthetic"}),
+    ("document_preview", "documents", "document_outbound_preview", "/documents/outbound/preview?invoice_number=synthetic", "get", {"invoice_number": "synthetic", "kind": "outbound"}),
+    ("business_dossier", "dossier", "business_dossier", "/business-dossier", "get", {}),
+    ("bookkeeping_state", "bookkeeping", "bookkeeping_state", "/bookkeeping/state", "get", {}),
+    ("vouchers", "bookkeeping", "bookkeeping_vouchers", "/bookkeeping/vouchers", "get", {}),
+    ("accounts", "bookkeeping", "bookkeeping_accounts", "/bookkeeping/accounts", "get", {}),
+    ("mapping_rules_preview", "bookkeeping", "preview_mapping_rule", "/bookkeeping/mapping-rules/preview", "post", {"candidate": {}}),
+    ("bridge_status", "monitor", "bridge_status", "/bridge/status", "get", {}),
+    ("get_task", "", "get_task", "/tasks/synthetic", "get", {"task_id": "synthetic"}),
+])
+def test_all_l0_tools_use_same_http_services_and_exact_full_json(hub, monkeypatch, tool, service, method, url, verb, args):
+    gateway, http, state = hub
+    session, _, _ = pair(gateway)
+    expected = {"ok": True, "amount": "1234567890123456789.01", "unknown": None,
+                "detail": {"target_id": state.active_profile.id}, "task_type": "synthetic"}
+    seen = []
+    def read(*values, **keywords):
+        seen.append((values, keywords))
+        return expected.copy()
+    monkeypatch.setattr(getattr(state, service) if service else state, method, read)
+    if tool == "list_invoices":
+        monkeypatch.setattr(state.company_views, "active_project_fields", lambda value: value)
+    payload = args.get("candidate", args)
+    response = getattr(http, verb)("/api/v1" + url, **({"json": payload} if verb == "post" else {}))
+    assert response.status_code == 200, response.text
+    assert call(gateway, session, tool, **args) == response.json() == expected
+    assert len(seen) == 2
+
+
+def test_real_invoices_period_selection_and_redaction_do_not_write_projections(hub):
+    from invoice_hub.projections.summary import SUMMARY_HEADERS
+    from invoice_hub.storage.files import write_csv_rows
+    gateway, http, state = hub
+    session, _, _ = pair(gateway)
+    watch = Path(state.active_profile.watch_dir)
+    source = watch / "synthetic.xml"
+    source.write_text("synthetic source", encoding="utf-8")
+    projection = state.invoices.invoice_summary_csv()
+    write_csv_rows(projection, SUMMARY_HEADERS, [{"文件名": source.name, "文件路径": str(source), "发票号码": "SYNTHETIC-001",
+        "销售方": "合成测试销售方有限公司", "购买方": "合成测试购买方有限公司", "开票金额": "113.00", "开票时间": "2026-12-01"}])
+    before = {projection: projection.read_bytes(), source: source.read_bytes()}
+    listed = call(gateway, session, "list_invoices")
+    assert listed == http.get("/api/v1/invoices?page=1&page_size=100&keyword=&search_scope=all").json()
+    assert call(gateway, session, "invoice_detail", invoice_key="0") == http.get("/api/v1/invoices/0").json()
+    period = call(gateway, session, "list_invoices", period="2026-12")
+    assert period == http.get("/api/v1/invoices?page=1&page_size=100&keyword=&search_scope=all&date_from=2026-12-01&date_to=2026-12-31").json()
+    for level in ("redacted", "summary_only"):
+        result = call(gateway, session, "list_invoices", detail_level=level)
+        blob = json.dumps(result, ensure_ascii=False)
+        assert str(source) not in blob and "合成测试销售方" not in blob and "合成测试购买方" not in blob
+    redacted = call(gateway, session, "list_invoices", detail_level="redacted")
+    item = redacted["items"][0]
+    selected = {"invoice_key": item["invoice_key"], "source_path": item["source_path"]}
+    expected = http.post("/api/v1/invoices/selection-summary", json={"target_id": state.active_profile.id,
+        "items": [{"invoice_key": item["invoice_key"], "source_path": str(source)}]}).json()
+    assert call(gateway, session, "selection_summary", items=[selected]) == expected
+    assert all(path.read_bytes() == value for path, value in before.items())
+
+
+def test_pair_code_is_single_use_and_expires(hub):
+    gateway, _, _ = hub
+    plan = gateway.store.preview("pair", {"source": "codex", "target_id": gateway.state.active_profile.id, "detail_level": "redacted"})
+    code = gateway.begin_pair(plan)["pair_code"]
+    gateway.confirm_pair(code)
+    with pytest.raises(AgentError, match="AGENT_NOT_PAIRED"):
+        gateway.confirm_pair(code)
+
+
+def test_expired_pair_code_is_rejected(hub):
+    gateway, _, _ = hub
+    plan = gateway.store.preview("pair", {"source": "codex", "target_id": gateway.state.active_profile.id, "detail_level": "redacted"})
+    code = gateway.begin_pair(plan)["pair_code"]
+    for pending in gateway.pairings.values():
+        pending["expires"] = 0
+    with pytest.raises(AgentError, match="AGENT_NOT_PAIRED"):
+        gateway.confirm_pair(code)
+
+
+def test_corrupt_authorization_is_rejected_with_python_optimization(tmp_path):
+    import subprocess
+    import sys
+    script = """
+import sys
+from pathlib import Path
+from invoice_hub.storage.repository import SQLiteRepository
+from invoice_hub.services.agent_store import AgentStore, SETTING
+from invoice_hub.services.agent_policy import AgentError
+repo = SQLiteRepository(Path(sys.argv[1]) / 'settings.sqlite')
+repo.init_db()
+repo.set_setting(SETTING, '{"version":2,"revision":0,"agents":{},"rules":[]}')
+try:
+    AgentStore(Path(sys.argv[1]), repo).read()
+except AgentError as error:
+    print(error.code)
+else:
+    raise SystemExit(2)
+"""
+    env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src")}
+    result = subprocess.run([sys.executable, "-O", "-c", script, str(tmp_path)], env=env, capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0 and result.stdout.strip() == "AGENT_SETTINGS_CORRUPT"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Unix socket lifecycle; Windows uses the pipe integration paths")
+def test_active_endpoint_is_preserved_and_crash_leftovers_are_diagnosed(hub):
+    import socket
+    from invoice_hub.services.agent_gateway import AgentGateway
+    gateway, _, state = hub
+    state.repo.create_task("orphan", "agent_approval", "pending_approval", {"target_id": state.active_profile.id})
+    second = AgentGateway(state)
+    second.start()
+    assert second.status == "unavailable"
+    second.close()
+    assert state.get_task("orphan")["status"] == "pending_approval"
+    assert (gateway.store.root / "gateway.sock").exists()
+    gateway.close()
+    path = gateway.store.root / "gateway.sock"
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as stale:
+        stale.bind(str(path))
+        path.chmod(0o600)
+    replacement = AgentGateway(state)
+    replacement.start()
+    try:
+        assert replacement.status == "running"
+        assert state.get_task("orphan")["status"] == "approval_interrupted"
+    finally:
+        replacement.close()

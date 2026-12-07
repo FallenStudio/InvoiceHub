@@ -9,6 +9,7 @@
 - **税务公开知识库（TAX-01 K1 后端，开发线）**：`/api/v1/tax-kb/*` 8 条路由、`runtime/local_state/tax_kb/cache.sqlite` 有界缓存（默认 64 MiB LRU + 钉选）、官方域名白名单提供方与出站防泄漏已接入并有离线单测；官方在线检索入口默认未配置（检索降级为本机缓存，打开已知官方链接与种子导入可用），无页面与 MCP 工具，未连真实官方站点验证（[TAX-01](docs/PRODUCT_BACKLOG.md#tax-01)）。
 - **开票业务层（AUTO-02 第 1 部分，开发线）**：`src/invoice_hub/invoicing/` 纯规则、状态机与用户提供空白官方模板的表头映射填写已接入并有离线单测；无 API/页面/MCP，政策数值未签署，未用真实官方模板验证（[AUTO-02](docs/PRODUCT_BACKLOG.md#auto-02)）。
 - **工程静态门禁**：`ruff check src tests scripts`（本地与 CI 同口径）启用 E9/F、E7 与 B，暂不含 B904/B905、E4 与 I（[ENG-06](docs/PRODUCT_BACKLOG.md#eng-06) 第一批）。
+- **本机 Agent 接入（AGENT-01 / BE-P4-01 后端，开发线）**：14 个 L0 复用原服务，MCP stdio 与单次 CLI 共用独立私有网关；有一次性配对、哈希元数据、吊销、五种授权选择、范围/限额、脱敏/汇总视图及同源管理 API；WorkBuddy → Codex → Claude Code 适配器提供 dry-run、私有备份、双锁 CAS、精确移除及 Skill 所有权。合成回归和本机真实 stdio 子进程不代表客户端 UI 或 Windows 管道验收；未改真实 Agent 配置，无 Vue 管理页、事件订阅/活动审计及 L1/L2（[规则](docs/architecture/rules/AGENT_ACCESS.md)）。
 - **验收口径提醒**：自动化测试与合成浏览器回归不替代最终用户验收；真实业务副本金额对账、正式 Windows BAT、双平台原生弹窗、Windows 克隆补验与双平台正式成品验收进度以 [迁移缺口与三轮清单](docs/MIGRATION_GAP_CHECKLIST.md) 为准。
 
 ## 多公司工作区当前汇总

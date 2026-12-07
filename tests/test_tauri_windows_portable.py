@@ -126,6 +126,7 @@ def _valid_archive(tmp_path: Path) -> tuple[Path, Path]:
     (core / "docs/jierui/README.md").write_text("synthetic fixture\n", encoding="utf-8")
     (core / "scripts/tools").mkdir(parents=True)
     (core / "scripts/tools/jierui_voucher_import.py").write_text("print('fixture')\n", encoding="utf-8")
+    (core / "scripts/tools/invoicehub.py").write_text("print('synthetic CLI fixture')\n", encoding="utf-8")
     (core / "pyproject.toml").write_text("[project]\nname='fixture'\n", encoding="utf-8")
     lock = core / "requirements/windows-x64-py314.lock"
     lock.parent.mkdir()

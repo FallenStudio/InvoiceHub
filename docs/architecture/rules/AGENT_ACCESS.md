@@ -1,0 +1,32 @@
+# 本机 Agent 接入规则
+
+适用：BE-P4-01 / AGENT-01 的 MCP、CLI、配对、策略、脱敏与适配器。先完整读取 [AGENTS.md](../../../AGENTS.md)、[设计 §1–7、§9](../../AGENT_ACCESS_DESIGN.md)与[任务行](../AGENT_TASK_MAP.md#task-agent-access)。事件订阅与活动审计属于 BE-P4-02，L1/L2 写工具继续暂缓。
+
+## 通道与业务边界
+
+- `AgentGateway` 挂在 `app.state.agent_gateway`，由 FastAPI lifespan 启停；管理路由独立于业务 HTTP 路由，不给 `AppState` 加门面。MCP 和单次 CLI 共用本机通道、身份、策略与领域服务。
+- macOS/Unix 使用 `runtime/local_state/agent/gateway.sock`，目录 `0700`、socket `0600`，双方校验 peer UID。Windows 使用当前用户 SID 的 protected DACL Named Pipe，拒绝远程客户端并校验双方进程 SID。禁止 TCP 降级，也不放宽 `_require_same_origin_write`。
+- 启动只清理同属当前用户、私有权限、连接明确被拒且 inode 未变的 stale socket；活动或结果不明确的端点保留并拒绝第二实例。取得端点后，遗留 pending 授权标 `approval_interrupted`，不自动恢复调用或重提。
+- 工具目录封闭为 14 个 L0：health、list_invoices、invoice_detail、selection_summary、cost_view、consistency_report、document_preview、business_dossier、bookkeeping_state、vouchers、accounts、mapping_rules_preview、bridge_status、get_task。禁止动态方法、SQL、路径执行及原生打开、选择器、回收站、shutdown、update、真实账套 apply。
+- 每次调用必须携带当前 `target_id`；公司只能指向包含活动目录的已登记公司。`period` 当前仅在发票列表支持，转换为同一服务的日期过滤；其他工具携带期间时拒绝，不能返回未过滤的全年数据。任务读取要求任务具有相同 `target_id`，授权任务还须属于当前 Agent。
+- 金额、数量、税率直接复用既有领域服务的 Decimal 结果，不另写公式或第二套投影读取；未知继续为空。只读允许既有服务更新可重建读取缓存，不允许改变业务文件。
+
+## 配对、规则与返回数据
+
+- 配对先零写 preview，再生成 5 分钟有效的一次性确认码；确认在领域 RLock → `bookkeeping_write_lock` 下复核 revision / preview hash / 无链接路径后提交。长期令牌与 HMAC 密钥只进私有文件；SQLite 只存令牌哈希及元数据。规则、吊销也使用同一双锁与 CAS；损坏设置或凭据保留原状并拒写。
+- 默认无规则为 ask；先取最具体规则，同等具体程度按 deny > ask > allow，字段关闭取并集、限额取最小值。明细粒度为 summary_only / redacted / full，不能用较低粒度的 allow 读取更高粒度。
+- ask 任务只保存工具名与范围，默认等待 10 分钟，支持 once / session / hour / always / deny；hour / always 落设置，session 仅当前会话有效。超时携带 request_id，查询既有回执，不自动重提。吊销使活跃会话失效并关闭通道。
+- 服务调用前后校验活动 target、身份与策略 revision；等待期间新增 deny 仍阻断，读取期间策略变化按 `STALE_REVISION` 拒绝返回。
+- 返回载荷单独过滤，不改业务投影。HMAC 复用 `bank.RedactedView`；仅白名单数值/日期/机器 ID 保持字面值，未知自由文本丢弃、动态键化名，扫描命中敏感值则 `REDACTION_BLOCKED`。summary_only 只含结构合计，不含明细数组。full 仍遵守 denied_fields。
+- 单页 ≤200、规则 max_rows ≤200、每日调用计数持久化；最多 16 个通道/会话/待审批，内部单帧 ≤2 MiB。路径代号仅在当前会话内反解，最多保留 1024 个，过期需重新读取列表。
+
+## 适配器与未知结果
+
+- WorkBuddy → Codex → Claude Code，使用已核实的 stdio 配置位置；启动命令绑定当前 Python、随包启动器及同一 runtime，路径不依赖客户端 cwd。客户端名称只作显示，不参与信任判断。
+- 安装/移除必须先零写 diff，再按领域锁 → 跨进程锁复核配置+Skill 内容哈希 CAS、lstat 与所有权。修改前时间戳私有备份；只改本条目，既有 Skill 不冒领。损坏 JSON/TOML、重复键、链接、用户改过本条目均拒写。
+- 在首个客户端文件写入前持久化事务意图；普通失败只在文件仍为已知前/后像时回滚。崩溃或并发改写导致 pending / recovery_required 时停止继续安装，通过检测状态与私有备份人工核对恢复，不能自动重试或覆盖陌生内容。
+- 凭据、化名密钥、适配器原配置备份及事务文件不进支持包、发布输入或仓库。管理 API 返回 diff 不包含其他 MCP 条目内容。
+
+## 验收
+
+运行 `test_agent_gateway`、`test_agent_policy`、`test_agent_adapters`、`test_mcp_stdio`，交叉回归 API、做账、单据、勾选、路径、银行脱敏、发布核心/身份/源码快照及装配/文档门禁。真实默认配置、Windows SID/管道与正式 BAT、浏览器前台、原生弹窗、三款客户端重启/批准界面和双平台成品须分别披露，合成回归不能冒充真机验收。

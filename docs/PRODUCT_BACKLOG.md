@@ -458,7 +458,8 @@
 
 ### AGENT-01 Agent 只读接入：MCP 网关、灵活控制与一键安装（WorkBuddy 优先）
 
-- 优先级 / 状态 / 目标版本：P2 / 已排期（第 4 优先） / v1.1+ / v1.2
+- 优先级 / 状态 / 目标版本：P1 / BE-P4-01 后端已接入开发线；设置页与客户端/平台真实验收待做 / v1.2
+- 2026-12-07 实现范围：14 个 L0、stdio/CLI、当前用户私有网关、配对/吊销、五种授权选择、规则模拟与单独返回脱敏；管理 API 和三客户端适配器具备零写预演、双锁 CAS、私有备份与失败状态。WorkBuddy 本机 5.3.14 应用代码确认使用 `StdioClientTransport` 及用户级 `mcp.json`；本轮只操作合成配置。剩余设置页卡片/规则表/安装入口和三款客户端的重启/批准界面验收仍在本条目，不以 API 代替 UI；Windows SID/管道/正式 BAT 与双平台成品另验。证据、接口与最低测试见[Agent 规则](architecture/rules/AGENT_ACCESS.md)。
 - 问题与证据：2026-11-09 用户希望 Claude Code、Codex 等 Agent 能接入 InvoiceHub 即时读取和操作，接入形态参照 Vibe Island。现在 Agent 只能读 `watch_dir` 下的 CSV / XLSX 或调用只服务浏览器的 HTTP 接口：写接口要求同源 `Origin`，读接口没有面向 Agent 的身份、分页约定与范围控制。
 - 方案：新增 `invoicehub mcp`（stdio MCP，按会话启动）与后端 Agent 网关，经本机 socket 与配对令牌通信，调用与 HTTP 相同的领域服务方法；只开放 L0 只读工具（发票列表 / 详情、成本视图、一致性、单据预览、业务资料夹、做账状态等）；同时落地灵活控制模型：规则 = Agent × 目录 / 期间 × 模块 × 明细粒度（只看汇总 / 脱敏 / 完整）→ 允许 / 询问 / 拒绝，界面分预设、询问卡片（仅一次 / 本会话 / 1 小时 / 始终）、规则表与模拟三层；设置页“Agent 接入”按 WorkBuddy → Codex → Claude Code 顺序一键写入 / 移除 MCP 配置，写前 dry-run 与备份，并安装 InvoiceHub skill。WorkBuddy 落地前核实是否支持 stdio 型 MCP 条目。详见设计 §3—§5、§5.6、§7。
 - 验收标准：未配对或已吊销连接被拒；无规则时询问、拒绝优先、“只看汇总”不返回逐张明细、活动目录不在范围内返回 `SCOPE_DENIED`、“始终允许”生成的规则可在规则表删除并立即恢复询问；L0 工具与对应 HTTP 接口逐字段一致；InvoiceHub 未运行时返回 `HUB_NOT_RUNNING` 且 Agent 不卡住；接入 / 移除前后 Agent 配置除本条目外逐字节一致。

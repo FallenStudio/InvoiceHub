@@ -1,5 +1,47 @@
 # InvoiceHub 接口与运行流程
 
+## 2026-12-07 本机 Agent 网关与管理（BE-P4-01）
+
+`app.state.agent_gateway` 由 lifespan 启停，MCP/单次 CLI → 私有 socket/Named Pipe → 令牌会话 → 严格 Schema/target/公司/期间/策略 → 同一领域服务 → 独立返回过滤。不开 TCP，不复用 HTTP Origin 作为 Agent 身份。HTTP 管理路径均 `private, no-store`，POST 先做同源、JSON 与 128 KiB 边界校验。
+
+| 管理接口 | 契约 |
+|---|---|
+| `GET /api/v1/agents` | 网关状态、revision、已配对元数据和规则，不返回令牌及其哈希。 |
+| `POST /api/v1/agents/preview` | `{action: pair|rules|revoke, args}` 零写 preview，返回 args/revision/preview_hash。 |
+| `POST /api/v1/agents/apply` | 提交完整 rules/revoke preview；pair 必须经一次性确认码。双锁 CAS 冲突 409。 |
+| `POST /api/v1/agents/pairings` | 提交 pair preview，生成 300 秒一次性 pair_code；未确认不发令牌。 |
+| `POST /api/v1/agents/pairings/confirm` | `{pair_code}` 单次消费，在双锁内重新验证 preview 并发布私有令牌。 |
+| `POST /api/v1/agents/{agent_id}/simulate` | 精确传 target_id/company_id/period/module/detail_level，使用同一策略函数；不执行工具。 |
+| `GET /api/v1/agents/approvals` | 当前等待任务，不含调用原始参数或返回业务数据。 |
+| `GET /api/v1/agents/approvals/{request_id}` | 已持久化授权回执；超时/未知结果只查该 ID，不重提。 |
+| `POST /api/v1/agents/approvals/{request_id}/resolve` | `{choice: once|session|hour|always|deny}`，只接受尚未解决且未过期的任务。 |
+| `GET /api/v1/agents/adapters` | WorkBuddy → Codex → Claude Code 的配置存在性与事务状态。 |
+| `POST /api/v1/agents/adapters/preview` | `{source, operation: install|remove, install_skill: bool}`，零写 diff 与配置/Skill 哈希。 |
+| `POST /api/v1/agents/adapters/apply` | 完整 preview；双锁、lstat、CAS、时间戳备份与事务意图后安全修改，结果含重启客户端提示。 |
+
+工具参数共用 `target_id`（必填）、`company_id`/`period`（默认空）、`detail_level`（默认 redacted），拒绝未知参数。full 且无关闭字段时直接保留领域 JSON；summary_only 仅合计，redacted 关闭明文自由文本与动态分组键。`period=YYYY-MM` 目前仅 list_invoices 可用；get_task 仅接受具有当前 target 范围的任务，授权任务还核对 agent_id。
+
+| `invoicehub.` 工具 | 复用服务 / HTTP |
+|---|---|
+| `health` | `state.health` / `/api/v1/health` |
+| `list_invoices` | `invoices.list_invoices` + `company_views.active_project_fields` / `/api/v1/invoices`，分页 ≤200 |
+| `invoice_detail` | `invoices.invoice_detail` / `/api/v1/invoices/{invoice_key}` |
+| `selection_summary` | `selection.invoice_selection_summary` / `/api/v1/invoices/selection-summary`，会话内反解路径代号 |
+| `cost_view` | `costs.cost_view` / `/api/v1/cost-analysis/view`，details/project/reference/checks |
+| `consistency_report` | `invoices.consistency_report` / `/api/v1/consistency-report` |
+| `document_preview` | `documents.document_inbound_preview` / `/api/v1/documents/inbound/preview`，或 outbound 同路径 |
+| `business_dossier` | `dossier.business_dossier` / `/api/v1/business-dossier` |
+| `bookkeeping_state` | `bookkeeping.bookkeeping_state` / `/api/v1/bookkeeping/state` |
+| `vouchers` | `bookkeeping.bookkeeping_vouchers` / `/api/v1/bookkeeping/vouchers` |
+| `accounts` | `bookkeeping.bookkeeping_accounts` / `/api/v1/bookkeeping/accounts`，limit ≤200 |
+| `mapping_rules_preview` | `bookkeeping.preview_mapping_rule` / `/api/v1/bookkeeping/mapping-rules/preview`，candidate 只预览 |
+| `bridge_status` | `monitor.bridge_status` / `/api/v1/bridge/status`，不启停 daemon |
+| `get_task` | `state.get_task` / `/api/v1/tasks/{task_id}` |
+
+`invoicehub mcp --source workbuddy|codex|claude` 按 [MCP stdio 规范](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) 使用 UTF-8 换行 JSON-RPC 2.0，协议协商支持 2025-11-25 / 2025-06-18 / 2024-11-05；initialize 的 clientInfo 不能替代配对身份。`invoicehub agent call <tool> --json <object>` 走同一网关，`--runtime-dir` 可显式绑定运行态；未传时使用同一 INVOICE_HUB_ROOT/INVOICE_HUB_CONFIG 解析规则，不受 cwd 影响。随包命令也可用 `python scripts/tools/invoicehub.py`。
+
+工具错误为 `{ok:false,error:{code,request_id}}`：AGENT_NOT_PAIRED、SCOPE_DENIED、APPROVAL_DENIED、APPROVAL_TIMEOUT、HUB_NOT_RUNNING；另有 STALE_REVISION、INVALID_ARGUMENTS、AGENT_LIMIT_EXCEEDED、AGENT_BUSY、REDACTION_BLOCKED、RESPONSE_TOO_LARGE、NOT_FOUND、SERVICE_UNAVAILABLE。管理坏设置为 AGENT_SETTINGS_CORRUPT；适配器冲突/坏配置/失败/待恢复分别用 ADAPTER_ENTRY_CONFLICT / ADAPTER_CONFIG_INVALID / ADAPTER_WRITE_FAILED / ADAPTER_RECOVERY_REQUIRED。错误不包含服务原始异常、私有路径或票面。CLI 不拉起应用、不自动重试；支持包不枚举 Agent 私有目录。当前没有 Vue 管理页、事件订阅或活动审计。
+
 ## 2026-12-06 税务公开知识库 K1 接口（TAX-01 / BE-P4-03）
 
 服务挂在 `app.state.tax_kb`，不进 `AppState`；全部 `/api/v1/tax-kb/` 响应 `Cache-Control: private, no-store`。错误统一为 `detail={code,message,...}`。
