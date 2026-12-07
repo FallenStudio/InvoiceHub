@@ -10,6 +10,7 @@ profile it captured if that profile is still active.
 
 from __future__ import annotations
 
+import os
 import threading
 import uuid
 from pathlib import Path
@@ -213,6 +214,38 @@ class MonitorControlService:
 
     def bridge_start(self) -> dict:
         return self.monitor_bridge().start()
+
+    def ensure_monitor_running_async(
+        self,
+        *,
+        expected_profile_identity: tuple[str, str, str, str, str] | None = None,
+    ) -> None:
+        """Best-effort async startup of the independent monitor daemon for the active directory."""
+        if os.environ.get("INVOICE_HUB_DISABLE_AUTO_MONITOR") == "1":
+            return
+
+        def worker() -> None:
+            try:
+                with self._lock:
+                    profile = self.active_profile.model_copy(deep=True)
+                    if expected_profile_identity is not None and _background_profile_identity(profile) != expected_profile_identity:
+                        return
+                    watch_path = Path(profile.watch_dir)
+                    if not watch_path.exists() or not watch_path.is_dir():
+                        return
+                    bridge = MonitorBridge(self.config, self.layout, profile, self.repo)
+                if bridge.status().get("running"):
+                    return
+                result = bridge.start()
+                if not result.get("ok"):
+                    self.append_event(
+                        "bridge.auto_start_failed",
+                        {"target_id": profile.id, "reason": str(result.get("reason") or "unknown")},
+                    )
+            except Exception as exc:
+                self.append_event("bridge.auto_start_failed", error={"message": str(exc)})
+
+        threading.Thread(target=worker, name="invoice-hub-auto-monitor", daemon=True).start()
 
     def bridge_stop(self) -> dict:
         return self.monitor_bridge().stop()

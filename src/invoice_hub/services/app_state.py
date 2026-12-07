@@ -43,6 +43,7 @@ from invoice_hub.storage import SQLiteRepository, atomic_write_json
 from invoice_hub.targets import AppConfig, ensure_runtime_layout, load_config, target_profile_for
 from invoice_hub.targets.companies import company_registry_path
 from invoice_hub.targets.paths import Layout
+from invoice_hub.targets.paths import profile_identity as _background_profile_identity
 
 class AppState:
     def __init__(self, config: AppConfig, layout: Layout):
@@ -318,9 +319,14 @@ class AppState:
             candidate = (self.config.root_dir / candidate).resolve()
         if not candidate.exists() or not candidate.is_dir():
             return {"ok": False, "message": f"监控目录不可用: {candidate}", "path_validation": self.settings.inspect_watch_dir(candidate)}
+        start_monitor_raw = (payload or {}).get("start_monitor")
+        start_monitor = start_monitor_raw if isinstance(start_monitor_raw, bool) else None
+        next_identity: tuple[str, str, str, str, str] | None = None
+        was_running = False
         with self._lock:
             current_bridge = self.monitor.monitor_bridge()
-            if current_bridge.status().get("running"):
+            was_running = bool(current_bridge.status().get("running"))
+            if was_running:
                 current_bridge.stop(timeout=10)
             self._active_profile = target_profile_for(self.config, candidate)
             self._invoice_print_service.clear()
@@ -329,8 +335,13 @@ class AppState:
             self.invoices.clear_invoice_cache()
             self.settings.persist_watch_dir_config(candidate)
             self.config = load_config(self.config.root_dir, str(self.config.config_path))
+            next_identity = _background_profile_identity(self._active_profile)
             self.append_event("settings.watch_dir_updated", {"watch_dir": str(candidate), "target_id": self.active_profile.id})
             self.background.run_background_diagnostics("startup_sync")
+        # Ensure switching watch_dir re-arms the independent monitor daemon when explicitly requested
+        # or when the previous directory was actively monitored, preventing silent monitoring loss.
+        if start_monitor is True or (start_monitor is None and was_running):
+            self.monitor.ensure_monitor_running_async(expected_profile_identity=next_identity)
         settings = self.settings.settings()
         settings["message"] = self.settings.watch_dir_message(settings["path_validation"], saved=True)
         return settings

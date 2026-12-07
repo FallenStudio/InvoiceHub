@@ -85,7 +85,7 @@ def main() -> int:
     from invoice_hub.api.app import create_app
 
     uvicorn.run(
-        create_app(),
+        create_app(auto_start_monitor=os.environ.get("INVOICE_HUB_DISABLE_AUTO_MONITOR") != "1"),
         host=host,
         port=port,
         log_level="info",

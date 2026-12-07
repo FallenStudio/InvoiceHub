@@ -1,10 +1,6 @@
-<script lang="ts">
-// Nested dialogs (e.g. a confirm over the wizard) share one scroll lock.
-let openCount = 0;
-</script>
-
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { acquireModalScrollLock } from "../scrollLock";
 import WorkspaceIcon from "./WorkspaceIcon.vue";
 
 // Prototype dialog (.modal-back / .modal): 640px (wide: 1100px), titled head with ×, body
@@ -20,12 +16,14 @@ let restore: Element | null = null;
 function onKey(event: KeyboardEvent): void {
   if (event.key === "Escape" && props.closable && props.escape) { event.preventDefault(); emit("close"); }
 }
-let locked = false;
+let releaseLock: (() => void) | null = null;
 function lock(on: boolean): void {
-  if (on === locked) return;
-  locked = on;
-  openCount = Math.max(0, openCount + (on ? 1 : -1));
-  document.documentElement.classList.toggle("ws-modal-open", openCount > 0);
+  if (on && !releaseLock) {
+    releaseLock = acquireModalScrollLock();
+  } else if (!on && releaseLock) {
+    releaseLock();
+    releaseLock = null;
+  }
 }
 async function show(): Promise<void> {
   restore = document.activeElement;

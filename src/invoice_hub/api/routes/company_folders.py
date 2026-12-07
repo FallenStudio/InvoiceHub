@@ -72,6 +72,11 @@ def router() -> APIRouter:
         payload = await _json_body(request)
         return await _call(lambda: local_folder_service(request, company_id, key).trash_folder(company_id, key, payload))
 
+    @routes.post("/api/v1/companies/{company_id}/folders/trash/{trash_id}/restore")
+    async def restore_trashed_company_folder(request: Request, company_id: str, trash_id: str):
+        _require_same_origin_write(request)
+        return await _call(lambda: _state(request).companies.folders.restore_trashed_folder(company_id, trash_id))
+
     @routes.post("/api/v1/companies/{company_id}/folders/{key}/promote")
     async def promote_company_folder(request: Request, company_id: str, key: str):
         _require_same_origin_write(request)

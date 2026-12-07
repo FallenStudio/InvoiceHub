@@ -2,6 +2,22 @@
 
 ## 未发布
 
+### 2026-12-07 发票预览居中缩放与遮罩、顶部 2 秒 Toast、删除底部撤销条、300ms Tooltip、监控自动同步与托盘未读红点
+
+- **任务需求**：
+  1. 升级原票预览交互，支持发票居中均衡放大/缩小（含鼠标滚轮控制）、左侧半透明遮罩覆盖标签页/侧栏、高亮右上角关闭按钮并支持点击左侧遮罩关闭。
+  2. 将已失效的 macOS/Windows 系统本机气泡通知统一升级为应用内顶部浮出的 2 秒 Toast 提示条与通知中心，并彻底修复 Windows 隐藏任务栏多图标残留问题，改为应用与托盘图标右上角显示未读红点数字（`1`–`99`，超出显示 `99+`，为 `0` 隐藏）。
+  3. 为发票、工作区文件、公司文件夹及公司级删除操作及可撤销草稿删除接入底部浮出 Snackbar（右侧带「撤销」按钮），支持安全还原原生废纸篓/回收站文件。
+  4. 为系统图标按钮接入 300ms 悬停 Tooltip（移出即隐），并将长段引导文案收敛为轻量化信息提示按钮。
+  5. 修复监控中文件夹放入新发票未自动增量更新、以及部分发票文件夹缺少「增量更新 / 重新汇总」双按钮的问题。
+- **采用方案**：
+  - **监控自动同步与全目录按钮**：`monitoring/daemon.py` 改为无锁事件入队、缺失原生 observer 时回退轮询、`PollingObserver` 与 `_wait_for_stable_paths()` 稳定窗口及 `(2.0, 4.0, 8.0)` 重试；`MonitorBridge._base_env()` 将包源码根加入 `PYTHONPATH`；`api/main.py` 默认随服务自动拉起 monitor（`auto_start_monitor=True`），`AppState.update_settings` 切目录保留并拉起新 monitor；`/api/v1/companies/{company_id}/directories/{key}/refresh-data` 与 `/api/v1/bridge/rebuild` 统一支持 `mode="incremental" | "full"`，所有本机监控/非监控与服务器绑定发票目录均可调用双按钮，桌面侧目录与发票列表订阅 `workspace:invoices-updated`。
+  - **通知、顶部 2 秒 Toast 与多图标修复/未读红点**：移除 `monitoring/state.py` 中的 Windows PowerShell `NotifyIcon` 子进程，改为 SQLite `notifications`（保留最近 200 条）+ `notification.created` SSE 事件；新增 `services/notifications.py`、`/api/v1/notifications*` 路由与私密 Host RPC `set_notification_badge`；`src-tauri/src/{app_icon,host_rpc,main}.rs` 使用纯 Rust RGBA 合成托盘/窗口图标右上角红点数字，前端同步渲染侧栏铃铛红点与动态浏览器 favicon 徽标；`frontend/src/toast.ts` 改为顶部居中 2000ms Toast。
+  - **居中缩放预览与左侧遮罩**：新增 `frontend/src/scrollLock.ts` 与 `InvoicePreviewZoomStage.vue`（0.50–3.00 居中对称缩放、滚轮控制、拖拽平移与重置），并在 `SourcePreview.vue`、`ServerPreviewDrawer.vue`、`TemporaryPreview.vue` 统一挂载 `.source-preview-layer`、左侧半透明 `.source-preview__backdrop` 及高亮 `.source-preview__close`。
+  - **删除撤销条与原生回收站还原**：`platform/trash.py::move_to_trash` 记录回收目标路径，新增 `restore_from_trash` 执行无覆盖与防符号链接恢复及 Windows 回收站元数据清理；新增 4 条 `/restore` 路由并在前端 `snackbar.ts` 实现底部「撤销」Snackbar（同步接入公司/文件夹/文件/发票删除及成本条目草稿移除），同时修复 `WorkspaceFileBrowser.vue` 确认移入回收站完成后因 `trashBusy` 保护导致弹窗未自动关闭的问题（改由 `closeTrashModal(true)` 显式收起弹窗并展示底部撤销条）。
+  - **300ms Hover Tooltip 与文案精简**：新增 `frontend/src/tooltip.ts`（300ms 延迟显示、移开/失焦/Esc 立即隐藏、视口边界夹取）与 `WsInfoTip.vue`，覆盖全局图标按钮并收纳侧栏、首页、目录、标签及设置页长提示文案；新增独立合成 UX 浏览器回归 `scripts/dev/wave0_ux_fixture.py` 与 `scripts/dev/wave0_ux_e2e.mjs`（并更新 `docs/architecture/FILE_MAP.md`）。
+- **验证范围与未覆盖项**：本机 macOS 完成 `pnpm --dir frontend run typecheck`、Vitest 28 组 218 项（含新增预览、Toast/Snackbar/Tooltip 与文件回收站自动关窗撤销用例）、`pnpm --dir frontend run build`（生成 `web/static/app/`）、Node 42 项（`workspace_embed` / `website/demo` / `frontend_interactions`）、`.venv/bin/ruff check src tests scripts`、`compileall`、Rust `cargo clippy -- -D warnings` 与 67 项离线 lib 测试（1.85.0 固定工具链）、专项 `pytest`（`test_workspace_frontend` / `test_development_documentation` / `test_appstate_service_wiring` / `test_notifications_and_badge` / `test_trash_restore` / `test_company_refresh` / `test_monitoring` / `test_browser_e2e`）、本机 Google Chrome（`BROWSER_E2E_BROWSER=chrome`）实跑 `wave0_ux_e2e.mjs` 及 `workspace`/`costs`/`classic` 三组既有 E2E 与 `git diff --check`；未运行非变更项 Rust 回环/集成或全量 `pytest`、未在真实 Windows 主机验收 `.bat` 启动入口、Windows COM 回收站还原、系统托盘隐藏区红点显示效果，亦未执行真实默认配置手工走查、原生选择器弹窗或正式打包安装（未推送 CI）。
+
 ### 2026-12-06 税务公开知识库联网优先运行时与有界离线缓存（TAX-01 K1 / BE-P4-03）
 
 - 需求与起点：按规格 `BE-P4-03`，在 Antigravity 线程额度耗尽后由 Claude Code 经交接工具接手（P4-05 已提交为 `89be7d7`），从 `codex/p4-05-invoicing-rules@89be7d7` 切出 `codex/tax-01-kb-runtime`，按用户确认的串行顺序 P4-05 → P4-03 → P4-01 继续。

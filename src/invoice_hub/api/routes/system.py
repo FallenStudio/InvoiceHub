@@ -11,6 +11,7 @@ from typing import AsyncIterator
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
+from starlette.concurrency import run_in_threadpool
 
 from invoice_hub.api.common import (
     _resolve_event_stream_cursor,
@@ -46,6 +47,14 @@ def router() -> APIRouter:
             if await request.is_disconnected():
                 return
             events = state.wait_events(cursor)
+            has_notification_change = any(
+                event.get("event_type") in {"notification.created", "notifications.read"}
+                for event in events
+            )
+            if has_notification_change:
+                notif_service = getattr(request.app.state, "notifications", None)
+                if notif_service is not None:
+                    await run_in_threadpool(notif_service.sync_host_badge)
             for event in events:
                 cursor = max(cursor, int(event["seq"]))
                 yield f"id: {event['seq']}\nevent: {event['event_type']}\ndata: {json.dumps(event, ensure_ascii=False)}\n\n"

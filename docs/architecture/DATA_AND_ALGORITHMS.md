@@ -1,5 +1,20 @@
 # InvoiceHub 数据结构与算法
 
+## 2026-12-07 应用内通知表、原生回收站防覆盖恢复与监控无锁队列
+
+- **应用内通知持久化与有界保留**（`storage/repository.py`）：
+  - 在运行库新增 `notifications(id, category, title, message, payload_json, read_at, created_at)` 表及未读索引 `idx_notifications_unread(read_at, id)`；源发票文件与投影状态仍为业务真值，通知表仅作轻量状态镜像。
+  - `create_notification()` 采用单事务写入并在超过 200 条上限时自动裁剪最旧记录，保证库容量有界；同步通知计数由 `MonitorState.notify_invoice_change` 通过 `SQLiteRepository` 直接写库并追加 `notification.created` SSE 事件，替代 Windows PowerShell `NotifyIcon` 气球进程。
+
+- **原生回收站安全还原不变量**（`platform/trash.py`、`services/company_folders.py`）：
+  - `move_to_trash()` 在 macOS 废纸篓与 Windows Shell COM（`IShellItem::GetDisplayName`）移动成功后向内部调用方返回实际回收位置 `Path | None`（严禁对非 `IShellItem` 合成测试对象盲目调用 `CoTaskMemFree`）。
+  - `restore_from_trash(trashed_path, original_path)` 在移动恢复前严格核验：源与目标均不得为符号链接、目标父路径链不得包含符号链接、目标路径必须不存在（禁止覆盖用户后续新建文件）；Windows 回收站同步清理对应的 `$I` 元数据伴生文件。
+  - 文件夹与整公司级删除将内部回执（含原路径、回收路径与重绑元数据）隔离存放在运行时 `folder-trash/*.json` 中，公开 API 仅返回不透明 `trash_id` 与 `restorable` 布尔值。
+
+- **监控守护进程无锁事件队列与稳定窗口**（`monitoring/daemon.py`）：
+  - 文件观察器回调 `Handler.on_any_event` 与写锁彻底解耦：回调仅把归一化变更路径压入待合并集合并刷新防抖时间戳，由主循环统一持锁批处理，避免长周期增量扫描阻塞系统文件事件通知（缺失原生 observer 时回退 `PollingObserver`）。
+  - 新增 `_wait_for_stable_paths()` 在读取新写入发票前等待字节大小稳定窗口，配合有界重试退避 `(2.0, 4.0, 8.0)` 秒降低未写完文件被误跳过的概率。
+
 ## 2026-12-06 税务公开知识库有界缓存（TAX-01 / BE-P4-03）
 
 - **存储**：`runtime/local_state/tax_kb/cache.sqlite`（WAL），表结构按[设计 §3](../TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md)，实现差异：`tax_kb_documents.doc_key`（外部键 SHA-256 前 24 位，作公开 id）、`tax_kb_relations.to_external_key`（目标未缓存时保存，目标入库后回填 `to_doc_id`）、新增 `tax_kb_candidates`（检索返回的候选 URL，最多 5000 行），`tax_kb_fts` 采用 `trigram` 分词（`unicode61` 会把连续汉字当一个词）；不足 3 字的检索词改用 `LIKE`。`tax_kb_meta` 保存 `schema_version`、`budget_bytes`、`online_enabled`、`default_region_code`、`settings_revision`。

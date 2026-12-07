@@ -2,6 +2,7 @@
 import WorkspaceIcon from "../components/WorkspaceIcon.vue";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, toRef, watch } from "vue";
 import TemporaryPreview from "../components/TemporaryPreview.vue";
+import { showUndoSnackbar } from "../snackbar";
 import { TEMPORARY_COLUMNS, temporaryCell, useTemporaryRecognition, type TemporaryFile } from "../temporary";
 
 const props = defineProps<{ active: boolean; refresh: number }>();
@@ -16,6 +17,15 @@ const queue = ref<HTMLOListElement>();
 const progress = computed(() => sessions.value.find((session) => session.id === running.value));
 let drag: { from: number; to: number; pointer: number; button: HTMLElement } | null = null;
 const date = (value: string) => new Date(value).toLocaleString("zh-CN", { hour12: false });
+
+function removeQueuedFile(index: number): void {
+  const [removed] = files.value.splice(index, 1);
+  if (!removed) return;
+  showUndoSnackbar(`已从队列移除「${removed.name}」`, () => {
+    const pos = Math.min(index, files.value.length);
+    files.value.splice(pos, 0, removed);
+  });
+}
 
 async function move(from: number, to: number): Promise<void> {
   state.move(from, to);
@@ -96,7 +106,7 @@ onBeforeUnmount(() => { dragEnd(true); window.removeEventListener("invoicehub:te
           <div class="actions"><button type="button" :aria-label="`预览 ${file.name}`" :disabled="busy" @click="preview = { file }">预览</button>
             <button type="button" :aria-label="`上移 ${file.name}`" :disabled="busy || !!running || index === 0" @click="move(index, index - 1)">↑</button>
             <button type="button" :aria-label="`下移 ${file.name}`" :disabled="busy || !!running || index === files.length - 1" @click="move(index, index + 1)">↓</button>
-            <button type="button" :aria-label="`移除 ${file.name}`" :disabled="busy || !!running" @click="files.splice(index, 1)">×</button></div>
+            <button type="button" :aria-label="`移除 ${file.name}`" :disabled="busy || !!running" @click="removeQueuedFile(index)">×</button></div>
         </li>
       </ol>
       <div v-if="running" class="temporary-progress" role="status"><span>正在后台识别 {{ progress?.completed ?? 0 }} / {{ progress?.count ?? files.length }}</span><progress :value="progress?.completed ?? 0" :max="progress?.count || files.length || 1" aria-label="临时识别进度" /></div>

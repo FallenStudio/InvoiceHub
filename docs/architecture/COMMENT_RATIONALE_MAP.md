@@ -1,5 +1,15 @@
 # InvoiceHub 注释与设计原因地图
 
+## 2026-12-07 监控无锁入队、应用内红点替代 Windows NotifyIcon 与回收站防覆盖还原
+
+| 文件与符号 | 原因与不变量 | 守护 |
+|---|---|---|
+| `monitoring/state.py::MonitorState.notify_invoice_change` | Windows PowerShell 创建 `NotifyIcon` 会在退出后把大量托盘图标遗留在任务栏隐藏区；改为写入 SQLite `notifications` 并经 SSE 与 Tauri Host 合成单个应用图标红点（`0` 隐藏、`1–99` 数字、`>99` 显示 `99+`），彻底消除多图标残留。 | `test_monitoring.py` 通知单元测试、`test_notifications_and_badge.py`、Rust `cargo test` |
+| `monitoring/daemon.py::Handler.on_any_event`、`_wait_for_stable_paths`、`services/monitor_bridge.py::_base_env` | 原回调线程若争用同步写锁会丢失或延误高并发保存事件；改为无锁入队 + 文件写稳窗口 + `(2.0, 4.0, 8.0)` 重试，并在 `_base_env()` 兜底包源码 root 路径进 `PYTHONPATH`，防止测试或外置根目录子进程 `ModuleNotFoundError`。 | `test_monitoring.py` 全量守护测试 |
+| `platform/trash.py::restore_from_trash` 与 4 条 `/restore` 路由 | 删除撤销是高频容错动作，必须严禁覆盖用户删后新建的同名文件或穿越符号链接，且不得将回收站真实物理路径直接暴露给前端传入；故采用不透明 `job_id`/`trash_id` 凭据加目标存在性/链接双检查。 | `test_trash_restore.py` |
+| `src-tauri/src/app_icon.rs::NotificationBadgeState`、`tray.set_icon` | 须保持 `tray.set_icon(Some(next_image.clone()))` 与 `window.set_icon(next_image)` 原位同步更新而不新建第二个托盘句柄，满足现有生命周期源码契约同时实现纯 Rust RGBA 红点合成。 | `test_tauri_lifecycle_contract.py`、`cargo test` |
+| `frontend/src/scrollLock.ts`、`InvoicePreviewZoomStage.vue` | 预览抽屉与 `WsModal` 均需锁定 `html.ws-modal-open`；引用计数锁确保多层叠加关闭时不提前恢复背景滚动；缩放舞台以容器视口中心计算对称滚动补偿，使发票在滚轮与按钮缩放中保持居中均衡。 | `preview-zoom-backdrop.spec.ts`、`tests/app.spec.ts` |
+
 ## 2026-12-06 税务公开知识库的出站与缓存边界（TAX-01 / BE-P4-03）
 
 | 文件与符号 | 原因与不变量 | 守护 |

@@ -22,14 +22,22 @@ import ServerSourcesPanel from "./components/ServerSourcesPanel.vue";
 import StickyHorizontalScrollbars from "./components/StickyHorizontalScrollbars.vue";
 import FeedbackDialog from "./components/FeedbackDialog.vue";
 import { useSourcesStore } from "./stores/sources";
-import { toast } from "./toast";
-import { toastMessage } from "./toast";
+import { useNotificationsStore } from "./stores/notifications";
+import { toast, toastMessage } from "./toast";
+import { vTooltip } from "./tooltip";
+import {
+  pauseSnackbarTimer,
+  resumeSnackbarTimer,
+  snackbarState,
+  triggerSnackbarUndo,
+} from "./snackbar";
 
 const system = useSystemStore();
 const companies = useCompaniesStore();
 const workspace = useWorkspaceStore();
 const modules = useModulesStore();
 const sourcesStore = useSourcesStore();
+const notifications = useNotificationsStore();
 const route = useRoute();
 const router = useRouter();
 const recovery = computed(() => skinBypassRequested(route.query.no_skin));
@@ -197,7 +205,7 @@ function syncFrames(): void { window.dispatchEvent(new Event("workspace:appearan
 function refreshData(): void {
   clearTimeout(eventTimer);
   eventTimer = setTimeout(() => {
-    void system.refresh(); void companies.load();
+    void system.refresh(); void companies.load(); void notifications.load();
     window.dispatchEvent(new Event("workspace:invoices-updated"));
   }, 180);
 }
@@ -209,6 +217,7 @@ function onGlobalKeydown(event: KeyboardEvent): void {
 }
 onMounted(() => {
   void system.refresh();
+  void notifications.load();
   window.addEventListener("workspace:navigate", handoff);
   window.addEventListener("keydown", onGlobalKeydown);
   // One outer stream keeps the home cache and monitor identity current. Hidden
@@ -219,6 +228,12 @@ onMounted(() => {
     stream.onopen = () => { eventError.value = false; if (opened) refreshData(); opened = true; };
     stream.onerror = () => { eventError.value = true; };
     for (const type of ["settings.watch_dir_updated", "monitor.started", "monitor.stopped", "monitor.sync_completed", "bridge.rebuild_completed", "invoice.changed", "cost_analysis.updated", "updates.checked"]) stream.addEventListener(type, refreshData);
+    stream.addEventListener("notification.created", (event) => {
+      notifications.onNotificationEvent((event as MessageEvent).data || "{}");
+    });
+    stream.addEventListener("notifications.read", () => {
+      void notifications.load();
+    });
     stream.addEventListener("company.data_refreshed", (event) => {
       try {
         const parsed = JSON.parse((event as MessageEvent).data || "{}");
@@ -261,8 +276,6 @@ function onCompanyCreated(sources: Record<string, string>): void {
     isNewWorkspace
       ? "已新建工作区并登记，六类空目录已创建；当前监控目录保持不变。"
       : `已登记。识别到 ${detected} 个已有子目录，正在后台读取发票数据…`,
-    "info",
-    4000,
   );
   workspace.open({ kind: "company", companyId: id });
   if (route.name !== "home") navigate("/");
@@ -274,9 +287,9 @@ function showShutdown(): void { shutdownOpen.value = true; }
 <template>
   <div class="shell" :class="{ 'shell--module': classic, 'shell--sidebar-open': sidebarOpen }" :style="{ '--ws-sidebar': `${workspace.sidebarWidth}px` }">
     <nav class="rail" aria-label="模块">
-      <span class="brand" title="双击：只刷新本页" @dblclick="refreshPage">hi.</span>
+      <span class="brand" v-tooltip="'双击：只刷新本页'" @dblclick="refreshPage">hi.</span>
       <RouterLink :to="{ path: '/', query: recovery ? { no_skin: '1' } : {} }" class="rail-link"><WorkspaceIcon name="home" />首页</RouterLink>
-      <RouterLink :to="{ name: 'temporary', query: recovery ? { no_skin: '1' } : {} }" class="rail-link rail-link--tool" title="识别零散发票，不写入任何公司档案" aria-haspopup="dialog"><WorkspaceIcon name="temp" />临时识别</RouterLink>
+      <RouterLink :to="{ name: 'temporary', query: recovery ? { no_skin: '1' } : {} }" class="rail-link rail-link--tool" v-tooltip="'识别零散发票，不写入任何公司档案'" aria-haspopup="dialog"><WorkspaceIcon name="temp" />临时识别</RouterLink>
       <template v-for="item in MODULES" :key="item.id">
         <span v-if="item.id === 'costs' || item.id === 'settings'" class="rail-sep" aria-hidden="true" />
         <RouterLink class="rail-link" :to="{ name: item.id, query: recovery ? { no_skin: '1' } : {} }">
@@ -284,9 +297,9 @@ function showShutdown(): void { shutdownOpen.value = true; }
         </RouterLink>
       </template>
       <AppearanceToggle ref="appearance" :recovery="recovery" @changed="syncFrames" />
-      <RouterLink class="rail-link rail-link--update" :class="{ 'rail-link--update-available': updateAvailable }" :to="{ name: 'settings', hash: '#about', query: recovery ? { no_skin: '1' } : {} }" :title="updateLinkTitle" :aria-label="updateAvailable ? '发现可升级版本，前往关于与更新' : '关于与检查更新'" @click="onUpdateLinkClick"><WorkspaceIcon name="up" /></RouterLink>
-      <a class="rail-link rail-link--classic" :href="classicHref('/')" title="返回经典界面">经典界面</a>
-      <button class="rail-power" type="button" aria-label="关闭系统" title="关闭系统" @click="showShutdown"><WorkspaceIcon name="power" /></button>
+      <RouterLink class="rail-link rail-link--update" :class="{ 'rail-link--update-available': updateAvailable }" :to="{ name: 'settings', hash: '#about', query: recovery ? { no_skin: '1' } : {} }" v-tooltip="updateLinkTitle" :aria-label="updateAvailable ? '发现可升级版本，前往关于与更新' : '关于与检查更新'" @click="onUpdateLinkClick"><WorkspaceIcon name="up" /></RouterLink>
+      <a class="rail-link rail-link--classic" :href="classicHref('/')" v-tooltip="'返回经典界面'">经典界面</a>
+      <button class="rail-power" type="button" aria-label="关闭系统" v-tooltip="'关闭系统'" @click="showShutdown"><WorkspaceIcon name="power" /></button>
     </nav>
     <WorkspaceSidebar @opened="sidebarOpen = false" @server="openServerEntry" @keydown.escape="sidebarOpen = false" />
     <div v-if="sidebarOpen" class="ws-backdrop" aria-hidden="true" @click="sidebarOpen = false" />
@@ -325,6 +338,25 @@ function showShutdown(): void { shutdownOpen.value = true; }
       @navigate-home="route.name !== 'home' && navigate('/')"
     />
     <div v-if="toastMessage" :key="toastMessage.id" class="ws-toast" :class="{ 'ws-toast--error': toastMessage.tone === 'error' }" role="status">{{ toastMessage.text }}</div>
+    <div
+      v-if="snackbarState"
+      :key="snackbarState.id"
+      class="ws-snackbar"
+      role="status"
+      aria-live="polite"
+      @mouseenter="pauseSnackbarTimer"
+      @mouseleave="resumeSnackbarTimer"
+    >
+      <span class="ws-snackbar__text">{{ snackbarState.text }}</span>
+      <button
+        v-if="snackbarState.canUndo"
+        type="button"
+        class="ws-snackbar__undo"
+        :disabled="snackbarState.busy"
+        :aria-busy="snackbarState.busy"
+        @click="triggerSnackbarUndo"
+      >{{ snackbarState.busy ? "撤销中…" : snackbarState.undoLabel }}</button>
+    </div>
     <StickyHorizontalScrollbars v-if="workspace.stickyHScroll" />
   </div>
 </template>

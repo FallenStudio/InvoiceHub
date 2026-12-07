@@ -569,3 +569,42 @@ def test_monitor_sync_auto_rebuilds_when_parser_version_changes_or_manifest_miss
     after_upgrade = synchronizer.run_sync("periodic_sync")
     assert after_upgrade["ok"] is True
     assert after_upgrade["rebuilt"] is False
+
+
+def test_notify_invoice_change_records_sqlite_notification_and_sse_event_without_subprocess(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.delenv("INVOICE_HUB_DISABLE_NOTIFY", raising=False)
+    config = load_config(tmp_path)
+    layout, _notes = ensure_runtime_layout(config)
+    profile = target_profile_for(config)
+    repo = SQLiteRepository(layout.db_path)
+    repo.init_db()
+    state = MonitorState(profile, layout.db_path)
+
+    state.notify_invoice_change("event_sync", {"added": 2, "updated": 1, "deleted": 0, "blocked": 0})
+    notifs = repo.list_notifications(limit=10)
+    assert notifs["unread_count"] == 1
+    assert len(notifs["items"]) == 1
+    assert "新增 2，更新 1，删除 0" in notifs["items"][0]["message"]
+
+    bounds = repo.event_bounds()
+    events = repo.list_events_after(0)
+    assert bounds["max_seq"] >= 1
+    assert any(ev["event_type"] == "notification.created" for ev in events)
+    assert "NOTIFY_IN_APP" in state.log_path.read_text(encoding="utf-8")
+
+
+def test_monitor_bridge_base_env_includes_package_src_outside_root(tmp_path: Path) -> None:
+    import os
+
+    config = load_config(tmp_path)
+    layout, _notes = ensure_runtime_layout(config)
+    profile = target_profile_for(config)
+    repo = SQLiteRepository(layout.db_path)
+    repo.init_db()
+    bridge = MonitorBridge(config, layout, profile, repo)
+
+    py_path = bridge._base_env()["PYTHONPATH"].split(os.pathsep)
+    assert str((tmp_path / "src").resolve()) in py_path or str(tmp_path / "src") in py_path
+    assert any(Path(entry).name == "src" and (Path(entry) / "invoice_hub").is_dir() for entry in py_path)

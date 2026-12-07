@@ -57,6 +57,7 @@ class HostRpcCommand(str, Enum):
     UPDATE_CHECK = "update_check"
     UPDATE_INSTALL = "update_install"
     SET_APP_ICON = "set_app_icon"
+    SET_NOTIFICATION_BADGE = "set_notification_badge"
     CREDENTIAL_PUT = "credential_put"
     CREDENTIAL_GET = "credential_get"
     CREDENTIAL_DELETE = "credential_delete"
@@ -330,6 +331,27 @@ def set_app_icon(icon_id: str) -> None:
             raise HostRpcError("Tauri host App icon is unavailable")
     except (HostRpcError, UnicodeDecodeError, ValueError, TypeError):
         raise HostRpcError("Tauri host App icon is unavailable") from None
+
+
+def set_notification_badge(count: int) -> None:
+    """Sync the unread notification count badge to the Tauri tray/window icon."""
+
+    if type(count) is not int or count < 0:
+        raise HostRpcError("Tauri host notification badge count is invalid")
+    normalized = min(count, 9999)
+    try:
+        raw = _post(
+            json.dumps(
+                {"command": HostRpcCommand.SET_NOTIFICATION_BADGE.value, "count": normalized},
+                separators=(",", ":"),
+            ).encode("utf-8")
+        )
+        if raw is None:
+            return
+        if json.loads(raw.decode("utf-8")) != {"ok": True}:
+            raise HostRpcError("Tauri host notification badge is unavailable")
+    except (HostRpcError, UnicodeDecodeError, ValueError, TypeError):
+        raise HostRpcError("Tauri host notification badge is unavailable") from None
 
 
 def pick_temporary_files() -> list[str]:

@@ -202,7 +202,11 @@ describe("non-monitored directory read-only data refresh", () => {
     });
     await flushPromises();
     const readBtn = wrapper.findAll("button").find((btn) => btn.text() === "读取数据")!;
+    const incBtn = wrapper.findAll("button").find((btn) => btn.text() === "增量更新")!;
+    const fullBtn = wrapper.findAll("button").find((btn) => btn.text() === "重新汇总")!;
     expect(readBtn).toBeDefined();
+    expect(incBtn).toBeDefined();
+    expect(fullBtn).toBeDefined();
     await readBtn.trigger("click");
     await flushPromises();
     expect(calls.some((entry) => entry.startsWith("POST /api/v1/companies/co_1/refresh-data"))).toBe(true);
@@ -271,7 +275,9 @@ describe("non-monitored directory read-only data refresh", () => {
     });
     await flushPromises();
     const rebuildBtn = panel.findAll("button").find((btn) => btn.text() === "重新汇总")!;
+    const incrementalBtn = panel.findAll("button").find((btn) => btn.text() === "增量更新")!;
     expect(rebuildBtn).toBeDefined();
+    expect(incrementalBtn).toBeDefined();
     await rebuildBtn.trigger("click");
     await flushPromises();
     expect(calls).toContain("POST /api/v1/bridge/rebuild");
@@ -285,6 +291,7 @@ describe("non-monitored directory read-only data refresh", () => {
       props: { company: activeCompany },
     });
     await flushPromises();
+    expect(dirTable.text()).toContain("增量更新");
     expect(dirTable.text()).toContain("重新汇总");
     expect(dirTable.text()).toContain("（识别规则已更新）");
     dirTable.unmount();

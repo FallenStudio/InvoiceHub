@@ -7,6 +7,7 @@ import {
 } from "../api/costV2";
 import type { Company } from "../api/types";
 import { errorText, money } from "../format";
+import { showUndoSnackbar } from "../snackbar";
 import { toast } from "../toast";
 import WsModal from "./WsModal.vue";
 
@@ -45,7 +46,15 @@ function blank(key: string): DraftLine {
   };
 }
 function add(key: string): void { if (key && lines.value.length < 500) lines.value.push(blank(key)); search.value = ""; }
-function remove(index: number): void { lines.value.splice(index, 1); }
+function remove(index: number): void {
+  const [removed] = lines.value.splice(index, 1);
+  if (!removed) return;
+  const label = items.value.get(removed.key)?.name ?? removed.key;
+  showUndoSnackbar(`已移除报价品目「${label}」`, () => {
+    const pos = Math.min(index, lines.value.length);
+    lines.value.splice(pos, 0, removed);
+  });
+}
 
 function payloadLine(line: DraftLine): QuoteLine | string {
   const label = items.value.get(line.key)?.name ?? "品目";

@@ -289,14 +289,36 @@ export const useCompaniesStore = defineStore("companies", () => {
     companyId: string,
     key: string,
     input: { plan_hash: string; also_unregister?: boolean },
-  ): Promise<CompanyPayload & { trashed_key: string; unregistered: boolean }> {
+  ): Promise<CompanyPayload & { trashed_key: string; unregistered: boolean; trash_id?: string; restorable?: boolean }> {
     const result = await write((revision) =>
-      request<CompanyPayload & { trashed_key: string; unregistered: boolean }>(
+      request<CompanyPayload & { trashed_key: string; unregistered: boolean; trash_id?: string; restorable?: boolean }>(
         `/api/v1/companies/${encodeURIComponent(companyId)}/folders/${encodeURIComponent(key)}/trash`,
         { method: "POST", body: { ...input, confirm: true, revision }, timeoutMs: 60_000 },
       ),
     );
     await load();
+    return result;
+  }
+
+  async function restoreTrashedFolder(
+    companyId: string,
+    trashId: string,
+  ): Promise<CompanyPayload & { restored_key?: string }> {
+    const result = await request<CompanyPayload & { restored_key?: string }>(
+      `/api/v1/companies/${encodeURIComponent(companyId)}/folders/trash/${encodeURIComponent(trashId)}/restore`,
+      { method: "POST", body: {} },
+    );
+    await load();
+    return result;
+  }
+
+  async function restoreTrashedCompany(trashId: string): Promise<CompanyPayload> {
+    const result = await request<CompanyPayload>(
+      `/api/v1/companies/trash/${encodeURIComponent(trashId)}/restore`,
+      { method: "POST", body: {} },
+    );
+    await load();
+    if (result.company?.id) selectedId.value = result.company.id;
     return result;
   }
 
@@ -341,7 +363,10 @@ export const useCompaniesStore = defineStore("companies", () => {
         return;
       }
       window.dispatchEvent(new CustomEvent("workspace:company-refreshed", { detail: { companyId } }));
-      if (!silent && state.message) toast(state.message, state.status === "failed" ? "error" : "info", 3600);
+      if (!silent && state.message) {
+        const isErr = state.status === "failed";
+        toast(state.message, isErr ? "error" : "info", isErr ? 4000 : undefined);
+      }
     } catch {
       stopRefreshPoll(companyId);
     }
@@ -349,12 +374,13 @@ export const useCompaniesStore = defineStore("companies", () => {
 
   async function refreshData(
     companyId: string,
-    options: { keys?: string[]; force?: boolean; silent?: boolean } = {},
+    options: { keys?: string[]; force?: boolean; mode?: "incremental" | "full"; silent?: boolean } = {},
   ): Promise<CompanyRefreshState | null> {
     stopRefreshPoll(companyId);
     const body: Record<string, unknown> = {};
     if (options.keys?.length) body.keys = options.keys;
     if (options.force) body.force = true;
+    if (options.mode) body.mode = options.mode;
     try {
       const state = await request<CompanyRefreshState>(`/api/v1/companies/${encodeURIComponent(companyId)}/refresh-data`, {
         method: "POST",
@@ -365,7 +391,10 @@ export const useCompaniesStore = defineStore("companies", () => {
         refreshTimers.set(companyId, setTimeout(() => void pollRefresh(companyId, Boolean(options.silent)), 500));
       } else {
         window.dispatchEvent(new CustomEvent("workspace:company-refreshed", { detail: { companyId } }));
-        if (!options.silent && state.message) toast(state.message, state.status === "failed" ? "error" : "info", 3600);
+        if (!options.silent && state.message) {
+          const isErr = state.status === "failed";
+          toast(state.message, isErr ? "error" : "info", isErr ? 4000 : undefined);
+        }
       }
       return state;
     } catch (cause) {
@@ -377,10 +406,10 @@ export const useCompaniesStore = defineStore("companies", () => {
   return {
     planSetup, getSetup, confirmSetup, acceptSetup,
     list, companies, selected, selectedId, loading, error, refreshStates,
-    load, create, update, remove, previewTrashCompany, trashCompany,
+    load, create, update, remove, previewTrashCompany, trashCompany, restoreTrashedCompany,
     openCompanyRoot, openFolder, subdirPlan, createSubdirs, refreshData,
     discoverFolders, previewCreateFolder, createFolder, importFolder,
-    updateFolder, removeFolder, restoreFolder, previewTrashFolder, trashFolder,
+    updateFolder, removeFolder, restoreFolder, previewTrashFolder, trashFolder, restoreTrashedFolder,
     promoteFolder, pickFolderDirectory,
   };
 });

@@ -7,6 +7,7 @@ import {
 } from "../api/costV2";
 import type { Company } from "../api/types";
 import { errorText, money } from "../format";
+import { showUndoSnackbar } from "../snackbar";
 import { toast } from "../toast";
 import WsModal from "./WsModal.vue";
 
@@ -56,7 +57,32 @@ function edit(id: string): void {
     round_basis: rule.rounding?.basis ?? "net", tier_basis: rule.tier_basis ?? "quantity", tiers: rule.tiers?.map(tier => ({ ...tier })) ?? blank().tiers };
   formError.value = "";
 }
-function removeRule(id: string): void { const next = { ...draft.value }; delete next[id]; draft.value = next; touch(); }
+function removeRule(id: string): void {
+  const existing = draft.value[id];
+  const next = { ...draft.value };
+  delete next[id];
+  draft.value = next;
+  touch();
+  if (existing) {
+    showUndoSnackbar(`已删除定价规则「${id}」`, () => {
+      draft.value = { ...draft.value, [id]: existing };
+      touch();
+    });
+  }
+}
+
+function removeTier(index: number): void {
+  if (!form.value || index <= 0 || index >= form.value.tiers.length) return;
+  const targetForm = form.value;
+  const [removed] = targetForm.tiers.splice(index, 1);
+  if (!removed) return;
+  showUndoSnackbar(`已删除第 ${index + 1} 档阶梯`, () => {
+    if (form.value === targetForm) {
+      const pos = Math.min(index, targetForm.tiers.length);
+      targetForm.tiers.splice(pos, 0, removed);
+    }
+  });
+}
 
 // Builds exactly the backend's normalized shape; optional fields are omitted, never null.
 function build(value: Form): PricingRule | string {
@@ -242,7 +268,7 @@ onBeforeUnmount(() => { generation += 1; });
           <label class="field">类型<select v-model="tier.kind" :aria-label="`第 ${index + 1} 档类型`"><option v-for="kind in BASE_KINDS" :key="kind" :value="kind">{{ RULE_KIND_LABELS[kind] }}</option></select></label>
           <label class="field">数值<input v-model="tier.value" :aria-label="`第 ${index + 1} 档数值`" inputmode="decimal"></label>
           <select v-if="tier.kind === 'fixed_price'" v-model="tier.price_basis" :aria-label="`第 ${index + 1} 档价格口径`"><option value="net">除税</option><option value="gross">含税</option></select>
-          <button v-if="index" type="button" class="ghost" @click="form.tiers.splice(index, 1)">删除档</button>
+          <button v-if="index" type="button" class="ghost" @click="removeTier(index)">删除档</button>
         </div>
         <button type="button" :disabled="form.tiers.length >= 50" @click="form.tiers.push({ from: '', kind: 'markup', value: '' })">添加一档</button>
       </fieldset>

@@ -16,6 +16,7 @@ preserving single-active watch_dir isolation:
 from __future__ import annotations
 
 from contextlib import ExitStack, nullcontext
+import copy
 import hashlib
 import json
 import os
@@ -27,7 +28,7 @@ from typing import TYPE_CHECKING, Callable
 from invoice_hub.domain.models import utc_now_text
 from invoice_hub.monitoring.state import MANUAL_OVERRIDES_FILE_NAME, MonitorState
 from invoice_hub.platform import open_local_path
-from invoice_hub.platform.trash import move_to_trash
+from invoice_hub.platform.trash import move_to_trash, restore_from_trash
 from invoice_hub.services.company_directory_guard import (
     CompanyDirectoryChanged,
     create_empty_subdir,
@@ -1071,6 +1072,13 @@ class CompanyFolderService:
             plan, *_ = self._trash_plan(registry, company, key, body)
             return plan
 
+    def _folder_trash_receipt_path(self, trash_id: str) -> Path:
+        from invoice_hub.services.company_registry import CompanyRegistryError
+
+        if len(trash_id) != 32 or any(ch not in "0123456789abcdef" for ch in trash_id):
+            raise CompanyRegistryError("COMPANY_TRASH_NOT_FOUND", "回收站撤销记录不存在或已失效。", status_code=404)
+        return self.registry.registry_path.parent / "folder-trash" / f"{trash_id}.json"
+
     def trash_folder(self, company_id: str, key: str, payload: object) -> dict:
         from invoice_hub.services.company_registry import CompanyRegistryError
 
@@ -1081,7 +1089,7 @@ class CompanyFolderService:
             registry = self.registry._load()
             company = self.registry._find(registry, company_id)
             taxpayer_before = self.registry._active_taxpayer()
-            plan, kind, _entry, target = self._trash_plan(registry, company, key, body)
+            plan, kind, entry, target = self._trash_plan(registry, company, key, body)
             if str(body.get("plan_hash") or "") != plan["plan_hash"]:
                 raise CompanyRegistryError(
                     "COMPANY_PLAN_STALE", "文件夹状态已变化，请重新预览后再确认。", status_code=409, field="plan_hash"
@@ -1089,6 +1097,7 @@ class CompanyFolderService:
             if not plan["can_trash"]:
                 raise CompanyRegistryError("COMPANY_FOLDER_TRASH_BLOCKED", plan["blocked_reason"], status_code=409)
 
+            entry_snapshot = copy.deepcopy(entry) if entry is not None else None
             with self._try_profile_lock(target) as acquired:
                 if not acquired:
                     raise CompanyRegistryError("COMPANY_FOLDER_BUSY", "该文件夹正在同步或读取，请稍后重试。", status_code=409)
@@ -1096,7 +1105,7 @@ class CompanyFolderService:
                 if directory_entry(target)[0] != "present":
                     raise CompanyRegistryError("COMPANY_PLAN_STALE", "文件夹已不存在或变化，未执行删除。", status_code=409)
                 try:
-                    move_to_trash(target)
+                    trashed_dest = move_to_trash(target)
                 except OSError as exc:
                     raise CompanyRegistryError(
                         "COMPANY_FOLDER_TRASH_FAILED",
@@ -1117,6 +1126,29 @@ class CompanyFolderService:
                     hidden.append(key)
                 company["hidden_subdirs"] = hidden
 
+            trash_id = ""
+            if trashed_dest is not None:
+                trash_id = uuid.uuid4().hex
+                receipt_path = self._folder_trash_receipt_path(trash_id)
+                receipt_path.parent.mkdir(parents=True, exist_ok=True)
+                atomic_write_json(
+                    receipt_path,
+                    {
+                        "version": 1,
+                        "trash_id": trash_id,
+                        "kind": "folder",
+                        "company_id": company_id,
+                        "key": key,
+                        "folder_kind": kind,
+                        "entry_snapshot": entry_snapshot,
+                        "also_unregister": bool(also_unregister),
+                        "original_path": str(target),
+                        "trashed_path": str(trashed_dest),
+                        "created_at": utc_now_text(),
+                        "restored": False,
+                    },
+                )
+
             company["updated_at"] = utc_now_text()
             self.registry._save(registry)
             self.registry.repo.append_event(
@@ -1130,7 +1162,64 @@ class CompanyFolderService:
                 },
             )
         result = self.registry._after_write(self.registry.get_company(company_id), taxpayer_before)
-        result.update(trashed_key=key, trashed_path=str(target), unregistered=bool(also_unregister))
+        result.update(
+            trashed_key=key,
+            trashed_path=str(target),
+            unregistered=bool(also_unregister),
+            trash_id=trash_id,
+            restorable=bool(trash_id),
+        )
+        return result
+
+    def restore_trashed_folder(self, company_id: str, trash_id: str) -> dict:
+        from invoice_hub.services.company_registry import CompanyRegistryError
+
+        with self.registry._lock:
+            receipt_path = self._folder_trash_receipt_path(trash_id)
+            receipt = read_json_object(receipt_path)
+            if not isinstance(receipt, dict) or receipt.get("kind") != "folder" or receipt.get("company_id") != company_id:
+                raise CompanyRegistryError("COMPANY_TRASH_NOT_FOUND", "回收站撤销记录不存在或已失效。", status_code=404)
+            if receipt.get("restored"):
+                return self.registry.get_company(company_id)
+
+            registry = self.registry._load()
+            company = self.registry._find(registry, company_id)
+            taxpayer_before = self.registry._active_taxpayer()
+            trashed_path = str(receipt.get("trashed_path") or "")
+            original_path = str(receipt.get("original_path") or "")
+            if not trashed_path or not original_path:
+                raise CompanyRegistryError("COMPANY_FOLDER_NOT_RESTORABLE", "该文件夹删除记录不支持从回收站自动恢复。", status_code=409)
+            try:
+                restore_from_trash(Path(trashed_path), Path(original_path))
+            except (OSError, FileExistsError) as exc:
+                raise CompanyRegistryError("COMPANY_FOLDER_RESTORE_FAILED", str(exc), status_code=409) from exc
+
+            key = str(receipt.get("key") or "")
+            if receipt.get("also_unregister"):
+                if receipt.get("folder_kind") == "custom" and isinstance(receipt.get("entry_snapshot"), dict):
+                    snap = copy.deepcopy(receipt["entry_snapshot"])
+                    custom_list = list(company.get("custom_folders") or [])
+                    if not any(item.get("id") == snap.get("id") for item in custom_list):
+                        custom_list.append(snap)
+                    company["custom_folders"] = custom_list
+                elif receipt.get("folder_kind") == "standard":
+                    hidden = [item for item in (company.get("hidden_subdirs") or []) if item != key]
+                    if hidden:
+                        company["hidden_subdirs"] = hidden
+                    else:
+                        company.pop("hidden_subdirs", None)
+                company["updated_at"] = utc_now_text()
+                self.registry._save(registry)
+
+            receipt["restored"] = True
+            receipt["restored_at"] = utc_now_text()
+            atomic_write_json(receipt_path, receipt)
+            self.registry.repo.append_event(
+                "companies.folder_restored_from_trash",
+                {"company_id": company_id, "key": key, "trash_id": trash_id, "revision": registry["revision"]},
+            )
+        result = self.registry._after_write(self.registry.get_company(company_id), taxpayer_before)
+        result["restored_key"] = key
         return result
 
     # ---- promote in-root custom folder to its benchmark standard slot ----------------------
@@ -1506,6 +1595,7 @@ class CompanyFolderService:
             if not plan["can_trash"]:
                 raise CompanyRegistryError("COMPANY_TRASH_BLOCKED", plan["blocked_reason"], status_code=409)
 
+            company_snapshot = copy.deepcopy(company)
             profiles = self._inside_root_profiles(company, root)
             with ExitStack() as stack:
                 for prof in profiles:
@@ -1516,13 +1606,33 @@ class CompanyFolderService:
                 if external_path_snapshot(root) != (snap, entry_info):
                     raise CompanyRegistryError("COMPANY_PLAN_STALE", "公司资料夹已变化或被替换，未执行删除。", status_code=409)
                 try:
-                    move_to_trash(root)
+                    trashed_dest = move_to_trash(root)
                 except OSError as exc:
                     raise CompanyRegistryError(
                         "COMPANY_TRASH_FAILED",
                         str(exc) or "未能将公司资料夹移入系统回收站，未执行永久删除。",
                         status_code=409,
                     ) from exc
+
+            trash_id = ""
+            if trashed_dest is not None:
+                trash_id = uuid.uuid4().hex
+                receipt_path = self._folder_trash_receipt_path(trash_id)
+                receipt_path.parent.mkdir(parents=True, exist_ok=True)
+                atomic_write_json(
+                    receipt_path,
+                    {
+                        "version": 1,
+                        "trash_id": trash_id,
+                        "kind": "company",
+                        "company_id": company_id,
+                        "company_snapshot": company_snapshot,
+                        "original_path": str(root),
+                        "trashed_path": str(trashed_dest),
+                        "created_at": utc_now_text(),
+                        "restored": False,
+                    },
+                )
 
             registry["companies"] = [item for item in registry["companies"] if item is not company]
             self.registry._save(registry)
@@ -1540,6 +1650,59 @@ class CompanyFolderService:
                 "deleted": company_id,
                 "trashed_path": str(root),
                 "external_folders_untouched": plan["external_folders"],
+                "revision": registry["revision"],
+                "trash_id": trash_id,
+                "restorable": bool(trash_id),
+            }
+        return self.registry._after_write(result, taxpayer_before)
+
+    def restore_trashed_company(self, trash_id: str) -> dict:
+        from invoice_hub.services.company_registry import CompanyRegistryError
+
+        with self.registry._lock:
+            receipt_path = self._folder_trash_receipt_path(trash_id)
+            receipt = read_json_object(receipt_path)
+            if not isinstance(receipt, dict) or receipt.get("kind") != "company":
+                raise CompanyRegistryError("COMPANY_TRASH_NOT_FOUND", "公司回收站撤销记录不存在或已失效。", status_code=404)
+            snap = receipt.get("company_snapshot")
+            if not isinstance(snap, dict) or not snap.get("id"):
+                raise CompanyRegistryError("COMPANY_TRASH_NOT_FOUND", "公司撤销快照损坏。", status_code=409)
+            if receipt.get("restored"):
+                return {"ok": True, "company": self.registry.get_company(snap["id"])["company"], "revision": self.registry._load()["revision"]}
+
+            registry = self.registry._load()
+            taxpayer_before = self.registry._active_taxpayer()
+            original_path = str(receipt.get("original_path") or "")
+            trashed_path = str(receipt.get("trashed_path") or "")
+            if not original_path or not trashed_path:
+                raise CompanyRegistryError("COMPANY_NOT_RESTORABLE", "该删除记录不支持从回收站自动恢复。", status_code=409)
+
+            target_root = Path(original_path)
+            for existing in registry["companies"]:
+                if (
+                    existing["id"] == snap["id"]
+                    or existing["name"].casefold() == str(snap.get("name") or "").casefold()
+                    or _paths_overlap(self.registry._registered_root(existing["root_dir"]), target_root)
+                ):
+                    raise CompanyRegistryError("COMPANY_RESTORE_CONFLICT", "工作区已存在同名、同ID或重叠路径的公司，无法撤销恢复。", status_code=409)
+
+            try:
+                restore_from_trash(Path(trashed_path), target_root)
+            except (OSError, FileExistsError) as exc:
+                raise CompanyRegistryError("COMPANY_RESTORE_FAILED", str(exc), status_code=409) from exc
+
+            registry["companies"].append(copy.deepcopy(snap))
+            self.registry._save(registry)
+            receipt["restored"] = True
+            receipt["restored_at"] = utc_now_text()
+            atomic_write_json(receipt_path, receipt)
+            self.registry.repo.append_event(
+                "companies.restored_from_trash",
+                {"company_id": snap["id"], "trash_id": trash_id, "revision": registry["revision"]},
+            )
+            result = {
+                "ok": True,
+                "company": self.registry.get_company(snap["id"])["company"],
                 "revision": registry["revision"],
             }
         return self.registry._after_write(result, taxpayer_before)

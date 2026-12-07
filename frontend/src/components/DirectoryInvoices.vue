@@ -8,12 +8,14 @@ import { errorText, ratePercent, money } from "../format";
 import { effectiveFolderRole } from "../relations";
 import { useTagsStore } from "../stores/tags";
 import { useWorkspaceStore, type InvoiceColumnKey } from "../stores/workspace";
+import { showUndoSnackbar } from "../snackbar";
 import { toast } from "../toast";
 import SourcePreview from "./SourcePreview.vue";
 import DirectorySelectionBar, { type SelectedInvoice, type TrashJob } from "./DirectorySelectionBar.vue";
 import FileMoveModal from "./FileMoveModal.vue";
 import InvoiceManualEditModal from "./InvoiceManualEditModal.vue";
 import WorkspaceIcon from "./WorkspaceIcon.vue";
+import WsInfoTip from "./WsInfoTip.vue";
 import WsModal from "./WsModal.vue";
 
 // One company folder's invoice list (last projection; read-only unless it is the monitored
@@ -472,6 +474,18 @@ async function afterChange(job: TrashJob): Promise<void> {
   lastTrash.value = job;
   clearSelection();
   await loadInvoices(invoicesPage.value);
+  if (job.trashed_count > 0) {
+    const jobId = job.job_id;
+    const undoFn = job.restorable
+      ? async () => {
+          await request(`/api/v1/invoices/trash-jobs/${encodeURIComponent(jobId)}/restore`, { method: "POST" });
+          lastTrash.value = null;
+          await loadInvoices(invoicesPage.value);
+          window.dispatchEvent(new Event("workspace:invoices-updated"));
+        }
+      : undefined;
+    showUndoSnackbar(`已将 ${job.trashed_count} 个发票源文件移入废纸篓`, undoFn);
+  }
 }
 
 const base = () => `/api/v1/companies/${encodeURIComponent(props.company.id)}`;
@@ -813,8 +827,17 @@ onBeforeUnmount(() => {
       </div>
       <div class="overview-section__head dir-list-head">
         <div>
-          <h3>发票列表 <span class="muted">· {{ invoices.count }} 张</span> <span v-if="invoices.read_only" class="tag">只读 · 上次汇总</span></h3>
-          <p v-if="!remoteSource">{{ selectable ? "勾选后底部会出现合计详情和批量操作；" : "" }}右键一行（或按 Shift+F10）可以打标签{{ selectable ? "，在已勾选的行上右键可批量打标签" : "" }}。</p>
+          <h3>
+            发票列表 <span class="muted">· {{ invoices.count }} 张</span>
+            <span v-if="invoices.read_only" class="tag">只读 · 上次汇总</span>
+            <WsInfoTip
+              v-if="!remoteSource"
+              :text="invoices.read_only
+                ? '未设为监控的目录可以直接查看、勾选并批量打标签；右键一行（或按 Shift+F10）可打标签。如需预览原票、打印或删除文件，请先设为监控目录。'
+                : `${selectable ? '勾选后底部会出现合计详情和批量操作；' : ''}右键一行（或按 Shift+F10）可以打标签${selectable ? '，在已勾选的行上右键可批量打标签' : ''}。`"
+              label="发票列表操作说明"
+            />
+          </h3>
         </div>
         <div v-if="invoices.directory?.projection?.summary_exists" class="dir-list-head__actions">
           <button
@@ -874,7 +897,6 @@ onBeforeUnmount(() => {
           </div>
         </div>
       </div>
-      <p v-if="invoices.read_only && !remoteSource" class="muted">未设为监控的目录可以直接查看、勾选并批量打标签；如需预览原票、打印或删除文件，请先设为监控目录。</p>
       <p v-if="!invoices.directory.projection.summary_exists && !remoteSource" class="muted">这个目录还没读取过发票，点上方“读取数据”即可查看。</p>
       <p v-if="invoices.tags_error" class="banner banner--error" role="alert">标签读取失败，未显示：{{ invoices.tags_error }}</p>
       <p v-if="invoices.projects_error" class="banner banner--error" role="alert">{{ invoices.projects_error }}</p>

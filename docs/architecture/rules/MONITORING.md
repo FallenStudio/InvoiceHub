@@ -48,3 +48,8 @@ BE-P3-02 公司查询从来源服务读取已发布代际。公司刷新排除�
 ## 公司销项缓存来源（2026-11-17）
 
 所有 daemon、后台 spawn 与手动重建入口须与 API 传递相同公司开具映射。monitor 继续只沿用可匹配当前来源的缓存，不扫描开具目录；映射变化不允许继续使用旧全局/旧公司结果。手动重新汇总才重新读取同公司开具目录，链接/缺失不回退全局。
+
+## 应用内通知替代多托盘气泡、自动拉起与无锁事件队列（2026-12-07）
+
+- `monitoring/state.py::notify_invoice_change` 禁止启动 Windows PowerShell `NotifyIcon` 气球子进程，避免在任务栏隐藏区遗留多个重复图标；统一写入 SQLite `notifications`（最多保留 200 条）并追加 `notification.created` SSE 事件（日记动作 `NOTIFY_IN_APP`），同步驱动侧栏红点、网页 favicon 徽标与 Tauri 宿主图标右上角未读计数。
+- `Handler.on_any_event` 回调保持无锁入队并在缺失原生观察器时回退 `PollingObserver`，主循环经 `_wait_for_stable_paths()` 等待文件写入稳定后执行有限重试 `(2.0, 4.0, 8.0)`；`MonitorBridge._base_env()` 将包源码根加入 `PYTHONPATH`；`api/main.py` 默认开启 `auto_start_monitor=True` 随服务拉起守护进程（测试工厂 `create_app()` 默认 `False` 隔离），切换 `watch_dir` 支持 `start_monitor: true` 自动保持监听衔接。

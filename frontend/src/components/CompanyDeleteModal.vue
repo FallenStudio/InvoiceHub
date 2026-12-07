@@ -3,8 +3,8 @@ import { ref, watch } from "vue";
 import { ApiError } from "../api/client";
 import type { Company, CompanyTrashPlan } from "../api/types";
 import { errorText } from "../format";
+import { showUndoSnackbar } from "../snackbar";
 import { useCompaniesStore } from "../stores/companies";
-import { toast } from "../toast";
 import WsModal from "./WsModal.vue";
 
 const props = defineProps<{ company: Company }>();
@@ -52,9 +52,35 @@ async function submitUnregister(): Promise<void> {
   if (busy.value) return;
   busy.value = true;
   error.value = "";
+  const snapshot = {
+    name: props.company.name,
+    root_dir: props.company.root_path || props.company.root_dir,
+    taxpayer_periods: props.company.taxpayer_periods.map((item) => ({ ...item })),
+    subdirs: Object.fromEntries(
+      props.company.subdirs
+        .filter((item) => (item.kind ?? "standard") === "standard" && item.relative_path)
+        .map((item) => [item.key, item.relative_path]),
+    ),
+    customFolders: props.company.subdirs
+      .filter((item) => item.kind === "custom" && item.path)
+      .map((item) => ({ path: item.path, label: item.label, role: item.role ?? "general" })),
+  };
   try {
     await companies.remove(props.company.id);
-    toast(`已从工作区清单移除「${props.company.name}」（硬盘文件未改动）`, "info", 3400);
+    showUndoSnackbar(`已从清单移除「${snapshot.name}」`, async () => {
+      const created = await companies.create({
+        name: snapshot.name,
+        root_dir: snapshot.root_dir,
+        taxpayer_periods: snapshot.taxpayer_periods,
+        subdirs: snapshot.subdirs,
+      });
+      const newCompanyId = created.company?.id;
+      if (newCompanyId && snapshot.customFolders.length) {
+        for (const folder of snapshot.customFolders) {
+          await companies.importFolder(newCompanyId, folder);
+        }
+      }
+    });
     emit("done", { companyId: props.company.id, trashed: false });
   } catch (cause) {
     error.value = errorText(cause);
@@ -67,9 +93,15 @@ async function submitTrash(): Promise<void> {
   if (!trashPlan.value?.can_trash || !confirmedTrash.value || busy.value) return;
   busy.value = true;
   error.value = "";
+  const companyName = props.company.name;
   try {
-    await companies.trashCompany(props.company.id, trashPlan.value.plan_hash);
-    toast(`已将「${props.company.name}」资料夹移入系统回收站 / 废纸篓并移出清单`, "info", 3800);
+    const result = await companies.trashCompany(props.company.id, trashPlan.value.plan_hash);
+    const undoFn = result.restorable && result.trash_id
+      ? async () => {
+          await companies.restoreTrashedCompany(result.trash_id!);
+        }
+      : undefined;
+    showUndoSnackbar(`已将「${companyName}」资料夹移入系统回收站 / 废纸篓`, undoFn);
     emit("done", { companyId: props.company.id, trashed: true });
   } catch (cause) {
     error.value = cause instanceof ApiError && cause.code === "COMPANY_PLAN_STALE"

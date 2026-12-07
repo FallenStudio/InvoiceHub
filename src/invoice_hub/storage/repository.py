@@ -62,6 +62,16 @@ class SQLiteRepository:
                   payload_json TEXT NOT NULL,
                   updated_at TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS notifications (
+                  id INTEGER PRIMARY KEY AUTOINCREMENT,
+                  category TEXT NOT NULL DEFAULT 'info',
+                  title TEXT NOT NULL,
+                  message TEXT NOT NULL,
+                  payload_json TEXT NOT NULL DEFAULT '{}',
+                  read INTEGER NOT NULL DEFAULT 0,
+                  created_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_notifications_read_id ON notifications(read, id DESC);
                 """
             )
 
@@ -172,3 +182,98 @@ class SQLiteRepository:
         with self.session() as conn:
             row = conn.execute("SELECT COALESCE(MIN(seq), 0) min_seq, COALESCE(MAX(seq), 0) max_seq FROM events").fetchone()
         return {"min_seq": int(row["min_seq"]), "max_seq": int(row["max_seq"])}
+
+    @staticmethod
+    def _row_to_notification(row: sqlite3.Row) -> dict:
+        try:
+            payload = json.loads(row["payload_json"] or "{}")
+        except json.JSONDecodeError:
+            payload = {}
+        return {
+            "id": int(row["id"]),
+            "category": str(row["category"] or "info"),
+            "title": str(row["title"] or ""),
+            "message": str(row["message"] or ""),
+            "payload": payload if isinstance(payload, dict) else {},
+            "read": bool(row["read"]),
+            "created_at": str(row["created_at"] or ""),
+        }
+
+    def unread_notification_count(self) -> int:
+        with self.session() as conn:
+            row = conn.execute("SELECT COUNT(*) AS cnt FROM notifications WHERE read = 0").fetchone()
+        return int(row["cnt"]) if row else 0
+
+    def create_notification(
+        self,
+        title: str,
+        message: str,
+        *,
+        category: str = "info",
+        payload: dict | None = None,
+        max_items: int = 200,
+    ) -> dict:
+        now = utc_now_text()
+        with self.session() as conn:
+            cursor = conn.execute(
+                """
+                INSERT INTO notifications(category, title, message, payload_json, read, created_at)
+                VALUES(?, ?, ?, ?, 0, ?)
+                """,
+                (
+                    str(category or "info"),
+                    str(title or ""),
+                    str(message or ""),
+                    json.dumps(payload or {}, ensure_ascii=False),
+                    now,
+                ),
+            )
+            new_id = int(cursor.lastrowid)
+            if max_items > 0:
+                conn.execute(
+                    "DELETE FROM notifications WHERE id NOT IN (SELECT id FROM notifications ORDER BY id DESC LIMIT ?)",
+                    (int(max_items),),
+                )
+            row = conn.execute("SELECT * FROM notifications WHERE id = ?", (new_id,)).fetchone()
+            unread_row = conn.execute("SELECT COUNT(*) AS cnt FROM notifications WHERE read = 0").fetchone()
+        item = self._row_to_notification(row) if row is not None else {
+            "id": new_id,
+            "category": str(category or "info"),
+            "title": str(title or ""),
+            "message": str(message or ""),
+            "payload": payload or {},
+            "read": False,
+            "created_at": now,
+        }
+        item["unread_count"] = int(unread_row["cnt"]) if unread_row else 1
+        return item
+
+    def list_notifications(self, limit: int = 50) -> dict:
+        bounded = max(1, min(200, int(limit or 50)))
+        with self.session() as conn:
+            rows = conn.execute(
+                "SELECT * FROM notifications ORDER BY id DESC LIMIT ?",
+                (bounded,),
+            ).fetchall()
+            unread_row = conn.execute("SELECT COUNT(*) AS cnt FROM notifications WHERE read = 0").fetchone()
+        return {
+            "items": [self._row_to_notification(row) for row in rows],
+            "unread_count": int(unread_row["cnt"]) if unread_row else 0,
+        }
+
+    def mark_notifications_read(self, ids: list[int] | None = None) -> int:
+        with self.session() as conn:
+            if ids is None:
+                conn.execute("UPDATE notifications SET read = 1 WHERE read = 0")
+            else:
+                clean_ids = [int(item) for item in ids if int(item) > 0]
+                if clean_ids:
+                    placeholders = ",".join("?" for _ in clean_ids)
+                    conn.execute(f"UPDATE notifications SET read = 1 WHERE id IN ({placeholders})", clean_ids)
+            unread_row = conn.execute("SELECT COUNT(*) AS cnt FROM notifications WHERE read = 0").fetchone()
+        return int(unread_row["cnt"]) if unread_row else 0
+
+    def clear_notifications(self) -> int:
+        with self.session() as conn:
+            conn.execute("DELETE FROM notifications")
+        return 0

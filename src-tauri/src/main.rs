@@ -264,6 +264,7 @@ fn main() -> ExitCode {
             let backend = BackendHost::launch(manifest, app.handle().clone())?;
             let mut startup_surface = surface_override.unwrap_or(backend.startup_surface());
             let app_icon_id = app_icon::load_selected(backend.runtime_dir());
+            app.manage(app_icon::NotificationBadgeState::new());
             let setup_result = (|| -> Result<(), Box<dyn Error>> {
                 install_tray(app, app_icon_id)?;
                 startup_surface = start_surface(

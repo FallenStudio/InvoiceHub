@@ -5,6 +5,8 @@ import type { RenameInvoiceFilesPayload, SettingsPayload, WatchDirValidationPayl
 import { errorText } from "../format";
 import { macBridge } from "../settingsHelpers";
 import { toast } from "../toast";
+import { vTooltip } from "../tooltip";
+import WsInfoTip from "./WsInfoTip.vue";
 
 const props = defineProps<{
   settings: SettingsPayload | null;
@@ -213,8 +215,7 @@ async function renameInvoiceFiles(): Promise<void> {
 <template>
   <section class="settings-panel" aria-label="发票目录">
     <div class="settings-panel__head">
-      <h3>发票目录</h3>
-      <p>配置当前自动监控与汇总的发票文件夹，并按需规范化发票文件名。</p>
+      <h3>发票目录 <WsInfoTip text="配置当前自动监控与汇总的发票文件夹，并按需规范化发票文件名。" label="发票目录设置说明" /></h3>
     </div>
 
     <p v-if="error" class="banner banner--error" role="alert">读取目录信息失败：{{ error }}</p>
@@ -224,8 +225,7 @@ async function renameInvoiceFiles(): Promise<void> {
     <article class="settings-card">
       <div class="settings-card__head">
         <div>
-          <h4>当前活动发票目录</h4>
-          <p>选择新目录后先作为待保存草稿，点击「保存目录」后才正式切换监控目标。</p>
+          <h4>当前活动发票目录 <WsInfoTip text="选择新目录后先作为待保存草稿，点击「保存目录」后才正式切换监控目标。" label="活动目录切换说明" /></h4>
         </div>
       </div>
 
@@ -276,7 +276,7 @@ async function renameInvoiceFiles(): Promise<void> {
                 :disabled="Boolean(busy)"
                 :aria-busy="busy === `remove:${item}`"
                 :aria-label="`删除过去保存路径：${item}`"
-                title="从历史中移除"
+                v-tooltip="'从历史中移除'"
                 @click="removeRecentDir(item)"
               >×</button>
             </span>
@@ -289,8 +289,7 @@ async function renameInvoiceFiles(): Promise<void> {
       <div class="settings-rename-box" aria-label="发票文件一键重命名">
         <div>
           <span class="tag">文件整理</span>
-          <strong>一键规范化发票文件名</strong>
-          <small>按「开票日期_销售方&amp;购买方_金额元」批量重命名当前目录内的发票文件；信息不全或重名文件会自动跳过并提示原因。</small>
+          <strong>一键规范化发票文件名 <WsInfoTip text="按「开票日期_销售方&购买方_金额元」批量重命名当前目录内的发票文件；信息不全或重名文件会自动跳过并提示原因。" label="文件重命名规则说明" /></strong>
         </div>
         <button type="button" :disabled="Boolean(busy)" :aria-busy="busy === 'rename'" @click="renameInvoiceFiles">
           {{ busy === "rename" ? "修改中…" : "一键修改" }}

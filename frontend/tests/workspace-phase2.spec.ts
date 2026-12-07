@@ -9,6 +9,8 @@ import WorkspaceSidebar from "../src/components/WorkspaceSidebar.vue";
 import { createAppRouter } from "../src/router";
 import { useCompaniesStore } from "../src/stores/companies";
 import { useWorkspaceStore } from "../src/stores/workspace";
+import { dismissSnackbar, snackbarState, triggerSnackbarUndo } from "../src/snackbar";
+import { toastMessage } from "../src/toast";
 import type { Company, CompanyDirectory } from "../src/api/types";
 
 const COMPANY_A: Company = {
@@ -59,6 +61,8 @@ const DIRS_A: CompanyDirectory[] = COMPANY_A.subdirs.map((sub, idx) => ({
 }));
 
 afterEach(() => {
+  dismissSnackbar();
+  toastMessage.value = null;
   vi.unstubAllGlobals();
   document.body.innerHTML = "";
   localStorage.clear();
@@ -266,7 +270,11 @@ describe("Phase 2 WS-12 generic file browser and active invoice file actions", (
             items: [{ relative_path: "采购合同.pdf", name: "采购合同.pdf", size_bytes: 2048, status: "trashed", message: "已移入系统回收站。" }],
             results: [{ relative_path: "采购合同.pdf", name: "采购合同.pdf", size_bytes: 2048, status: "trashed", message: "已移入系统回收站。" }],
             plan_hash: "hash_trash_1",
+            restorable: true,
           }), { status: 200 });
+        }
+        if (url.endsWith("/files/trash/0123456789abcdef0123456789abcdef/restore") && method === "POST") {
+          return new Response(JSON.stringify({ ok: true, status: "restored", restored: 1 }), { status: 200 });
         }
         return new Response(JSON.stringify({ ok: true }), { status: 200 });
       }),
@@ -296,6 +304,12 @@ describe("Phase 2 WS-12 generic file browser and active invoice file actions", (
     await confirmBtn.trigger("click");
     await flushPromises();
     expect(calls.some((c) => c.url.endsWith("/files/trash/0123456789abcdef0123456789abcdef/confirm") && (c.body as { confirm?: boolean; plan_hash?: string })?.confirm === true && (c.body as { plan_hash?: string })?.plan_hash === "hash_trash_1")).toBe(true);
+    // Completed recycle-bin confirmation must close its modal automatically and surface the undo snackbar.
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+    expect(snackbarState.value?.canUndo).toBe(true);
+    await triggerSnackbarUndo();
+    await flushPromises();
+    expect(calls.some((c) => c.url.endsWith("/files/trash/0123456789abcdef0123456789abcdef/restore") && c.method === "POST")).toBe(true);
 
     panel.unmount();
   });

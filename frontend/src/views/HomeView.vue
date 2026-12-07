@@ -14,6 +14,7 @@ import { useCompaniesStore } from "../stores/companies";
 import { useSourcesStore } from "../stores/sources";
 import { useSystemStore } from "../stores/system";
 import { type WorkspaceTab, tabId, useWorkspaceStore } from "../stores/workspace";
+import { vTooltip } from "../tooltip";
 
 // Workspace home (WS-01): sidebar + tabs. Every open tab stays mounted (v-show) so its
 // filters, results and scroll survive switching; closing a tab drops that cache. The tab's
@@ -117,7 +118,7 @@ onMounted(() => {
   <div class="ws-home">
     <div class="ws-main">
       <div class="ws-tabbar">
-        <button type="button" class="ws-sidebar-toggle" :aria-expanded="sidebarOpen" @click="$emit('toggleSidebar')"><WorkspaceIcon name="building" />公司与目录</button>
+        <button type="button" class="ws-sidebar-toggle" v-tooltip="'展开/收起公司与目录侧栏'" :aria-expanded="sidebarOpen" @click="$emit('toggleSidebar')"><WorkspaceIcon name="building" />公司与目录</button>
         <div class="ws-tabs" role="tablist" aria-label="已打开">
           <div
             v-for="(tab, index) in workspace.tabs"
@@ -133,14 +134,14 @@ onMounted(() => {
               :aria-selected="tab.id === workspace.activeId"
               :aria-controls="`ws-panel-${domId(tab)}`"
               :tabindex="tab.id === workspace.activeId ? 0 : -1"
-              :title="title(tab)"
+              v-tooltip="title(tab)"
               @click="workspace.activeId = tab.id"
               @keydown="onTabKey($event, index)"
             >
               <WorkspaceIcon :name="ICONS[tab.kind]" />
               <span class="ws-tab__title">{{ title(tab) }}</span>
             </button>
-            <button type="button" class="ws-tab__close" :aria-label="`关闭 ${title(tab)}`" @click="workspace.close(tab.id)"><WorkspaceIcon name="x" /></button>
+            <button type="button" class="ws-tab__close" v-tooltip="`关闭 ${title(tab)}`" :aria-label="`关闭 ${title(tab)}`" @click="workspace.close(tab.id)"><WorkspaceIcon name="x" /></button>
           </div>
         </div>
       </div>

@@ -58,7 +58,8 @@
 | 对话框 | 640px（宽 1100px）、6px、阴影 `0 24px 70px #0004`、标题栏 + ×、正文 18px 内距最高 70vh；Esc / × 关闭；锁 html+body 滚动；返回焦点 | `WsModal` |
 | 抽屉 | 右侧 560px（宽 780px）、左边线 + 阴影，用于预览与明细 | `.compare-drawer` / `.source-preview` |
 | 底部操作条 | 墨色条（深色抬升面）、8px 圆角、lime 计数、合计框可点开明细、无框图标按钮、右端“全选筛选结果”与 × | `.selection-bar` / 成本 `.cost-action-bar` |
-| 提示条（toast） | 底部居中墨底白字 13px，2.4 秒自动消失；只用于成功 / 中性反馈，需要用户处理的错误留在页内横幅 | `toast()` |
+| 提示条（toast） | 顶部居中浮出墨底白字 13px（`.ws-toast`），默认 2000ms（2 秒）自动消失；只用于成功 / 中性反馈，需要用户处理的错误留在页内横幅 | `toast()` |
+| 撤销条（snackbar） | 底部居中浮出墨底条（`.ws-snackbar`），右侧附「撤销」文字按钮，用于内容与原生回收站删除后的短时安全还原 | `showUndoSnackbar()` |
 | 年月选择 | 264px 弹层、4 列、当前月 lime 700、有数据的月份右上 5px 绿点、底部“本月” | `MonthPicker` |
 | 信息提示 | 17px 圆形 `i`，悬停 / 聚焦显示说明；浮层须按视口测量夹取 | `.info` |
 | 筛选栏 | 标签 12.5px 在上、控件 36px 高、最小 150px，底边对齐 | `.filters .field` |
@@ -90,3 +91,9 @@
 成本V2（2026-11-21 后续）：`CostItemTypes.vue` 复用宽 WsModal/field/grid/actions 展示类型变更预览；`CostAnalysis.vue` 的服务项目毛利和价格证据复用现有 grid、details 与警告/待核对状态。没有新增视觉令牌；390px只在表格容器内横向滚动，数据来源与未知值完全由后端给出。
 
 `BankLayouts.vue` 复用宽 WsModal，按原型 `openMapping` 布局：一张表内每列表头上方一个下拉 + 来源小签（`.chip--ok` 表头词典命中 / 已确认版式 / 手动指定，`.chip--warn` 方向由余额链确认 / 未使用），下方原始列名与至多五行样例；方向判定用 `.checkline`（成立绿、不成立红），`save_blockers` 逐条红色 checkline 并禁存。三类样式在组件内以共享令牌重建，不写原型硬编码色值。2026-11-17 起：`WsModal` 传送到 `<body>`，凡 `#app` 前缀的按钮规则须同时写 `.ws-modal` 选择器，否则弹窗主按钮退化为普通按钮。`CompanyTax.vue` 复用总览指标、表格与宽编辑弹窗，null 显示“未测算 / 未录入”、零显示 0.00，显式标明手工假设和覆盖期间；做账“税费”表按原型 `bkTax` 一行一税种、点击行展开“怎么算的”，状态胶囊只按后端字段是否为空命名（已缴 / 已申报待缴 / 待申报 / 规则待复核 / 缺资料），不推算金额。`InvoiceTagsEditor.vue` 增右对齐“使用中”列与资料不可用提示，原型令牌继续共用。
+
+## 2026-12-07 预览居中缩放与遮罩、顶部 2 秒 Toast、底部撤销 Snackbar、300ms Tooltip 与红点徽标
+
+- **发票预览抽屉与居中缩放**：`SourcePreview.vue`、`ServerPreviewDrawer.vue`、`TemporaryPreview.vue` 统一接入 `.source-preview-layer`、覆盖左侧标签页与侧栏的半透明 `.source-preview__backdrop`（点击任意处即关闭预览）、高亮右上角 `×`（`.source-preview__close`）与共用 `scrollLock.ts` 引用计数滚动锁；图片与扫描页内置 `InvoicePreviewZoomStage.vue`（`.preview-zoom`，`0.50`–`3.00` 对称缩放、支持工具栏与鼠标滚轮以居中视口均衡缩放、拖拽平移及重置）。
+- **通知、2 秒顶部 Toast 与未读红点**：`toast()` 统一定位到工作区顶部中央（`.ws-toast`），默认持续 2000ms；侧栏顶部新增通知铃铛与消息弹层及右上角 `.ws-icon-badge` 红色圆形未读计数（`1`–`99` 与 `99+`，为 `0` 时隐藏），同步更新 `#appIconLink` 浏览器标签页动态 favicon 徽标。
+- **删除撤销 Snackbar 与 300ms Tooltip**：所有内容/文件/目录/公司删除及可撤销草稿删除在完成后浮出底部 `.ws-snackbar` 与右侧「撤销」按钮；全局注册 `v-tooltip`（`.ws-tooltip`），悬停 300ms 后浮出、移开/失焦/按 Esc 立即 `0ms` 隐藏并剥离原生 `title` 属性（写入 `data-tooltip`），配合 `WsInfoTip.vue` 收纳冗长引导文案。

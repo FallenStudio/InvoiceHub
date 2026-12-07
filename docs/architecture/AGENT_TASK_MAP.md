@@ -222,7 +222,7 @@ flowchart TD
 | 首要入口 | `monitoring/daemon.py::run_monitor`、`monitoring/sync.py::MonitorSynchronizer.run_sync`、`monitoring/state.py::MonitorState`、`services/monitor_bridge.py::MonitorBridge`、`services/background_sync.py`（`state.background.run_background_diagnostics`）、`services/monitor_control.py` |
 | 必须联动 | bridge API、SSE 事件、首页/设置/成本/单据刷新、Windows monitor PS1/BAT、SQLite events |
 | 产物与消费者 | lock、stop flag、processed、manual overrides、monitor status、业务日志、bridge stdout/stderr |
-| 最低自动化 | 完整 `tests/test_monitoring.py`，启动后台同步和 bridge API 测试；事件变化再跑 SSE API 与前端契约 |
+| 最低自动化 | 完整 `tests/test_monitoring.py`、`tests/test_notifications_and_badge.py`，启动后台同步和 bridge API 测试；事件变化再跑 SSE API 与前端契约 |
 | 真实验收 | daemon start/ready、启动后立即放文件、事件 1 秒合并、60 秒兜底、停止 localhost 后 monitor 仍在、stop-all 退出 |
 | 高风险提醒 | PID+lock 才是运行真值；ready 必须在第二次补漏后；周期无变化不能全量解析；正式入口不能退回 FastAPI 内线程 |
 
@@ -290,7 +290,7 @@ flowchart TD
 | 首要入口 | `frontend/src/router.ts`、`App.vue`（模块列、缓存与 `hi.` 刷新）、`views/HomeView.vue`（标签）、`modules.ts`、`stores/modules.ts`、`components/ClassicModuleView.vue`（六模块缓存）、`components/WorkspaceSidebar.vue`、`stores/workspace.ts`（标签、置顶、宽度、比较选择）、`relations.ts`、`api/client.ts`、`stores/`；后端 `api/app.py::workspace_shell` 与 `api/workspace.py`，经典嵌入资源 `web/static/js/workspace-embed.js`、`css/workspace-embed.css` |
 | 必须联动 | 后端 API 与 `frontend/src/api/types.ts`、提交构建 `web/static/app/`、THIRD_PARTY_NOTICES（新运行时依赖）、FILE_MAP 15.1 |
 | 产物与消费者 | 浏览器/Tauri WebView 中的 `/workspace/*`；发布包随 `web/` 携带构建产物 |
-| 最低自动化 | `cd frontend && pnpm run typecheck && pnpm test && pnpm run build`；`tests/test_workspace_frontend.py`；目录勾选预览 / 日期排序同时覆盖 `frontend/tests/directory-preview.spec.ts` 与比较预览相邻回归 |
+| 最低自动化 | `cd frontend && pnpm run typecheck && pnpm test && pnpm run build`；`tests/test_workspace_frontend.py`；目录勾选预览 / 缩放 / 撤销与提示覆盖 `frontend/tests/directory-preview.spec.ts`、`preview-zoom-backdrop.spec.ts`、`toast-snackbar-tooltip.spec.ts` 与比较预览相邻回归 |
 | 真实验收 | localhost 上 `/workspace` 深链接、桌面/390px（侧栏抽屉）、控制台、标签切换保留状态、侧栏拖动限位与持久化、右键比较；系统原生能力仍需真实应用窗口 |
 | 高风险提醒 | 不手改 `web/static/app`；不把业务口径写进前端；依赖只用精确版本；`/workspace` 不进 OpenAPI |
 
@@ -616,5 +616,5 @@ bash -n macos/InvoiceHubMac/script/build_and_run.sh
 |---|---|
 | 修改入口 | AppState.prepare_invoice_trash/commit_invoice_trash、services/invoice_trash.py、platform/trash.py；cost_analysis.selection_cost_breakdown；page-index.js/page-detail.js |
 | 必须联动 | 同源API、活动目录及monitor锁、源签名、幂等日志、投影重建、来源详情返回、静态版本、接口/数据/文件/注释地图 |
-| 最低验收 | selection_workflow Python/Node；API、成本、预览、打印、渐进读取和临时识别相邻回归；JS语法、文档契约；桌面/390px、两皮肤/no_skin、焦点、删除取消；原生Trash用合成文件验证，Windows未实测必须披露 |
+| 最低验收 | selection_workflow Python/Node、`tests/test_trash_restore.py`（回收站无覆盖/防链接安全还原）；API、成本、预览、打印、渐进读取和临时识别相邻回归；JS语法、文档契约；桌面/390px、两皮肤/no_skin、焦点、删除取消与撤销；原生Trash用合成文件验证，Windows未实测必须披露 |
 | 高风险提醒 | 不删除真实资料验收；不能从回收站降级永久删除，不扩大家族选择；网络结果不明只GET日志，重启不重放；100项是名称窗口与后端批次限制，不应截断完整选择 |

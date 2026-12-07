@@ -4,6 +4,7 @@ import App from "./App.vue";
 import { createAppRouter } from "./router";
 import "./styles.css";
 import "./prototype.css";
+import { vTooltip } from "./tooltip";
 
 // Workspace shell is strictly a top-level surface. If an embedded iframe ever navigates
 // to /workspace/*, hand the route back to the top window and refuse to mount a second shell.
@@ -26,7 +27,7 @@ function mountWorkspace(): void {
     }
     return;
   }
-  createApp(App).use(createPinia()).use(createAppRouter()).mount("#app");
+  createApp(App).use(createPinia()).use(createAppRouter()).directive("tooltip", vTooltip).mount("#app");
 }
 
 mountWorkspace();

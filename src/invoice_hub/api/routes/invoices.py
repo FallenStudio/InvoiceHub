@@ -6,12 +6,14 @@ this router at the position the routes originally occupied, so matching order is
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 
+from invoice_hub.monitoring.state import MonitorState
 from invoice_hub.services.invoice_trash import TrashError
 from invoice_hub.services import (
     FilePreviewError,
@@ -72,6 +74,31 @@ def router() -> APIRouter:
         try:
             return await run_in_threadpool(_state(request).commit_invoice_trash, job_id, await request.json())
         except (ValueError, OSError, StaleInvoiceSelectionError) as exc:
+            raise HTTPException(status_code=409, detail=str(exc))
+
+    @routes.post("/api/v1/invoices/trash-jobs/{job_id}/restore")
+    async def restore_invoice_trash(request: Request, job_id: str):
+        _require_same_origin_write(request)
+
+        def _run() -> dict:
+            state = _state(request)
+            with state._lock:
+                profile = state.active_profile.model_copy(deep=True)
+                monitor_state = MonitorState(profile, state.layout.db_path)
+                # Keep restore under the profile write lock so it cannot interleave with sync.
+                with monitor_state.try_sync_write_lock() as acquired:
+                    if not acquired:
+                        raise TrashError("目录正在同步，请稍后再试撤销删除。")
+                    job = state._invoice_trash.restore(job_id, profile.id, Path(profile.watch_dir))
+                state.invoices.clear_invoice_cache()
+                state._file_preview_service.clear()
+                state.append_event("invoices.restored", {"target_id": profile.id, "job_id": job_id})
+                state.background.run_background_diagnostics("startup_sync")
+                return state._invoice_trash.public(job)
+
+        try:
+            return await run_in_threadpool(_run)
+        except (ValueError, OSError, TrashError) as exc:
             raise HTTPException(status_code=409, detail=str(exc))
 
     @routes.post("/api/v1/invoices/selection-summary")

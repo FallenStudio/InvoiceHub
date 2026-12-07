@@ -11,6 +11,7 @@ import {
 } from "../settingsHelpers";
 import { SIDEBAR_DEFAULT, useWorkspaceStore } from "../stores/workspace";
 import { toast } from "../toast";
+import WsInfoTip from "./WsInfoTip.vue";
 
 const props = defineProps<{
   preferencesPayload: PreferencesPayload | null;
@@ -104,8 +105,7 @@ function resetSidebar(): void {
 <template>
   <section class="settings-panel" aria-label="界面与偏好">
     <div class="settings-panel__head">
-      <h3>界面与偏好</h3>
-      <p>调整界面展示、工作区布局和默认交互行为，不影响发票汇总或财务数据。</p>
+      <h3>界面与偏好 <WsInfoTip text="调整界面展示、工作区布局和默认交互行为，不影响发票汇总或财务数据。" label="界面与偏好说明" /></h3>
     </div>
 
     <p v-if="error" class="banner banner--error" role="alert">读取偏好失败：{{ error }}</p>
@@ -114,8 +114,7 @@ function resetSidebar(): void {
     <article class="settings-card">
       <div class="settings-card__head">
         <div>
-          <h4>底部常驻横向滚动条</h4>
-          <p>宽表格底部超出屏幕时，在窗口底部停靠一条快捷横向滚动条；表格滚动到底部后自动隐藏。</p>
+          <h4>底部常驻横向滚动条 <WsInfoTip text="宽表格底部超出屏幕时，在窗口底部停靠一条快捷横向滚动条；表格滚动到底部后自动隐藏。" label="横向滚动条说明" /></h4>
         </div>
       </div>
       <div class="period-segment" role="group" aria-label="底部常驻横向滚动条开关">
@@ -135,14 +134,12 @@ function resetSidebar(): void {
     <article class="settings-card">
       <div class="settings-card__head">
         <div>
-          <h4>长路径显示与表格窗口</h4>
-          <p>控制长文件路径展示方式与成本页默认显示行数（不裁剪真实数据或复制结果）。</p>
+          <h4>长路径显示与表格窗口 <WsInfoTip text="控制长文件路径展示方式与成本页默认显示行数（不裁剪真实数据或复制结果）。" label="长路径与表格窗口说明" /></h4>
         </div>
       </div>
       <div class="settings-inline-pref">
         <div>
-          <strong>长路径显示</strong>
-          <small class="muted">默认单行裁切，悬停查看完整路径。</small>
+          <strong>长路径显示 <WsInfoTip text="默认单行裁切，悬停查看完整路径。" label="长路径说明" /></strong>
         </div>
         <div class="period-segment" role="group" aria-label="长路径显示偏好">
           <button
@@ -164,8 +161,7 @@ function resetSidebar(): void {
 
       <div class="settings-inline-pref">
         <div>
-          <strong>成本页默认显示行数</strong>
-          <small class="muted">控制表格默认可视高度。</small>
+          <strong>成本页默认显示行数 <WsInfoTip text="控制表格默认可视高度。" label="成本页显示行数说明" /></strong>
         </div>
         <div class="period-segment" role="group" aria-label="成本页默认显示行数">
           <button
@@ -184,8 +180,7 @@ function resetSidebar(): void {
     <article class="settings-card">
       <div class="settings-card__head">
         <div>
-          <h4>工作区布局与列表列恢复</h4>
-          <p>管理本浏览器保存的发票隐藏列、左侧栏宽度与置顶项，一键恢复默认状态。</p>
+          <h4>工作区布局与列表列恢复 <WsInfoTip text="管理本浏览器保存的发票隐藏列、左侧栏宽度与置顶项，一键恢复默认状态。" label="工作区布局说明" /></h4>
         </div>
       </div>
 
@@ -222,15 +217,13 @@ function resetSidebar(): void {
     <article class="settings-card">
       <div class="settings-card__head">
         <div>
-          <h4>单据导出、启动与关闭行为</h4>
-          <p>配置重复导出单据时的默认动作、下次启动入口以及系统关闭方式。</p>
+          <h4>单据导出、启动与关闭行为 <WsInfoTip text="配置重复导出单据时的默认动作、下次启动入口以及系统关闭方式。" label="单据与启停说明" /></h4>
         </div>
       </div>
 
       <div class="settings-inline-pref">
         <div>
-          <strong>已导出单据处理</strong>
-          <small class="muted">重复导出同一张发票的出入库单时的默认处理。</small>
+          <strong>已导出单据处理 <WsInfoTip text="重复导出同一张发票的出入库单时的默认处理。" label="已导出单据处理说明" /></strong>
         </div>
         <div class="period-segment" role="group" aria-label="已导出单据处理偏好">
           <button

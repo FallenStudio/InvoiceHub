@@ -4,7 +4,6 @@ import errno
 import json
 import os
 import shutil
-import subprocess
 import threading
 import time
 import uuid
@@ -22,6 +21,7 @@ from invoice_hub.extraction.parsers import SUPPORTED_EXTS
 from invoice_hub.projections.summary import SUMMARY_HEADERS, write_summary_xlsx
 from invoice_hub.storage.files import atomic_write_json, read_csv_rows, read_json_object, write_csv_rows
 from invoice_hub.storage.parse_cache import scan_files
+from invoice_hub.storage.repository import SQLiteRepository
 
 STOP_FLAG_NAME = ".invoice_stop"
 LOCK_FILE_NAME = ".invoice_monitor.lock"
@@ -703,32 +703,29 @@ class MonitorState:
         title = "发票文件变化"
         message = f"新增 {counts.get('added', 0)}，更新 {counts.get('updated', 0)}，删除 {counts.get('deleted', 0)}"
         self.log_event("NOTIFY_ATTEMPT", f"title={title} message={message}")
-        if os.name != "nt":
-            self.log_event("NOTIFY_FALLBACK", "non-Windows environment, logged only", level="WARN")
+        if self.db_path is None:
+            self.log_event("NOTIFY_FALLBACK", "no notification database configured", level="WARN")
             return
-        command = [
-            "powershell.exe",
-            "-NoLogo",
-            "-NoProfile",
-            "-ExecutionPolicy",
-            "Bypass",
-            "-Command",
-            (
-                "Add-Type -AssemblyName System.Windows.Forms;"
-                f"$n=New-Object System.Windows.Forms.NotifyIcon;$n.Icon=[System.Drawing.SystemIcons]::Information;"
-                f"$n.Visible=$true;$n.ShowBalloonTip(5000,'{title}','{message}',[System.Windows.Forms.ToolTipIcon]::Info);"
-                "Start-Sleep -Milliseconds 800;$n.Dispose()"
-            ),
-        ]
+        # Deliver via persisted SQLite notification + SSE instead of PowerShell NotifyIcon,
+        # preventing orphaned icons from accumulating in the Windows notification tray.
         try:
-            result = subprocess.run(command, check=False, capture_output=True, text=True, timeout=8, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            repo = SQLiteRepository(self.db_path)
+            repo.init_db()
+            created = repo.create_notification(
+                title=title,
+                message=message,
+                category="info",
+                payload={
+                    "trigger": trigger,
+                    "counts": {key: int(counts.get(key, 0)) for key in ("added", "updated", "deleted", "blocked")},
+                    "target_id": self.profile.id,
+                    "watch_dir": str(self.watch_dir),
+                },
+            )
+            repo.append_event("notification.created", payload=created)
+            self.log_event("NOTIFY_IN_APP", f"id={created['id']} unread={created['unread_count']}")
         except Exception as exc:
             self.log_event("NOTIFY_FAIL", str(exc), level="WARN")
-            return
-        if result.returncode == 0:
-            self.log_event("NOTIFY_SENT", "Windows balloon notification dispatched")
-        else:
-            self.log_event("NOTIFY_FAIL", (result.stderr or result.stdout or "unknown failure").strip(), level="WARN")
 
     def notify_self_test(self) -> dict:
         self.notify_invoice_change("self_test", {"added": 1, "updated": 0, "deleted": 0, "blocked": 0})

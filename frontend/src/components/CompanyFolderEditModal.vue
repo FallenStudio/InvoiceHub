@@ -84,7 +84,7 @@ async function save(): Promise<void> {
     }
     await companies.updateFolder(props.company.id, props.subdir.key, payload);
     window.dispatchEvent(new CustomEvent("workspace:company-refreshed", { detail: { companyId: props.company.id } }));
-    toast(renameDisk.value ? `已重命名文件夹「${label.value.trim()}」` : `已保存「${label.value.trim()}」设置`, "info", 3000);
+    toast(renameDisk.value ? `已重命名文件夹「${label.value.trim()}」` : `已保存「${label.value.trim()}」设置`);
     emit("done", props.subdir.key);
   } catch (cause) {
     error.value = errorText(cause);
@@ -103,7 +103,7 @@ async function promote(): Promise<void> {
       keep_previous_as_custom: true,
     });
     window.dispatchEvent(new CustomEvent("workspace:company-refreshed", { detail: { companyId: props.company.id } }));
-    toast(`已将「${props.subdir.label}」切换为该公司主「${roleLabel.value}」目录`, "info", 3600);
+    toast(`已将「${props.subdir.label}」切换为该公司主「${roleLabel.value}」目录`);
     emit("done", result.promoted_to);
   } catch (cause) {
     error.value = errorText(cause);

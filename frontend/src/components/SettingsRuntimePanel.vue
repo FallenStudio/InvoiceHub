@@ -6,6 +6,7 @@ import { errorText } from "../format";
 import { isBackendExternallyManaged, monitorLabel, monitorTone, shutdownBehaviorLabel, triggerLabelZh } from "../settingsHelpers";
 import { toast } from "../toast";
 import ShutdownDialog from "./ShutdownDialog.vue";
+import WsInfoTip from "./WsInfoTip.vue";
 
 const props = defineProps<{
   health: HealthPayload | null;
@@ -24,18 +25,19 @@ const currentBridge = computed(() => props.bridge ?? props.settings?.bridge ?? n
 const externallyManaged = computed(() => isBackendExternallyManaged());
 const running = computed(() => Boolean(currentBridge.value?.running));
 
-const busy = ref<"" | "refresh" | "start" | "stop" | "rebuild" | "openLog" | "openRuntime">("");
-const statusMessage = ref("刷新状态只读取当前运行信息；重新汇总会扫描当前发票目录并重建普通汇总与成本分析。");
+const busy = ref<"" | "refresh" | "start" | "stop" | "incremental" | "rebuild" | "openLog" | "openRuntime">("");
+const statusMessage = ref("刷新状态只读取当前运行信息；增量更新仅解析新增或改动文件，重新汇总会全量扫描重建。");
 const statusTone = ref<"note" | "ok" | "warn" | "error">("note");
 const shutdownModalOpen = ref(false);
 const shutdownDirectBehavior = ref<"keep_monitor" | "stop_monitor" | undefined>(undefined);
 
 const ACTION_CONFIG = {
-  start: { url: "/api/v1/bridge/start", success: "监控 daemon 已启动。", toast: "监控已启动", timeoutMs: 30_000 },
-  stop: { url: "/api/v1/bridge/stop", success: "监控 daemon 已停止；localhost 仍由正式停止入口单独管理。", toast: "监控已停止", timeoutMs: 30_000 },
-  rebuild: { url: "/api/v1/bridge/rebuild", success: "重新汇总完成，已扫描当前发票目录并重建普通汇总与成本分析。", toast: "重新汇总已完成", timeoutMs: 120_000 },
-  openLog: { url: "/api/v1/bridge/open-log", success: "已打开监控日志。", toast: "已打开监控日志", timeoutMs: 15_000 },
-  openRuntime: { url: "/api/v1/bridge/open-runtime-dir", success: "已打开运行状态目录。", toast: "已打开运行状态目录", timeoutMs: 15_000 },
+  start: { url: "/api/v1/bridge/start", body: {}, success: "监控 daemon 已启动。", toast: "监控已启动", timeoutMs: 30_000 },
+  stop: { url: "/api/v1/bridge/stop", body: {}, success: "监控 daemon 已停止；localhost 仍由正式停止入口单独管理。", toast: "监控已停止", timeoutMs: 30_000 },
+  incremental: { url: "/api/v1/bridge/rebuild", body: { mode: "incremental" }, success: "增量更新已完成，已同步变动发票与成本分析。", toast: "增量更新已完成", timeoutMs: 120_000 },
+  rebuild: { url: "/api/v1/bridge/rebuild", body: { mode: "full" }, success: "重新汇总完成，已扫描当前发票目录并重建普通汇总与成本分析。", toast: "重新汇总已完成", timeoutMs: 120_000 },
+  openLog: { url: "/api/v1/bridge/open-log", body: {}, success: "已打开监控日志。", toast: "已打开监控日志", timeoutMs: 15_000 },
+  openRuntime: { url: "/api/v1/bridge/open-runtime-dir", body: {}, success: "已打开运行状态目录。", toast: "已打开运行状态目录", timeoutMs: 15_000 },
 } as const;
 
 const shutdownSummary = computed(() => {
@@ -105,11 +107,11 @@ async function runAction(action: keyof typeof ACTION_CONFIG): Promise<void> {
   const cfg = ACTION_CONFIG[action];
   busy.value = action;
   statusTone.value = "note";
-  statusMessage.value = action === "rebuild" ? "正在重新汇总当前发票目录…" : "正在执行操作…";
+  statusMessage.value = action === "rebuild" ? "正在重新汇总当前发票目录…" : action === "incremental" ? "正在增量更新当前发票目录…" : "正在执行操作…";
   try {
     const payload = await request<{ ok?: boolean; message?: string; error?: string }>(cfg.url, {
       method: "POST",
-      body: {},
+      body: cfg.body,
       timeoutMs: cfg.timeoutMs,
       acceptPartial: true,
     });
@@ -118,7 +120,7 @@ async function runAction(action: keyof typeof ACTION_CONFIG): Promise<void> {
     statusTone.value = ok ? "ok" : "warn";
     statusMessage.value = message;
     toast(ok ? cfg.toast : message, ok ? "info" : "error");
-    if (action === "start" || action === "stop" || action === "rebuild") {
+    if (action === "start" || action === "stop" || action === "incremental" || action === "rebuild") {
       emit("reload");
       emit("stateChanged");
     }
@@ -182,8 +184,7 @@ function closeShutdownModal(): void {
     <article class="settings-card">
       <div class="settings-card__head">
         <div>
-          <h4>监控控制与重新汇总</h4>
-          <p>控制当前活动发票目录的后台自动监控，或手动立即重新汇总全部发票。</p>
+          <h4>监控控制与重新汇总 <WsInfoTip text="控制当前活动发票目录的后台自动监控，增量更新仅解析变动文件，重新汇总会全量扫描重建。" label="监控控制说明" /></h4>
         </div>
       </div>
       <div class="actions">
@@ -192,6 +193,9 @@ function closeShutdownModal(): void {
         </button>
         <button type="button" :disabled="externallyManaged || Boolean(busy) || !running" :aria-busy="busy === 'stop'" @click="runAction('stop')">
           {{ busy === "stop" ? "停止中…" : "停止监控" }}
+        </button>
+        <button type="button" :disabled="Boolean(busy)" :aria-busy="busy === 'incremental'" @click="runAction('incremental')">
+          {{ busy === "incremental" ? "更新中…" : "增量更新" }}
         </button>
         <button type="button" :disabled="Boolean(busy)" :aria-busy="busy === 'rebuild'" @click="runAction('rebuild')">
           {{ busy === "rebuild" ? "重建中…" : "重新汇总" }}
@@ -216,8 +220,7 @@ function closeShutdownModal(): void {
     <article class="settings-card settings-card--danger">
       <div class="settings-card__head">
         <div>
-          <h4>关闭本系统</h4>
-          <p>只停止本地界面服务，或者先停止独立监控再关闭；不会删除源发票和已生成产物。</p>
+          <h4>关闭本系统 <WsInfoTip text="只停止本地界面服务，或者先停止独立监控再关闭；不会删除源发票和已生成产物。" label="关闭方式说明" /></h4>
         </div>
       </div>
       <div class="settings-shutdown-bar">

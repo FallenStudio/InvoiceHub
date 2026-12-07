@@ -14,8 +14,10 @@ import type {
 } from "../api/types";
 import { errorText } from "../format";
 import { companySourceKey, useCompaniesStore } from "../stores/companies";
+import { showUndoSnackbar } from "../snackbar";
 import { toast } from "../toast";
 import FileMoveModal from "./FileMoveModal.vue";
+import WsInfoTip from "./WsInfoTip.vue";
 import WsModal from "./WsModal.vue";
 
 // Universal workspace file browser & drag-and-drop uploader (WS-12).
@@ -261,7 +263,7 @@ async function confirmUpload(): Promise<void> {
     }
     stagedFiles.value = [];
     importPreview.value = null;
-    toast(`导入完成：写入 ${importedCount} 个${skippedCount ? `，跳过 ${skippedCount} 个` : ""}。`, "info", 4500);
+    toast(`导入完成：写入 ${importedCount} 个${skippedCount ? `，跳过 ${skippedCount} 个` : ""}。`);
     await load();
     emit("mutated");
     if (targetIsInvoiceDir && importedCount > 0) {
@@ -358,8 +360,8 @@ async function onMoved(result: FileMovePlanPayload): Promise<void> {
   emit("mutated");
 }
 
-function closeTrashModal(): void {
-  if (trashBusy.value || trashChecking.value) return;
+function closeTrashModal(force = false): void {
+  if (force !== true && (trashBusy.value || trashChecking.value)) return;
   trashPreview.value = null;
   trashResult.value = null;
   lostTrashJobId.value = "";
@@ -399,8 +401,26 @@ async function applyTrashOutcome(res: FileTrashConfirmPayload): Promise<void> {
   window.dispatchEvent(new CustomEvent("workspace:company-refreshed", { detail: { companyId: props.company.id } }));
   emit("mutated");
   if (res.status === "completed" && res.failed === 0 && res.unknown === 0) {
-    closeTrashModal();
-    toast(`已移入系统回收站 ${res.trashed} 个文件。`, "info", 4000);
+    closeTrashModal(true);
+    const trashCompanyId = props.company.id;
+    const trashDirKey = props.dirKey;
+    const trashIsInvoiceDir = Boolean(props.isInvoiceDir);
+    const trashMonitored = Boolean(res.monitored);
+    const undoFn = res.restorable
+      ? async () => {
+          await request(
+            `/api/v1/companies/${encodeURIComponent(trashCompanyId)}/directories/${encodeURIComponent(trashDirKey)}/files/trash/${encodeURIComponent(res.job_id)}/restore`,
+            { method: "POST" },
+          );
+          await load();
+          if (trashIsInvoiceDir && trashMonitored) {
+            await request("/api/v1/bridge/rebuild", { method: "POST", body: {} }).catch(() => undefined);
+          }
+          window.dispatchEvent(new CustomEvent("workspace:company-refreshed", { detail: { companyId: trashCompanyId } }));
+          emit("mutated");
+        }
+      : undefined;
+    showUndoSnackbar(`已移入系统回收站 ${res.trashed} 个文件`, undoFn);
   } else {
     trashError.value = `部分文件未完成（已移入 ${res.trashed}，失败 ${res.failed}，待核对 ${res.unknown}，未执行 ${res.pending}）；请按下方逐文件结果核对，切勿盲目重复确认。`;
   }
@@ -486,11 +506,15 @@ onBeforeUnmount(() => {
   <section class="panel ws-files" aria-label="目录文件管理">
     <div class="overview-section__head">
       <div>
-        <h3>目录文件与导入 <span v-if="data" class="muted">· {{ data.total_folders }} 个子文件夹 · {{ data.total_files }} 个文件</span></h3>
-        <p v-if="data && !canMutate" class="muted">
-          当前为未监控发票目录：支持浏览子文件夹和导入新文件（绝不覆盖同名文件）；如需打开、重命名、移动或删除现有源发票，请先将其设为监控目录。
-        </p>
-        <p v-else class="muted">支持拖放或选择文件导入（不覆盖同名文件）、创建子文件夹、重命名、跨目录移动及移入系统回收站。</p>
+        <h3>
+          目录文件与导入 <span v-if="data" class="muted">· {{ data.total_folders }} 个子文件夹 · {{ data.total_files }} 个文件</span>
+          <WsInfoTip
+            :text="data && !canMutate
+              ? '当前为未监控发票目录：支持浏览子文件夹和导入新文件（绝不覆盖同名文件）；如需打开、重命名、移动或删除现有源发票，请先将其设为监控目录。'
+              : '支持拖放或选择文件导入（不覆盖同名文件）、创建子文件夹、重命名、跨目录移动及移入系统回收站。'"
+            label="目录文件操作说明"
+          />
+        </h3>
       </div>
       <div class="ws-files__head-actions">
         <button type="button" class="ghost" @click="mkdirOpen = !mkdirOpen">+ 新建子文件夹</button>
@@ -665,7 +689,7 @@ onBeforeUnmount(() => {
       @moved="onMoved"
     />
 
-    <WsModal v-if="trashPreview" title="移入系统回收站" :subtitle="`目录：${trashPreview.dir_label}`" :closable="!trashBusy && !trashChecking" @close="closeTrashModal">
+    <WsModal v-if="trashPreview" title="移入系统回收站" :subtitle="`目录：${trashPreview.dir_label}`" :closable="!trashBusy && !trashChecking" @close="closeTrashModal(false)">
       <div class="ws-files__modal-form">
         <p v-if="trashError" class="banner banner--error" role="alert">{{ trashError }}</p>
         <p>
@@ -704,7 +728,7 @@ onBeforeUnmount(() => {
           >
             {{ trashBusy ? "移入中…" : "确认移入系统回收站" }}
           </button>
-          <button type="button" :disabled="trashBusy || trashChecking" @click="closeTrashModal">
+          <button type="button" :disabled="trashBusy || trashChecking" @click="closeTrashModal(false)">
             {{ trashResult ? "关闭" : "取消" }}
           </button>
         </div>

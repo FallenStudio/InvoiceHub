@@ -154,7 +154,8 @@ async function checkForUpdates(): Promise<void> {
     system.about = merged;
     emit("updated", merged);
     const msg = nextUpdate.message || STATUS_LABELS[nextUpdate.status] || "更新检查完成。";
-    toast(msg, ["offline", "invalid"].includes(nextUpdate.status) ? "error" : "info", 3800);
+    const isErr = ["offline", "invalid"].includes(nextUpdate.status);
+    toast(msg, isErr ? "error" : "info", isErr ? 4000 : undefined);
   } catch (cause) {
     const msg = errorText(cause) || STATUS_LABELS.offline || "当前无法连接更新源；系统本地功能不受影响。";
     localUpdateOverride.value = { status: "offline", message: msg };
@@ -176,7 +177,7 @@ async function installUpdate(): Promise<void> {
       toast("已启动系统更新安装程序");
     } else {
       await request("/api/v1/update/install", { method: "POST", body: {} });
-      toast("已提交安装更新请求，应用将验证安装包并自动重启", "info", 4200);
+      toast("已提交安装更新请求，应用将验证安装包并自动重启");
     }
   } catch (cause) {
     const raw = errorText(cause);

@@ -266,7 +266,7 @@ describe("workspace home", () => {
     await otherIssued.trigger("contextmenu");
     compare = wrapper.findAll('.ws-sidebar [role="menu"] button').find((item) => item.text() === "与已选项进行比较")!;
     expect(compare.attributes("disabled")).toBeUndefined();
-    expect(compare.attributes("title")).toBe("检查两个目录是否有相同发票号");
+    expect(compare.attributes("data-tooltip")).toBe("检查两个目录是否有相同发票号");
     await wrapper.get('.ws-sidebar [role="menu"]').trigger("keydown", { key: "Escape" });
     const otherPayroll = wrapper.findAll(".ws-children .ws-node").filter((item) => item.attributes("aria-label") === "工资社保")[1]!;
     await otherPayroll.trigger("contextmenu");
@@ -341,13 +341,13 @@ describe("workspace home", () => {
     await flushPromises();
     const updateLink = wrapper.get(".rail-link--update");
     expect(updateLink.classes()).not.toContain("rail-link--update-available");
-    expect(updateLink.attributes("title")).toContain("当前已是最新版");
+    expect(updateLink.attributes("data-tooltip")).toContain("当前已是最新版");
 
     status = "available";
     await useSystemStore().refresh();
     await flushPromises();
     expect(wrapper.get(".rail-link--update").classes()).toContain("rail-link--update-available");
-    expect(wrapper.get(".rail-link--update").attributes("title")).toContain("v1.1.0");
+    expect(wrapper.get(".rail-link--update").attributes("data-tooltip")).toContain("v1.1.0");
 
     await wrapper.get(".rail-link--update").trigger("click");
     await flushPromises();

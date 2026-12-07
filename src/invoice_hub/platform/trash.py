@@ -2,9 +2,21 @@
 from __future__ import annotations
 
 import ctypes as c
+import errno
+import os
+import shutil
+import stat
 import sys
 import uuid
 from pathlib import Path
+
+
+def _is_link_or_junction(path: Path) -> bool:
+    try:
+        info = path.lstat()
+    except OSError:
+        return False
+    return stat.S_ISLNK(info.st_mode) or (hasattr(path, "is_junction") and path.is_junction())
 
 
 def recycle_guard(flags: int) -> int:
@@ -13,13 +25,56 @@ def recycle_guard(flags: int) -> int:
     return 0 if flags & 0x80 else -2147467259  # TSF_DELETE_RECYCLE_IF_POSSIBLE / E_FAIL
 
 
-def move_to_trash(path: Path) -> None:
+def move_to_trash(path: Path) -> Path | None:
     if sys.platform == "darwin":
-        _mac_trash(path)
+        return _mac_trash(path)
     elif sys.platform == "win32":
-        _windows_trash(path)
+        return _windows_trash(path)
     else:
         raise OSError("当前系统不支持安全移入废纸篓；文件未删除。")
+
+
+def restore_from_trash(trashed_path: Path, original_path: Path) -> None:
+    """Safely restore a recycled item back to its original path without overwriting or following links."""
+    src = Path(trashed_path)
+    dst = Path(original_path)
+    if _is_link_or_junction(src):
+        raise OSError("拒绝从链接路径恢复文件。")
+    try:
+        src.lstat()
+    except FileNotFoundError as exc:
+        raise FileNotFoundError("回收站或废纸篓中的原条目已不存在，无法撤销。") from exc
+
+    parent = dst.parent
+    if not parent.exists() or not parent.is_dir() or _is_link_or_junction(parent):
+        raise OSError("原所在目录已不存在或包含链接，无法恢复。")
+
+    try:
+        dst.lstat()
+        dst_exists = True
+    except FileNotFoundError:
+        dst_exists = False
+    if dst_exists or _is_link_or_junction(dst):
+        raise FileExistsError("原位置已存在同名文件或文件夹，已中止撤销以防覆盖。")
+
+    try:
+        os.rename(src, dst)
+    except OSError as exc:
+        if exc.errno != errno.EXDEV:
+            raise OSError(f"无法从回收站还原到原位置：{exc.strerror or exc}") from exc
+        try:
+            shutil.move(str(src), str(dst))
+        except OSError as move_exc:
+            raise OSError(f"无法跨卷从回收站还原到原位置：{move_exc.strerror or move_exc}") from move_exc
+
+    if sys.platform == "win32" and src.name.startswith("$R"):
+        # Clean up companion $I metadata after restoring the $R payload from $Recycle.Bin.
+        meta_file = src.with_name("$I" + src.name[2:])
+        try:
+            if meta_file.is_file() and not _is_link_or_junction(meta_file):
+                meta_file.unlink(missing_ok=True)
+        except OSError:
+            pass
 
 
 def _mac_trash(path: Path) -> Path | None:
@@ -55,7 +110,7 @@ def _mac_trash(path: Path) -> Path | None:
         send(pool, b"drain", None)
 
 
-def _windows_trash(path: Path) -> None:
+def _windows_trash(path: Path) -> Path | None:
     # Fixed Win32 COM ABI; callbacks and vtable stay alive until all COM references
     # are released. No PowerShell, external command, or extra packaged dependency.
     ptr, hr, dword = c.c_void_p, c.c_int32, c.c_uint32
@@ -66,6 +121,10 @@ def _windows_trash(path: Path) -> None:
     iid_unknown = guid("00000000-0000-0000-c000-000000000046")
     ole = c.OleDLL("ole32")
     shell = c.OleDLL("shell32")
+    co_task_mem_free = getattr(ole, "CoTaskMemFree", None)
+    if co_task_mem_free is not None:
+        co_task_mem_free.argtypes = [ptr]
+        co_task_mem_free.restype = None
     ole.CoUninitialize.argtypes = []
     ole.CoUninitialize.restype = None
     ole.CoInitializeEx.argtypes = [ptr, dword]
@@ -84,7 +143,7 @@ def _windows_trash(path: Path) -> None:
         return c.WINFUNCTYPE(hr, ptr, *types)(table[index])(obj, *args)
 
     refs = [1]
-    observed = {"recycled": False, "result": None, "destination": False}
+    observed: dict = {"recycled": False, "result": None, "destination": False, "trashed_path": None}
 
     def query(this, requested, output):
         if c.string_at(requested, 16) not in (bytes(iid_sink), bytes(iid_unknown)):
@@ -112,6 +171,20 @@ def _windows_trash(path: Path) -> None:
         # PostDeleteItem supplies a shell item only when the source reached the
         # Recycle Bin. A successful HRESULT alone must not claim recoverability.
         observed["destination"] = bool(created)
+        if created and co_task_mem_free is not None:
+            name_ptr = ptr()
+            try:
+                # IShellItem::GetDisplayName (vtable 5) with SIGDN_FILESYSPATH = 0x80058000.
+                hr_name = invoke(created, 5, (dword, c.POINTER(ptr)), (0x80058000, c.byref(name_ptr)))
+                if hr_name >= 0 and name_ptr.value:
+                    text = c.wstring_at(name_ptr.value)
+                    if text:
+                        observed["trashed_path"] = Path(text)
+            except Exception:
+                pass
+            finally:
+                if name_ptr.value:
+                    co_task_mem_free(name_ptr.value)
         return 0
 
     def noop(*args):
@@ -147,6 +220,7 @@ def _windows_trash(path: Path) -> None:
         checked(observed["result"])
         if not observed["destination"]:
             raise OSError("系统未返回回收站中的文件；操作已停止，请核对源目录和回收站。")
+        return observed.get("trashed_path")
     finally:
         if item:
             invoke(item, 2)

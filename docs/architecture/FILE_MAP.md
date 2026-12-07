@@ -1,5 +1,26 @@
 # InvoiceHub 完整文件地图
 
+## 2026-12-07 工作区交互升级、应用内通知红点、回收站安全撤销与监控修复
+
+| 文件 | 职责与联动 |
+|---|---|
+| `src/invoice_hub/services/notifications.py` | `NotificationService`：封装 SQLite 通知读取/已读/清空与未读计数变化时的 Tauri Host `set_notification_badge` 同步；挂于 `app.state.notifications`，不进入 `AppState`。 |
+| `src/invoice_hub/api/routes/notifications.py` | 3 条 `/api/v1/notifications*` 路由（列表、标记已读、清空），写操作同源校验并同步驱动 Host 图标未读红点。 |
+| `frontend/src/stores/notifications.ts` | Pinia 通知中心状态、`notification.created` SSE 增量接入及动态 Canvas SVG/PNG `#appIconLink` 浏览器 favicon 红点数字合成。 |
+| `frontend/src/scrollLock.ts` | 共享 `html.ws-modal-open` 引用计数滚动锁（`acquireScrollLock` / `releaseScrollLock`），供 `WsModal` 与发票预览抽屉遮罩共用，避免叠加关闭提前解锁。 |
+| `frontend/src/snackbar.ts` | 底部居中浮出 `.ws-snackbar` 响应式状态与 `showUndoSnackbar` / `dismissSnackbar`（右侧带「撤销」按钮并防止并发重复触发）。 |
+| `frontend/src/tooltip.ts` | 全局 `v-tooltip` 指令（300ms 悬停延迟出现、移出/失焦/Esc 立即隐藏、视口测量夹取、剥离原生 `title` 防止双重系统气泡并写入 `data-tooltip`）。 |
+| `frontend/src/components/InvoicePreviewZoomStage.vue` | 居中对称缩放舞台组件：支持 `0.50–3.00` 工具栏缩放、鼠标滚轮以视口中心为支点均衡缩放、拖拽平移与重置。 |
+| `frontend/src/components/WsInfoTip.vue` | 轻量化 `i` 图标提示组件（`.ws-info-tip`），复用 300ms 气泡机制收纳长段说明文案。 |
+| `tests/test_notifications_and_badge.py` | 应用内通知生命周期、200 条有界上限、`99+` 整数传递与 Host 徽标 RPC 同步回归。 |
+| `tests/test_trash_restore.py` | `restore_from_trash` 防覆盖/防符号链接、发票/工作区文件/文件夹/公司 4 条回收站撤销恢复端点及内部路径隐藏契约回归。 |
+| `frontend/tests/preview-zoom-backdrop.spec.ts` | `SourcePreview` / `ServerPreviewDrawer` 左侧半透明遮罩与高亮关闭按钮、`InvoicePreviewZoomStage` 滚轮/边界缩放 Vitest 回归。 |
+| `frontend/tests/toast-snackbar-tooltip.spec.ts` | 2 秒 Toast 队列、`showUndoSnackbar` 撤销/错误回退、300ms Tooltip 时序、`NotificationPopover` 与动态 favicon 红点 Vitest 回归。 |
+| `scripts/dev/wave0_ux_fixture.py` | 独立合成 FastAPI E2E 夹具（临时根目录、合成 PDF/XML 发票、未读通知与隔离废纸篓还原），不触碰本机默认配置或真实废纸篓。 |
+| `scripts/dev/wave0_ux_e2e.mjs` | Wave 0 UX 真实浏览器回归脚本：通知中心红点清空、全目录增量/全量双按钮、居中缩放预览与左侧遮罩、300ms Tooltip、删除撤销 Snackbar 及浅/深色/390px/`?no_skin=1` 校验。 |
+
+联动修改：后端 `monitoring/daemon.py`（无锁事件队列、`PollingObserver` 回退、稳定文件等待与有限重试）、`monitoring/state.py`（移除 Windows PowerShell `NotifyIcon` 改为 `NOTIFY_IN_APP` SQLite/SSE 通知）、`services/monitor_bridge.py`（子进程 `PYTHONPATH` 兜底）、`services/monitor_control.py` / `services/app_state.py` / `api/app.py` / `api/main.py`（启动/切换监控自动拉起，不增改 `AppState` 公开契约）、`services/company_refresh.py` / `api/routes/companies.py` / `api/routes/monitor.py`（全目录 `mode="incremental" | "full"` 刷新与重建）、`platform/trash.py` / `services/invoice_trash.py` / `services/workspace_files.py` / `services/company_folders.py` / `api/routes/{invoices,workspace_files,company_folders,companies}.py`（内部回收路径与 4 条安全还原路由）、`platform/host_rpc.py` / `api/routes/system.py` / `storage/repository.py`；Tauri 宿主 `src-tauri/src/{app_icon,host_rpc,main}.rs`（纯 Rust RGBA 图标右上角红点绘制与 `SetNotificationBadge` 命令）；前端 `frontend/src/{main.ts,App.vue,toast.ts,prototype.css,api/types.ts}`、`frontend/src/stores/companies.ts`、`frontend/src/views/{HomeView,TemporaryRecognitionView}.vue` 与工作区目录/预览/设置/成本组件、回归测试 `tests/test_monitoring.py` / `tests/test_company_refresh.py` / `frontend/tests/{app,selection-summary-and-refresh}.spec.ts`，以及构建产物 `web/static/app/`。
+
 ## 2026-12-06 税务公开知识库 K1 后端底座（TAX-01 / BE-P4-03）
 
 | 文件 | 职责与联动 |

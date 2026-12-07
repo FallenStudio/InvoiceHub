@@ -118,7 +118,11 @@ async function confirmMove(): Promise<void> {
     if (res.status !== "completed" || (res.failed ?? 0) > 0 || (res.unknown ?? 0) > 0 || (res.pending ?? 0) > 0) {
       error.value = `部分文件未完成移动（已移动 ${res.moved ?? 0}，失败 ${res.failed ?? 0}，待核对 ${res.unknown ?? 0}，未执行 ${res.pending ?? 0}）；请核对下方逐文件回执。`;
     }
-    toast(`移动完成：成功 ${res.moved ?? 0} 个${res.failed ? `，失败 ${res.failed} 个` : ""}。`, res.failed ? "error" : "info", 4500);
+    toast(
+      `移动完成：成功 ${res.moved ?? 0} 个${res.failed ? `，失败 ${res.failed} 个` : ""}。`,
+      res.failed ? "error" : "info",
+      res.failed ? 4000 : undefined,
+    );
     emit("moved", res);
   } catch (cause) {
     lostResponseJobId.value = active.job_id;

@@ -11,6 +11,22 @@ export interface HealthPayload {
   target_id: string;
 }
 
+export interface NotificationItem {
+  id: number;
+  category: string;
+  title: string;
+  message: string;
+  payload: Record<string, unknown>;
+  read: boolean;
+  created_at: string;
+}
+
+export interface NotificationsPayload {
+  ok: boolean;
+  items: NotificationItem[];
+  unread_count: number;
+}
+
 export interface WatchDirValidationPayload {
   ok?: boolean;
   watch_dir?: string;
@@ -477,6 +493,8 @@ export interface CompanyTrashPayload {
   trashed_path: string;
   external_folders_untouched: { key: string; label: string; path: string }[];
   revision: number;
+  trash_id?: string;
+  restorable?: boolean;
   cost_workbook?: CostWorkbookRefresh;
 }
 
@@ -1264,7 +1282,7 @@ export interface FileTrashItemStatus {
   relative_path: string;
   name: string;
   size_bytes: number;
-  status: "pending" | "moving" | "trashed" | "failed" | "unknown";
+  status: "pending" | "moving" | "trashed" | "restored" | "failed" | "unknown";
   message: string;
 }
 
@@ -1276,11 +1294,13 @@ export interface FileTrashJobPayload {
   dir_key: string;
   dir_label: string;
   monitored: boolean;
-  status: "prepared" | "running" | "completed" | "partial";
+  status: "prepared" | "running" | "completed" | "partial" | "restored";
   file_count: number;
   total_bytes: number;
   plan_hash: string;
   trashed: number;
+  restored?: number;
+  restorable?: boolean;
   failed: number;
   unknown: number;
   pending: number;

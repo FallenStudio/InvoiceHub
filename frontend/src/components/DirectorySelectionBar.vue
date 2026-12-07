@@ -4,6 +4,7 @@ import WsModal from "./WsModal.vue";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { request } from "../api/client";
 import { errorText, money } from "../format";
+import { vTooltip } from "../tooltip";
 
 // Selection bar of the monitored folder's invoice list (WS-01 stage 2). Every rule stays in the
 // backend the classic homepage uses: totals and family de-duplication come from
@@ -16,7 +17,14 @@ export interface SelectedInvoice {
 }
 
 export interface TrashFile { name: string; status: string; message?: string }
-export interface TrashJob { job_id: string; state: string; trashed_count: number; files: TrashFile[] }
+export interface TrashJob {
+  job_id: string;
+  state: string;
+  trashed_count: number;
+  restored_count?: number;
+  restorable?: boolean;
+  files: TrashFile[];
+}
 
 interface Metric { value?: number | string; valid_invoice_count?: number; conflict_invoice_count?: number; missing_invoice_count?: number }
 interface BreakdownSpec {
@@ -305,7 +313,7 @@ onBeforeUnmount(() => clearTimeout(summaryTimer));
       <button type="button" class="sb-btn sb-btn--danger" :disabled="busy" @click="prepareTrash"><WorkspaceIcon name="trash" />删除所选…</button>
       <span class="sb-end">
         <button v-if="items.length < total" type="button" class="sb-link" :disabled="selectingAll" :aria-busy="selectingAll" @click="emit('selectAll')">全选筛选结果（{{ total }}）</button>
-        <button type="button" class="sb-x" aria-label="取消勾选" title="取消勾选" @click="emit('clear')"><WorkspaceIcon name="x" /></button>
+        <button type="button" class="sb-x" aria-label="取消勾选" v-tooltip="'取消勾选'" @click="emit('clear')"><WorkspaceIcon name="x" /></button>
       </span>
     </div>
     <p v-if="summaryError" class="banner banner--error" role="alert">合计未能计算：{{ summaryError }}</p>

@@ -57,8 +57,10 @@ from invoice_hub.api.routes import workspace_search as workspace_search_routes
 from invoice_hub.api.routes import appearance as appearance_routes
 from invoice_hub.api.routes import monitor as monitor_routes
 from invoice_hub.api.routes import bookkeeping as bookkeeping_routes
+from invoice_hub.api.routes import notifications as notifications_routes
 from invoice_hub.api.routes import ocr as ocr_routes
 from invoice_hub.api.routes import system as system_routes
+from invoice_hub.services.notifications import NotificationService
 ROOT_DIR = Path(os.environ.get("INVOICE_HUB_ROOT") or Path(__file__).resolve().parents[3]).resolve()
 WEB_DIR = ROOT_DIR / "web"
 
@@ -112,6 +114,7 @@ def create_app(
     shutdown_scheduler: Callable[[AppState], None] | None = None,
     *,
     initial_state_dir: Path | None = None,
+    auto_start_monitor: bool = False,
 ) -> FastAPI:
     # Prime the bookkeeping package before FastAPI dispatches sync routes to
     # multiple worker threads. Concurrent first imports can deadlock on Python 3.14.
@@ -142,6 +145,9 @@ def create_app(
     state.company_views.source_binding_write_lock = sources.binding_write_lock
     @asynccontextmanager
     async def lifespan(_app):
+        await run_in_threadpool(lambda: notifications.sync_host_badge(force=True))
+        if auto_start_monitor:
+            state.monitor.ensure_monitor_running_async()
         try:
             yield
         finally:
@@ -158,8 +164,10 @@ def create_app(
     # Independent subsystem: the registry is read only for the outbound no-PII guard and local matching.
     tax_kb = TaxKnowledgeService(state.layout.runtime_dir / "local_state" / "tax_kb" / "cache.sqlite", companies=state.companies)
     app.include_router(tax_kb_router(tax_kb, _require_same_origin_write))
+    notifications = NotificationService(repo=state.repo)
     app.state.feedback = feedback
     app.state.tax_kb = tax_kb
+    app.state.notifications = notifications
     app.state.server_sources = sources
     app.state.temporary_recognition = temporary
     app.state.invoice_hub = state
@@ -365,6 +373,7 @@ def create_app(
         return Response(status_code=204)
     app.include_router(bookkeeping_routes.router())
     app.include_router(ocr_routes.router())
+    app.include_router(notifications_routes.router())
     app.include_router(system_routes.router())
 
     return app

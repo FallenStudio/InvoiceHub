@@ -5,6 +5,9 @@ import { ApiError, request } from "../api/client";
 import type { PreviewRef } from "../api/types";
 import { createPreviewJob } from "../api/preview";
 import { errorText } from "../format";
+import { acquireModalScrollLock } from "../scrollLock";
+import { vTooltip } from "../tooltip";
+import InvoicePreviewZoomStage from "./InvoicePreviewZoomStage.vue";
 
 // Directory selections and compare records share the homepage preview pipeline. Every source
 // format is preserved; preview-jobs re-validates target_id + invoice_key + source_path. Jobs
@@ -38,6 +41,7 @@ let imageRebuilds = 0;
 let textRebuilds = 0;
 let textController: AbortController | undefined;
 let keepAlive: ReturnType<typeof setInterval> | undefined;
+let releaseScrollLock: (() => void) | null = null;
 
 const file = computed(() => job.value?.files[fileIndex.value] ?? null);
 const isOfd = computed(() => (file.value?.name || "").toLowerCase().endsWith(".ofd"));
@@ -197,8 +201,13 @@ function onEscape(event: KeyboardEvent): void {
   }
 }
 
-onMounted(() => window.addEventListener("keydown", onEscape));
+onMounted(() => {
+  releaseScrollLock = acquireModalScrollLock();
+  window.addEventListener("keydown", onEscape);
+});
 onBeforeUnmount(() => {
+  releaseScrollLock?.();
+  releaseScrollLock = null;
   window.removeEventListener("keydown", onEscape);
   generation += 1;
   cancelText();
@@ -207,11 +216,18 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <aside ref="panel" class="compare-drawer source-preview" role="dialog" aria-modal="false" :aria-label="`${label} 原票`" @keydown.escape.stop.prevent="emit('close')">
-    <header class="compare-drawer__head">
-      <h3>原票 · {{ label }}</h3>
-      <button ref="closeButton" type="button" class="ws-tab__close" aria-label="关闭原票" @click="emit('close')">×</button>
-    </header>
+  <div class="source-preview-layer">
+    <div
+      class="source-preview__backdrop"
+      role="presentation"
+      aria-label="点击左侧遮罩关闭预览"
+      @click="emit('close')"
+    />
+    <aside ref="panel" class="compare-drawer source-preview" role="dialog" aria-modal="true" :aria-label="`${label} 原票`" @keydown.escape.stop.prevent="emit('close')">
+      <header class="compare-drawer__head">
+        <h3>原票 · {{ label }}</h3>
+        <button ref="closeButton" type="button" class="source-preview__close" v-tooltip="'关闭原票（Esc / 点击左侧遮罩）'" aria-label="关闭原票" @click="emit('close')">×</button>
+      </header>
     <p v-if="error" class="banner banner--error" role="alert">{{ error }}</p>
     <p v-if="loading && !job" class="muted" aria-busy="true">正在准备原票…</p>
     <template v-if="job && file">
@@ -238,8 +254,13 @@ onBeforeUnmount(() => {
         <button v-for="thumb in thumbnails" :key="`${fileIndex}-${thumb.page}`" type="button" :aria-pressed="thumb.page === page" :class="{ primary: thumb.page === page }" @click="choose(fileIndex, thumb.page)">第 {{ thumb.page }} 页</button>
       </div>
       <template v-if="file.preview_type === 'pages'">
-        <img class="source-preview__page" :src="pageUrl(file, page)" :alt="`${file.name} 第 ${page} 页`" @error="onImageError">
-        <div v-if="file.page_count > 1" class="actions">
+        <InvoicePreviewZoomStage
+          :src="pageUrl(file, page)"
+          :alt="`${file.name} 第 ${page} 页`"
+          :reset-key="`${fileIndex}-${page}`"
+          @error="onImageError"
+        />
+        <div v-if="file.page_count > 1" class="actions source-preview__pager">
           <button type="button" :disabled="page <= 1" @click="choose(fileIndex, page - 1)">上一页</button>
           <span class="muted">{{ page }} / {{ file.page_count }}</span>
           <button type="button" :disabled="page >= file.page_count" @click="choose(fileIndex, page + 1)">下一页</button>
@@ -248,5 +269,6 @@ onBeforeUnmount(() => {
       <pre v-else-if="file.preview_type === 'text'" class="source-preview__text">{{ textLoading ? "正在读取…" : text || "原文为空。" }}</pre>
       <p v-else class="muted">{{ file.reason || "这个文件不能在页面里预览。" }}</p>
     </template>
-  </aside>
+    </aside>
+  </div>
 </template>

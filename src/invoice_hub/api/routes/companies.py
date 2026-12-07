@@ -137,6 +137,11 @@ def router() -> APIRouter:
         payload = await _json_body(request)
         return await _call(lambda: _state(request).companies.folders.trash_company(company_id, payload))
 
+    @routes.post("/api/v1/companies/trash/{trash_id}/restore")
+    async def restore_trashed_company(request: Request, trash_id: str):
+        _require_same_origin_write(request)
+        return await _call(lambda: _state(request).companies.folders.restore_trashed_company(trash_id))
+
     @routes.post("/api/v1/companies/{company_id}/open-root")
     async def open_company_root(request: Request, company_id: str):
         _require_same_origin_write(request)
@@ -170,7 +175,8 @@ def router() -> APIRouter:
         body = payload if isinstance(payload, dict) else {}
         keys = body.get("keys")
         force = bool(body.get("force", False))
-        return await _call(lambda: _state(request).company_views.refresh.start(company_id, keys=keys, force=force))
+        mode = str(body.get("mode") or "incremental").strip()
+        return await _call(lambda: _state(request).company_views.refresh.start(company_id, keys=keys, force=force, mode=mode))
 
     @routes.get("/api/v1/companies/{company_id}/directories/{key}/invoices")
     async def company_directory_invoices(

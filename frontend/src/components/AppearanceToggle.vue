@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { request } from "../api/client";
 import type { SkinsPayload } from "../api/types";
 import { prepareSkinStylesheet, setSkinIdentity, workspaceSkinIsolated } from "../appearance";
+import { vTooltip } from "../tooltip";
 
 const props = defineProps<{ recovery: boolean }>();
 const emit = defineEmits<{ changed: [] }>();
@@ -111,7 +112,7 @@ async function toggle(): Promise<void> {
 </script>
 
 <template>
-  <button class="rail-link appearance-toggle" type="button" :title="label" :aria-label="label"
+  <button class="rail-link appearance-toggle" type="button" v-tooltip="label" :aria-label="label"
     :aria-pressed="dark" :aria-busy="busy" :disabled="busy || recovery" @click="toggle">
     <span class="rail-icon" aria-hidden="true">{{ dark ? "☀" : "☾" }}</span>{{ dark ? "浅色" : "深色" }}
   </button>

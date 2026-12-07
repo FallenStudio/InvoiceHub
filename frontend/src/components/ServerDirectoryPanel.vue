@@ -477,7 +477,7 @@ onBeforeUnmount(() => {
           :disabled="running || busy"
           :aria-busy="running"
           @click="startTask('summary', { parent_id: currentParentId })"
-        >{{ running ? "汇总中…" : summary?.available ? "增量汇总此目录" : "汇总此目录" }}</button>
+        >{{ running ? "汇总中…" : summary?.available ? "增量更新" : "汇总此目录" }}</button>
         <button
           type="button"
           class="ghost"
@@ -489,7 +489,7 @@ onBeforeUnmount(() => {
           class="ghost"
           :disabled="running || busy"
           @click="startTask('summary', { parent_id: currentParentId, full: true })"
-        >完整重建</button>
+        >重新汇总</button>
       </template>
       <button v-if="summary?.available && summary.items?.length" type="button" class="ghost" @click="copyTableTsv">
         <WorkspaceIcon name="copy" />复制本页

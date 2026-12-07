@@ -1,5 +1,27 @@
 # InvoiceHub 接口与运行流程
 
+## 2026-12-07 应用内通知红点、回收站安全撤销与全目录刷新/监控自动启动接口
+
+- **应用内通知中心与图标未读红点**（`api/routes/notifications.py` → `app.state.notifications`，写端点经 `_require_same_origin_write`）：
+  | 方法与路径 | 契约 |
+  |---|---|
+  | `GET /api/v1/notifications` | 读取 SQLite 最近通知（上限 200 条），返回 `{ok, unread_count, items[]}`；不触发本机气泡子进程。 |
+  | `POST /api/v1/notifications/read` | 请求体 `{ids?: int[], all?: bool}`；批量或全量标记已读并返回最新 `unread_count`，若在 Tauri 桌面模式下驱动 `HostRpcCommand.SET_NOTIFICATION_BADGE`。 |
+  | `DELETE /api/v1/notifications` | 清空应用内通知并将 `unread_count` 置 `0`，同步隐藏 Tauri 窗口/托盘红点与网页 favicon 红点。 |
+  - 实时通道：文件变化由 `MonitorState.notify_invoice_change()` 写入通知表并追加 `notification.created` SSE 事件；桌面宿主 `set_notification_badge(count)` 按 `0` 隐藏、`1..99` 显示两位红圈数字、`>99` 显示 `99+`。
+
+- **原生回收站与撤销还原接口**（仅接受先前合法删除返回的 `job_id` / `trash_id` 凭据，禁止客户端传入任意系统路径；内部回收位置 `trashed_path` 与 `folder-trash/*.json` 回执绝不返回给 HTTP 响应）：
+  | 方法与路径 | 契约 |
+  |---|---|
+  | `POST /api/v1/invoices/trash-jobs/{job_id}/restore` | 将已确认移入回收站的勾选发票按原记录路径执行无覆盖/防链接恢复并触发投影状态刷新，返回 `{state: "restored", restored_count, restorable: false}`。 |
+  | `POST /api/v1/companies/{company_id}/directories/{key}/files/trash/{job_id}/restore` | 恢复工作区目录回收站任务移除的文件；目标路径已被占用或存在符号链接时拒绝恢复。 |
+  | `POST /api/v1/companies/{company_id}/folders/trash/{trash_id}/restore` | 从 `runtime/.../folder-trash/<trash_id>.json` 回执恢复已删除公司子目录，若原删除同时解除了目录绑定则按原角色安全重注册。 |
+  | `POST /api/v1/companies/trash/{trash_id}/restore` | 恢复整公司回收目录并在必要时恢复其公司登记记录（严格拒绝覆盖非空目录或符号链接）。 |
+
+- **全目录「增量更新 / 重新汇总」与监控自动启动**：
+  - `POST /api/v1/companies/{company_id}/directories/{key}/refresh-data` 与 `POST /api/v1/bridge/rebuild` 均接受 `{mode: "incremental" | "full"}`（缺省兼容各自原有默认行为），统一覆盖活动监控目录、非监控本机目录与已绑定服务器发票目录的增量刷新和全量重算。
+  - `POST /api/v1/settings` 切换 `watch_dir` 时支持 `{start_monitor: true}` 在停止旧目录后自动拉起新监控目录；`api/main.py` 默认传 `auto_start_monitor=True` 使服务就绪后自动激活监控守护进程，而 `create_app()` 测试工厂默认保持 `False` 隔离并发单测。
+
 ## 2026-12-06 税务公开知识库 K1 接口（TAX-01 / BE-P4-03）
 
 服务挂在 `app.state.tax_kb`，不进 `AppState`；全部 `/api/v1/tax-kb/` 响应 `Cache-Control: private, no-store`。错误统一为 `detail={code,message,...}`。

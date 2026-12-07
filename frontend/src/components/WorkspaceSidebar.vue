@@ -16,15 +16,18 @@ import type { Company, CompanySubdir, ProjectRenameResult, ProjectSummary, Subdi
 import { errorText } from "../format";
 import { INVOICE_DIRS, SAME_NUMBER, effectiveFolderRole, relationFor } from "../relations";
 import { companySourceKey, useCompaniesStore } from "../stores/companies";
+import { useNotificationsStore } from "../stores/notifications";
 import { useSystemStore } from "../stores/system";
 import { SIDEBAR_DEFAULT, clampSidebar, useWorkspaceStore } from "../stores/workspace";
 import { toast } from "../toast";
+import { vTooltip } from "../tooltip";
 
 // Workspace sidebar (WS-01): 置顶 and 公司 › 项目 / 目录. Clicking a node opens it as a home tab;
 // right click, the row's ⋯ button or Shift+F10 opens the same menu (pin, pick for a comparison).
 // Opening a directory never changes the monitored folder; that stays an explicit action.
 const emit = defineEmits<{ opened: []; server: [] }>();
 const companies = useCompaniesStore();
+const notifications = useNotificationsStore();
 const system = useSystemStore();
 const workspace = useWorkspaceStore();
 const route = useRoute();
@@ -403,7 +406,7 @@ async function confirmCreateSubdir(): Promise<void> {
     }
     createModal.value = null;
     window.dispatchEvent(new CustomEvent("workspace:company-refreshed", { detail: { companyId: current.companyId } }));
-    toast(`已创建空文件夹「${current.label}」`, "info", 3000);
+    toast(`已创建空文件夹「${current.label}」`);
   } catch (cause) {
     current.error = cause instanceof ApiError && cause.code === "COMPANY_PLAN_STALE" ? "目录状态已变化，请关闭后重新打开预览。" : errorText(cause);
     current.busy = false;
@@ -457,7 +460,10 @@ function onMenuKey(event: KeyboardEvent): void {
 }
 
 function onDocumentPointer(event: PointerEvent): void {
-  if (menu.value && !menuEl.value?.contains(event.target as Node)) closeMenu(false);
+  const target = event.target as Node | null;
+  if (menu.value && !menuEl.value?.contains(target)) closeMenu(false);
+  if (headerMenu.value && !sidebarHeadEl.value?.contains(target)) headerMenu.value = false;
+  if (notifOpen.value && !sidebarHeadEl.value?.contains(target)) notifOpen.value = false;
 }
 document.addEventListener("pointerdown", onDocumentPointer);
 
@@ -515,6 +521,18 @@ function onResizeKey(event: KeyboardEvent): void {
 }
 
 const headerMenu = ref(false);
+const notifOpen = ref(false);
+const sidebarHeadEl = ref<HTMLElement | null>(null);
+const bellAriaLabel = computed(() =>
+  notifications.unreadCount > 0
+    ? `通知与状态（${notifications.badgeText} 条未读）`
+    : "通知与状态",
+);
+function toggleNotifMenu(): void {
+  headerMenu.value = false;
+  notifOpen.value = !notifOpen.value;
+  if (notifOpen.value) void notifications.load();
+}
 const renameModal = ref<{
   company: Company;
   fromName: string;
@@ -566,7 +584,7 @@ function onSidebarProjectRenamed(result: ProjectRenameResult): void {
       .filter((pin, idx, list) => list.indexOf(pin) === idx);
   }
   void loadProjects(company);
-  toast(`已将项目「${result.from_name}」重命名为「${result.to_name}」`, "info", 3500);
+  toast(`已将项目「${result.from_name}」重命名为「${result.to_name}」`);
   window.dispatchEvent(new CustomEvent("workspace:company-refreshed", { detail: { companyId: company.id } }));
 }
 
@@ -588,14 +606,49 @@ onBeforeUnmount(() => {
 
 <template>
   <aside class="ws-sidebar" aria-label="工作区">
-    <div class="ws-sidebar__head">
-      <button type="button" class="ws-brand" :aria-expanded="headerMenu" aria-haspopup="menu" @click="headerMenu = !headerMenu">InvoiceHub <WorkspaceIcon name="chev" /></button>
-      <button type="button" class="ws-head-button" aria-label="通知与状态" title="查看当前系统状态" @click="headerMenu = !headerMenu"><WorkspaceIcon name="bell" /></button>
-      <button type="button" class="ws-head-button" aria-label="搜索公司、项目或目录" :aria-expanded="searchOpen" @click="searchOpen = !searchOpen; search = ''"><WorkspaceIcon name="search" /></button>
+    <div ref="sidebarHeadEl" class="ws-sidebar__head">
+      <button type="button" class="ws-brand" v-tooltip="'工作区菜单'" :aria-expanded="headerMenu" aria-haspopup="menu" @click="notifOpen = false; headerMenu = !headerMenu">InvoiceHub <WorkspaceIcon name="chev" /></button>
+      <button type="button" class="ws-head-button" v-tooltip="bellAriaLabel" :aria-label="bellAriaLabel" :aria-expanded="notifOpen" aria-haspopup="dialog" @click="toggleNotifMenu">
+        <WorkspaceIcon name="bell" />
+        <span
+          v-if="notifications.unreadCount > 0"
+          class="ws-icon-badge"
+          :class="{ 'ws-icon-badge--wide': notifications.unreadCount > 99 }"
+          aria-hidden="true"
+        >{{ notifications.badgeText }}</span>
+      </button>
+      <button type="button" class="ws-head-button" v-tooltip="'搜索公司、项目或目录'" aria-label="搜索公司、项目或目录" :aria-expanded="searchOpen" @click="searchOpen = !searchOpen; search = ''"><WorkspaceIcon name="search" /></button>
       <div v-if="headerMenu" class="ws-menu ws-menu--head" role="menu" @keydown.escape="headerMenu = false">
         <button type="button" role="menuitem" @click="headerMenu = false; companies.load()">刷新公司清单</button>
         <button type="button" role="menuitem" @click="headerMenu = false; openHome({ kind: 'tags' })">发票标签</button>
         <a role="menuitem" :href="classicHref">返回经典界面</a>
+      </div>
+      <div v-if="notifOpen" class="ws-menu ws-menu--head ws-notif-menu" role="dialog" aria-label="通知中心" @keydown.escape="notifOpen = false">
+        <div class="ws-notif-menu__head">
+          <strong>通知<span v-if="notifications.unreadCount > 0" class="muted"> · {{ notifications.badgeText }} 未读</span></strong>
+          <div class="ws-notif-menu__actions">
+            <button v-if="notifications.unreadCount > 0" type="button" class="link" @click="notifications.markRead()">全部已读</button>
+            <button v-if="notifications.items.length > 0" type="button" class="link" @click="notifications.clearAll()">清空</button>
+          </div>
+        </div>
+        <div v-if="notifications.items.length" class="ws-notif-list">
+          <button
+            v-for="item in notifications.items"
+            :key="item.id"
+            type="button"
+            class="ws-notif-item"
+            :class="{ 'ws-notif-item--unread': !item.read }"
+            @click="!item.read && notifications.markRead([item.id])"
+          >
+            <span class="ws-notif-item__top">
+              <span v-if="!item.read" class="ws-notif-item__dot" aria-hidden="true" />
+              <strong>{{ item.title }}</strong>
+              <span class="ws-notif-item__time">{{ item.created_at.slice(5, 16).replace("T", " ") }}</span>
+            </span>
+            <span v-if="item.message" class="ws-notif-item__msg">{{ item.message }}</span>
+          </button>
+        </div>
+        <p v-else class="muted ws-notif-empty">暂无通知</p>
       </div>
     </div>
     <div v-if="searchOpen" class="ws-search-wrap">
@@ -632,7 +685,7 @@ onBeforeUnmount(() => {
               <WorkspaceIcon :name="nodeIcon(node)" />
               <span class="ws-text"><span class="ws-label">{{ node.label }}</span><span class="ws-sub">{{ node.sub }}</span></span>
             </button>
-            <button type="button" class="ws-more" :aria-label="`${node.label} 的操作`" @click="openMenu(node, $event)">⋯</button>
+            <button type="button" class="ws-more" v-tooltip="`${node.label} 的操作`" :aria-label="`${node.label} 的操作`" @click="openMenu(node, $event)">⋯</button>
           </li>
         </ul>
       </template>
@@ -646,6 +699,7 @@ onBeforeUnmount(() => {
             <button
               type="button"
               class="ws-toggle"
+              v-tooltip="`${workspace.expanded.includes(company.id) ? '折叠' : '展开'} ${company.name}`"
               :aria-expanded="workspace.expanded.includes(company.id)"
               :aria-label="`展开 ${company.name}`"
               @click="toggle(company)"
@@ -668,7 +722,7 @@ onBeforeUnmount(() => {
                 <span class="ws-sub">{{ companyNode(company).sub }}<template v-if="company.root_status !== 'present'"> · 资料夹不可用</template></span>
               </span>
             </button>
-            <button type="button" class="ws-more" :aria-label="`${company.name} 的操作`" @click="openMenu(companyNode(company), $event)">⋯</button>
+            <button type="button" class="ws-more" v-tooltip="`${company.name} 的操作`" :aria-label="`${company.name} 的操作`" @click="openMenu(companyNode(company), $event)">⋯</button>
           </div>
           <ul v-if="isCompanyExpanded(company)" class="ws-children">
             <li v-if="projects[company.id]?.loading" class="muted ws-empty">读取项目…</li>
@@ -688,7 +742,7 @@ onBeforeUnmount(() => {
                 <WorkspaceIcon name="project" />
                 <span class="ws-text"><span class="ws-label">{{ name }}</span></span>
               </button>
-              <button type="button" class="ws-more" :aria-label="`项目 ${name} 的操作`" @click="openMenu(projectNode(company, name), $event)">⋯</button>
+              <button type="button" class="ws-more" v-tooltip="`项目 ${name} 的操作`" :aria-label="`项目 ${name} 的操作`" @click="openMenu(projectNode(company, name), $event)">⋯</button>
             </li>
             <li
               v-for="subdir in filteredSubdirs(company)"
@@ -710,17 +764,17 @@ onBeforeUnmount(() => {
               >
                 <WorkspaceIcon :name="effectiveFolderRole(subdir) === 'bank_flow_dir' ? 'bank' : 'folder'" />
                 <span class="ws-text"><span class="ws-label">{{ subdir.label }}</span></span>
-                <span v-if="company.monitored_subdir_key === subdir.key && subdir.source_kind !== 'server_source'" class="ws-live" title="当前监控目录" />
+                <span v-if="company.monitored_subdir_key === subdir.key && subdir.source_kind !== 'server_source'" class="ws-live" v-tooltip="'当前监控目录'" />
                 <span class="ws-kind">{{ subdir.source_kind === "server_source" ? "只读" : subdir.status === "present" ? KIND_TAGS[effectiveFolderRole(subdir)] ?? "" : "缺失" }}</span>
               </button>
               <button
                 v-if="compareState(directoryNode(company, subdir)).ok"
                 type="button"
                 class="ws-compare"
-                :title="compareState(directoryNode(company, subdir)).reason"
+                v-tooltip="compareState(directoryNode(company, subdir)).reason"
                 @click="compareWith(directoryNode(company, subdir))"
               >⇄ 比较</button>
-              <button type="button" class="ws-more" :aria-label="`${subdir.label} 的操作`" @click="openMenu(directoryNode(company, subdir), $event)">⋯</button>
+              <button type="button" class="ws-more" v-tooltip="`${subdir.label} 的操作`" :aria-label="`${subdir.label} 的操作`" @click="openMenu(directoryNode(company, subdir), $event)">⋯</button>
             </li>
           </ul>
         </li>
@@ -835,7 +889,7 @@ onBeforeUnmount(() => {
           type="button"
           role="menuitem"
           :disabled="!compareState(menu.node).ok"
-          :title="compareState(menu.node).reason"
+          v-tooltip="compareState(menu.node).reason"
           @click="compareWith(menu.node)"
         >与已选项进行比较</button>
         <p v-if="workspace.compareBase && !isBase(menu.node) && !compareState(menu.node).ok" class="muted ws-menu__note">{{ compareState(menu.node).reason }}</p>

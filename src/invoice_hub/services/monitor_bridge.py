@@ -33,8 +33,15 @@ class MonitorBridge:
         env["PYTHONUTF8"] = "1"
         env["PYTHONIOENCODING"] = "utf-8"
         env["LOCALAPPDATA"] = str(self.state.localappdata_dir)
-        src = str(self.config.root_dir / "src")
-        env["PYTHONPATH"] = src + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+        # Include the package's own src root alongside root_dir/src so external or
+        # temp-dir runtimes without editable .venv installs still resolve invoice_hub.
+        entries = [
+            str(self.config.root_dir / "src"),
+            str(Path(__file__).resolve().parents[2]),
+            *(part for part in env.get("PYTHONPATH", "").split(os.pathsep) if part),
+        ]
+        deduped = list(dict.fromkeys(entry for entry in entries if entry))
+        env["PYTHONPATH"] = os.pathsep.join(deduped)
         return env
 
     def _command(self, *extra: str) -> list[str]:

@@ -46,7 +46,7 @@ async function submit(): Promise<void> {
         ...(props.targetId ? { target_id: props.targetId } : {}),
       },
     });
-    toast(`已保存手改字段（${Object.keys(fields).join("、")}），后续重新汇总会自动保留。`, "info", 4000);
+    toast(`已保存手改字段（${Object.keys(fields).join("、")}），后续重新汇总会自动保留。`);
     window.dispatchEvent(new CustomEvent("workspace:company-refreshed", { detail: { companyId: props.companyId } }));
     emit("saved");
   } catch (cause) {

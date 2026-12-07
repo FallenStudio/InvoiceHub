@@ -31,6 +31,7 @@ const planBusy = ref(false);
 const planResult = ref<SubdirCreateResult | null>(null);
 const switchTarget = ref<CompanyDirectory | null>(null);
 const rebuildingActive = ref(false);
+const activeRebuildMode = ref<"incremental" | "full">("incremental");
 const createModalMode = ref<"create" | "import" | "restore" | null>(null);
 const editTarget = ref<CompanySubdir | null>(null);
 const deleteTarget = ref<CompanySubdir | null>(null);
@@ -141,23 +142,24 @@ function readDirectory(item?: CompanyDirectory): void {
   }
 }
 
-async function rebuildActive(): Promise<void> {
+async function rebuildActive(mode: "incremental" | "full" = "full"): Promise<void> {
   if (rebuildingActive.value) return;
   const mine = ++rebuildGeneration;
   const companyId = props.company.id;
   rebuildingActive.value = true;
+  activeRebuildMode.value = mode;
   error.value = "";
   try {
     const payload = await request<BridgeRebuildPayload>("/api/v1/bridge/rebuild", {
       method: "POST",
-      body: JSON.stringify({}),
+      body: mode === "incremental" ? {} : { mode },
     });
     if (mine !== rebuildGeneration) return;
     if (!payload.ok) {
-      error.value = payload.message || payload.error || "重新汇总失败，请稍后重试。";
+      error.value = payload.message || payload.error || `${mode === "full" ? "重新汇总" : "增量更新"}失败，请稍后重试。`;
       return;
     }
-    toast(payload.message || "重新汇总已完成。");
+    toast(payload.message || (mode === "full" ? "重新汇总已完成。" : "增量更新已完成。"));
     window.dispatchEvent(new CustomEvent("workspace:company-refreshed", { detail: { companyId } }));
     await loadDirectories();
   } catch (cause) {
@@ -167,17 +169,33 @@ async function rebuildActive(): Promise<void> {
   }
 }
 
+function runRowSync(item: CompanyDirectory, mode: "incremental" | "full"): void {
+  if (item.active) {
+    void rebuildActive(mode);
+    return;
+  }
+  void companies.refreshData(props.company.id, { keys: [item.key], force: mode === "full", mode });
+}
+
 function onCompanyRefreshed(event: Event): void {
   const detail = (event as CustomEvent).detail;
   if (!detail?.companyId || detail.companyId === props.company.id) void loadDirectories();
 }
 
-onMounted(() => window.addEventListener("workspace:company-refreshed", onCompanyRefreshed));
+function onInvoicesUpdated(): void {
+  if (directories.value.some((item) => item.active)) void loadDirectories();
+}
+
+onMounted(() => {
+  window.addEventListener("workspace:company-refreshed", onCompanyRefreshed);
+  window.addEventListener("workspace:invoices-updated", onInvoicesUpdated);
+});
 onBeforeUnmount(() => {
   ++loadGeneration;
   ++rebuildGeneration;
   rebuildingActive.value = false;
   window.removeEventListener("workspace:company-refreshed", onCompanyRefreshed);
+  window.removeEventListener("workspace:invoices-updated", onInvoicesUpdated);
 });
 
 watch(
@@ -265,8 +283,8 @@ watch(() => serverSources.revisionTick, () => {
           </td>
           <td class="row-actions">
             <button v-if="item.status === 'present'" type="button" @click="openDirectory(item)">{{ openActionLabel(item) }}</button>
-            <button v-if="item.status === 'present' && item.active && isRefreshable(item)" type="button" :disabled="rebuildingActive" :aria-busy="rebuildingActive" @click="rebuildActive">{{ rebuildingActive ? "汇总中…" : "重新汇总" }}</button>
-            <button v-if="item.status === 'present' && !item.active && isRefreshable(item)" type="button" :disabled="refreshing" @click="readDirectory(item)">{{ item.freshness.state === "never_built" ? "读取数据" : "更新数据" }}</button>
+            <button v-if="item.status === 'present' && isRefreshable(item)" type="button" :disabled="rebuildingActive || refreshing" :aria-busy="item.active && rebuildingActive && activeRebuildMode === 'incremental'" @click="runRowSync(item, 'incremental')">{{ item.active && rebuildingActive && activeRebuildMode === "incremental" ? "更新中…" : "增量更新" }}</button>
+            <button v-if="item.status === 'present' && isRefreshable(item)" type="button" :disabled="rebuildingActive || refreshing" :aria-busy="item.active && rebuildingActive && activeRebuildMode === 'full'" @click="runRowSync(item, 'full')">{{ item.active && rebuildingActive && activeRebuildMode === "full" ? "汇总中…" : "重新汇总" }}</button>
             <button v-if="item.status === 'present' && !item.active && item.source_kind !== 'server_source'" type="button" @click="switchTarget = item">设为监控目录</button>
             <button v-if="item.status === 'missing' && item.kind !== 'custom'" type="button" :disabled="planBusy" @click="previewSubdirs([item.key])">创建文件夹</button>
             <button v-if="item.source_kind !== 'server_source'" type="button" class="ghost" @click="editTarget = item">重命名 / 指向</button>

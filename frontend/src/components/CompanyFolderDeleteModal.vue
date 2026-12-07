@@ -3,8 +3,8 @@ import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { ApiError } from "../api/client";
 import type { Company, CompanyFolderTrashPlan, CompanySubdir } from "../api/types";
 import { errorText } from "../format";
+import { showUndoSnackbar } from "../snackbar";
 import { useCompaniesStore } from "../stores/companies";
-import { toast } from "../toast";
 import WsModal from "./WsModal.vue";
 
 const props = defineProps<{ company: Company; subdir: CompanySubdir }>();
@@ -56,15 +56,31 @@ async function submitUnregister(): Promise<void> {
   if (busy.value) return;
   busy.value = true;
   error.value = "";
+  const snapshot = {
+    companyId: props.company.id,
+    subdirKey: props.subdir.key,
+    label: props.subdir.label,
+    path: props.subdir.path,
+    role: props.subdir.role ?? "general",
+    isCustom: isCustom.value,
+  };
   try {
     await companies.removeFolder(props.company.id, props.subdir.key);
     window.dispatchEvent(new CustomEvent("workspace:company-refreshed", { detail: { companyId: props.company.id } }));
-    toast(
-      isCustom.value
-        ? `已从列表移除「${props.subdir.label}」（硬盘文件未改动）`
-        : `已隐藏默认文件夹「${props.subdir.label}」（硬盘文件未改动，随时可恢复）`,
-      "info",
-      3400,
+    showUndoSnackbar(
+      snapshot.isCustom ? `已从列表移除「${snapshot.label}」` : `已隐藏默认文件夹「${snapshot.label}」`,
+      async () => {
+        if (snapshot.isCustom) {
+          await companies.importFolder(snapshot.companyId, {
+            path: snapshot.path,
+            label: snapshot.label,
+            role: snapshot.role,
+          });
+        } else {
+          await companies.restoreFolder(snapshot.companyId, snapshot.subdirKey);
+        }
+        window.dispatchEvent(new CustomEvent("workspace:company-refreshed", { detail: { companyId: snapshot.companyId } }));
+      },
     );
     emit("done", { key: props.subdir.key, removedFromList: true, trashed: false });
   } catch (cause) {
@@ -78,13 +94,21 @@ async function submitTrash(): Promise<void> {
   if (!trashPlan.value?.can_trash || !confirmedTrash.value || busy.value) return;
   busy.value = true;
   error.value = "";
+  const companyId = props.company.id;
+  const label = props.subdir.label;
   try {
     const result = await companies.trashFolder(props.company.id, props.subdir.key, {
       plan_hash: trashPlan.value.plan_hash,
       also_unregister: alsoUnregister.value,
     });
     window.dispatchEvent(new CustomEvent("workspace:company-refreshed", { detail: { companyId: props.company.id } }));
-    toast(`已将「${props.subdir.label}」移入系统回收站 / 废纸篓`, "info", 3600);
+    const undoFn = result.restorable && result.trash_id
+      ? async () => {
+          await companies.restoreTrashedFolder(companyId, result.trash_id!);
+          window.dispatchEvent(new CustomEvent("workspace:company-refreshed", { detail: { companyId } }));
+        }
+      : undefined;
+    showUndoSnackbar(`已将「${label}」移入系统回收站 / 废纸篓`, undoFn);
     emit("done", { key: props.subdir.key, removedFromList: result.unregistered, trashed: true });
   } catch (cause) {
     error.value = cause instanceof ApiError && cause.code === "COMPANY_PLAN_STALE"

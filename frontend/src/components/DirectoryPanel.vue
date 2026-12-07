@@ -8,6 +8,7 @@ import type { BridgeRebuildPayload, Company, CompanyDirectory, CompanySubdir, Di
 import { FRESHNESS_LABELS, SUBDIR_STATUS_LABELS, errorText } from "../format";
 import { INVOICE_DIRS, REFRESHABLE_ROLES, effectiveFolderRole } from "../relations";
 import { toast } from "../toast";
+import { vTooltip } from "../tooltip";
 import BankLayouts from "./BankLayouts.vue";
 import CompanyFolderDeleteModal from "./CompanyFolderDeleteModal.vue";
 import CompanyFolderEditModal from "./CompanyFolderEditModal.vue";
@@ -26,6 +27,7 @@ const directory = ref<CompanyDirectory | null>(null);
 const error = ref("");
 const switching = ref(false);
 const rebuilding = ref(false);
+const rebuildMode = ref<"incremental" | "full">("incremental");
 // Snapshot the target folder when opening edit/delete modals so an in-flight company reload
 // triggered by updateFolder/removeFolder cannot unmount the modal before its `done` event fires.
 const editTarget = ref<CompanySubdir | null>(null);
@@ -151,28 +153,59 @@ async function openDirectoryInExplorer(): Promise<void> {
 }
 
 function readData(): void {
-  void companies.refreshData(props.company.id, { keys: [props.dirKey], force: directory.value?.freshness.state !== "never_built" });
+  void companies.refreshData(props.company.id, { keys: [props.dirKey], force: directory.value?.freshness.state !== "never_built", mode: "incremental" });
 }
 
-// Active monitored folders rebuild via the shared bridge endpoint so manual edits, cost
-// workbooks and SSE consumers stay in sync with classic pages and the monitor daemon.
-async function rebuildActive(): Promise<void> {
-  if (rebuilding.value || !directory.value?.active) return;
+// Every present invoice directory offers both 增量更新 and 重新汇总 regardless of whether
+// it is the active monitored directory or a read-only / remote folder.
+async function runDirectorySync(mode: "incremental" | "full"): Promise<void> {
+  if (!directory.value || directory.value.status !== "present" || !isRefreshableDir.value) return;
+  if (remote.value) {
+    const sourceId = directory.value.source_id;
+    if (!sourceId || rebuilding.value) return;
+    const mine = ++rebuildGeneration;
+    const source = serverSources.byId(sourceId);
+    const parentId = source?.binding?.scope_parent_id ?? "";
+    rebuilding.value = true;
+    rebuildMode.value = mode;
+    error.value = "";
+    try {
+      await request(`/api/v1/sources/${encodeURIComponent(sourceId)}/tasks`, {
+        method: "POST",
+        body: { kind: "summary", parent_id: parentId, full: mode === "full" },
+      });
+      if (mine !== rebuildGeneration) return;
+      toast(mode === "full" ? "已发起服务器目录重新汇总。" : "已发起服务器目录增量更新。");
+      await serverSources.load();
+      await load();
+    } catch (cause) {
+      if (mine === rebuildGeneration) error.value = errorText(cause);
+    } finally {
+      if (mine === rebuildGeneration) rebuilding.value = false;
+    }
+    return;
+  }
+  if (!directory.value.active) {
+    void companies.refreshData(props.company.id, { keys: [props.dirKey], force: mode === "full", mode });
+    return;
+  }
+  if (rebuilding.value) return;
   const mine = ++rebuildGeneration;
   const companyId = props.company.id;
   rebuilding.value = true;
+  rebuildMode.value = mode;
   error.value = "";
   try {
     const payload = await request<BridgeRebuildPayload>("/api/v1/bridge/rebuild", {
       method: "POST",
-      body: JSON.stringify({}),
+      body: mode === "incremental" ? {} : { mode },
     });
     if (mine !== rebuildGeneration) return;
     if (!payload.ok) {
-      error.value = payload.message || payload.error || "重新汇总失败，请稍后重试。";
+      error.value = payload.message || payload.error || `${mode === "full" ? "重新汇总" : "增量更新"}失败，请稍后重试。`;
       return;
     }
-    toast(payload.message || "重新汇总已完成。");
+    toast(payload.message || (mode === "full" ? "重新汇总已完成。" : "增量更新已完成。"));
     window.dispatchEvent(new CustomEvent("workspace:company-refreshed", { detail: { companyId } }));
     await load();
   } catch (cause) {
@@ -187,12 +220,20 @@ function onCompanyRefreshed(event: Event): void {
   if (!detail?.companyId || detail.companyId === props.company.id) void load();
 }
 
-onMounted(() => window.addEventListener("workspace:company-refreshed", onCompanyRefreshed));
+function onInvoicesUpdated(): void {
+  if (directory.value?.active) void load();
+}
+
+onMounted(() => {
+  window.addEventListener("workspace:company-refreshed", onCompanyRefreshed);
+  window.addEventListener("workspace:invoices-updated", onInvoicesUpdated);
+});
 onBeforeUnmount(() => {
   ++loadGeneration;
   ++rebuildGeneration;
   rebuilding.value = false;
   window.removeEventListener("workspace:company-refreshed", onCompanyRefreshed);
+  window.removeEventListener("workspace:invoices-updated", onInvoicesUpdated);
 });
 
 // Source/monitor identity changes invalidate the displayed directory so stale paths never linger
@@ -263,9 +304,10 @@ watch(() => serverSources.revisionTick, () => {
     </p>
     <div v-if="directory" class="toolbar directory-toolbar">
       <span>{{ SUBDIR_STATUS_LABELS[directory.status] }}</span>
-      <span :class="`fresh fresh--${directory.freshness.state}`" :title="directory.freshness.message">{{ FRESHNESS_LABELS[directory.freshness.state] }}</span>
+      <span :class="`fresh fresh--${directory.freshness.state}`" v-tooltip="directory.freshness.message">{{ FRESHNESS_LABELS[directory.freshness.state] }}</span>
       <span class="muted">上次读取 {{ directory.projection.summary_updated_at || "—" }}</span>
-      <button v-if="directory.status === 'present' && directory.active && isRefreshableDir" type="button" class="primary" :disabled="rebuilding" :aria-busy="rebuilding" @click="rebuildActive">{{ rebuilding ? "汇总中…" : "重新汇总" }}</button>
+      <button v-if="directory.status === 'present' && isRefreshableDir" type="button" class="primary" v-tooltip="'只解析新增或变更的发票并增量同步汇总'" :disabled="rebuilding || refreshing" :aria-busy="rebuilding && rebuildMode === 'incremental'" @click="runDirectorySync('incremental')">{{ rebuilding && rebuildMode === "incremental" ? "更新中…" : "增量更新" }}</button>
+      <button v-if="directory.status === 'present' && isRefreshableDir" type="button" v-tooltip="'清空缓存并全量重新解析本目录所有发票'" :disabled="rebuilding || refreshing" :aria-busy="rebuilding && rebuildMode === 'full'" @click="runDirectorySync('full')">{{ rebuilding && rebuildMode === "full" ? "汇总中…" : "重新汇总" }}</button>
       <button type="button" :disabled="rebuilding" @click="load">{{ remote ? "读取汇总" : "检查变动" }}</button>
       <div v-if="directory.status === 'present' && isInvoiceDir && !remote" class="dir-view-tabs" role="tablist" aria-label="目录视图切换">
         <button type="button" role="tab" :aria-selected="viewMode === 'invoices'" :class="{ primary: viewMode === 'invoices' }" @click="viewMode = 'invoices'">发票列表</button>

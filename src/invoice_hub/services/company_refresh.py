@@ -114,8 +114,14 @@ class CompanyDataRefreshService:
         *,
         keys: list[str] | None = None,
         force: bool = False,
+        mode: str = "incremental",
         wait: bool = False,
     ) -> dict:
+        normalized_mode = str(mode or "incremental").strip() or "incremental"
+        if normalized_mode not in {"incremental", "full"}:
+            raise CompanyRegistryError("COMPANY_REFRESH_INVALID", "mode 只能是 incremental 或 full。", status_code=422, field="mode")
+        if normalized_mode == "full":
+            force = True
         company = self._registry.get_company(company_id)["company"]
         by_key = {item["key"]: item for item in company["subdirs"]}
         bound = self._bound_roles(company_id)
@@ -173,7 +179,7 @@ class CompanyDataRefreshService:
                 self._jobs[company_id] = job
                 thread = threading.Thread(
                     target=self._run,
-                    args=(company_id, job_id, list(target_keys), bool(force)),
+                    args=(company_id, job_id, list(target_keys), bool(force), normalized_mode),
                     name=f"company-refresh-{company_id[:8]}",
                     daemon=True,
                 )
@@ -211,7 +217,7 @@ class CompanyDataRefreshService:
                 entry.update(changes)
             job["updated_at"] = utc_now_text()
 
-    def _run(self, company_id: str, job_id: str, target_keys: list[str], force: bool) -> None:
+    def _run(self, company_id: str, job_id: str, target_keys: list[str], force: bool, mode: str = "incremental") -> None:
         failed_count = 0
         refreshed_count = 0
         try:
@@ -286,6 +292,7 @@ class CompanyDataRefreshService:
                             cost,
                             build_summary,
                             progress,
+                            full=(mode == "full"),
                             export_to_source=False,
                         )
                     refreshed_count += 1
