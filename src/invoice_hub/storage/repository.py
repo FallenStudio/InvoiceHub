@@ -168,6 +168,37 @@ class SQLiteRepository:
             for row in rows
         ]
 
+    def scoped_event_headers(self, after_seq: int, target_id: str, types: tuple[str, ...], limit: int,
+                             *, newest: bool = False) -> list[dict]:
+        if not types:
+            return []
+        placeholders = ",".join("?" for _ in types)
+        order = "DESC" if newest else "ASC"
+        with self.session() as conn:
+            # SQLite performs the scope filter before the limit. Other targets and
+            # unrelated events cannot crowd out the subscribed target or reach MCP.
+            rows = conn.execute(
+                f"SELECT seq, event_type, created_at AS ts FROM events WHERE seq > ? "
+                f"AND event_type IN ({placeholders}) "
+                "AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.target_id') END = ? "
+                f"ORDER BY seq {order} LIMIT ?",
+                (after_seq, *types, target_id, limit),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def list_agent_activity(self, before_seq: int | None, limit: int, types: tuple[str, ...]) -> list[dict]:
+        with self.session() as conn:
+            placeholders = ",".join("?" for _ in types)
+            cursor_filter = "AND seq < ? " if before_seq is not None else ""
+            params = (*types, before_seq, limit) if before_seq is not None else (*types, limit)
+            rows = conn.execute(
+                f"SELECT seq, event_type, payload_json, created_at AS ts FROM events "
+                f"WHERE event_type IN ({placeholders}) {cursor_filter}ORDER BY seq DESC LIMIT ?",
+                params,
+            ).fetchall()
+        return [dict(seq=row["seq"], event_type=row["event_type"], ts=row["ts"],
+                     payload=json.loads(row["payload_json"])) for row in rows]
+
     def event_bounds(self) -> dict[str, int]:
         with self.session() as conn:
             row = conn.execute("SELECT COALESCE(MIN(seq), 0) min_seq, COALESCE(MAX(seq), 0) max_seq FROM events").fetchone()

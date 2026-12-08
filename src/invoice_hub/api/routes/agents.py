@@ -1,7 +1,7 @@
 """Same-origin local management only; never accepts an Agent token over HTTP."""
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
@@ -41,6 +41,11 @@ def router(gateway, adapters) -> APIRouter:
     @routes.get("")
     async def status():
         return await call(lambda: {**gateway.store.public(), "status": gateway.status})
+
+    @routes.get("/activity")
+    async def activity(before_seq: int | None = Query(None, ge=1, le=2**63 - 1),
+                       limit: int = Query(50, ge=1, le=200)):
+        return await call(lambda: gateway.activity(before_seq, limit))
 
     @routes.post("/preview")
     async def preview(request: Request):

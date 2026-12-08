@@ -1,5 +1,9 @@
 # 分支整理、main 同步与双平台候选准备
 
+## 2026-12-08 Agent 事件与审计开发线
+
+按所有者确认，从 `codex/agent-01-mcp-gateway@fc360ee` 在独立 Codex 工作树建立 `codex/agent-02-events-audit`。本地 `main` 与 `origin/main` 引用均为 `b44f1f2`。原税务工作树保留，独立树供代码审阅和后续整合。审阅完成后可由 Codex 归档该工作树，Git 分支可独立保留。
+
 ## 2026-12-03 后端三票接续
 
 按已确认的 `cce1855` 开发线串联。`codex/fix-macos-preview-smoke-home@48aaef4` 对应 BE-P2-01，`codex/ws-09-sftp-credentials@98b4459` 对应 BE-P3-01。在同一工作目录从 `98b4459` 切出 `codex/ws-09-source-bindings`，随后快进凭据格式门禁补充 `9c6ac34`。开工核对本地和线上 `main` 均为 `b44f1f2`。已有税务规划及未跟踪的后端开工规格留在工作树，精确分支顶端以实时 Git 为准。三票的依据与验收范围见[变更日志](../CHANGELOG.md)。

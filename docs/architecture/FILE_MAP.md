@@ -1,5 +1,9 @@
 # InvoiceHub 完整文件地图
 
+## BE-P4-02 Agent 事件与审计文件
+
+`services/agent_gateway.py` 复用 `storage/repository.py` 查询允许事件、记录与分页审计。`mcp/protocol.py` 和 `mcp/client.py` 转发资源订阅。`api/routes/agents.py` 暴露活动管理查询，`services/diagnostics.py` 导出审计事件头。`tests/test_agent_activity.py` 守护同步、权限、真实 stdio 订阅和支持包。
+
 ## 2026-12-07 本机 Agent L0 网关（BE-P4-01）
 
 | 文件 | 职责与联动 |

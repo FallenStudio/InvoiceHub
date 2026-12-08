@@ -1,5 +1,12 @@
 # InvoiceHub 注释与设计原因地图
 
+## 2026-12-08 Agent 等待与审计保护（BE-P4-02）
+
+| 位置 | 原因与约束 | 守护测试 |
+|---|---|---|
+| `AgentGateway._wait_events` / `SQLiteRepository.scoped_event_headers` | 独立 monitor 写同一个 SQLite。等待在应用锁外，读前后重验授权，先按绑定目录过滤再分页。取消事件唤醒吊销会话。 | `tests/test_agent_activity.py` |
+| `mcp/protocol.py` 订阅线程 / `AgentGateway._audit` / 支持包 | 通知从独立会话送达并与 RPC 帧串行。只传播 URI。审计记录字段名，支持包抽掉事件载荷和标识。 | `tests/test_agent_activity.py`、`tests/test_mcp_stdio.py` |
+
 ## 2026-12-07 本机 Agent 信任与失败边界（BE-P4-01）
 
 | 文件与符号 | 原因与不变量 | 守护 |

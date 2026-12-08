@@ -1,5 +1,9 @@
 # InvoiceHub 数据结构与算法
 
+## BE-P4-02 事件头与活动审计
+
+复用 `events` 表，无 schema 变更。事件回放在 SQL 按 `seq`、允许类型和 `payload_json.target_id` 过滤，先过滤再分页，投影只选 `seq/event_type/ts`。内部查询可跳过已核实不匹配的历史。公共游标只随可见事件推进。活动分页按已登记审计类型过滤并倒序返回。审计 payload 只含网关生成的 Agent/会话/请求 ID 和受控元数据，业务快照与票面正文继续留在原来源。
+
 ## 2026-12-07 Agent 授权设置与输出视图（BE-P4-01）
 
 - `settings.agent_gateway.v1`：version/revision、agents（agent_id → source/token_hash/revoked/target_id/level/created_at）与 rules。令牌明文在 `runtime/local_state/agent/<source>.json`，HMAC 密钥在 `<agent_id>.json`；均以私有权限原子发布。SQLite 仍只存设置、任务、事件和缓存，发票与做账文件没有新主存储。

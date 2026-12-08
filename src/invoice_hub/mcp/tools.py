@@ -22,6 +22,13 @@ class Selection(BaseModel):
 
 TEXT = (str, Field(default="", max_length=2000))
 PAGE = (int, Field(default=1, ge=1))
+EVENT_URI = "invoicehub://events"
+EVENT_TYPES = Literal[
+    "invoice.changed", "monitor.sync_completed", "cost_analysis.updated",
+    "invoice.manual_fields_updated", "invoice.files_renamed",
+    "cost_analysis.reference_status_updated", "manual_edit.synced",
+]
+
 SIZE = (int, Field(default=100, ge=1, le=200))
 # Schema and dispatch share this closed list. No path, method, or service name is executable input.
 DEFINITIONS = {
@@ -40,6 +47,11 @@ DEFINITIONS = {
     "accounts": ("bookkeeping", dict(q=TEXT, limit=(int, Field(default=200, ge=1, le=200)))),
     "mapping_rules_preview": ("bookkeeping", dict(candidate=(dict, Field(default_factory=dict)))),
     "bridge_status": ("monitor", {}),
+    "wait_for_events": ("events", dict(
+        after_seq=(int, Field(ge=0, le=2**63 - 1)),
+        types=(list[EVENT_TYPES], Field(default_factory=list, max_length=7)),
+        timeout_seconds=(float, Field(default=30, ge=0, le=60)),
+    )),
     "get_task": ("tasks", dict(task_id=(str, Field(min_length=1, max_length=128)))),
 }
 MODELS = {"invoicehub." + name: create_model(name + "Arguments", __base__=Arguments, **fields)

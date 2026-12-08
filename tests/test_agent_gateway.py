@@ -138,7 +138,7 @@ def test_timeout_revoke_and_changed_policy_while_waiting(hub):
 def test_closed_tools_scope_limits_and_simulation(hub, monkeypatch):
     gateway, http, state = hub
     session, _, _ = pair(gateway)
-    for name in ("open-file", "server/shutdown", "bookkeeping_generate", "update/check", "set_watch_dir", "wait_for_events"):
+    for name in ("open-file", "server/shutdown", "bookkeeping_generate", "update/check", "set_watch_dir"):
         with pytest.raises(AgentError, match="SCOPE_DENIED"):
             call(gateway, session, name)
     for args in ({"page_size": 201}, {"page_size": True}, {"unknown": "do something"}, {"period": "2026-13"}):

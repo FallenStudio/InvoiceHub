@@ -2,6 +2,13 @@
 
 ## 未发布
 
+### 2026-12-08 Agent 事件订阅、有界等待与活动审计（AGENT-02 / BE-P4-02）
+
+- 从 `codex/agent-01-mcp-gateway@fc360ee` 创建独立工作树及 `codex/agent-02-events-audit`。`main` 和 `origin/main` 的本地引用均为 `b44f1f2`。税务开发树的既有修改保留。
+- 复用 monitor 和 SSE 使用的 SQLite `events`。`invoicehub.wait_for_events` 仅查询配对活动目录的允许类型，等待上限 60 秒，吊销立即唤醒。`invoicehub://events` 提供最新事件头及只携 URI 的更新通知。资源订阅使用独立私有连接，并在策略或活动目录变化时结束。
+- 使用固定字段记录会话、调用及授权审计。参数摘要只保存已验证字段名。`GET /api/v1/agents/activity` 按游标分页，支持包只保留审计事件序号、时间与类型。原有业务操作权限维持 L0。
+- 合成 XML 新增并同步后，等待工具和真实 MCP stdio 子进程收到同一次同步的事件。覆盖事件类型和目录隔离、分批回放、取消订阅、吊销、策略变动、审计分页及支持包脱敏。全量 pytest 1,737 项通过、17 项跳过、24 个子测试通过，报告 5 条 SWIG 弃用警告。装配/文档契约、全树 Ruff、compileall 与 `git diff --check` 通过。真实默认配置和业务资料、正式 Windows BAT 与 SID 管道、客户端界面、浏览器前台、原生选择器、成品及 CI 待单独验收。
+
 ### 2026-12-07 本机 Agent MCP 只读网关与授权后端（AGENT-01 / BE-P4-01）
 
 - 需求与起点：按所有者确认的 P4-05 → P4-03 → P4-01 串行顺序，从 `codex/tax-01-kb-runtime@26a6968` 建立 `codex/agent-01-mcp-gateway`；原目录出现并行 UI/监控修改后改用隔离临时 worktree，原修改完整保留，公开 main 不变，不默认推送或合并。

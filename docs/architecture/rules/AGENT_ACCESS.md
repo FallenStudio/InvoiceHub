@@ -1,13 +1,13 @@
 # 本机 Agent 接入规则
 
-适用：BE-P4-01 / AGENT-01 的 MCP、CLI、配对、策略、脱敏与适配器。先完整读取 [AGENTS.md](../../../AGENTS.md)、[设计 §1–7、§9](../../AGENT_ACCESS_DESIGN.md)与[任务行](../AGENT_TASK_MAP.md#task-agent-access)。事件订阅与活动审计属于 BE-P4-02，L1/L2 写工具继续暂缓。
+适用：BE-P4-01 / AGENT-01 的 MCP、CLI、配对、策略、脱敏与适配器。先完整读取 [AGENTS.md](../../../AGENTS.md)、[设计 §1–7、§9](../../AGENT_ACCESS_DESIGN.md)与[任务行](../AGENT_TASK_MAP.md#task-agent-access)。BE-P4-02 已接入事件订阅与活动审计。L1/L2 写工具继续暂缓。
 
 ## 通道与业务边界
 
 - `AgentGateway` 挂在 `app.state.agent_gateway`，由 FastAPI lifespan 启停；管理路由独立于业务 HTTP 路由，不给 `AppState` 加门面。MCP 和单次 CLI 共用本机通道、身份、策略与领域服务。
 - macOS/Unix 使用 `runtime/local_state/agent/gateway.sock`，目录 `0700`、socket `0600`，双方校验 peer UID。Windows 使用当前用户 SID 的 protected DACL Named Pipe，拒绝远程客户端并校验双方进程 SID。禁止 TCP 降级，也不放宽 `_require_same_origin_write`。
 - 启动只清理同属当前用户、私有权限、连接明确被拒且 inode 未变的 stale socket；活动或结果不明确的端点保留并拒绝第二实例。取得端点后，遗留 pending 授权标 `approval_interrupted`，不自动恢复调用或重提。
-- 工具目录封闭为 14 个 L0：health、list_invoices、invoice_detail、selection_summary、cost_view、consistency_report、document_preview、business_dossier、bookkeeping_state、vouchers、accounts、mapping_rules_preview、bridge_status、get_task。禁止动态方法、SQL、路径执行及原生打开、选择器、回收站、shutdown、update、真实账套 apply。
+- 原业务工具目录封闭为 14 个 L0：health、list_invoices、invoice_detail、selection_summary、cost_view、consistency_report、document_preview、business_dossier、bookkeeping_state、vouchers、accounts、mapping_rules_preview、bridge_status、get_task。禁止动态方法、SQL、路径执行及原生打开、选择器、回收站、shutdown、update、真实账套 apply。
 - 每次调用必须携带当前 `target_id`；公司只能指向包含活动目录的已登记公司。`period` 当前仅在发票列表支持，转换为同一服务的日期过滤；其他工具携带期间时拒绝，不能返回未过滤的全年数据。任务读取要求任务具有相同 `target_id`，授权任务还须属于当前 Agent。
 - 金额、数量、税率直接复用既有领域服务的 Decimal 结果，不另写公式或第二套投影读取；未知继续为空。只读允许既有服务更新可重建读取缓存，不允许改变业务文件。
 
@@ -26,6 +26,12 @@
 - 安装/移除必须先零写 diff，再按领域锁 → 跨进程锁复核配置+Skill 内容哈希 CAS、lstat 与所有权。修改前时间戳私有备份；只改本条目，既有 Skill 不冒领。损坏 JSON/TOML、重复键、链接、用户改过本条目均拒写。
 - 在首个客户端文件写入前持久化事务意图；普通失败只在文件仍为已知前/后像时回滚。崩溃或并发改写导致 pending / recovery_required 时停止继续安装，通过检测状态与私有备份人工核对恢复，不能自动重试或覆盖陌生内容。
 - 凭据、化名密钥、适配器原配置备份及事务文件不进支持包、发布输入或仓库。管理 API 返回 diff 不包含其他 MCP 条目内容。
+
+## 事件与活动审计（BE-P4-02）
+
+- `events` 模块经 L0 配对和策略授权。事件查询仅使用配对且仍活动的目录和固定类型，事件头与正文物理分离。最长等待 60 秒，等待期间释放应用锁。吊销、关闭或策略/活动目录变化结束等待或订阅。
+- 每个 stdio 客户端最多一个资源订阅，使用独立私有会话。只发送 URI 通知，订阅读取只返回事件头。资源订阅从批准时的库尾开始，历史由客户端按游标读回。
+- 仅记录工具名、已验证的参数字段名、脱敏级别、耗时、状态以及本机会话/请求标识。活动只供管理 API 分页，支持包清除审计载荷与标识。见[事件与活动接口](../INTERFACES_AND_FLOWS.md#agent-events-activity)。
 
 ## 验收
 

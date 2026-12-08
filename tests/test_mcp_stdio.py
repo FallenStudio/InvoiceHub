@@ -45,11 +45,11 @@ def test_protocol_handshake_catalogue_unknown_methods_and_closed_tools():
     assert result[0]["result"]["protocolVersion"] == "2025-11-25"
     assert result[0]["result"]["serverInfo"]["version"] == PRODUCT_VERSION
     tools = result[1]["result"]["tools"]
-    assert tools == catalogue() and len(tools) == 14
+    assert tools == catalogue() and len(tools) == 15
     assert all(item["annotations"]["readOnlyHint"] for item in tools)
     assert result[2]["result"]["isError"]
     assert result[2]["result"]["structuredContent"]["error"]["code"] == "HUB_NOT_RUNNING"
-    assert result[3]["error"]["code"] == -32601 and client.closed
+    assert result[3]["error"]["code"] == -32602 and client.closed
 
 
 @pytest.mark.parametrize("frame", [b"not json\n", b'{"id":1,"id":2}\n', b"[]\n", b'{"x":NaN}\n', b"x" * (MAX_FRAME + 1)])

@@ -12,6 +12,8 @@
 - **本机 Agent 接入（AGENT-01 / BE-P4-01 后端，开发线）**：14 个 L0 复用原服务，MCP stdio 与单次 CLI 共用独立私有网关；有一次性配对、哈希元数据、吊销、五种授权选择、范围/限额、脱敏/汇总视图及同源管理 API；WorkBuddy → Codex → Claude Code 适配器提供 dry-run、私有备份、双锁 CAS、精确移除及 Skill 所有权。合成回归和本机真实 stdio 子进程不代表客户端 UI 或 Windows 管道验收；未改真实 Agent 配置，无 Vue 管理页、事件订阅/活动审计及 L1/L2（[规则](docs/architecture/rules/AGENT_ACCESS.md)）。
 - **验收口径提醒**：自动化测试与合成浏览器回归不替代最终用户验收；真实业务副本金额对账、正式 Windows BAT、双平台原生弹窗、Windows 克隆补验与双平台正式成品验收进度以 [迁移缺口与三轮清单](docs/MIGRATION_GAP_CHECKLIST.md) 为准。
 
+- **Agent 事件与活动审计（AGENT-02 / BE-P4-02，开发线）**：`wait_for_events` 支持有界等待和按序增量读取，MCP 资源支持读取、订阅及取消，管理 API 提供活动分页。监控同步复用 SQLite 原事件。审计仅收录会话和授权标识、工具名、参数字段名、脱敏级别、耗时及状态。合成同步、stdio 子进程与支持包脱敏各有守护测试。Vue 活动面板和真实平台验收待做。
+
 ## 多公司工作区当前汇总
 
 以下按当前源码与最新记录核对，各能力详细待办见 [PRODUCT_BACKLOG.md](docs/PRODUCT_BACKLOG.md)。

@@ -1,5 +1,19 @@
 # InvoiceHub 接口与运行流程
 
+<a id="agent-events-activity"></a>
+
+## 2026-12-08 MCP 资源订阅与活动审计（BE-P4-02）
+
+| 入口 | 契约 |
+|---|---|
+| `invoicehub.wait_for_events` | 使用必填 `target_id`、`after_seq`，可选 `types` 与 `timeout_seconds`（默认 30、范围 0–60）。空类型列表使用全部允许类型。返回 `events`、`next_seq`、`timed_out`。非空结果以最后返回事件的 `seq` 续读，空结果保持客户端游标。结果数服从策略 `max_rows`。 |
+| `invoicehub://events` | MCP `resources/list/read/subscribe/unsubscribe`。`read` 返回最近一条允许事件的头部。`subscribe` 从批准时的库尾开始，`notifications/resources/updated` 仅带 URI，客户端可用 `wait_for_events` 补读。每条 stdio 会话最多一个订阅。 |
+| `GET /api/v1/agents/activity` | 本机管理 API，`private, no-store`。`limit` 1–200，默认 50。`before_seq` 为独占上界。返回 `{items,next_before_seq}`，结束时游标为空。 |
+
+工具与订阅走 `events` 模块的配对与规则。事件头是 `seq/event_type/ts`，`summary_only` 返回批次计数及游标/超时标记。`denied_fields` 适用于返回结构，屏蔽事件头时拒绝资源订阅。目录级事件只接受空 `company_id` 和 `period`。吊销或关闭唤醒等待。同一订阅在活动目录变化、策略 revision 或有效规则变化时结束，须重新订阅。订阅使用独立 IPC 会话，通知与 RPC 响应逐帧序列化。
+
+SQLite 审计类型为 `agent.session_opened/closed`、`agent.tool_called`、`agent.prompt_requested/resolved`。参数摘要只保留已验证的字段名。支持包保留审计事件的 `seq/event_type/ts`，清空载荷、任务 ID 和错误。
+
 ## 2026-12-07 本机 Agent 网关与管理（BE-P4-01）
 
 `app.state.agent_gateway` 由 lifespan 启停，MCP/单次 CLI → 私有 socket/Named Pipe → 令牌会话 → 严格 Schema/target/公司/期间/策略 → 同一领域服务 → 独立返回过滤。不开 TCP，不复用 HTTP Origin 作为 Agent 身份。HTTP 管理路径均 `private, no-store`，POST 先做同源、JSON 与 128 KiB 边界校验。
@@ -40,7 +54,7 @@
 
 `invoicehub mcp --source workbuddy|codex|claude` 按 [MCP stdio 规范](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) 使用 UTF-8 换行 JSON-RPC 2.0，协议协商支持 2025-11-25 / 2025-06-18 / 2024-11-05；initialize 的 clientInfo 不能替代配对身份。`invoicehub agent call <tool> --json <object>` 走同一网关，`--runtime-dir` 可显式绑定运行态；未传时使用同一 INVOICE_HUB_ROOT/INVOICE_HUB_CONFIG 解析规则，不受 cwd 影响。随包命令也可用 `python scripts/tools/invoicehub.py`。
 
-工具错误为 `{ok:false,error:{code,request_id}}`：AGENT_NOT_PAIRED、SCOPE_DENIED、APPROVAL_DENIED、APPROVAL_TIMEOUT、HUB_NOT_RUNNING；另有 STALE_REVISION、INVALID_ARGUMENTS、AGENT_LIMIT_EXCEEDED、AGENT_BUSY、REDACTION_BLOCKED、RESPONSE_TOO_LARGE、NOT_FOUND、SERVICE_UNAVAILABLE。管理坏设置为 AGENT_SETTINGS_CORRUPT；适配器冲突/坏配置/失败/待恢复分别用 ADAPTER_ENTRY_CONFLICT / ADAPTER_CONFIG_INVALID / ADAPTER_WRITE_FAILED / ADAPTER_RECOVERY_REQUIRED。错误不包含服务原始异常、私有路径或票面。CLI 不拉起应用、不自动重试；支持包不枚举 Agent 私有目录。当前没有 Vue 管理页、事件订阅或活动审计。
+工具错误为 `{ok:false,error:{code,request_id}}`：AGENT_NOT_PAIRED、SCOPE_DENIED、APPROVAL_DENIED、APPROVAL_TIMEOUT、HUB_NOT_RUNNING；另有 STALE_REVISION、INVALID_ARGUMENTS、AGENT_LIMIT_EXCEEDED、AGENT_BUSY、REDACTION_BLOCKED、RESPONSE_TOO_LARGE、NOT_FOUND、SERVICE_UNAVAILABLE。管理坏设置为 AGENT_SETTINGS_CORRUPT；适配器冲突/坏配置/失败/待恢复分别用 ADAPTER_ENTRY_CONFLICT / ADAPTER_CONFIG_INVALID / ADAPTER_WRITE_FAILED / ADAPTER_RECOVERY_REQUIRED。错误不包含服务原始异常、私有路径或票面。CLI 不拉起应用、不自动重试；支持包不枚举 Agent 私有目录。当前没有 Vue 管理页。
 
 ## 2026-12-06 税务公开知识库 K1 接口（TAX-01 / BE-P4-03）
 

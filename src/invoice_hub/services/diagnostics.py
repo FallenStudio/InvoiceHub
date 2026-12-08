@@ -479,7 +479,13 @@ class DiagnosticsService:
         health = redactor.redact_value(self.config_health())
         bounds = self.event_bounds()
         after_seq = max(0, int(bounds.get("max_seq") or 0) - SUPPORT_PACKAGE_EVENT_LIMIT)
-        events = redactor.redact_value(self.repo.list_events_after(after_seq, SUPPORT_PACKAGE_EVENT_LIMIT))
+        event_rows = self.repo.list_events_after(after_seq, SUPPORT_PACKAGE_EVENT_LIMIT)
+        # Support exports only the audit envelope. Agent/session/request identifiers
+        # and any future audit details stay in the local activity feed.
+        events = redactor.redact_value([
+            {**row, "task_id": None, "payload": {}, "error": {}}
+            if row["event_type"].startswith("agent.") else row for row in event_rows
+        ])
         logs = self._diagnostic_log_tails()
         package_dir = self._support_packages_dir()
         package_dir.mkdir(parents=True, exist_ok=True)

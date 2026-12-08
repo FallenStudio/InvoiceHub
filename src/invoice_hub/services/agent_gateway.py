@@ -5,23 +5,32 @@ import calendar
 import hashlib
 import hmac
 import json
+import logging
 import os
 import re
 import secrets
 import socket
+import sqlite3
 import stat
 import threading
 import time
 from datetime import date
+from typing import get_args
 
 from pydantic import ValidationError
 
-from invoice_hub.mcp.tools import MODELS, MODULES
+from invoice_hub.mcp.tools import EVENT_TYPES, MODELS, MODULES
 from invoice_hub.mcp.transport import Channel, encode, verify_peer
 from invoice_hub.services.agent_policy import AgentError, Rule, evaluate
 from invoice_hub.services.agent_redaction import AgentRedactor
 from invoice_hub.services.agent_store import AgentStore, check_path, private_directory, read_private
 from invoice_hub.services.errors import StaleInvoiceSelectionError
+
+
+WAIT_TOOL = "invoicehub.wait_for_events"
+AUDIT_TYPES = ("agent.session_opened", "agent.session_closed", "agent.tool_called",
+               "agent.prompt_requested", "agent.prompt_resolved")
+EVENT_POLL_SECONDS = .2  # Producers include the separate monitor process.
 
 
 class AgentGateway:
@@ -120,7 +129,7 @@ class AgentGateway:
                 break
 
     def _serve(self, channel):
-        session = None
+        session, subscription = None, None
         try:
             while not self.stopping.is_set():
                 message = channel.receive()
@@ -132,6 +141,18 @@ class AgentGateway:
                         result = {"session_id": session["id"]}
                     elif message.get("op") == "call" and set(message) == {"op", "tool", "arguments"}:
                         result = self.call(session, message["tool"], message["arguments"])
+                    elif message in ({"op": "subscribe_events"}, {"op": "read_events"}) and subscription is None:
+                        data = self.store.read()
+                        agent = self._agent(session, data)
+                        subscribing = message["op"] == "subscribe_events"
+                        result = self.call(session, WAIT_TOOL, {
+                            "target_id": agent["target_id"], "after_seq": 0, "timeout_seconds": 0,
+                        }, subscribe=subscribing, snapshot=not subscribing)
+                        if subscribing:
+                            subscription, result = result, {}
+                    elif message == {"op": "next_event"} and subscription is not None:
+                        batch = self._wait_events(subscription, timeout=1, advance=True)
+                        result = {"changed": bool(batch["events"])}
                     else:
                         raise AgentError("INVALID_ARGUMENTS", status_code=422)
                     channel.send({"ok": True, "result": result})
@@ -188,13 +209,31 @@ class AgentGateway:
         with self.lock:
             if len(self.sessions) >= 16:
                 raise AgentError("AGENT_BUSY", status_code=503)
+            self._audit("agent.session_opened", session)
             self.sessions[session["id"]] = session
         return session
 
     def close_session(self, session):
         session["cancel"].set()
         with self.lock:
-            self.sessions.pop(session["id"], None)
+            if self.sessions.pop(session["id"], None) is not None:
+                self._audit("agent.session_closed", session)
+
+    def _audit(self, event_type, session, **payload):
+        # Only call sites with fixed metadata may write Agent audit rows. In
+        # particular neither business results nor raw RPC input belongs here.
+        try:
+            self.state.repo.append_event(event_type, {
+                "agent_id": session["agent_id"], "session_id": session["id"], **payload,
+            })
+        except sqlite3.Error:
+            # An unavailable audit database must not strand a session or mask a
+            # terminal error. Log a constant message without exception details.
+            logging.getLogger(__name__).warning("Agent activity could not be recorded")
+
+    def activity(self, before_seq, limit):
+        rows = self.state.repo.list_agent_activity(before_seq, limit + 1, AUDIT_TYPES)
+        return {"items": rows[:limit], "next_before_seq": rows[limit - 1]["seq"] if len(rows) > limit else None}
 
     def _agent(self, session, data):
         agent = data["agents"].get(session["agent_id"])
@@ -291,6 +330,8 @@ class AgentGateway:
             # or ticket text. Publish the pending ID after its receipt exists.
             self.state.repo.create_task(rid, "agent_approval", "pending_approval", context)
             self.pending[rid] = pending
+            self._audit("agent.prompt_requested", session, request_id=rid, tool=context["tool"])
+        status = "SERVICE_UNAVAILABLE"
         try:
             while not pending["event"].wait(min(.1, max(0, pending["deadline"] - time.monotonic()))):
                 self._agent(session, self.store.read())
@@ -316,13 +357,17 @@ class AgentGateway:
             elif choice == "session":
                 session["grants"].append(rule)
             self.state.repo.update_task(rid, "approved", {"choice": choice}, completed=True)
+            status = "APPROVED"
             return rule
         except AgentError as exc:
+            status = exc.code
             self.state.repo.update_task(rid, exc.code.lower(), completed=True)
             raise
         finally:
             with self.lock:
                 self.pending.pop(rid, None)
+            self._audit("agent.prompt_resolved", session, request_id=rid, tool=context["tool"],
+                        status_code=status, choice=pending["choice"])
 
     def _usage(self, aid, limit):
         with self.store.write_lock():
@@ -337,16 +382,35 @@ class AgentGateway:
             data["counts"][aid] = count + 1
             self.state.repo.set_json_setting("agent_usage.v1", data)
 
-    def call(self, session, tool, arguments):
+    def call(self, session, tool, arguments, *, subscribe=False, snapshot=False):
+        started = time.monotonic()
+        audit = {"tool": tool if isinstance(tool, str) and tool in MODELS else "unknown",
+                 "argument_summary": {}}
+        status = "OK"
         try:
-            if tool not in MODELS:
+            return self._call(session, tool, arguments, audit, subscribe, snapshot)
+        except AgentError as exc:
+            status = exc.code
+            raise
+        finally:
+            self._audit("agent.tool_called", session, **audit, status_code=status,
+                        duration_ms=int((time.monotonic() - started) * 1000))
+
+    def _call(self, session, tool, arguments, audit, subscribe, snapshot):
+        try:
+            if not isinstance(tool, str) or tool not in MODELS:
                 raise AgentError("SCOPE_DENIED")
             args = MODELS[tool].model_validate(arguments).model_dump()
+            audit["detail_level"] = args["detail_level"]
+            # Use schema field names only, including for nested/user-authored content.
+            audit["argument_summary"] = {"fields": sorted(arguments)}
             data = self.store.read()
             agent = self._agent(session, data)
             context = {k: args[k] for k in ("target_id", "company_id", "period", "detail_level")}
             context.update(agent_id=session["agent_id"], module=MODULES[tool], tool=tool)
             if agent["target_id"] != args["target_id"]:
+                raise AgentError("SCOPE_DENIED")
+            if tool == WAIT_TOOL and args["company_id"]:
                 raise AgentError("SCOPE_DENIED")
             self._check_company(args)
             if args["period"] and tool != "invoicehub.list_invoices":
@@ -374,6 +438,29 @@ class AgentGateway:
                 if args.get(key, 0) > decision["max_rows"]:
                     raise AgentError("AGENT_LIMIT_EXCEEDED")
             self._usage(session["agent_id"], decision["daily_calls"])
+            if tool == WAIT_TOOL:
+                scope = {"session": session, "context": context, "revision": data["revision"],
+                         "rule_decision": current, "limit": decision["max_rows"],
+                         "after_seq": args["after_seq"], "types": tuple(args["types"]) or get_args(EVENT_TYPES)}
+                denied = set(decision["denied_fields"])
+                if subscribe:
+                    # A notification leaks occurrence even without a body. Only
+                    # allow subscriptions if policy permits the event headers.
+                    if denied.intersection({"events", "seq", "event_type", "ts"}):
+                        raise AgentError("SCOPE_DENIED")
+                    with self.state._lock:
+                        self._check_event_scope(scope)
+                        scope["after_seq"] = self.state.repo.event_bounds()["max_seq"]
+                    return scope
+                result = self._wait_events(scope, args["timeout_seconds"], newest=snapshot)
+                if args["detail_level"] == "summary_only":
+                    events = result.pop("events")
+                    if "events" not in denied:
+                        result["event_count"] = len(events)
+                else:
+                    result["events"] = [{key: value for key, value in row.items() if key not in denied}
+                                        for row in result["events"]]
+                return {key: value for key, value in result.items() if key not in denied}
             with self.state._lock:
                 if self.state.active_profile.id != args["target_id"]:
                     raise AgentError("SCOPE_DENIED")
@@ -405,6 +492,39 @@ class AgentGateway:
         except Exception:
             # Service exceptions may contain private filesystem paths; never send their text to an Agent.
             raise AgentError("SERVICE_UNAVAILABLE", status_code=409) from None
+
+    def _check_event_scope(self, scope):
+        data = self.store.read()
+        agent = self._agent(scope["session"], data)
+        context = scope["context"]
+        if agent["target_id"] != context["target_id"] or self.state.active_profile.id != context["target_id"]:
+            raise AgentError("SCOPE_DENIED")
+        if data["revision"] != scope["revision"] or evaluate(data["rules"], context) != scope["rule_decision"]:
+            raise AgentError("STALE_REVISION", status_code=409)
+
+    def _wait_events(self, scope, timeout, *, newest=False, advance=False):
+        deadline = time.monotonic() + timeout
+        cursor = scope["after_seq"]
+        while True:
+            # The monitor commits independently. Never hold the application lock
+            # while sleeping, and recheck policy before releasing headers.
+            with self.state._lock:
+                self._check_event_scope(scope)
+                high_water = self.state.repo.event_bounds()["max_seq"]
+                events = self.state.repo.scoped_event_headers(
+                    cursor, scope["context"]["target_id"], scope["types"], 1 if newest else scope["limit"], newest=newest,
+                )
+                # Only a fully empty filtered query can advance past unrelated
+                # events. The public cursor never exposes an unrelated row.
+                cursor = events[-1]["seq"] if events else max(cursor, high_water)
+                if advance:
+                    scope["after_seq"] = cursor
+                self._check_event_scope(scope)
+            remaining = deadline - time.monotonic()
+            if events or remaining <= 0:
+                return {"events": events, "next_seq": cursor if events else scope["after_seq"],
+                        "timed_out": not events}
+            scope["session"]["cancel"].wait(min(remaining, EVENT_POLL_SECONDS))
 
     @classmethod
     def _bounded(cls, value, limit):
