@@ -252,14 +252,40 @@ export interface DocumentDefaults {
   outbound: Record<string, string>;
 }
 
+export interface DocumentIndexStatus {
+  job_id?: string;
+  running?: boolean;
+  state?: "idle" | "starting" | "running" | "ready" | "cancelled" | "interrupted" | "failed" | string;
+  phase?: string;
+  processed?: number;
+  total?: number;
+  reused?: number;
+  errors?: number;
+  revision?: number;
+  message?: string;
+  error_files?: { file_name: string; message: string }[];
+}
+
+export interface DocumentInvoiceChoice {
+  invoice_number: string;
+  invoice_date?: string;
+  seller?: string;
+  label?: string;
+  blocked?: boolean;
+}
+
 export interface DocumentsStatePayload {
   ok?: boolean;
   watch_dir?: string;
   target_id?: string;
+  selection_only?: boolean;
   outbound_invoice_dir?: string;
   outbound_dir_validation?: DocumentDirValidationPayload;
   recent_outbound_invoice_dirs?: string[];
   defaults?: Partial<DocumentDefaults>;
+  inbound_invoices?: DocumentInvoiceChoice[];
+  outbound_invoices?: DocumentInvoiceChoice[];
+  index?: DocumentIndexStatus;
   message?: string;
 }
 
@@ -997,6 +1023,17 @@ export interface ProjectRenamePreview {
   preview_hash: string;
 }
 
+export interface ProjectRenameHistoryItem {
+  id: string;
+  action: "rename" | "remove_alias" | string;
+  from_name: string;
+  to_name: string;
+  renamed_at: string;
+  manual_updated: number;
+  remark_count: number;
+  service_costs_updated: number;
+}
+
 export interface ProjectRenameResult {
   ok: boolean;
   from_name: string;
@@ -1006,6 +1043,8 @@ export interface ProjectRenameResult {
   remark_count: number;
   merges_into_existing: boolean;
   service_costs_updated: number;
+  aliases?: Record<string, string>;
+  rename_history?: ProjectRenameHistoryItem[];
 }
 
 export interface ProjectSummary {
@@ -1022,6 +1061,7 @@ export interface ProjectSummary {
   }[];
   project_names: string[];
   aliases?: Record<string, string>;
+  rename_history?: ProjectRenameHistoryItem[];
   invoices?: ProjectInvoice[];
   unassigned_invoices: ProjectInvoice[];
   manual_invoices: ProjectInvoice[];
@@ -1310,3 +1350,233 @@ export interface FileTrashJobPayload {
 
 export type FileTrashPreviewPayload = FileTrashJobPayload;
 export type FileTrashConfirmPayload = FileTrashJobPayload;
+
+export interface DocumentPreviewRow {
+  index?: number | string;
+  item_name?: string;
+  spec?: string;
+  unit?: string;
+  quantity?: string;
+  unit_price?: string;
+  amount?: string;
+  tax_amount?: string;
+  tax_rate?: string;
+}
+
+export interface DocumentPreviewPayload {
+  ok?: boolean;
+  invoice_number: string;
+  invoice_date?: string;
+  supplier?: string;
+  source_file?: string;
+  total_with_tax?: string;
+  total_with_tax_upper?: string;
+  provisional?: boolean;
+  defaults?: Record<string, string>;
+  layout: { column_widths: number[]; minimum_rows: number };
+  rows: DocumentPreviewRow[];
+}
+
+export interface DocumentExportStatusPayload {
+  ok?: boolean;
+  exists?: boolean;
+  occupied?: boolean;
+  path?: string;
+  folder_path?: string;
+  message?: string;
+}
+
+export interface DocumentExportResult {
+  ok?: boolean;
+  exported?: boolean;
+  skipped?: boolean;
+  copy?: boolean;
+  occupied?: boolean;
+  path?: string;
+  folder_path?: string;
+  message?: string;
+}
+
+export interface DocumentBatchSelectionItem {
+  invoice_number: string;
+  seller?: string;
+  row_count?: number;
+  total_with_tax?: string;
+  ready: boolean;
+  message?: string;
+  export_status?: { exists?: boolean; path?: string };
+  selection?: Record<string, unknown>;
+}
+
+export interface DocumentBatchSelectionPayload {
+  ok?: boolean;
+  record_count: number;
+  invoice_count: number;
+  items: DocumentBatchSelectionItem[];
+}
+
+export interface ConsistencyItem {
+  invoice_key?: string;
+  file_type?: string;
+  file_name?: string;
+  detail_url?: string;
+  invoice_number?: string;
+  invoice_type?: string;
+  business_type?: string;
+  classification_status?: string;
+  classification_issue?: string;
+  amount?: string;
+  seller?: string;
+  buyer?: string;
+}
+
+export interface ConsistencyGroup {
+  invoice_number?: string;
+  pair_key?: string;
+  formats?: string[];
+  file_count?: number;
+  consistent?: boolean;
+  mismatch_fields?: { field: string; values?: string[] }[];
+  items?: ConsistencyItem[];
+}
+
+export interface ConsistencyReportPayload {
+  ok?: boolean;
+  stats?: { total_groups?: number; consistent_groups?: number; inconsistent_groups?: number };
+  groups?: ConsistencyGroup[];
+}
+
+export interface OcrFileItem {
+  name: string;
+  path: string;
+  suffix: string;
+  size: string;
+}
+
+export interface OcrListFilesPayload {
+  ok?: boolean;
+  message?: string;
+  items?: OcrFileItem[];
+}
+
+export interface OcrExtractResult {
+  ok?: boolean;
+  text?: string;
+  message?: string;
+  confidence?: number | null;
+  validation_issues?: string[];
+  invoice_fields?: {
+    invoice_number?: string;
+    seller?: string;
+    buyer?: string;
+    amount?: string;
+    pretax_amount?: string;
+    tax_amount?: string;
+  };
+}
+
+export interface BookkeepingAccount {
+  code: string;
+  name: string;
+  required_aux_dimensions?: string[];
+}
+
+export interface BookkeepingAuxValue {
+  value_id: string;
+  code?: string;
+  name: string;
+  dimension: string;
+  enabled?: boolean;
+}
+
+export interface BookkeepingMappingRule {
+  rule_id: string;
+  match_source_type?: string;
+  match_seller?: string;
+  match_item?: string;
+  match_internal_project?: string;
+  effective_from?: string;
+  effective_to?: string;
+  priority?: number;
+  business_class?: string;
+  debit_account_code: string;
+  debit_account_name?: string;
+  credit_account_code: string;
+  credit_account_name?: string;
+  tax_account_code?: string;
+  aux_dimensions?: Record<string, string>;
+  source?: string;
+}
+
+export interface BookkeepingMappingRulesPayload {
+  ok?: boolean;
+  mapping_revision?: number;
+  rules_version?: string;
+  items?: BookkeepingMappingRule[];
+}
+
+export interface BookkeepingMappingPreview {
+  ok?: boolean;
+  impact_hash: string;
+  affected_posting_keys?: string[];
+  locked_posting_keys?: string[];
+}
+
+export interface BookkeepingLedgerProfile {
+  company_id?: string;
+  company_name?: string;
+  company_tax_id?: string;
+  ledger_environment?: string;
+  ledger_instance_key?: string;
+  ledger_name?: string;
+  identity_method?: string;
+  capture_id?: string;
+  accounting_standard?: string;
+  taxpayer_profile?: string;
+  currency?: string;
+  open_periods?: string[];
+  closed_through?: string;
+  default_voucher_type?: string;
+  voucher_write_permission_confirmed?: boolean;
+  ledger_identity_sha256?: string;
+}
+
+export interface BookkeepingMigrationInfo {
+  migration_required?: boolean;
+  source_sha256?: string;
+  source_revision?: number;
+  preview_hash?: string;
+  ok?: boolean;
+  mappings?: unknown[];
+  rule_mappings?: unknown[];
+  conflicts?: unknown[];
+}
+
+export interface BookkeepingSetupPayload {
+  ok?: boolean;
+  company_id?: string;
+  profile_revision?: number;
+  profile_sha256?: string;
+  mapping_revision?: number;
+  mapping_pending_reconfirmation_count?: number;
+  store_revision?: number;
+  rules_version?: string;
+  ready_for_review?: boolean;
+  ready_for_approval?: boolean;
+  ready_for_export?: boolean;
+  profile?: BookkeepingLedgerProfile | null;
+  account_catalog?: { count?: number; sha256?: string; error?: string };
+  aux_catalog?: { count?: number; sha256?: string; error?: string };
+  migration?: BookkeepingMigrationInfo;
+  mapping_migration?: BookkeepingMigrationInfo;
+}
+
+export interface BookkeepingStatePayload {
+  ok?: boolean;
+  available?: boolean;
+  company_dir?: string;
+  watch_dir?: string;
+  reason?: string;
+  mapping_rule_count?: number;
+  voucher_status_counts?: Record<string, number>;
+}

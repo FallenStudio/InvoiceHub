@@ -63,3 +63,19 @@ html:has(#invoiceTrashDialog[open]), body:has(#invoiceTrashDialog[open]) { overf
 #invoiceTrashPrevious:disabled, #invoiceTrashNext:disabled { opacity: .45; cursor: not-allowed; }
 
 #invoiceTrashPage { white-space: nowrap; }
+
+.classic-seller-cell { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.classic-tag-dots { display: inline-flex; align-items: center; flex-shrink: 0; }
+.classic-tag-dot { width: 14px; height: 14px; border-radius: 50%; border: 1.5px solid var(--surface); display: inline-block; box-sizing: border-box; }
+.classic-tag-dot + .classic-tag-dot { margin-left: -3px; }
+.classic-tag-menu { position: fixed; z-index: 60; min-width: 220px; max-width: 300px; max-height: 280px; overflow: auto; padding: 6px; display: grid; gap: 2px; }
+.classic-tag-menu[hidden] { display: none; }
+.classic-tag-menu__head { font-size: 12px; color: var(--muted); padding: 4px 8px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+.classic-tag-menu__item { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border: 0; border-radius: 6px; background: transparent; color: var(--text); text-align: left; cursor: pointer; font-size: 13px; }
+.classic-tag-menu__item:hover:not(:disabled) { background: var(--surface-2); }
+.classic-tag-menu__dot { width: 12px; height: 12px; border-radius: 50%; flex: none; }
+.classic-tag-menu__empty { padding: 8px; font-size: 12.5px; color: var(--muted); }
+.classic-project-form { display: grid; gap: 14px; margin-top: 12px; }
+.classic-project-modes { display: flex; flex-wrap: wrap; gap: 12px; font-size: 13.5px; }
+.classic-project-modes label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+html:has(#invoiceProjectDialog[open]), body:has(#invoiceProjectDialog[open]) { overflow: hidden !important; }

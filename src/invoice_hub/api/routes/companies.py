@@ -303,6 +303,12 @@ def router() -> APIRouter:
         payload = await _json_body(request)
         return await _call(lambda: _state(request).company_views.rename_project(company_id, payload))
 
+    @routes.post("/api/v1/companies/{company_id}/projects/aliases/remove")
+    async def remove_company_project_alias(request: Request, company_id: str):
+        _require_same_origin_write(request)
+        payload = await _json_body(request)
+        return await _call(lambda: _state(request).company_views.remove_project_alias(company_id, payload))
+
     @routes.get("/api/v1/companies/{company_id}/payroll")
     async def company_payroll(request: Request, company_id: str, reveal: bool = Query(False), dir_key: str = Query("")):
         state = _state(request)

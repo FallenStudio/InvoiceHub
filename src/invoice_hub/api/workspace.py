@@ -2,7 +2,7 @@
 from fastapi import Request
 
 
-WORKSPACE_ISOLATED_SKINS = frozenset({"ink-pulse", "animal-island"})
+WORKSPACE_ISOLATED_SKINS: frozenset[str] = frozenset()
 
 
 def workspace_skin_isolated(request: Request, skin_id: str) -> bool:
@@ -26,9 +26,18 @@ def embed_workspace_page(text: str, request: Request) -> str:
         return text
     if path == "/skins":
         # Embedded /skins hides .topbar; provide an explicit return link back to Settings › Appearance.
-        text = text.replace('<section id="skinBanner"',
+        notice = (
+            '<p class="banner banner--muted" role="status">Ink Pulse、Animal Island 已在工作区暂停应用；保存的皮肤仍用于单独打开的经典页面。工作区可继续切换浅色和深色。</p>'
+            if WORKSPACE_ISOLATED_SKINS
+            else ""
+        )
+        text = text.replace(
+            '<section id="skinBanner"',
             '<p style="margin:0 0 12px"><a id="embeddedSkinsBackLink" class="btn btn--ghost" href="/settings#appearance">&larr; 返回设置</a></p>'
-            '<p class="banner banner--muted" role="status">Ink Pulse、Animal Island 已在工作区暂停应用；保存的皮肤仍用于单独打开的经典页面。工作区可继续切换浅色和深色。</p><section id="skinBanner"', 1)
+            + notice
+            + '<section id="skinBanner"',
+            1,
+        )
     # Only layout/navigation/SSE lifetime is adapted. The existing page/controller
     # keeps all business actions and their server-side confirmation/CAS contracts.
     resources = (

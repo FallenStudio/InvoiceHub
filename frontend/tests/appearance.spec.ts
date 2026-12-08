@@ -47,14 +47,24 @@ afterEach(() => {
 });
 
 describe("workspace appearance", () => {
-  it.each(["ink-pulse", "animal-island"])("isolates %s without writing preferences or loading its CSS on read-back", async (id) => {
+  it.each(["ink-pulse", "animal-island"])("loads %s in workspace when not isolated, and still honors isolation when dataset lists it", async (id) => {
+    const view = mountToggle();
+    vi.stubGlobal("fetch", vi.fn(async () => response(payload(id))));
+    const syncPromise = (view.vm as unknown as { syncFromServer: () => Promise<void> }).syncFromServer();
+    await flushPromises();
+    pendingStyle()?.dispatchEvent(new Event("load"));
+    await syncPromise;
+    expect(document.documentElement.dataset.activeSkin).toBe(id);
+    expect(document.body.classList.contains(`skin-${id}`)).toBe(true);
+
+    // Reset and verify reversible isolation when dataset.workspaceIsolatedSkins lists the skin.
+    document.querySelectorAll('#activeSkinStylesheet, link[data-workspace-appearance="pending"]').forEach((item) => item.remove());
+    setSkinIdentity("");
     document.documentElement.dataset.workspaceIsolatedSkins = "animal-island ink-pulse";
     const original = savedSkin(id);
-    vi.stubGlobal("fetch", vi.fn(async () => response(payload(id))));
-    const view = mountToggle();
+    await (view.vm as unknown as { syncFromServer: () => Promise<void> }).syncFromServer();
     expect(original.isConnected).toBe(false);
     expect(document.documentElement.dataset.activeSkin).toBeUndefined();
-    await (view.vm as unknown as { syncFromServer: () => Promise<void> }).syncFromServer();
     expect(pendingStyle()).toBeNull();
     expect(writes()).toHaveLength(0);
     expect(view.get(".appearance-toggle").attributes("disabled")).toBeUndefined();

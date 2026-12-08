@@ -40,18 +40,30 @@ def router() -> APIRouter:
         date_sort: Literal["", "asc", "desc"] = "",
         sort_by: Literal["", "invoice_date", "amount", "seller", "buyer", "source_file"] = "",
         sort_dir: Literal["", "asc", "desc"] = "",
+        tag: str = Query(""),
     ) -> dict:
         state = _state(request)
+        query_filters = {
+            **dict(request.query_params),
+            "search_scope": search_scope,
+            "sort_by": sort_by,
+            "sort_dir": sort_dir,
+        }
+        tag_filter = str(tag or "").strip()
+        if tag_filter:
+            # Filter tags after enriching monitored-company tag marks and before paging
+            # so counts, stats and page slices reflect the full tag-filtered dataset.
+            query_filters.pop("page", None)
         try:
-            listed = state.invoices.list_invoices({
-                **dict(request.query_params),
-                "search_scope": search_scope,
-                "sort_by": sort_by,
-                "sort_dir": sort_dir,
-            })
+            listed = state.invoices.list_invoices(query_filters)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
-        return state.company_views.active_project_fields(listed)
+        return state.company_views.active_project_fields(
+            listed,
+            tag_filter=tag_filter,
+            page=page if tag_filter else None,
+            page_size=page_size,
+        )
 
     @routes.post("/api/v1/invoices/trash-jobs")
     async def prepare_invoice_trash(request: Request):

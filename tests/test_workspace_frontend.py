@@ -97,18 +97,31 @@ def test_workspace_recovery_bypasses_skin_without_resetting_it(tmp_path: Path, m
     assert 'id="activeSkinStylesheet"' not in page.text
     assert 'dataset.activeSkin' not in page.text
     assert client.get("/api/v1/skins").json()["enabled_skin_id"] == "ink-pulse"
-    assert 'data-skin-id="ink-pulse"' not in client.get("/workspace/").text
+    assert 'data-skin-id="ink-pulse"' in client.get("/workspace/").text
 
 
 @pytest.mark.parametrize("skin_id", ["ink-pulse", "animal-island"])
-def test_workspace_isolation_preserves_classic_preference_and_assets(tmp_path: Path, monkeypatch, skin_id: str) -> None:
+def test_workspace_loads_decorative_skins_and_keeps_isolation_hook(tmp_path: Path, monkeypatch, skin_id: str) -> None:
+    import invoice_hub.api.workspace as workspace_mod
+
     client = _client(tmp_path, monkeypatch)
     active = client.post(f"/api/v1/skins/{skin_id}/enable").json()["active_skin"]
+    # Wave 4: decorative skins are enabled for workspace with harmonization overrides by default.
+    for path in ("/workspace/", "/workspace/settings", "/costs?workspace_embed=1"):
+        page = client.get(path)
+        assert page.status_code == 200
+        assert 'id="activeSkinStylesheet"' in page.text
+        assert f'data-skin-id="{skin_id}"' in page.text
+        assert 'dataset.workspaceIsolatedSkins = ""' in page.text
+    assert client.get(active["stylesheet_url"]).status_code == 200
+
+    # Isolation mechanism stays reversible via WORKSPACE_ISOLATED_SKINS.
+    monkeypatch.setattr(workspace_mod, "WORKSPACE_ISOLATED_SKINS", frozenset({skin_id}))
     for path in ("/workspace/", "/workspace/settings", "/costs?workspace_embed=1", "/skins?workspace_embed=1"):
         page = client.get(path)
         assert page.status_code == 200
         assert 'id="activeSkinStylesheet"' not in page.text
-        assert 'dataset.workspaceIsolatedSkins = "animal-island ink-pulse"' in page.text
+        assert f'dataset.workspaceIsolatedSkins = "{skin_id}"' in page.text
     for path in ("/", "/costs", "/skins"):
         page = client.get(path)
         assert f'data-skin-id="{skin_id}"' in page.text
@@ -116,7 +129,6 @@ def test_workspace_isolation_preserves_classic_preference_and_assets(tmp_path: P
     assert "工作区暂停应用" in client.get("/skins?workspace_embed=1").text
     assert 'id="embeddedSkinsBackLink"' in client.get("/skins?workspace_embed=1").text
     assert 'id="embeddedSkinsBackLink"' not in client.get("/skins").text
-    assert client.get(active["stylesheet_url"]).status_code == 200
     assert client.get("/api/v1/skins").json()["enabled_skin_id"] == skin_id
     client.post("/api/v1/skins/website-dark/enable")
     assert 'data-skin-id="website-dark"' in client.get("/workspace/").text

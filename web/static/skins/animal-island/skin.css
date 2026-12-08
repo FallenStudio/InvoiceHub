@@ -1334,3 +1334,109 @@ body[data-page] .document-preview-scroll .document-total-amount { color: #202020
     animation: none !important;
   }
 }
+
+/* Workspace harmonization (body[data-page="workspace"]):
+   Keep Animal Island's warm cream/mint palette tokens while keeping the prototype's
+   crisp layout geometry, sticky rail/sidebar, and clean 390px behavior. */
+html[data-active-skin="animal-island"] body[data-page="workspace"] {
+  overflow-x: clip;
+  overflow-y: hidden;
+  background: var(--bg);
+  font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", Arial, sans-serif;
+}
+
+html[data-active-skin="animal-island"] body[data-page="workspace"]::before,
+html[data-active-skin="animal-island"] body[data-page="workspace"]::after {
+  display: none;
+}
+
+html[data-active-skin="animal-island"] :is(body[data-page="workspace"], .ws-modal) :is(.panel, .banner, .inline-panel) {
+  border-radius: 4px;
+  box-shadow: none;
+  transform: none;
+}
+
+html[data-active-skin="animal-island"] :is(body[data-page="workspace"], .ws-modal) .panel {
+  background: var(--surface);
+  border-color: var(--line);
+}
+
+html[data-active-skin="animal-island"] :is(body[data-page="workspace"], .ws-modal) .banner {
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-left-width: 3px;
+  color: var(--text);
+}
+
+html[data-active-skin="animal-island"] :is(body[data-page="workspace"], .ws-modal) .banner--error {
+  border-left-color: var(--red);
+  color: var(--red);
+}
+
+html[data-active-skin="animal-island"] :is(body[data-page="workspace"], .ws-modal) .banner--ok {
+  border-left-color: var(--green);
+  color: var(--green);
+}
+
+html[data-active-skin="animal-island"] :is(body[data-page="workspace"], .ws-modal) .banner--note {
+  border-left-color: var(--amber);
+}
+
+html[data-active-skin="animal-island"] :is(body[data-page="workspace"], .ws-modal) :is(button, .btn) {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  box-shadow: none;
+  font-family: inherit;
+  min-height: 36px;
+}
+
+html[data-active-skin="animal-island"] :is(body[data-page="workspace"], .ws-modal) :is(button, .btn).primary {
+  background: var(--ws-primary-bg);
+  color: var(--ws-primary-ink);
+  border-color: var(--ws-primary-bg);
+}
+
+html[data-active-skin="animal-island"] :is(body[data-page="workspace"], .ws-modal) :is(button, .btn).ghost,
+html[data-active-skin="animal-island"] body[data-page="workspace"] :is(.rail-link, .ws-brand, .ws-head-button, .ws-add, .ws-node, .ws-toggle, .ws-more, .ws-tab, .ws-tab__close, .tabs button[role="tab"]) {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+html[data-active-skin="animal-island"] body[data-page="workspace"] .tabs button[role="tab"][aria-selected="true"] {
+  color: var(--text);
+  border-bottom: 2px solid var(--ws-primary-bg);
+}
+
+html[data-active-skin="animal-island"] :is(body[data-page="workspace"], .ws-modal) :is(input, select, textarea) {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  box-shadow: none;
+}
+
+html[data-active-skin="animal-island"] body[data-page="workspace"] .tabs {
+  display: flex;
+  flex-wrap: wrap;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  box-shadow: none;
+  padding: 0;
+}
+
+html[data-active-skin="animal-island"] body[data-page="workspace"] .ws-search input {
+  border: 0;
+  background: transparent;
+}
+
+html[data-active-skin="animal-island"] body[data-page="workspace"] .document-table,
+html[data-active-skin="animal-island"] body[data-page="workspace"] .document-table th,
+html[data-active-skin="animal-island"] body[data-page="workspace"] .document-table td {
+  background: #ffffff;
+  color: #1f2328;
+  border-color: #cfd6dc;
+}

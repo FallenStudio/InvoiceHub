@@ -99,3 +99,8 @@
 - **发票预览抽屉与居中缩放**：`SourcePreview.vue`、`ServerPreviewDrawer.vue`、`TemporaryPreview.vue` 统一接入 `.source-preview-layer`、覆盖左侧标签页与侧栏的半透明 `.source-preview__backdrop`（点击任意处即关闭预览）、高亮右上角 `×`（`.source-preview__close`）与共用 `scrollLock.ts` 引用计数滚动锁；图片与扫描页内置 `InvoicePreviewZoomStage.vue`（`.preview-zoom`，`0.50`–`3.00` 对称缩放、支持工具栏与鼠标滚轮以居中视口均衡缩放、拖拽平移及重置）。
 - **通知、2 秒顶部 Toast 与未读红点**：`toast()` 统一定位到工作区顶部中央（`.ws-toast`），默认持续 2000ms；侧栏顶部新增通知铃铛与消息弹层及右上角 `.ws-icon-badge` 红色圆形未读计数（`1`–`99` 与 `99+`，为 `0` 时隐藏），同步更新 `#appIconLink` 浏览器标签页动态 favicon 徽标。
 - **删除撤销 Snackbar 与 300ms Tooltip**：所有内容/文件/目录/公司删除及可撤销草稿删除在完成后浮出底部 `.ws-snackbar` 与右侧「撤销」按钮；全局注册 `v-tooltip`（`.ws-tooltip`），悬停 300ms 后浮出、移开/失焦/按 Esc 立即 `0ms` 隐藏并剥离原生 `title` 属性（写入 `data-tooltip`），配合 `WsInfoTip.vue` 收纳冗长引导文案。
+
+## 2026-12-08 Wave 4 原生业务模块、五外观皮肤协调与项目/标签交互扩展
+
+- **两款装饰皮肤的工作区令牌化协调**：`frontend/src/prototype.css` 补充 `html[data-active-skin='ink-pulse']` 与 `html[data-active-skin='animal-island']` 的工作区语义令牌（`--bg`、`--surface`、`--surface-2`、`--line`、`--text`、`--ws-primary-*`、`--ws-selected`、`--ws-inverse-*` 等），配合 `web/static/skins/{ink-pulse,animal-island}/skin.css` 末尾的 `body[data-page="workspace"]` 协调覆盖，保持经典页选择器契约不变、票面预览不反色，且在 `1280×800` 与 `390×844` 下无横向溢出。
+- **原生 Vue 模块复用结构类**：`WorkspaceOcr.vue`、`WorkspaceConsistency.vue`、`WorkspaceDocuments.vue`、`BookkeepingMapping.vue`、`BookkeepingSetup.vue` 统一复用 `.ws-native-*`、`.document-table`、`.ws-details-tech`、`.ws-kv-list` 与 `WsModal` 弹窗契约，延续技术详情默认折叠与浅/深/装饰皮肤/`?no_skin=1` 统一变量体系。

@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="/static/css/settings-actions.css?v=20260907-desktop-integrated-2">
   <link rel="stylesheet" href="/static/css/large-lists.css?v=20260907-large-list-1">
   <link rel="stylesheet" href="/static/css/temporary-recognition.css?v=20261009-temporary-8">
-  <link rel="stylesheet" href="/static/css/selection-workflow.css?v=20261009-selection-6">
+  <link rel="stylesheet" href="/static/css/selection-workflow.css?v=20261208-wave4-tags-projects-1">
 </head>
 <body data-page="index">
   <header class="topbar">
@@ -207,6 +207,12 @@
             <option value="重复发票">重复发票</option>
           </select>
         </label>
+        <label class="field">
+          <span class="field__label">标签</span>
+          <select id="tagFilter" name="tag" class="input">
+            <option value="">全部</option>
+          </select>
+        </label>
         <button class="btn btn--secondary" type="submit">应用筛选</button>
         <button id="filterResetBtn" class="btn btn--ghost" type="button">重置</button>
       </form>
@@ -242,6 +248,12 @@
                 </button>
                 <button id="batchInboundDocumentsBtn" class="invoice-action-menu__item" type="button" role="menuitem" tabindex="-1">
                   批量开具入库单
+                </button>
+                <button id="tagSelectedInvoicesBtn" class="invoice-action-menu__item" type="button" role="menuitem" tabindex="-1">
+                  打标签…
+                </button>
+                <button id="batchProjectInvoicesBtn" class="invoice-action-menu__item" type="button" role="menuitem" tabindex="-1">
+                  批量调整项目…
                 </button>
                 <button id="trashSelectedInvoicesBtn" class="invoice-action-menu__item selection-danger" type="button" role="menuitem" tabindex="-1">删除所选文件</button>
               </div>
@@ -460,6 +472,28 @@
   </div>
   {{temporary_recognition}}
   {{system_controls}}
+  <div id="classicTagMenu" class="invoice-action-menu classic-tag-menu" role="menu" aria-label="发票标签" hidden></div>
+  <dialog id="invoiceProjectDialog" class="selection-trash-dialog" aria-labelledby="invoiceProjectDialogTitle">
+    <h3 id="invoiceProjectDialogTitle">批量调整项目</h3>
+    <p id="invoiceProjectDialogSummary" class="selection-trash-hint">仅更新公司人工项目归属，不改动任何源发票文件。</p>
+    <form id="invoiceProjectForm" class="classic-project-form" novalidate>
+      <div class="classic-project-modes" role="radiogroup" aria-label="项目调整方式">
+        <label><input type="radio" name="projectActionMode" value="assign" checked> 指定项目</label>
+        <label><input type="radio" name="projectActionMode" value="unassign"> 移出未归属</label>
+        <label><input type="radio" name="projectActionMode" value="restore"> 恢复备注识别</label>
+      </div>
+      <label id="invoiceProjectInputWrap" class="field">
+        <span class="field__label">项目名称</span>
+        <input id="invoiceProjectInput" class="input" type="text" maxlength="60" list="classicProjectSuggestions" autocomplete="off" placeholder="输入或选择项目名称">
+      </label>
+      <datalist id="classicProjectSuggestions"></datalist>
+      <p id="invoiceProjectDialogStatus" role="status" aria-live="polite"></p>
+      <div class="selection-trash-actions">
+        <button id="invoiceProjectCancelBtn" class="btn btn--ghost" type="button">取消</button>
+        <button id="invoiceProjectSaveBtn" class="btn btn--primary" type="submit">保存项目归属</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="invoiceTrashDialog" class="selection-trash-dialog" aria-labelledby="invoiceTrashTitle">
     <h3 id="invoiceTrashTitle">删除所选文件</h3>
     <p id="invoiceTrashDescription">正在核对源文件…</p>
@@ -474,7 +508,7 @@
   </dialog>
   <script src="/static/js/common.js?v=20261201-sticky-hscroll-1"></script>
   <script src="/static/js/system-controls.js?v=20260907-desktop-integrated-2"></script>
-  <script src="/static/js/page-index.js?v=20261122-invoice-row-refresh-2"></script>
+  <script src="/static/js/page-index.js?v=20261208-wave4-tags-projects-1"></script>
   <script src="/static/js/temporary-recognition.js?v=20261009-temporary-8"></script>
 </body>
 </html>

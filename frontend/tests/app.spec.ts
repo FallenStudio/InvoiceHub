@@ -57,6 +57,12 @@ function stubBackend({ fail = false, companies = [COMPANY, OTHER] } = {}) {
       else if (url.includes("/same-number")) body = SAME_NUMBER_RESULT;
       else if (url.includes("/compare")) body = { ok: true, relation: "inventory", state: "no_details", message: "两个目录都还没有成本明细。", warnings: [], checks: [], checks_ok: true };
       else if (url === "/api/v1/invoice-tags") body = { ok: true, revision: 1, tags: [] };
+      else if (url === "/api/v1/ocr/settings") body = { ok: true, provider_mode: "disabled", endpoint_url: "", token_configured: false, cloud_consent_acknowledged: false, enabled_companies: [] };
+      else if (url === "/api/v1/ocr/service-status") body = { ok: true, running: false, status: "disabled", message: "未启用" };
+      else if (url === "/api/v1/ocr/list-files") body = { ok: true, items: [] };
+      else if (url === "/api/v1/preferences") body = { ok: true, preferences: { ocr_candidate_dir: "", document_export_existing_strategy: "prompt" } };
+      else if (url.startsWith("/api/v1/documents/state")) body = { ok: true, watch_dir: "/tmp/合成目录", target_id: "t1", inbound_invoices: [], outbound_invoices: [], recent_outbound_invoice_dirs: [], defaults: { inbound: {}, outbound: {} }, index: { state: "ready", total: 0 } };
+      else if (url.startsWith("/api/v1/consistency-report")) body = { ok: true, stats: { total_groups: 0, consistent_groups: 0, inconsistent_groups: 0 }, groups: [] };
       return new Response(JSON.stringify(body), { status: 200 });
     }),
   );
@@ -93,12 +99,13 @@ describe("workspace shell", () => {
     expect(startText).toContain("0.3.0-alpha.2");
     expect(wrapper.text()).toContain("/tmp/合成目录");
     expect(wrapper.find(".ws-tab").exists()).toBe(false);
-    // Global OCR configuration must stay directly accessible even before registering any company.
+    // Global OCR configuration must stay directly accessible even before registering any company (native Vue).
     await router.push("/ocr");
     await flushPromises();
-    const ocrFrameWrap = wrapper.get('[aria-label="OCR工作区"] .module-view');
-    expect((ocrFrameWrap.element as HTMLElement).style.display).not.toBe("none");
-    expect(wrapper.get('[aria-label="OCR工作区"]').text()).toContain("全局 PaddleOCR 服务配置");
+    const ocrSection = wrapper.get('[aria-label="OCR工作区"]');
+    expect(ocrSection.find("iframe").exists()).toBe(false);
+    expect(ocrSection.text()).toContain("全局 PaddleOCR 服务配置");
+    expect(ocrSection.text()).toContain("单文件识别");
   });
 
   it("sends earlier module paths to the home module", async () => {
@@ -175,13 +182,17 @@ describe("workspace shell", () => {
     const input = wrapper.get('[aria-label="公司设置"] input'); await input.setValue("未保存公司草稿");
     await router.push("/costs"); await flushPromises(); const cost = wrapper.get('iframe[title="成本分析"]').element;
     expect((wrapper.get(".ws-home").element as HTMLElement).style.display).toBe("none");
-    await router.push("/ocr"); await flushPromises(); const ocr = wrapper.get('iframe[title="OCR"]').element;
+    // OCR, Documents, and Consistency are native Vue (zero iframes); Costs classic tab keeps its iframe.
+    await router.push("/ocr"); await flushPromises();
+    expect(wrapper.find('iframe[title="OCR"]').exists()).toBe(false);
+    expect(wrapper.get('[aria-label="OCR工作区"]').text()).toContain("单文件识别");
     expect(wrapper.get('iframe[title="成本分析"]').element).toBe(cost);
     await wrapper.get(".rail .brand").trigger("dblclick"); await flushPromises();
-    expect(wrapper.get('iframe[title="OCR"]').element).not.toBe(ocr); expect(wrapper.get('iframe[title="成本分析"]').element).toBe(cost);
+    expect(wrapper.get('iframe[title="成本分析"]').element).toBe(cost);
     window.dispatchEvent(new CustomEvent("workspace:navigate", { detail: { path: "/documents?batch=inbound&batch_token=synthetic", refresh: true } }));
     await flushPromises(); expect(router.currentRoute.value.name).toBe("documents");
-    expect(wrapper.get('iframe[title="单据"]').attributes("src")).toContain("batch_token=synthetic");
+    expect(wrapper.find('iframe[title="单据"]').exists()).toBe(false);
+    expect(wrapper.get('[aria-label="单据工作区"]').text()).toContain("批量开具入库单");
     await router.push("/"); await flushPromises();
     expect(wrapper.get('[aria-label="公司设置"] input').element).toBe(input.element);
     expect((input.element as HTMLInputElement).value).toBe("未保存公司草稿");

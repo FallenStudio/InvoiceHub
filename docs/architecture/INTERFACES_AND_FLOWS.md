@@ -1,5 +1,21 @@
 # InvoiceHub 接口与运行流程
 
+## 2026-12-08 Wave 4：原生 Vue 模块、项目别名移除与经典首页标签/批量项目接口
+
+- **项目重命名历史与别名移除**（`api/routes/companies.py` → `services/company_views.py` → `services/company_projects.py`）：
+  | 方法与路径 | 契约 |
+  |---|---|
+  | `POST /api/v1/companies/{company_id}/projects/aliases/remove` | 请求体 `{from_name, revision}`；按 CAS 校验公司根目录 `项目归属.json` 的 `revision`（版本冲突返回 `409`，缺失别名返回 `404`），移除一条单跳别名映射并追加 `remove_alias` 历史条目，不修改已有 `invoices` 人工覆盖或源发票文件，返回最新 `revision`、`aliases` 与 `rename_history`。 |
+  - 联动返回：`GET /api/v1/companies/{company_id}/projects` 与 `POST /api/v1/companies/{company_id}/projects/rename` 同步返回 `rename_history`（及 `aliases`）；`CompanyProjects.vue` 新增「重命名历史与映射」弹窗（`WsModal`）展示映射并支持一键移除与重命名历史溯源。
+
+- **经典首页发票列表标签筛选与上下文元数据**（`api/routes/invoices.py` → `services/company_views.py::active_project_fields`）：
+  - `GET /api/v1/invoices` 新增可选查询参数 `tag: str = Query("")`：支持按精确标签 ID 或 `"__untagged__"` 过滤（在附加公司项目与标签后、分页前过滤，保持 `filtered_total` 与分页一致）。
+  - 返回载荷在活动公司可用时附加 `tag_definitions` 与 `active_company`（`{id, name, assignments_revision, tags_revision, project_names}`），供经典首页（`/`）复用既有的 `PUT /api/v1/companies/{company_id}/invoice-tags`（`{revision, changes}`）与 `PUT /api/v1/companies/{company_id}/projects/assignments` 写入受保护人工字段。
+
+- **原生 Vue 模块迁移与工作区装饰皮肤恢复**：
+  - `WorkspaceModule.vue` 将 `ocr`（`WorkspaceOcr.vue`）、`consistency`（`WorkspaceConsistency.vue`）、`documents`（`WorkspaceDocuments.vue`，保留 `sessionStorage` 批量入库草稿交接与校验/跳过/覆盖副本/导出流）及 `bookkeeping` 的 `mapping`（`BookkeepingMapping.vue`）/ `setup`（`BookkeepingSetup.vue`）切换为原生 Vue 3 组件直接消费对应 `/api/v1/*` 接口，仅 `costs` 的「经典成本表（v1）」过渡回退页签保留 `ClassicModuleView` iframe。
+  - `api/workspace.py` 将 `WORKSPACE_ISOLATED_SKINS` 置为 `frozenset()`（保留集中配置开关与 `?no_skin=1` 恢复能力），恢复 `ink-pulse` 与 `animal-island` 在 `/workspace` 下的完整接入与 `/skins?workspace_embed=1` 入口。
+
 ## 2026-12-07 应用内通知红点、回收站安全撤销与全目录刷新/监控自动启动接口
 
 - **应用内通知中心与图标未读红点**（`api/routes/notifications.py` → `app.state.notifications`，写端点经 `_require_same_origin_write`）：

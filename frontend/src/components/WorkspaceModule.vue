@@ -9,7 +9,12 @@ import CompanyTax from "./CompanyTax.vue";
 import CompanyPayroll from "./CompanyPayroll.vue";
 import CompanyCompare from "./CompanyCompare.vue";
 import CompanyCostsV2 from "./CompanyCostsV2.vue";
+import BookkeepingMapping from "./BookkeepingMapping.vue";
+import BookkeepingSetup from "./BookkeepingSetup.vue";
 import TaxKnowledgeBase from "./TaxKnowledgeBase.vue";
+import WorkspaceConsistency from "./WorkspaceConsistency.vue";
+import WorkspaceDocuments from "./WorkspaceDocuments.vue";
+import WorkspaceOcr from "./WorkspaceOcr.vue";
 import WorkspaceSettings from "./WorkspaceSettings.vue";
 import WatchSwitchConfirm from "./WatchSwitchConfirm.vue";
 import WorkspaceIcon from "./WorkspaceIcon.vue";
@@ -42,20 +47,13 @@ watch(() => company.value?.id, () => { taxSubSection.value = "records"; });
 // Legacy modules still consume the single active target. A different company must
 // never relabel that data; show a deliberate handoff until its API is company-aware.
 const activeSource = computed(() => !!company.value?.monitored && (!subdir.value || company.value.monitored_subdir_key === subdir.value.key));
-// Settings is now fully native Vue (WS-13) with zero iframe; OCR stays a global classic module.
+// Settings, Documents, Consistency, OCR and all Bookkeeping tabs are now native Vue (Wave 4).
 const isGlobalModule = computed(() => props.module === "settings" || props.module === "ocr");
 // Costs: the company-aware V2 workbench is the default view for any registered company;
 // the classic /costs frame (v1 workbook, issued snapshots) stays one tab away and still
 // requires the company to be the active monitor target.
 const costSection = ref<"v2" | "classic">("v2");
-const classicVisible = computed(() => props.module === "ocr"
-  || (props.module === "costs" ? costSection.value === "classic" && activeSource.value : props.module !== "bookkeeping" && props.module !== "settings" && activeSource.value)
-  || (props.module === "bookkeeping" && !!company.value && ["mapping", "setup"].includes(section.value)));
-// The classic bookkeeping frame reads the active monitor target. Mount it only
-// on its first actual tab visit; hidden company draft/tax tabs must not trigger
-// unrelated watch_dir API requests. Once opened, retain it across tab switches.
-const classicOpened = ref(false);
-watch(classicVisible, visible => { if (visible) classicOpened.value = true; }, { immediate: true });
+const classicVisible = computed(() => props.module === "costs" && costSection.value === "classic" && activeSource.value);
 const book = computed(() => company.value ? modules.book[company.value.id] : undefined);
 const visibleDirs = computed(() => company.value?.subdirs.filter(item => !item.hidden) ?? []);
 const presentDirs = computed(() => visibleDirs.value.filter(item => item.status === "present").length);
@@ -63,7 +61,14 @@ const switchPath = computed(() => subdir.value?.path ?? company.value?.subdirs.f
 </script>
 
 <template>
-  <section class="workspace-module" :class="{ 'workspace-module--settings': module === 'settings' }" :aria-label="`${label}工作区`">
+  <section
+    class="workspace-module"
+    :class="{
+      'workspace-module--settings': module === 'settings',
+      'workspace-module--native': !classicVisible,
+    }"
+    :aria-label="`${label}工作区`"
+  >
     <header v-if="company && !isGlobalModule" class="module-context" :class="{ 'module-context--tools': module === 'bookkeeping' }">
       <div>
         <p class="crumb">{{ company.name }} › {{ label }}</p>
@@ -91,7 +96,10 @@ const switchPath = computed(() => subdir.value?.path ?? company.value?.subdirs.f
       @open-server-connect="emit('openServerConnect')"
       @open-server-panel="emit('openServerPanel', $event)"
     />
-    <header v-else-if="module === 'ocr'" class="module-context"><h2>OCR</h2><p>全局 PaddleOCR 服务配置与单文件识别，不随公司切换</p></header>
+    <template v-else-if="module === 'ocr'">
+      <header class="module-context"><h2>OCR</h2><p>全局 PaddleOCR 服务配置与单文件识别，不随公司切换</p></header>
+      <WorkspaceOcr :active="active" @navigate="emit('navigate', $event)" />
+    </template>
     <div v-else-if="!company" class="module-empty">
       <WorkspaceIcon :name="module === 'bookkeeping' ? 'book' : module === 'costs' ? 'costs' : 'folder'" />
       <h2>{{ label }}</h2><p>从左侧选择{{ module === 'bookkeeping' ? '一家公司开始做账' : '公司或目录' }}。每个模块分别记住自己选中的对象和页面位置，去别的模块再回来不会丢。</p>
@@ -114,6 +122,8 @@ const switchPath = computed(() => subdir.value?.path ?? company.value?.subdirs.f
           <CompanyVouchers v-if="opened.has('voucher')" v-show="section === 'voucher'" :company="item" layout="split" />
           <CompanyCompare v-if="opened.has('stock')" v-show="section === 'stock'" :company="item" relation="inventory" compact-inventory :active="active && item.id === company.id && section === 'stock'" />
           <CompanyPayroll v-if="opened.has('salary')" v-show="section === 'salary'" :company="item" :month="modules.book[item.id]?.month" />
+          <BookkeepingMapping v-if="opened.has('mapping')" v-show="section === 'mapping'" :company="item" :active="active && item.id === company.id && section === 'mapping'" @state-changed="emit('stateChanged')" />
+          <BookkeepingSetup v-if="opened.has('setup')" v-show="section === 'setup'" :company="item" :active="active && item.id === company.id && section === 'setup'" @state-changed="emit('stateChanged')" />
         </div>
       </template>
       <template v-if="section === 'tax'">
@@ -148,7 +158,12 @@ const switchPath = computed(() => subdir.value?.path ?? company.value?.subdirs.f
           @open-settings="emit('navigate', '/settings#tax-kb')"
         />
       </template>
-      <p v-if="['mapping', 'setup'].includes(section)" class="overview-notice">下方沿用现有账套设置和映射功能，实际作用目录以下方设置为准。</p>
+    </div>
+    <div v-if="module === 'documents' && company && activeSource" class="module-company-content">
+      <WorkspaceDocuments :active="active" @state-changed="emit('stateChanged')" />
+    </div>
+    <div v-if="module === 'consistency' && company && activeSource" class="module-company-content">
+      <WorkspaceConsistency :active="active" :recovery="recovery" />
     </div>
     <div v-if="module === 'costs' && company" class="module-company-content cost-workspace">
       <div class="tabs" role="tablist" aria-label="成本视图">
@@ -164,6 +179,6 @@ const switchPath = computed(() => subdir.value?.path ?? company.value?.subdirs.f
       <button v-if="switchPath" type="button" @click="switching = true">设为监控目录后使用</button>
       <WatchSwitchConfirm v-if="switching" :path="switchPath" @done="switching = false" @cancel="switching = false" />
     </div>
-    <ClassicModuleView v-if="module !== 'settings' && (module !== 'bookkeeping' || classicOpened)" v-show="classicVisible" :module="module" :path="path" :label="label" :active="active && classicVisible" :recovery="recovery" @navigate="emit('navigate', $event)" @appearance="emit('appearance')" @state-changed="emit('stateChanged')" />
+    <ClassicModuleView v-if="module === 'costs'" v-show="classicVisible" :module="module" :path="path" :label="label" :active="active && classicVisible" :recovery="recovery" @navigate="emit('navigate', $event)" @appearance="emit('appearance')" @state-changed="emit('stateChanged')" />
   </section>
 </template>

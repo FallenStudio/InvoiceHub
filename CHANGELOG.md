@@ -2,6 +2,25 @@
 
 ## 未发布
 
+### 2026-12-08 Wave 4：原生 Vue 业务模块迁移（W4-1）与装饰皮肤协调/项目重命名历史/经典首页标签（W4-2）
+
+- **任务需求**：完成会话 `ef30e617-533c-4bc2-bbe4-833c9f4b6bfd` 规划的 Wave 4 两条主线：（1）将 `WorkspaceModule.vue` 中剩余的 `ocr`、`consistency`、`documents`（含首页批量入库 `sessionStorage` 交接）及 `bookkeeping` 的 `mapping` / `setup` 页签从 `ClassicModuleView` iframe 替换为原生 Vue 3 组件，仅保留 `costs`「经典成本表（v1）」过渡页签；（2）完成 `Ink Pulse` 与 `Animal Island` 在 `/workspace` 下的视觉协调与恢复启用，补齐项目重命名历史与别名移除，以及经典首页（`/`）发票标签与批量调整项目能力。
+- **执行过程与采用方案**：
+  - **W4-1 原生 Vue 模块**：新增 `WorkspaceOcr.vue`、`WorkspaceConsistency.vue`、`WorkspaceDocuments.vue`、`BookkeepingMapping.vue`、`BookkeepingSetup.vue`，复用 `prototype.css` 共享表格/预览/折叠细节样式并更新 `WorkspaceModule.vue` 与 `types.ts` 后重构 `web/static/app/`；`BookkeepingMapping.vue` 依据 `setup.account_catalog` / `aux_catalog` 就绪状态按需请求 `/accounts` 与 `/aux-values` 避免未初始化账套触发 400。
+  - **W4-2 皮肤协调**：在 `web/static/skins/{ink-pulse,animal-island}/skin.css` 末尾追加 `body[data-page="workspace"]` 协调规则（保留经典选择器静态契约），在 `frontend/src/prototype.css` 新增对应 `html[data-active-skin=...]` 语义令牌，并将 `api/workspace.py::WORKSPACE_ISOLATED_SKINS` 置空恢复接入（开关与 `?no_skin=1` 降级均保留）。
+  - **W4-2 项目历史与经典首页**：扩展 `company_projects.py`（`rename_history` 上限 200 条与 `remove_alias` CAS）、`company_views.py` 与 `POST /api/v1/companies/{id}/projects/aliases/remove`，并在 `CompanyProjects.vue` 接入「重命名历史与映射」`WsModal`；扩展 `GET /api/v1/invoices?tag=...` 与 `active_company`/`tag_definitions` 载荷，在 `index.html`、`selection-workflow.css` 与 `page-index.js`（均递增 `?v=20261208-wave4-tags-projects-1`）接入 `#tagFilter`、销售方色点、右键/`Shift+F10`/操作菜单三态打标签（`PUT /api/v1/companies/{id}/invoice-tags`）及 `#invoiceProjectDialog` 批量改项目。
+- **任务结果与验证范围**：已在本机分支 `codex/wave4-native-modules-and-polish` 完成代码、前端构建、文档同步与自动化回归（`pnpm --dir frontend run typecheck`、`pnpm --dir frontend test`、`pnpm --dir frontend run build`、`node --check` 与 32 项 Node CJS 交互测试、全量 `.venv/bin/python -m pytest`、`python -m compileall`、`git diff --check`），并以 `scripts/dev/wave4_native_skins_fixture.py` + `BROWSER_E2E_BROWSER=chrome node scripts/dev/wave4_native_skins_e2e.mjs` 在真机 Chrome + 临时合成 FastAPI 下跑通原生模块零 iframe、批量入库交接、重命名历史/移除映射、经典首页标签/批量改项目以及 5 种外观在 `1280×800` 与 `390×844` 下的零溢出零报错验收，临时 E2E 目录已清理。
+- **未覆盖项**：本轮未覆盖本机真实默认配置与真实客户资料夹、Windows 正式 BAT 与打包成品启动链路、系统原生文件/目录选择器弹窗、双平台离线安装包、远程 CI，以及两款装饰皮肤在工作区的人工主观视觉确认；未推送远端或合并 `main`。
+
+### 2026-12-08 税务公开知识库纳入全局外部 Agent 解读文件留存与双栏对照阅读设计（纯文档）
+
+- **任务需求与起点**：按所有者 2026-12-08 确认的「纳入，先全局吧」方向，在当前分支 `codex/w0-3-tax-kb-reader`（继承 K1 前后端底座）将外部 Agent 解读文件系统内留存与双栏右栏双标签对照阅读正式纳入架构设计、待办、后端规格与税务规则。
+- **采用方案**：
+  - **先全局、双轨留存**：① 单篇三层导读卡复用既有 `TaxKnowledgeCache.put_insight()`（强制 `clause_ref` 在原文逐字存在性机检），拟开放 `PUT /api/v1/tax-kb/documents/{doc_id}/insight`；② 专题实务问答与跨政策对照以标准 YAML Frontmatter（`invoicehub.tax_kb.note/1`）+ Markdown 独立存于 `runtime/local_state/tax_kb/notes/<note_id>.md`，与 `cache.sqlite` 物理隔离（清理缓存不删除笔记，不进公开 Git 树、暂不写入公司资料夹），写入前强制过零公司 PII 校验，打开时实时比对 `related_docs` 的 `content_hash` 与修订/废止状态并标出 `stale_refs` 告警。
+  - **双栏右栏双标签与 MCP 联动**：规划 Phase K1.5（列表第 4 Tab「解读笔记（全局）」、阅读器右栏升级为「结构化导读与 12366」|「全局解读笔记（N）」，复用零 `v-html` `taxKbMarkdown.ts` 渲染笔记并支持 `[依据：第X条]` 点击定位左栏法条）；同步在 Phase K2（`TAX-02` / `BE-P4-04`）补齐 `list_tax_notes` / `get_tax_note` 只读工具与须界面人工预览确认后方落盘的 `propose_tax_insight` / `propose_tax_note` 提案工具，严禁 AI 草稿升格为 A 级计税规则。
+- **同步文档**：`docs/TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md`、`docs/PRODUCT_BACKLOG.md`、`docs/POST_V1_BACKEND_CODEX_SPEC.md`、`docs/architecture/rules/TAX_WORKBENCH.md`、`docs/AGENT_ACCESS_DESIGN.md` 与 `CHANGELOG.md`。
+- **验证范围与未覆盖项**：完成 `.venv/bin/python -m pytest tests/test_development_documentation.py` 与 `git diff --check`；本轮为纯文档设计登记，未修改 Python/Vue/Rust 代码，未运行业务全量测试、前端构建、浏览器 E2E、Windows 入口或双平台打包验收，未执行 `git commit` 或 `git push`。
+
 ### 2026-12-07 税务公开知识库 Vue 3 双栏阅读器与设置中心缓存管理面板（TAX-01 K1 前端）
 
 - **任务需求**：在已落地的 `BE-P4-03` 税务公开知识库 8 条 `/api/v1/tax-kb/*` 后端接口之上，补齐零 `v-html` 安全的 Vue 3 列表与 65/35 双栏阅读器、做账「税费」联动子标签与直达路由，以及设置中心 `#tax-kb` 缓存/官方源管理面板，并完成 Chrome 浏览器浅色/`website-dark`/`?no_skin=1`/390px 端到端回归。

@@ -280,7 +280,7 @@ flowchart TD
 
 ## 9.2 Vue 工作区前端
 
-当前外观验收按用户隔离范围执行：工作区 Ink Pulse / Animal Island 不应用且保存偏好不变，独立经典页面继续应用；默认浅色 / 深色 / no_skin 以及缓存草稿仍需回归。集中名单由 `api/workspace.py` 注入，Vue `appearance.ts` 和经典 `common.js` 在读回时消费；对应 HTTP / Vue / Node 回归必须同时通过。历史两款皮肤视觉矩阵在重新启用时恢复执行。
+当前工作区已将 `Ink Pulse` / `Animal Island` 通过 `skin.css` 的 `body[data-page="workspace"]` 协调规则及 `frontend/src/prototype.css` 的 `html[data-active-skin=...]` 令牌适配工作区布局，`api/workspace.py` 中集中隔离名单 `WORKSPACE_ISOLATED_SKINS` 已置空（开关机制及 `?no_skin=1` 降级恢复入口保留），且除 `costs`「经典成本表（v1）」过渡页签外其余模块均已原生 Vue 化。对应 HTTP / Vitest / Node 回归与五外观（默认浅色 / `website-dark` / `ink-pulse` / `animal-island` / `?no_skin=1`）在 `1280×800` 与 `390×844` 下的浏览器实跑（`scripts/dev/wave4_native_skins_e2e.mjs`）必须同时通过。
 
 必读功能规则：[页面/单据/预览/皮肤](rules/WEB_UI.md) 的“Vue 工作区前端”。
 

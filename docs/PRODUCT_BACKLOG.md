@@ -19,7 +19,7 @@
 | [服务器链接与增量缓存设计](SERVER_CONNECTION_AND_CACHE_DESIGN.md) | SSH/SFTP 与 SMB 路线、来源身份、预读取、逐文件缓存、可靠游标续接、跨模块来源绑定、右栏控件与目录标签下拉选择、离线预览及崩溃恢复 | `v1.0.0` 已上线挂载共享/SFTP 只读试验版、原始解析缓存、完整代际与容量治理（`ENG-09`）；系统凭据、公司业务模块接入与可靠远程游标已排入 `v1.1+` | [WS-08](#ws-08)、[WS-09](#ws-09)、[ENG-09](#eng-09) |
 | [成本分析 v2 设计](COST_ANALYSIS_V2_DESIGN.md) | 公司级品目台账、成本口径、灵活定价规则、页面结构与迁移 | `v1.0.0` 已上线核心 V2；`COST-08`「库存与开票」与 `COST-05` 合同价偏差已在开发分支实现并通过合成/浏览器回归，待真实/双平台验收 | [COST-06](#cost-06)、[COST-08](#cost-08)，[成本规则](architecture/rules/COST_ANALYSIS.md) |
 | [税务工作台设计](TAX_WORKBENCH_DESIGN.md)、[算法与政策](TAX_ALGORITHMS_AND_POLICY.md)、[政策来源与核验](TAX_POLICY_SOURCES_AND_REVIEW.md)、[价值与就绪度](TAX_WORKBENCH_VALUE_AND_READINESS.md) | 税费测算、政策中心与分阶段计划 | 设计阶段（B8 手工基础已随 `v1.0.0` 上线；自动政策引擎排在第 5 优先，并与 Agent 接入后联动深化） | [税务规则](architecture/rules/TAX_WORKBENCH.md) |
-| [税务公开知识库、12366 问答与 Agent MCP 设计](TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md) | 双核税务工作台演进：联网优先按需访问（官方域名白名单 / 可选轻量索引）+ 适量有界离线缓存（默认 64 MiB LRU + 钉选，FTS5 缓存检索与修订废止图谱）+ 模式 1（Vue 3 双栏原文与静态三层预解读 + 外部 Agent MCP L0 只读全文直塞与脱敏企业画像联动，严禁 LLM 口算税额） | 设计提案（2026-12-03 修订为联网优先+有界缓存；`TAX-01/02` 衔接 `AGENT-01/02` 与第 5 优先深化） | [TAX-01](#tax-01)、[TAX-02](#tax-02)，[税务规则](architecture/rules/TAX_WORKBENCH.md) |
+| [税务公开知识库、12366 问答与 Agent MCP 设计](TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md) | 双核税务工作台演进：联网优先按需访问（官方域名白名单 / 可选轻量索引）+ 适量有界离线缓存（默认 64 MiB LRU + 钉选，FTS5 缓存检索与修订废止图谱）+ 模式 1（Vue 3 双栏原文、静态三层导读与 **2026-12-08 新增全局外部 Agent 解读笔记 `notes/*.md` 双标签对照阅读** + 外部 Agent MCP 只读全文直塞、笔记回看、人工确认提案与脱敏企业画像联动，严禁 LLM 口算税额） | 设计提案（2026-12-03 修订缓存边界；2026-12-08 纳入 K1.5 全局解读文件留存；`TAX-01/02` 衔接 `AGENT-01/02` 与第 5 优先深化） | [TAX-01](#tax-01)、[TAX-02](#tax-02)，[税务规则](architecture/rules/TAX_WORKBENCH.md) |
 | [税费计算器原型](design/tax-calculator-prototype.html) | 计算器入口与交互 | 合成数据交互原型 | 同上 |
 | [Agent 接入设计](AGENT_ACCESS_DESIGN.md) | 以 Vibe Island 的接入形态为参照：MCP 主通道、本机 socket 与配对令牌、能力分级、灵活控制模型（预设 / 询问卡片 / 规则表）、Agent 辅助导入（对账单 / 回单等）、Agent 活动面板、一键安装适配器 | 设计提案（先只读、WorkBuddy 优先；接入后首条自动化流程见 `AUTO-02`，并联动深化银行/做账/OCR 与税务工作台业务数据实例辅助创建与纠错） | [AGENT-01—04](#agent-01)、[AUTO-02](#auto-02) |
 | [自动化工作台与财税专业化设计](AUTOMATION_WORKFLOWS_AND_SPECIALIZATION_DESIGN.md) | 「做账」升级为「自动化」下拉分栏（凭证生成 / 自动化开票 / 电税只读取数与对账 / 税务准备 / 扩展槽位）、MCP 首个自动化流程（数电票蓝字自动化开票与回写）、电税防御性只读取数与申报前差异对照（不做自动申报）、财税专业化六维框架与面向小白/学生的渐进式成长体系 | 设计提案（2026-11-30 确认方向；`AUTO-01/02/04` 衔接 `AGENT-01/02` 落地，`AUTO-03` 贯通第 5 优先深化） | [AUTO-01—04](#auto-01)，[做账规则](architecture/rules/BOOKKEEPING.md)，[税务规则](architecture/rules/TAX_WORKBENCH.md) |
@@ -92,12 +92,12 @@
 | [COST-05](#cost-05) | 增加合同价/市场价参照与固定加价率提示 | P2 | 进行中（人工参照、一致提示与同口径合同价偏差百分比均已实现；自动行情延后，待真实/平台验收） | v1.0.0 / v1.1.0 |
 | [COST-06](#cost-06) | 成本分析 v2：公司级品目台账 + 灵活定价规则 | P1 | `v1.0.0` 已发布（核心上线，剩余真实业务复核归入第 2 优先） | v1.0.0 |
 | [COST-07](#cost-07) | 服务品目与做账归集衔接 | P2 | 已排期（第 5 优先，按样本及 Agent 接入后深化） | v1.2+ |
-| [WS-01](#ws-01) | 界面外框改为左侧模块列 + 工作区侧栏 | P1 | `v1.0.0` 已发布（主体上线；装饰皮肤重评恢复归入第 2 优先） | v1.0.0 / v1.0.x |
+| [WS-01](#ws-01) | 界面外框改为左侧模块列 + 工作区侧栏 | P1 | `v1.0.0` 已发布（Wave 4 已完成剩余原生 Vue 化及 Ink Pulse / Animal Island 工作区适配，待真实与双平台视觉验收） | v1.0.0 / v1.0.x |
 | [WS-02](#ws-02) | 公司清单、标准子目录与缺失目录一键创建 | P1 | `v1.0.0` 已发布（含自定义目录生命周期，剩余边角实测归入第 2 优先） | v1.0.0 |
-| [WS-03](#ws-03) | 公司/项目票面汇总，项目取自发票备注 | P1 | `v1.0.0` 已发布（含批量改项目与重命名；重命名历史等细项归入第 2 优先） | v1.0.0 / v1.0.x |
+| [WS-03](#ws-03) | 公司/项目票面汇总，项目取自发票备注 | P1 | `v1.0.0` 已发布（Wave 4 已补齐重命名历史、别名移除与经典首页批量改项目；待真实与平台验收） | v1.0.0 / v1.0.x |
 | [WS-04](#ws-04) | A ↔ B 比较与原始凭证缩略图 | P2 | `v1.0.0` 已发布（核心上线，剩余同号/大目录实测归入第 2 优先） | v1.0.0 |
 | [WS-05](#ws-05) | 做账可视化：可编辑凭证、库存、工资社保、税费 | P2 | `v1.0.0` 已发布（核心草稿/工资社保上线；完整税务引擎排入第 5 优先） | v1.0.0 / v1.2+ |
-| [WS-06](#ws-06) | 发票自定义标签（右键打标签、悬停看意义） | P2 | `v1.0.0` 已发布（工作区监控与非监控批量标签上线；经典首页另做） | v1.0.0 |
+| [WS-06](#ws-06) | 发票自定义标签（右键打标签、悬停看意义） | P2 | `v1.0.0` 已发布（工作区与 Wave 4 经典首页标签筛选/打标均已接入；待真实与平台验收） | v1.0.0 / v1.0.x |
 | [WS-07](#ws-07) | 多公司工作区后端：公司清单、聚合、比较与明细 API | P1 | `v1.0.0` 已发布（核心上线，剩余实测归入第 2 优先） | v1.0.0 |
 | [WS-08](#ws-08) | 汇总缓存增量刷新：先读缓存，只更新增删改 | P1 | `v1.0.0` 已发布（本地增量/完整代际）；远程可靠游标排入第 3 优先 | v1.0.0 / v1.1+ |
 | [WS-09](#ws-09) | 服务器链接（试验版）：SMB / SSH 文件浏览与只读汇总 | P2 | `v1.0.0` 只读试验版已发布。开发线已接入 `BE-P3-01` SFTP 凭据前端与 `BE-P3-02` 两步绑定确认、只读模块与核验状态展示，待实服与双平台验收 | v1.0.0 / v1.1+ |
@@ -117,8 +117,8 @@
 | [AUTO-02](#auto-02) | MCP 首个自动化流程：电子税务局（数电票）蓝字自动化开票、精确验收与回写闭环 | P1 | 已排期（设计已登记，作为 `AGENT-01/02` 成立后首条端到端流程） | v1.2 |
 | [AUTO-04](#auto-04) | 电税防御性只读取数、申报前差异对照与申报后回写（不做自动申报；本机 Chrome 低频只读边界） | P1 | 已排期（设计已登记，衔接 `AGENT-01/02` 与 `AUTO-01` 落地） | v1.2+ |
 | [AUTO-03](#auto-03) | 凭证生成、税务政策、会计专业化多维框架与面向小白/学生的渐进式成长体系 | P1 | 已排期（设计已登记，贯通第 5 优先凭证与税务深化） | v1.2+ |
-| [TAX-01](#tax-01) | 税务公开知识库与 12366 问答联网优先访问、适量有界离线缓存（64 MiB LRU + 钉选）与 Vue 3 双栏阅读器 | P1 | 进行中（K1 后端底座与 Vue 3 双栏阅读器 / `#tax-kb` 设置面板已在开发线落地；官方在线检索入口适配与 K3 轻量索引归入后续交付） | v1.2+ |
-| [TAX-02](#tax-02) | 税务知识库与脱敏企业画像 L0 只读 MCP 工具组（模式 1：全文直塞 + 修订置顶 + 确定性算税外包） | P1 | 已排期（2026-12-01 确认模式 1，随 2026-12-03 联网+缓存底座衔接 `AGENT-01/02` 落地） | v1.2 |
+| [TAX-01](#tax-01) | 税务公开知识库与 12366 问答联网优先访问、适量有界离线缓存（64 MiB LRU + 钉选）、全局外部 Agent 解读留存与 Vue 3 双栏对照阅读器 | P1 | 进行中（K1 后端底座与 Vue 3 双栏阅读器 / `#tax-kb` 设置面板已在开发线落地；**2026-12-08 纳入 K1.5 全局解读文件留存与右栏双标签对照阅读**；官方在线检索入口适配与 K3 轻量索引归入后续交付） | v1.2+ |
+| [TAX-02](#tax-02) | 税务知识库、全局解读笔记与脱敏企业画像 MCP 工具组（模式 1：全文直塞 + 修订置顶 + 人工确认回写提案 + 确定性算税外包） | P1 | 已排期（2026-12-01 确认模式 1，2026-12-08 纳入笔记读取与人工确认提案，衔接 `AGENT-01/02` 落地） | v1.2 |
 | [ENG-01](#eng-01) | Windows Rust clippy 清零后改为阻断 | P2 | 已完成（已随 `v1.0.0` 发布） | v1.0.0 |
 | [ENG-02](#eng-02) | 判定开票参考保存时未使用的工作簿状态读取 | P2 | 已完成（2026-11-24，已随 `v1.0.0` 发布） | v1.0.0 |
 | [ENG-03](#eng-03) | AppState 按领域拆分为独立服务 | P1 | 已完成（2026-11-10，已随 `v1.0.0` 发布） | v1.0.0 |
@@ -547,27 +547,28 @@
 
 <a id="tax-01"></a>
 
-### TAX-01 税务公开知识库与 12366 问答联网优先访问、适量有界离线缓存与 Vue 3 双栏阅读器
+### TAX-01 税务公开知识库与 12366 问答联网优先访问、适量有界离线缓存、全局解读留存与 Vue 3 双栏阅读器
 
-- 进展（2026-12-07，开发线）：K1 后端底座（2026-12-06）与 Vue 3 双栏阅读器 + `#tax-kb` 设置面板（2026-12-07，`codex/w0-3-tax-kb-reader`：`taxKbMarkdown.ts`、`stores/taxKb.ts`、`TaxKnowledgeBase.vue`、`TaxKbReader.vue`、`SettingsTaxKbPanel.vue`、`/tax-kb` 与做账「税费」子标签、Vitest 与 Chrome E2E 回归）均已实现。剩余：① 官方站点在线检索适配器——`OfficialWhitelistProvider.search_endpoints` 默认为空，须逐站实站核验检索页结构后再登记入口并补合成夹具，验收为真实网络下可检索且解析失败显式降级；② 公司清单补充地区码、会计准则与税费种认定后再扩展 `matches` 维度；③ 种子包内容由税务复核者精选；④ MCP 工具组（`TAX-02`）。
-- 优先级 / 状态 / 目标版本：P1 / 已排期（2026-12-03 修订为联网优先+有界缓存，Phase K1 底座可与 `AGENT-01` 并行，Phase K3 轻量远端索引/预解读归入第 5 优先） / v1.2+
-- 问题与证据：实务会计核心痛点在于政策多变难溯源、官网原文晦涩难懂、网传解读混杂分不清权威度；而强塞全量历史离线 SQLite 整包对个人电脑本地存储与维护包体要求过高。合理形态是日常联网直接按需访问官方公开站点（或可选轻量公共索引），并仅把最近阅读与手动钉选的核心条文缓存在适量有界本地 SQLite 中。
-- 方案：采用**联网优先 + 有界离线缓存架构**（详见[设计 §2—§4、§6](TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md)与[后端 Codex 规格 BE-P4-03](POST_V1_BACKEND_CODEX_SPEC.md)）：
+- 进展（2026-12-07，开发线；2026-12-08 纳入 K1.5）：K1 后端底座（2026-12-06）与 Vue 3 双栏阅读器 + `#tax-kb` 设置面板（2026-12-07，`codex/w0-3-tax-kb-reader`：`taxKbMarkdown.ts`、`stores/taxKb.ts`、`TaxKnowledgeBase.vue`、`TaxKbReader.vue`、`SettingsTaxKbPanel.vue`、`/tax-kb` 与做账「税费」子标签、Vitest 与 Chrome E2E 回归）均已实现。剩余：① **K1.5 全局外部 Agent 解读留存与右栏双标签对照阅读**（2026-12-08 确认先全局、暂不写公司资料夹：`storage/tax_kb_notes.py`、`runtime/local_state/tax_kb/notes/*.md`、`PUT /documents/{doc_id}/insight` + 5 条 `/notes*` 路由、列表「解读笔记（全局）」Tab 与双栏右栏双标签渲染）；② 官方站点在线检索适配器——`OfficialWhitelistProvider.search_endpoints` 默认为空，须逐站实站核验检索页结构后再登记入口并补合成夹具，验收为真实网络下可检索且解析失败显式降级；③ 公司清单补充地区码、会计准则与税费种认定后再扩展 `matches` 维度；④ 种子包内容由税务复核者精选；⑤ MCP 工具组（`TAX-02`）；⑥ 按公司资料夹归档解读笔记（K1.5 后续）。
+- 优先级 / 状态 / 目标版本：P1 / 进行中（2026-12-03 修订为联网优先+有界缓存，K1 已在开发线实现；2026-12-08 纳入 K1.5 全局解读留存；K3 轻量远端索引归入第 5 优先） / v1.2+
+- 问题与证据：实务会计核心痛点在于政策多变难溯源、官网原文晦涩难懂、网传解读混杂分不清权威度；而强塞全量历史离线 SQLite 整包对个人电脑本地存储与维护包体要求过高。此外，外部 Agent 解答完成后若只留在聊天会话中，后续复查时仍难找回并对照原法条。合理形态是日常联网直接按需访问官方公开站点（或可选轻量公共索引），将最近阅读与手动钉选的核心条文缓存在适量有界本地 SQLite 中，并将外部 Agent 产出的导读与跨政策解读文件以脱敏全局笔记形态持久化留存，供用户随时对照阅读。
+- 方案：采用**联网优先 + 有界离线缓存 + 双轨解读留存架构**（详见[设计 §2—§4、§6](TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md)与[后端 Codex 规格 BE-P4-03](POST_V1_BACKEND_CODEX_SPEC.md)）：
   - **可插拔联网提供方与防 SSRF/XSS**：默认实现 `OfficialWhitelistProvider`，仅在用户搜索/打开全文时按需 HTTPS 直连硬编码官方域名白名单（税务总局法规库、12366、财政部、国务院/人大法规库，禁后台全站爬取、防 SSRF 跳转、HTML 清洗防 XSS，**出站查询严格禁止包含公司名称、税号或账面明细**）；预留 `RemoteIndexProvider` 对接 Phase K3 轻量云端索引/分片；
   - **适量有界离线缓存（`runtime/local_state/tax_kb/cache.sqlite`）**：默认 64 MiB（16–256 MiB 可调）LRU 淘汰未钉选条目，已钉选（pinned）核心法规免淘汰，支持一键清理与可选小种子导入；严格用 `authority_level` 隔离 A 级原文与 B 级 12366 问答（C/D 级禁入），保留 `tax_kb_relations`（修订/废止图谱）、`tax_kb_insights`（`ai_draft / human_reviewed / stale` + `clause_ref` 机检）、`tax_kb_fts`（仅索引已缓存子集）与 `tax_kb_rule_links`；断网时自动降级为 `offline_cache` 模式并明示仅搜缓存子集；
-  - **Vue 3 双栏阅读器**：挂接在 `AUTO-01`「税务测算与政策知识库」下，顶部显示在线状态与缓存占用，左栏 65% 展示权威原文 + 修订/废止置顶横幅 + 钉选离线开关 + 官方外链 + 划词复制 MCP 上下文，右栏 35% 展示三层教学解读卡、关联 12366 问答与确定性算税入口（遵守 `WORKSPACE_UI_STANDARD.md` 浅/深色/`?no_skin=1`/390px 规范）。
-- 验收标准：本地 HTTP mock / 离线 HTML 合成单测覆盖白名单域校验与 SSRF 重定向阻断、入站查询含模拟企业 PII 拦截、联网写穿 → 断网 `offline_cache` 降级、LRU 淘汰保留钉选条文、修订置顶与虚构 `clause_ref` 拦截；公开 Git 树零大批量抓取全文与真实企业敏感数据；Vue 前端覆盖双栏/窄屏抽屉/无 XSS 渲染与缓存状态提示；索引服务扩张前按[价值评估 §6](TAX_WORKBENCH_VALUE_AND_READINESS.md#6-开发者重新评估清单)以真实会计征期留存度检验。
-- 影响范围：`storage/tax_kb_cache.py`、`services/tax_kb_providers.py`、`services/tax_kb.py`、`api/routes/tax_kb.py`、可选轻量索引构建脚本（`scripts/tax_kb/`）、Vue 双栏知识库视图（`frontend/` → `web/static/app/`）、`TAX_WORKBENCH` / `WEB_UI` 规则与架构接口/数据/文件/任务地图。
+  - **全局外部 Agent 解读留存（K1.5，先全局）**：双轨留存——① 开放 `PUT /api/v1/tax-kb/documents/{doc_id}/insight` 接入已有的 `put_insight`（强制 `clause_ref` 逐字存在性机检）；② 新增 `storage/tax_kb_notes.py` 将专题实务问答/对照笔记以带 YAML Frontmatter 的 `.md` 文件持久存于 `runtime/local_state/tax_kb/notes/`，与 `cache.sqlite` 物理隔离（清缓存不删笔记），写入前强制过零公司 PII 校验，打开时自动核对所引 `doc_id` 的 `content_hash` 与修订/废止状态并生成 `stale_refs` 告警；
+  - **Vue 3 双栏阅读器与双标签对照**：挂接在 `/tax-kb` 与「做账 › 税费」子标签，列表提供 4 个 Tab（含「解读笔记（全局）」），左栏 65% 展示权威原文 + 修订/废止置顶横幅 + 钉选离线开关 + 官方外链 + 划词复制 MCP 上下文（可选附带全文与回填模板），右栏 35% 升级为双标签——「结构化导读与 12366」（支持导入/更新导读卡与标为已人工复核）及「全局解读笔记（N）」（零 `v-html` 渲染笔记、支持 `[依据：第X条]` 点击定位高亮左栏原文、展示 `stale_refs` 与导入/粘贴/导出 `.md`），遵守 `WORKSPACE_UI_STANDARD.md` 浅/深色/`?no_skin=1`/390px 规范。
+- 验收标准：本地 HTTP mock / 离线 HTML 合成单测覆盖白名单域校验与 SSRF 重定向阻断、入站查询含模拟企业 PII 拦截、联网写穿 → 断网 `offline_cache` 降级、LRU 淘汰保留钉选条文、修订置顶与虚构 `clause_ref` 拦截；K1.5 增加清理缓存不删全局 `.md` 笔记、含公司名/税号笔记拒入、`stale_refs` 随原文变化触发、CAS `revision` 409 与防路径穿越测试；公开 Git 树零大批量抓取全文与真实企业敏感数据；Vue 前端覆盖双栏双标签对照/窄屏抽屉/无 XSS 渲染与缓存状态提示；索引服务扩张前按[价值评估 §6](TAX_WORKBENCH_VALUE_AND_READINESS.md#6-开发者重新评估清单)以真实会计征期留存度检验。
+- 影响范围：`storage/tax_kb_cache.py`、`storage/tax_kb_notes.py`、`services/tax_kb_providers.py`、`services/tax_kb.py`、`api/routes/tax_kb.py`、可选轻量索引构建脚本（`scripts/tax_kb/`）、Vue 双栏知识库视图（`frontend/` → `web/static/app/`）、`TAX_WORKBENCH` / `WEB_UI` 规则与架构接口/数据/文件/任务地图。
 
 <a id="tax-02"></a>
 
-### TAX-02 税务知识库与脱敏企业画像 L0 只读 MCP 工具组（模式 1：全文直塞 + 修订置顶 + 确定性算税外包）
+### TAX-02 税务知识库、全局解读笔记与脱敏企业画像 MCP 工具组（模式 1：全文直塞 + 修订置顶 + 人工确认回写 + 确定性算税外包）
 
-- 优先级 / 状态 / 目标版本：P1 / 已排期（2026-12-01 确认模式 1，随 2026-12-03 联网+缓存方案衔接第 4 优先 `AGENT-01/02` 落地） / v1.2（依赖 `AGENT-01`、`TAX-01` Phase K1）
-- 问题与证据：InvoiceHub 不内置大模型，但用户已通过 WorkBuddy / Codex / Claude Code 等外部 Agent 开展日常财税协作；若外部 Agent 仅靠随意公网搜索或模型记忆答税，极易引用过时条款、漏掉法条“但书”、不知道本公司纳税人身份与属地，甚至自行口算出错。
-- 方案：在 `AGENT-01` 本地 MCP 网关中新增 L0 只读税务知识与画像工具组（详见[设计 §5](TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md#5-agent-mcp-深度关联设计mode-1-核心放大器)）：`invoicehub.search_tax_kb`（返回当前 `online_live / cache_fresh / offline_cache` 模式）、`invoicehub.get_tax_policy_full`（联网按需获取或读本地缓存，**单篇全文直塞不切片 + 置顶修订/废止关系警告** + 关联 12366 问答，离线未缓存返回 `TAX_KB_OFFLINE_UNCACHED`）、`invoicehub.get_company_tax_profile`（受 `AGENT-01 §5.4/§5.6` 脱敏与范围控制的纳税人身份史/属地/行业/会计准则/税费种认定/B8 与异常凭证红灯摘要）、`invoicehub.explain_tax_estimate`（返回确定性 `CalculationTrace` 用于带教），D0/D1 落地后再开放 `invoicehub.tax_calc_preview`（强制把所有税额计算外包给 Python `Decimal` 引擎）；随适配器安装的 InvoiceHub Skill 固化四条防幻觉铁律（全文直塞、区分 A/B 权威级、禁模型口算、逐项条件核对不拍板不筹划）。
-- 验收标准：全文直塞测试断言长法规不被静默截断、关联修订/废止清单置顶返回且离线未缓存明确报错；脱敏与范围测试验证默认不泄露真实公司名/税号/原票明细、联网查询词不含公司 PII、越界公司返回 `SCOPE_DENIED`；未知画像字段返回 `null` 与 `missing_fields` 不补默认值；与 `AUTO-04` 异常凭证场景联动可定位关联 A 级公告与 12366 问答；在 WorkBuddy / Codex / Claude Code 以合成脱敏企业跑通端到端实务问答与带教验收。
-- 影响范围：Agent 网关 MCP 工具层、`services/tax_kb.py`、`services/company_tax.py`、随适配器分发的 InvoiceHub Skill、`AGENT_ACCESS_DESIGN.md`、`TAX_WORKBENCH` 规则与架构文档。
+- 优先级 / 状态 / 目标版本：P1 / 已排期（2026-12-01 确认模式 1，2026-12-08 纳入笔记读取与人工确认提案，随 2026-12-03 联网+缓存底座衔接 `AGENT-01/02` 落地） / v1.2（依赖 `AGENT-01`、`TAX-01` Phase K1/K1.5）
+- 问题与证据：InvoiceHub 不内置大模型，但用户已通过 WorkBuddy / Codex / Claude Code 等外部 Agent 开展日常财税协作；若外部 Agent 仅靠随意公网搜索或模型记忆答税，极易引用过时条款、漏掉法条“但书”、不知道本公司纳税人身份与属地，甚至自行口算出错；且外部 Agent 产出的优质实务解答若无法经用户确认后回存系统，会丢失在过往会话中。
+- 方案：在 `AGENT-01` 本地 MCP 网关中新增税务知识、笔记与画像工具组（详见[设计 §5](TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md#5-agent-mcp-深度关联设计mode-1-核心放大器)）：L0 只读工具 `invoicehub.search_tax_kb`（返回当前 `online_live / cache_fresh / offline_cache` 模式）、`invoicehub.get_tax_policy_full`（联网按需获取或读本地缓存，**单篇全文直塞不切片 + 置顶修订/废止关系警告** + 关联 12366 问答，离线未缓存返回 `TAX_KB_OFFLINE_UNCACHED`）、`invoicehub.list_tax_notes` / `invoicehub.get_tax_note`（读取已保存的全局 `.md` 解读笔记与实时 `stale_refs`）、`invoicehub.get_company_tax_profile`（受 `AGENT-01 §5.4/§5.6` 脱敏与范围控制的纳税人身份史/属地/行业/会计准则/税费种认定/B8 与异常凭证红灯摘要）、`invoicehub.explain_tax_estimate`（返回确定性 `CalculationTrace` 用于带教），D0/D1 落地后再开放 `invoicehub.tax_calc_preview`（强制把所有税额计算外包给 Python `Decimal` 引擎）；并新增受界面人工预览确认门禁约束的提案工具 `invoicehub.propose_tax_insight` 与 `invoicehub.propose_tax_note`（外部 Agent 仅提交草稿，校验 `clause_ref` / 零 PII 后弹出预览卡片，用户批准才写入 `cache.sqlite` 或 `notes/*.md`）；随适配器安装的 InvoiceHub Skill 固化四条防幻觉铁律（全文直塞、区分 A/B 权威级、禁模型口算、逐项条件核对不拍板不筹划）。
+- 验收标准：全文直塞测试断言长法规不被静默截断、关联修订/废止清单置顶返回且离线未缓存明确报错；脱敏与范围测试验证默认不泄露真实公司名/税号/原票明细、联网查询词不含公司 PII、越界公司返回 `SCOPE_DENIED`；未知画像字段返回 `null` 与 `missing_fields` 不补默认值；笔记提案未获确认或含企业 PII 时绝不落盘，导读提案伪造 `clause_ref` 直接拒收；与 `AUTO-04` 异常凭证场景联动可定位关联 A 级公告与 12366 问答；在 WorkBuddy / Codex / Claude Code 以合成脱敏企业跑通端到端实务问答与带教验收。
+- 影响范围：Agent 网关 MCP 工具层、`services/tax_kb.py`、`storage/tax_kb_notes.py`、`services/company_tax.py`、随适配器分发的 InvoiceHub Skill、`AGENT_ACCESS_DESIGN.md`、`TAX_WORKBENCH` 规则与架构文档。
 
 ## 工程防护（ENG）
 

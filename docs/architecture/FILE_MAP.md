@@ -1,5 +1,21 @@
 # InvoiceHub 完整文件地图
 
+## 2026-12-08 Wave 4：原生 Vue 模块迁移（W4-1）与装饰皮肤协调/项目重命名历史/经典首页标签（W4-2）
+
+| 文件 | 职责与联动 |
+|---|---|
+| `frontend/src/components/WorkspaceOcr.vue` | 原生 Vue OCR 工作台组件（替代 `ClassicModuleView` iframe）：读取并提交 `/api/v1/ocr/*` 任务与结果，复核/回写并适配工作区外观与窄屏布局。 |
+| `frontend/src/components/WorkspaceConsistency.vue` | 原生 Vue 一致性核对组件（替代 `ClassicModuleView` iframe）：展示与重算目录一致性差异报告，支持公司上下文联动。 |
+| `frontend/src/components/WorkspaceDocuments.vue` | 原生 Vue 单据工作台组件（替代 `ClassicModuleView` iframe）：入库单/出库单候选、单据预览与导出，并消费首页经 `sessionStorage` 传入的批量入库交接草稿。 |
+| `frontend/src/components/BookkeepingMapping.vue` | 原生 Vue 做账映射规则组件（替代做账「映射规则」iframe）：按 `setup.account_catalog` / `aux_catalog` 就绪态按需加载科目与辅助核算，预览影响 `impact_hash` 并保存规则。 |
+| `frontend/src/components/BookkeepingSetup.vue` | 原生 Vue 账套设置组件（替代做账「账套设置」iframe）：管理账套期初/档案、默认折叠 `<details>` 技术详情、`WsModal` 迁移确认与基线冲突保护。 |
+| `frontend/tests/wave4-native-modules.spec.ts` | Wave 4 Vitest 单测：覆盖 5 个原生 Vue 业务组件渲染、批量入库交接、`BookkeepingMapping` 未初始化门控及 `CompanyProjects` 重命名历史与别名移除交互。 |
+| `tests/test_wave4_polish.py` | Wave 4 后端专项回归：覆盖 `项目归属.json` 的 `rename_history`、`POST /api/v1/companies/{id}/projects/aliases/remove` CAS/409、`GET /api/v1/invoices?tag=` 与装饰皮肤工作区解封契约。 |
+| `scripts/dev/wave4_native_skins_fixture.py` | 独立合成 FastAPI E2E 夹具（临时根目录、合成 XML 发票与预设全局标签），不触碰本机默认配置或真实业务目录。 |
+| `scripts/dev/wave4_native_skins_e2e.mjs` | Wave 4 真实浏览器 E2E 脚本：验证 5 个原生 Vue 模块零 iframe、批量入库交接、项目重命名历史/移除映射、经典首页标签/批量改项目及 5 种外观在 `1280×800` 与 `390×844` 下零溢出零报错。 |
+
+联动修改：后端 `src/invoice_hub/services/{company_projects,company_views}.py` 与 `src/invoice_hub/api/routes/{companies,invoices}.py`（`rename_history`、别名移除接口、经典首页标签筛选与 `active_company`/`tag_definitions` 附加）；`src/invoice_hub/api/workspace.py`（`WORKSPACE_ISOLATED_SKINS = frozenset()` 解除工作区两款装饰皮肤隔离）；皮肤样式 `web/static/skins/{ink-pulse,animal-island}/skin.css`（追加 `body[data-page="workspace"]` 协调规则，不破坏经典选择器契约）；经典首页 `web/templates/index.html`、`web/static/css/selection-workflow.css`、`web/static/js/page-index.js`（标签筛选器、销售方色点、右键/`Shift+F10` 三态打标签与批量改项目弹窗，同步递增 `?v=20261208-wave4-tags-projects-1`）；前端 `frontend/src/{api/types.ts,prototype.css}`、`WorkspaceModule.vue`、`CompanyProjects.vue` 与构建产物 `web/static/app/`；回归测试 `tests/test_frontend_contract.py`、`tests/test_workspace_frontend.py`、`frontend/tests/{app,appearance}.spec.ts`。
+
 ## 2026-12-07 工作区交互升级、应用内通知红点、回收站安全撤销与监控修复
 
 | 文件 | 职责与联动 |

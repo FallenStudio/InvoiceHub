@@ -744,7 +744,8 @@ class CompanyViewService:
         self._freshness_warnings(result, {"cost_invoice_dir": sources["input"], "issued_invoice_dir": sources["output"]},
                                  {"cost_invoice_dir": "成本发票", "issued_invoice_dir": "开具发票"})
         return {"ok": True, "revision": payload["revision"], "company": company, "sources": sources,
-                "assignments_revision": assignments["revision"], **result}
+                "assignments_revision": assignments["revision"],
+                "rename_history": assignments.get("rename_history", []), **result}
 
     def _attach_company_project_fields(self, result: dict, root: Path, profile: TargetProfile | None,
                                        snapshot: ReadOnlyProjectionSnapshot | None = None) -> None:
@@ -767,36 +768,100 @@ class CompanyViewService:
                 row["project"] = ""
                 row["project_source"] = "unavailable"
 
-    def active_project_fields(self, payload: dict) -> dict:
-        # Enrich copies after paging; project edits must be visible without invalidating the
-        # invoice identity cache, and must never change selection totals or write projections.
+    def active_project_fields(
+        self,
+        payload: dict,
+        *,
+        tag_filter: str = "",
+        page: int | None = None,
+        page_size: int = 100,
+    ) -> dict:
+        # Enrich copies after paging (or before paging when tag filtering is requested);
+        # project/tag edits must be visible without invalidating the invoice identity cache,
+        # and must never change selection totals or write projections.
         profile = self.active_profile
-        result = {**payload, "items": [{**row, "project": "", "project_source": "none"} for row in payload["items"]]}
-        if payload.get("target_id") != profile.id:
-            return result
         try:
-            def _monitored_invoice_company(item: dict) -> bool:
-                if not item.get("monitored"):
-                    return False
-                mkey = item.get("monitored_subdir_key")
-                sub = next((s for s in item.get("subdirs") or [] if s["key"] == mkey), None)
-                return bool(sub and (sub.get("role") or mkey) in INVOICE_DIR_KEYS)
-
-            company = next((company for company in self._registry.list_companies()["companies"]
-                            if _monitored_invoice_company(company)), None)
-            remarks = remark_projects(self._cost_service(profile).read_only_inputs()["detail_rows"])
-            loaded = self._projects.load(self._company_root(company)) if company else {"invoices": {}, "aliases": {}}
-            manual, aliases = loaded["invoices"], loaded["aliases"]
-            for row in result["items"]:
-                # The ledger also accepts a unique 20-digit filename family when the
-                # format has no header number; all copies must show the same project.
-                family = selection_family_key(row)
-                number = family.split(":", 1)[1] if family.startswith("number:") else ""
-                row.update(project_fields(number, remarks, manual, aliases))
+            tag_definitions = self._tags.definitions().get("tags", [])
         except (CompanyRegistryError, OSError, ValueError):
-            result["projects_error"] = "项目归属无法读取，未显示项目；请到公司项目页核对。"
-            for row in result["items"]:
-                row["project_source"] = "unavailable"
+            tag_definitions = []
+        result = {
+            **payload,
+            "items": [{**row, "project": "", "project_source": "none", "tags": []} for row in payload["items"]],
+            "tag_definitions": tag_definitions,
+            "active_company": None,
+        }
+        if payload.get("target_id") == profile.id:
+            try:
+                def _monitored_invoice_company(item: dict) -> bool:
+                    if not item.get("monitored"):
+                        return False
+                    mkey = item.get("monitored_subdir_key")
+                    sub = next((s for s in item.get("subdirs") or [] if s["key"] == mkey), None)
+                    return bool(sub and (sub.get("role") or mkey) in INVOICE_DIR_KEYS)
+
+                company = next((company for company in self._registry.list_companies()["companies"]
+                                if _monitored_invoice_company(company)), None)
+                remarks = remark_projects(self._cost_service(profile).read_only_inputs()["detail_rows"])
+                loaded = self._projects.load(self._company_root(company)) if company else {"invoices": {}, "aliases": {}}
+                manual, aliases = loaded["invoices"], loaded["aliases"]
+                visible_marks: dict[str, list[str]] = {}
+                tags_revision = 0
+                if company:
+                    root = self._company_root(company)
+                    try:
+                        tags_revision = self._tags.marks(root)["revision"]
+                        visible_marks = self._tags.visible_marks(root)
+                    except (CompanyRegistryError, OSError, ValueError):
+                        result["tags_error"] = "发票标签无法读取，未显示标签。"
+                project_names_set: set[str] = set()
+                for row in result["items"]:
+                    # The ledger also accepts a unique 20-digit filename family when the
+                    # format has no header number; all copies must show the same project.
+                    family = selection_family_key(row)
+                    number = family.split(":", 1)[1] if family.startswith("number:") else ""
+                    pfields = project_fields(number, remarks, manual, aliases)
+                    row.update(pfields)
+                    if pfields["project"]:
+                        project_names_set.add(pfields["project"])
+                    row["tags"] = list(visible_marks.get(number, [])) if number else []
+                if company:
+                    for entry in manual.values():
+                        if isinstance(entry, dict) and entry.get("unassigned") is not True:
+                            name = _clean_project_name(entry.get("project"))
+                            if name:
+                                project_names_set.add(name)
+                    for target_name in aliases.values():
+                        if target_name:
+                            project_names_set.add(target_name)
+                    result["active_company"] = {
+                        "id": company["id"],
+                        "name": company["name"],
+                        "assignments_revision": loaded["revision"],
+                        "tags_revision": tags_revision,
+                        "project_names": sorted(project_names_set, key=lambda v: v.casefold()),
+                    }
+            except (CompanyRegistryError, OSError, ValueError):
+                result["projects_error"] = "项目归属无法读取，未显示项目；请到公司项目页核对。"
+                for row in result["items"]:
+                    row["project_source"] = "unavailable"
+        tag_filter_clean = str(tag_filter or "").strip()
+        if tag_filter_clean:
+            if tag_filter_clean == "__untagged__":
+                filtered_items = [item for item in result["items"] if not item.get("tags")]
+            else:
+                filtered_items = [item for item in result["items"] if tag_filter_clean in (item.get("tags") or ())]
+            count = len(filtered_items)
+            all_stats = (result.get("stats") or {}).get("all") or InvoiceListService._invoice_stats(result["items"])
+            result["count"] = count
+            result["stats"] = {"all": all_stats, "filtered": InvoiceListService._invoice_stats(filtered_items)}
+            if page is not None:
+                size = max(1, min(200, int(page_size or 100)))
+                current_page = max(1, min(int(page), max(1, (count + size - 1) // size)))
+                result["page"] = current_page
+                result["page_size"] = size
+                result["items"] = filtered_items[(current_page - 1) * size : current_page * size]
+            else:
+                result["items"] = filtered_items
         return result
 
     def save_project_assignments(self, company_id: str, body: object) -> dict:
@@ -914,7 +979,15 @@ class CompanyViewService:
             if expected_hash != preview["preview_hash"]:
                 raise CompanyRegistryError("COMPANY_PROJECTS_CONFLICT", "项目数据已变化，请重新预览后再确认重命名。", status_code=409)
             now = datetime.now().isoformat(timespec="seconds")
-            updated_projects, manual_updated = self._projects.apply_rename(current, preview["from_name"], preview["to_name"], now)
+            planned_sc_updates = preview["service_cost_count"] if preview["sync_service_costs"] else 0
+            updated_projects, manual_updated = self._projects.apply_rename(
+                current,
+                preview["from_name"],
+                preview["to_name"],
+                now,
+                remark_count=preview["remark_count"],
+                service_costs_updated=planned_sc_updates,
+            )
             atomic_write_json(self._projects.path(root), updated_projects)
 
             service_costs_updated = 0
@@ -946,7 +1019,23 @@ class CompanyViewService:
                 "remark_count": preview["remark_count"],
                 "merges_into_existing": preview["merges_into_existing"],
                 "service_costs_updated": service_costs_updated,
+                "aliases": updated_projects["aliases"],
+                "rename_history": updated_projects.get("rename_history", []),
             }
+
+    def remove_project_alias(self, company_id: str, body: object) -> dict:
+        self.require_local_source(company_id)
+        company = self._registry.get_company(company_id)["company"]
+        removed = self._projects.remove_alias(self._company_root(company), body)
+        updated = removed["updated"]
+        return {
+            "ok": True,
+            "from_name": removed["from_name"],
+            "to_name": removed["to_name"],
+            "assignments_revision": updated["revision"],
+            "aliases": updated["aliases"],
+            "rename_history": updated.get("rename_history", []),
+        }
 
     # ---- voucher draft review (WS-05 stage 1): the CLI's review workbook in 做账草稿/, edited in place.
     def cost_tax_profile(self, company_id: str, month: str = "") -> dict:
