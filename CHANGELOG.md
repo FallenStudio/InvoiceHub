@@ -12,6 +12,15 @@
 - **任务结果与验证范围**：已在本机分支 `codex/wave4-native-modules-and-polish` 完成代码、前端构建、文档同步与自动化回归（`pnpm --dir frontend run typecheck`、`pnpm --dir frontend test`、`pnpm --dir frontend run build`、`node --check` 与 32 项 Node CJS 交互测试、全量 `.venv/bin/python -m pytest`、`python -m compileall`、`git diff --check`），并以 `scripts/dev/wave4_native_skins_fixture.py` + `BROWSER_E2E_BROWSER=chrome node scripts/dev/wave4_native_skins_e2e.mjs` 在真机 Chrome + 临时合成 FastAPI 下跑通原生模块零 iframe、批量入库交接、重命名历史/移除映射、经典首页标签/批量改项目以及 5 种外观在 `1280×800` 与 `390×844` 下的零溢出零报错验收，临时 E2E 目录已清理。
 - **未覆盖项**：本轮未覆盖本机真实默认配置与真实客户资料夹、Windows 正式 BAT 与打包成品启动链路、系统原生文件/目录选择器弹窗、双平台离线安装包、远程 CI，以及两款装饰皮肤在工作区的人工主观视觉确认；未推送远端或合并 `main`。
 
+### 2026-12-08 税务公开知识库实站核验免登录统一源（znhd + fgk + 12366 日历）并去桥接定稿（纯文档）
+
+- **任务需求与起点**：针对用户提出“电子税务局税费知识库内容最全、但登录态更新对非登录用户与 Chrome 桥接不便”的权衡问题，在当前分支对用户提供的 3 个 `12366` URL、`fgk.chinatax.gov.cn` 以及北京/江苏新电税登录前门户的统一「税费知识库」进行只读实测与纯 Python `urllib + certifi` 裸连验证，并更新架构设计、待办与规则文档。
+- **实测发现与定稿方案**：
+  - **统一「税费知识库」本来免登录且无需 Chrome 桥接**：实测确认北京/江苏新电税登录前门户下的 `znhd.<省>.chinatax.gov.cn:8443/znhdzsknsrd` 公开开放且无 Cookie、无签名，江苏与北京 API 路径及 `Response.{RequestId, Error, Data}` 结构 1:1 一致，单节点即涵盖总局（`12703`）与各省共 63,205 条知识，覆盖 `政策法规(180)` / `问题解答(181)` / `常用资料(182)` / `表证单书(183)` / `办税指南(184)` 全部 5 栏目及 `getAnnotationById` 答复依据关联（实测检索须传 `Range=[1,2,6]` 与 `Zsqy` 地区 ID，江苏节点返回 gzip 压缩体须做 `<= 2 MiB` 限额解压，且 `:8443` 须限定 36 省精确枚举白名单）。
+  - **三源分工与弃用项**：确立 `fgk.chinatax.gov.cn`（A 级法定原文主源）+ `znhd.<省>.chinatax.gov.cn:8443/znhdzsknsrd`（B 级全景实务主源）+ `12366.chinatax.gov.cn/bsfw/calendar/getCalendarListForMonth`（36 省市月度征期日历，空月诚实标“待核实”）的免登录直连方案；弃用旧 `12366 /sscx` 失效详情页，明确禁止依赖登录态电税或 Chrome 桥接做公开知识库更新。
+- **同步文档**：`docs/TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md`、`docs/PRODUCT_BACKLOG.md`、`docs/POST_V1_BACKEND_CODEX_SPEC.md`、`docs/architecture/rules/TAX_WORKBENCH.md` 与 `CHANGELOG.md`。
+- **验证范围与未覆盖项**：本轮完成了对江苏/北京 `znhd`、`fgk` 与 `12366` 日历公开端点的只读实站 HTTP 200 验证及文档契约与 `git diff --check`；尚未编写或运行 `znhd`/`12366` 适配器代码与离线合成测试，未改动运行代码，未执行全量业务测试、前端构建、浏览器 E2E、Windows 入口或打包验收，未提交或推送。
+
 ### 2026-12-08 税务公开知识库纳入全局外部 Agent 解读文件留存与双栏对照阅读设计（纯文档）
 
 - **任务需求与起点**：按所有者 2026-12-08 确认的「纳入，先全局吧」方向，在当前分支 `codex/w0-3-tax-kb-reader`（继承 K1 前后端底座）将外部 Agent 解读文件系统内留存与双栏右栏双标签对照阅读正式纳入架构设计、待办、后端规格与税务规则。

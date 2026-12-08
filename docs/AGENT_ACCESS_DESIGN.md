@@ -14,7 +14,7 @@
 | 首批接哪些 Agent | **WorkBuddy 优先**，其次 Codex、Claude Code（§7） | 已确认（2026-11-09） |
 | 云端模型能否看到未脱敏数据 | 不单独决定，纳入 §5.6 的字段范围：每个 Agent 可选完整 / 脱敏 / 只看汇总 | 随控制模型确认 |
 | MCP 成立后的第一份端到端自动化流程 | 电子税务局（数电票）蓝字自动化开票、精确验收与回写闭环（严禁自动点击「发票开具」，详见 [自动化工作台设计](AUTOMATION_WORKFLOWS_AND_SPECIALIZATION_DESIGN.md) 与 [AUTO-02](PRODUCT_BACKLOG.md#auto-02)） | 已确认（2026-11-30） |
-| 税务知识库与业务问答的 MCP 联动 | 采用**联网优先按需访问 + 适量有界离线缓存**（默认 64 MiB LRU + 钉选）+ 三层预解读与外部 Agent MCP 深度问答（模式 1，不内置大模型），向已配对 Agent 暴露 L0 只读税务知识、原文直塞与脱敏公司画像工具（详见 [税务公开知识库与 MCP 设计](TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md) 与 [TAX-02](PRODUCT_BACKLOG.md#tax-02)） | 已确认（2026-12-01，2026-12-03 修订缓存边界） |
+| 税务知识库与业务问答的 MCP 联动 | 采用**联网优先按需访问 + 适量有界离线缓存**（默认 64 MiB LRU + 钉选）+ 三层预解读与外部 Agent MCP 深度问答（模式 1，不内置大模型），向已配对 Agent 暴露 L0 只读税务知识、全局解读笔记与脱敏公司画像工具，并支持人工确认后回写全局笔记/导读提案（2026-12-08 补充先全局，详见 [税务公开知识库与 MCP 设计](TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md) 与 [TAX-02](PRODUCT_BACKLOG.md#tax-02)） | 已确认（2026-12-01；2026-12-03 修订缓存边界；2026-12-08 纳入全局解读留存） |
 
 ## 1. 参照：Vibe Island 的接入形态
 
@@ -83,7 +83,7 @@ flowchart LR
 
 | 级别 | 含义 | 工具（对应现有接口） | 批准 |
 |---|---|---|---|
-| L0 只读 | 不改任何状态 | `health`、`list_invoices`（`GET /api/v1/invoices`，强制分页 ≤200）、`invoice_detail`、`selection_summary`、`cost_view`、`consistency_report`、`document_preview`（入 / 出库预览）、`business_dossier`、`bookkeeping_state` / `vouchers` / `accounts`、`mapping_rules_preview`、`bridge_status`、`get_task`、`wait_for_events`；**税务知识与画像组（[TAX-02](PRODUCT_BACKLOG.md#tax-02)）**：`search_tax_kb`（混合检索 A 级法规与 B 级 12366 问答）、`get_tax_policy_full`（完整原文直塞 + 修订/废止置顶清单 + 三层预解读）、`get_company_tax_profile`（脱敏税务画像与 B8 状态）、`explain_tax_estimate`（确定性 `CalculationTrace` 带教依据），D0/D1 后追加 `tax_calc_preview`（`Decimal` 确定性测算，禁止模型口算） | 接入时一次授权 |
+| L0 只读 | 不改任何状态 | `health`、`list_invoices`（`GET /api/v1/invoices`，强制分页 ≤200）、`invoice_detail`、`selection_summary`、`cost_view`、`consistency_report`、`document_preview`（入 / 出库预览）、`business_dossier`、`bookkeeping_state` / `vouchers` / `accounts`、`mapping_rules_preview`、`bridge_status`、`get_task`、`wait_for_events`；**税务知识与画像组（[TAX-02](PRODUCT_BACKLOG.md#tax-02)）**：`search_tax_kb`（混合检索 A 级法规与 B 级 12366 问答）、`get_tax_policy_full`（完整原文直塞 + 修订/废止置顶清单 + 三层预解读）、`list_tax_notes` / `get_tax_note`（读取已留存全局解读笔记与 `stale_refs`）、`get_company_tax_profile`（脱敏税务画像与 B8 状态）、`explain_tax_estimate`（确定性 `CalculationTrace` 带教依据），D0/D1 后追加 `tax_calc_preview`（`Decimal` 确定性测算，禁止模型口算）；配套的人工确认提案工具 `propose_tax_insight` / `propose_tax_note` 须经界面预览并由用户显式批准后才落盘 | 接入时一次授权（`propose_tax_*` 每次预览批准） |
 | L1 可撤销写 | 只改状态文件，可再改回；不产生对外文件 | `update_manual_fields`、`save_cost_reference_status`（已开数量、加价率、品目表、移除清单）、`save_bookkeeping_decision`、`recompute_bookkeeping`、`bridge_rebuild` | 逐次批准，可选“本会话内同类自动批准” |
 | L2 落盘 / 外部可见 | 生成导出文件、迁移、批量改名、切换活动目录 | `export_inbound_document` / `export_outbound_document`、`bookkeeping_generate`、`export_bookkeeping_import_file`、`apply_mapping_migration`、`rename_invoice_files`、`set_watch_dir` | 每次单独批准，不提供自动批准 |
 | 禁止 | 不暴露给 Agent | 真实账套录入与 `import-batches/*/begin`、`finalize`；删除到回收站；`server/shutdown`；`update/*`；皮肤导入；原生选择器；`open-file` / `open-location` 等打开本机文件的动作 | — |

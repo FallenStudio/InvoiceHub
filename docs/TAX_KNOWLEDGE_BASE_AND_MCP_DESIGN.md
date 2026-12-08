@@ -1,8 +1,8 @@
 # 税务工作台公开知识库、12366 业务问答与 Agent MCP 联动设计（未实现）
 
-> **实现进度（2026-12-07）**：Phase K1 后端底座（有界缓存、白名单提供方、服务与 `/api/v1/tax-kb/*` 路由）及 Vue 3 双栏阅读器与 `#tax-kb` 设置面板（`TaxKnowledgeBase.vue`、`TaxKbReader.vue`、`TaxKbInlineRuns.vue`、`SettingsTaxKbPanel.vue`、`taxKbMarkdown.ts`、`stores/taxKb.ts`，入口位于 `/workspace/tax-kb` 与「做账 › 税费」子标签，设置位于 `#tax-kb`）已在开发线实现，接口见[接口与流程](architecture/INTERFACES_AND_FLOWS.md)；官方在线检索入口默认未配置（未经实站核验），K2 MCP 工具与 K3/K4 仍未实现。
+> **实现进度（2026-12-07；2026-12-08 实站核验更新）**：Phase K1 后端底座（有界缓存、白名单提供方、服务与 `/api/v1/tax-kb/*` 路由）及 Vue 3 双栏阅读器与 `#tax-kb` 设置面板（`TaxKnowledgeBase.vue`、`TaxKbReader.vue`、`TaxKbInlineRuns.vue`、`SettingsTaxKbPanel.vue`、`taxKbMarkdown.ts`、`stores/taxKb.ts`，入口位于 `/workspace/tax-kb` 与「做账 › 税费」子标签，设置位于 `#tax-kb`）已在开发线实现，接口见[接口与流程](architecture/INTERFACES_AND_FLOWS.md)；2026-12-08 已通过免登录只读实测核验统一「税费知识库」（`znhd.<省>.chinatax.gov.cn:8443/znhdzsknsrd` 含政策法规/问题解答/常用资料/表证单书/办税指南与 `答复依据`）、`fgk.chinatax.gov.cn` 与 `12366.chinatax.gov.cn/bsfw/calendar/getCalendarListForMonth` 可用纯 Python 按需直连（无需登录电税、无需 Chrome 桥接），官方在线适配器接入（含 `:8443` 白名单与 gzip 限额解压）及 K1.5/K2/K3/K4 仍待实现。
 >
-> 2026-12-01（**2026-12-03 架构修订**：知识库由“全量离线 SQLite 整包”调整为**“联网正常访问为主 + 适量有界离线缓存”**）· 本文为 `v1.0.0` 上线后税务工作台的最新架构演进提案，**不代表已实现产品能力**。现行能力以[实现状态](../IMPLEMENTATION_STATUS.md)、[税务规则](architecture/rules/TAX_WORKBENCH.md)与源码（`services/company_tax.py` B8 手工基础）为准；待办拆分见[未来工作总览 TAX-01 / TAX-02](PRODUCT_BACKLOG.md#tax-01)与[后端 Codex 开工规格](POST_V1_BACKEND_CODEX_SPEC.md)。
+> 2026-12-01（**2026-12-03 架构修订**：知识库由“全量离线 SQLite 整包”调整为**“联网正常访问为主 + 适量有界离线缓存”**；**2026-12-08 补充决策**：① 纳入**全局外部 Agent 解读文件留存与双栏双标签对照阅读**——先全局 `runtime/local_state/tax_kb/notes/*.md` 与单篇 `put_insight` 写入/查看闭环，暂不写入各公司资料夹；② 确认公网检索采用**免登录官方三源直连、零 Chrome 桥接、严禁依赖登录态电税自更新**）· 本文为 `v1.0.0` 上线后税务工作台的最新架构演进提案，**不代表已实现产品能力**。现行能力以[实现状态](../IMPLEMENTATION_STATUS.md)、[税务规则](architecture/rules/TAX_WORKBENCH.md)与源码（`services/company_tax.py` B8 手工基础）为准；待办拆分见[未来工作总览 TAX-01 / TAX-02](PRODUCT_BACKLOG.md#tax-01)与[后端 Codex 开工规格](POST_V1_BACKEND_CODEX_SPEC.md)。
 >
 > 配套阅读：[税务工作台设计](TAX_WORKBENCH_DESIGN.md) · [算法与政策规格](TAX_ALGORITHMS_AND_POLICY.md) · [政策来源与核验](TAX_POLICY_SOURCES_AND_REVIEW.md) · [价值评估与就绪度](TAX_WORKBENCH_VALUE_AND_READINESS.md) · [Agent 接入设计](AGENT_ACCESS_DESIGN.md) · [自动化工作台与财税专业化设计](AUTOMATION_WORKFLOWS_AND_SPECIALIZATION_DESIGN.md)。
 
@@ -25,8 +25,9 @@
 
 | 决策项 | 已确认选择 | 设计约束与演进预留 |
 |---|---|---|
-| **1. 知识库获取与缓存模式** | **联网优先按需访问 + 适量有界离线缓存**（2026-12-03 修订，取代原 2026-12-01 全量离线 SQLite 整包方案） | 不向客户端分发大体积全量历史 SQLite 整包，也不要求用户自建 PostgreSQL/Redis；默认通过受严格域名白名单与防 SSRF 约束的 `OfficialWhitelistProvider` 按需联网查询并清洗原文与 12366 问答（同时预留 `RemoteIndexProvider` 接口），写入 `runtime/local_state/tax_kb/cache.sqlite`（**默认 64 MiB、16–256 MiB 可调 LRU + 用户手动钉选豁免淘汰**）。**任何出站查询严禁携带企业名称、税号或账面明细**；断网时自动平滑降级为本地已缓存子集并明确提示“仅检索已缓存内容”。 |
+| **1. 知识库获取与缓存模式** | **免登录公网官方三源按需访问 + 适量有界离线缓存（零 Chrome 桥接、零登录门槛）**（2026-12-03 修订缓存；2026-12-08 实站核验确认） | 不向客户端分发大体积全量历史 SQLite 整包，也不要求用户登录电子税务局或启用 Chrome 桥接；默认通过受严格白名单与防 SSRF 约束的 `OfficialWhitelistProvider` 按需免登录直连：**① A 级主源** `fgk.chinatax.gov.cn` / `mof` / `npc` / `gov.cn`；**② 全景实务源** 36 省市统一「税费知识库」公开节点 `znhd.<省>.chinatax.gov.cn:8443/znhdzsknsrd`（涵盖政策法规/问题解答/常用资料/表证单书/办税指南与 `答复依据` 关联，单个省级节点即含总局与本地 6.3 万余条公开知识）；**③ 征期日历源** `12366.chinatax.gov.cn/bsfw/calendar`（`getCalendarListForMonth`），写入 `runtime/local_state/tax_kb/cache.sqlite`（**默认 64 MiB、16–256 MiB 可调 LRU + 钉选豁免淘汰**）。**任何出站查询严禁携带企业名称、税号或账面明细**；断网平滑降级本地缓存子集。 |
 | **2. AI 解读与实时问答模式** | **模式 1：静态三层预解读卡（按需生成/缓存） + 外部 Agent MCP 深度问答** | 遵守[Agent 接入设计 §2](AGENT_ACCESS_DESIGN.md#2-目标与非目标)“软件本身不内置大模型”边界，零额外模型 API 成本；已缓存或远端索引预生成三层要点秒开展示，深度追问与跨文档分析直接由已配对的 WorkBuddy / Codex / Claude Code 经 MCP 承接。应用内 BYOK / 本地 Ollama 流式侧边栏仅作未来 Phase K4 可选扩展位，不纳入首期范围。 |
+| **3. 外部 Agent 解读留存与系统内阅读（2026-12-08 补充：先全局）** | **双轨留存：单篇 `tax_kb_insights` 结构化导读卡 + 全局 `runtime/local_state/tax_kb/notes/*.md` 解读笔记** | ① **先全局、暂不写公司目录**：跨公司可复用的实务解读优先保存在本机全局笔记目录，与 `cache.sqlite` 物理隔离（清缓存不丢失），按公司资料夹归档留待后续阶段；② **零 PII 与防漂移**：全局笔记写入前强制过防企业 PII 校验（禁存公司名、税号、票号、金额），打开时自动比对所引法规 `content_hash` 与修订/废止状态并标出过期告警；③ **权威隔离**：导读卡与全局笔记永远保持 `ai_draft` / `human_reviewed` 辅助状态，永不自动升格为 A 级计税规则。 |
 
 ---
 
@@ -38,23 +39,25 @@
 flowchart TB
     subgraph L1["① 在线官方源与可选轻量索引（公网按需查询，仅传脱敏关键词/文号）"]
         A["A 级官方白名单源<br/>fgk.chinatax.gov.cn / mof / npc / gov.cn"] --> PRV["TaxKnowledgeProvider 抽象层<br/>OfficialWhitelistProvider（默认直连）/ 可选 RemoteIndexProvider"]
-        B["B 级官方问答源<br/>12366.chinatax.gov.cn / 官方解读栏目"] --> PRV
+        B["B 级免登录实务与日历源<br/>znhd.<省>.chinatax.gov.cn:8443（统一税费知识库5栏目）<br/>+ 12366.chinatax.gov.cn/bsfw/calendar（办税日历）"] --> PRV
         R["可选轻量云端索引/分片（Phase K3）<br/>修订图谱 + clause_ref 机检三层预解读"] -.-> PRV
     end
 
     subgraph L2["② 本地有界缓存与双核存储层（InvoiceHub localhost）"]
         KB[("runtime/local_state/tax_kb/cache.sqlite<br/>默认 64 MiB LRU + 钉选保护 + FTS5（仅索引已缓存子集）")]
+        NOTES[("runtime/local_state/tax_kb/notes/*.md<br/>全局外部 Agent 解读文件（独立于 LRU 缓存，禁含企业 PII）")]
         CALC["确定性算税核（Python Decimal）<br/>B8 手工记录 → D0–D3 签署规则包 / CalculationTrace"]
         PROF["公司税务画像聚合（纯本地只读 + 脱敏）<br/>纳税人身份史 / 地区 / 行业 / 会计准则 / 税费种认定 / 异常凭证"]
         KB <-->|"tax_kb_rule_links<br/>法规变动触发规则待复核与测算 stale"| CALC
+        KB -.->|"content_hash / 效力状态验鲜"| NOTES
     end
 
     PRV <-->|"按需拉取写穿缓存 / 断网自动降级 offline_cache"| KB
 
     subgraph L3["③ 本地业务服务与 MCP 网关层（FastAPI / MCP）"]
-        SVC["独立领域服务：services/tax_kb.py<br/>在线/缓存双模检索 / 聚合详情 / 本地匹配 / 容量治理"]
+        SVC["独立领域服务：services/tax_kb.py<br/>在线/缓存双模检索 / 聚合详情 / 全局笔记读写与验鲜"]
         API["独立路由：api/routes/tax_kb.py"]
-        MCP["Agent 网关 L0 只读税务工具组（AGENT-01/02）<br/>全文直塞 + 修订置顶 + 脱敏画像 + 确定性算税外包"]
+        MCP["Agent 网关税务工具组（AGENT-01/02）<br/>L0 全文直塞 + 笔记读取 + 人工确认提案（propose_tax_*）"]
         SVC --> API
         SVC --> MCP
         CALC --> MCP
@@ -62,7 +65,7 @@ flowchart TB
     end
 
     subgraph L4["④ 消费与交互层"]
-        UI["Vue 3 沉浸式双栏工作台（frontend/）<br/>左：原文 + 修订横幅 + 钉选离线 + 划词复制 MCP<br/>右：三层解读卡 + 12366 问答 + 算税器入口"]
+        UI["Vue 3 沉浸式双栏工作台（frontend/）<br/>左：原文 + 修订横幅 + 钉选离线 + 划词复制 MCP<br/>右双标签：三层导读+12366 | 全局解读笔记（对照阅读）"]
         AG["外部 Agent（WorkBuddy / Codex / Claude Code）<br/>专业实务问答 + 小白到 CPA 带教（不口算、不越权写盘）"]
     end
 
@@ -74,6 +77,7 @@ flowchart TB
 
 - **公开 Git 仓库边界**：本仓库只存放程序代码、缓存表 Schema、离线合成 HTML 测试夹具与极少量元数据契约；**不把大批量抓取的政策网页全文、`cache.sqlite` 缓存库或私有企业问答记录提交进公开 Git 树**。
 - **运行态位置与容量边界**：本机有界缓存统一存放于 `runtime/local_state/tax_kb/cache.sqlite`，属可删除重拉的派生缓存，不存放源发票主数据，默认占用上限 **64 MiB**（用户可在 16–256 MiB 区间调整或随时一键清空未钉选缓存），符合 [AGENTS.md](../AGENTS.md) 对 SQLite 用途的约束。
+- **全局解读文件物理隔离边界（2026-12-08 补充）**：由用户确认保存或外部 Agent 经人工确认提案归档的全局解读文件，以独立 UTF-8 Markdown 文件存放于 `runtime/local_state/tax_kb/notes/<note_id>.md`（不进公开 Git 树、不写进 `watch_dir` 与 `<company_root>/`、不受 `POST /api/v1/tax-kb/cache/clear` 清缓存影响），写入前必须通过防企业 PII 校验（拒收已登记公司名、税号、票号及业务金额）。
 - **联网与离线容错**：
   - 有网环境下优先实时查询白名单官方源或可选轻量索引，命中全文即写穿本地缓存；
   - 断网、目标站限流或离线使用场景下，已钉选（pinned）与最近访问过的本地缓存文档继续完整可用，检索结果清晰标示 `mode = "offline_cache"`（严禁把“本地有限缓存未收录”误报为“国家未出台该政策”）；即使网络与缓存均为空，既有发票、成本、做账与 B8 手工测算也完全不受阻断。
@@ -209,6 +213,40 @@ CREATE TABLE tax_kb_meta (
 3. **修订关系强制联动**：文档被后续文件部分或全部废止时，`tax_kb_relations` 的 `affected_clauses` 在页面阅读与 MCP 全文返回时置顶高亮，避免引用已废止条款。
 4. **隐私与容量铁律**：上游检索请求只允许发送通用税种标签、文号或公开关键词，**严禁发出真实公司名、税号或营业额**；本地缓存超过 `budget_bytes` 时按 LRU 仅回收未钉选条目，绝不影响已钉选的核心规则依据与既有业务数据。
 
+### 3.1 全局解读文件格式与防漂移校验（`runtime/local_state/tax_kb/notes/*.md`，2026-12-08 补充）
+
+全局解读文件用于长期留存外部 Agent（或用户整理的）跨政策实务问答、适用性逐项核对思路与备查指南，采用 **YAML Frontmatter + 标准 Markdown 正文**：
+
+```yaml
+---
+schema: invoicehub.tax_kb.note/1
+note_id: vat-small-scale-threshold-2026
+title: 小规模纳税人月度/季度免征增值税实务口径梳理
+created_at: 2026-12-08T05:00:00Z
+updated_at: 2026-12-08T05:10:00Z
+revision: 1
+author_kind: external_agent          # external_agent | user
+agent_source: workbuddy              # workbuddy | codex | claude_code | manual
+model_version: ""
+review_status: ai_draft              # ai_draft | human_reviewed
+tax_tags: ["增值税", "小规模纳税人"]
+region_code: "000000"
+related_docs:
+  - doc_id: "<24位doc_key>"
+    doc_no: "财政部 税务总局公告2023年第19号"
+    authority_level: A_STATUTE
+    title: "关于增值税小规模纳税人减免增值税政策的公告"
+    source_content_hash: "<保存时原文SHA256>"
+    source_effective_status: VALID
+---
+```
+
+核心校验与留存约束：
+- **双轨互补**：单篇政策的三层导读卡写入 `tax_kb_insights`（复用已实现的 `TaxKnowledgeCache.put_insight()`，`action_steps` 强制带原文真实存在的 `clause_ref`）；跨文档/专题问答写入 `notes/*.md`；导入或确认保存导读卡时支持一并钉选对应原文，防止常用法规被 LRU 回收。
+- **文件名与路径安全**：`note_id` 仅允许 `[a-z0-9][a-z0-9_-]{1,63}`（或由服务生成安全 slug），严格规范化至 `runtime/local_state/tax_kb/notes/` 目录内，禁止 `..` 与符号链接越界写入。
+- **零公司 PII 入全局笔记**：写入/导入全局 `.md` 笔记前须复用 `check_outbound_query` 同级别敏感词/税号/票号/大额金额校验，命中则拒绝保存为全局笔记并提示用户脱敏（按公司资料夹归档留待后续独立阶段）。
+- **打开即验鲜（`stale_refs`）**：每次读取笔记详情或列表时，按 `related_docs[]` 对照本地 `cache.sqlite` 当前状态；只要所引 `doc_id` 的 `content_hash` 发生变化、效力状态变为 `PARTIAL / INVALID` 或存在上游 `REPEALS_* / AMENDS / SUPERSEDES` 修订关系，实时返回 `stale_refs` 警示列表并在阅读界面顶部置顶提醒。
+
 ---
 
 ## 4. 后端程序逻辑设计
@@ -218,10 +256,15 @@ CREATE TABLE tax_kb_meta (
 ### 4.1 联网检索、防 SSRF 白名单与有界缓存机制
 
 1. **可插拔 `TaxKnowledgeProvider` 协议（`services/tax_kb_providers.py`）**：
-   - **`OfficialWhitelistProvider`（默认内置、零自有服务器依赖）**：
-     - 严格采用**用户显式触发按需请求**模式（搜索列表、点开某篇全文、刷新某条规则关联文号），严禁后台无人值守全站爬虫；
-     - 仅放行硬编码官方域名白名单（如 `fgk.chinatax.gov.cn`、`12366.chinatax.gov.cn`、`www.chinatax.gov.cn`、`szs.mof.gov.cn`、`www.mof.gov.cn`、`www.gov.cn`、`flk.npc.gov.cn`），HTTPS 跳转重定向逐跳校验目标主机仍在白名单且非内网回环地址（防 SSRF）；
-     - 内置单源请求超时（如 `8s`）与并发/节流限速；对返还 HTML 严格清洗为无脚本纯净 Markdown（防 XSS），提取文号并写入 `doc_no_norm`。
+   - **`OfficialWhitelistProvider`（默认内置、免登录、零 Chrome 桥接、零自有服务器依赖）**：
+     - 严格采用**用户显式触发按需请求**模式（搜索列表、点开某篇全文、查询月度办税日历、刷新某条规则关联文号），严禁后台无人值守全站爬虫（亦严禁拉取已登录电子税务局内网页面或依赖用户 Chrome 会话同步公开知识库）；
+     - 仅放行硬编码官方域名白名单：既有 7 个根域名（`fgk.chinatax.gov.cn`、`12366.chinatax.gov.cn`、`www.chinatax.gov.cn`、`szs.mof.gov.cn`、`www.mof.gov.cn`、`www.gov.cn`、`flk.npc.gov.cn`，仅端口 `443`），以及经 **2026-12-08 实站只读核验**的统一「税费知识库」**36 个固定省级公开节点枚举白名单 `znhd.<省>.chinatax.gov.cn`**（**禁止主机通配符**，仅对这 36 个精确主机额外放行 HTTPS `:8443`）；重定向逐跳校验目标主机仍在白名单且解析为公网 IP（防 SSRF）；
+     - **2026-12-08 实测官方公开接口与适配器规格**：
+       - **统一税费知识库（`znhd.<省>.chinatax.gov.cn:8443/zsknsrd/api/zsknsrdsjjsService/...`）**：纯 `POST application/json`、无 Cookie、无动态签名，响应为明文 `Response.{RequestId, Error, Data}`（江苏/北京 1:1 同构，单个省级节点即包含总局 `12703` 与地方知识共 6.3 万余条）。① `knClasses/v1/getAllGroupList` / `queryCLassesTree` 取地区/主题树；② `search/v1/listKnowledge` 统一检索 5 大栏目（`Field`：`""`=全部、`180`=政策法规、`181`=问题解答、`182`=常用资料、`183`=表证单书、`184`=办税指南），检索词非空时必须携带 `Range: [1, 2, 6]` 与整数 `Zsqy` 地区 ID（如 `[12703]` 或 `[12703, <省ID>]`）；③ `knKnowledge/v1/getAnswerAndQuestionByDomainId`（`{"KnowledgeId": <int>}`）取完整正文并经 `_Sanitizer` 转纯 Markdown；④ `knKnowledge/v1/getAnnotationById`（`{"KnowledgeId": <int>}`）取「答复依据」关联文件直接写入 `tax_kb_relations`；
+       - **Gzip 解压防护**：实测部分省级节点（如江苏）在未声明 `Accept-Encoding` 时也会返回 gzip 压缩体，传输层须安全检测 `\x1f\x8b` / `Content-Encoding: gzip` 并强制设定**解压后体积上限（`<= 2 MiB`，防 gzip 炸弹）**；
+       - **权威分级保守原则**：`znhd` 栏目 `181/182/183/184` 一律保守归为 B 级（`B_OFFICIAL_QA` / `B_INTERPRETATION`）；`Field=180` 仅当提取到法定发文字号且标题不含“解读/答记者问”时归 `A_STATUTE`（优先回源或核对 `fgk.chinatax.gov.cn`），无契约测试前不从普通正文文字猜推断效力；
+       - **总局法规库与 12366 办税日历**：`fgk.chinatax.gov.cn`（+ `www.chinatax.gov.cn/search5/search/s`）作为 A 级原文主源；`12366.chinatax.gov.cn/bsfw/calendar/getCalendarListForMonth`（表单 `ssjg=<省unitcode>&bssj=YYYY-MM`，免费且免 Cookie）对接 D3 征期日历（空月显式提示“官方日历未公布/待核实”，绝不视作无需申报）；**已弃用旧版 `12366 /sscx/main` 失效详情入口**（实测免登录返回 400/空页面），原 `/bsznBLH/main` 作为次级备选（已被 `znhd Field=184` 覆盖）；
+     - 内置单源请求超时（如 `8s`）与并发/节流限速（`<= 2` 并发）；对返还 HTML 严格清洗为无脚本纯净 Markdown（防 XSS），提取文号并写入 `doc_no_norm`。
    - **`RemoteIndexProvider`（可选扩展，衔接 Phase K3）**：若后续部署或发布了极轻量的公共政策索引/单篇分片源（如静态索引 JSON + 预加工单篇 JSON，非全量单体 DB），可切换该提供方直接拉取预检验的三层结构化卡片与修订图谱，复用同一本地缓存层。
 2. **隐私外发门禁（No-PII Query Guard）**：
    - 在联网发出任何搜索词之前，在本地比对当前已登记公司列表（公司全称/字号/18 位税号）与典型敏感正则；一旦命中本地企业特征直接拦截或剥离后再检索，确保公网请求零业务敏感信息。
@@ -233,10 +276,11 @@ CREATE TABLE tax_kb_meta (
 
 ### 4.2 本机服务层模块归属（不扩充 `AppState`）
 
-按[目录规则](architecture/FILE_MAP.md#directory-rules)拆为独立模块（未来拟议路径，当前未创建）：
-- `src/invoice_hub/storage/tax_kb_cache.py`：有界 SQLite 缓存仓、FTS5 离线子集检索、LRU 容量回收、钉选保护与 `clause_ref` 机检；
-- `src/invoice_hub/services/tax_kb_providers.py`：`TaxKnowledgeProvider` 协议、`OfficialWhitelistProvider`（白名单/防 SSRF/XSS 清洗）与预留 `RemoteIndexProvider`；
-- `src/invoice_hub/services/tax_kb.py`：`TaxKnowledgeService`（联网/离线切换、本地混合排序、聚合详情、公司通用标签匹配、容量配置）；
+按[目录规则](architecture/FILE_MAP.md#directory-rules)拆为独立模块（不进 `AppState` 门面）：
+- `src/invoice_hub/storage/tax_kb_cache.py`：有界 SQLite 缓存仓、FTS5 离线子集检索、LRU 容量回收、钉选保护与 `clause_ref` 机检（K1 已落地）；
+- `src/invoice_hub/storage/tax_kb_notes.py`：全局 `.md` 解读文件仓储（YAML Frontmatter 解析与校验、安全 `note_id` 路径隔离、`revision` CAS、零公司 PII 校验与 `stale_refs` 实时验鲜，K1.5 拟议新增）；
+- `src/invoice_hub/services/tax_kb_providers.py`：`TaxKnowledgeProvider` 协议、`OfficialWhitelistProvider`（白名单/防 SSRF/XSS 清洗）与预留 `RemoteIndexProvider`（K1 已落地）；
+- `src/invoice_hub/services/tax_kb.py`：`TaxKnowledgeService`（联网/离线切换、本地混合排序、聚合详情、公司通用标签匹配、容量配置及 K1.5 导读/笔记服务编排）；
 - `src/invoice_hub/api/routes/tax_kb.py`：FastAPI 路由挂载（由 `create_app` 注册至 `app.state.tax_kb`，不进 `AppState` 转发门面）。
 
 ### 4.3 本机 HTTP API 草案
@@ -251,6 +295,12 @@ CREATE TABLE tax_kb_meta (
 | `POST /api/v1/tax-kb/documents/{doc_id}/pin` | 切换核心法规/问答的离线钉选保留态（豁免 LRU 自动淘汰，仍受总容量安全边界保护） |
 | `POST /api/v1/tax-kb/cache/clear` | 清空非钉选缓存（可选一并清空全部），释放本地磁盘空间 |
 | `POST /api/v1/tax-kb/seed/import` | 可选导入精选轻量脱敏/官方核心法条种子包（受缓存容量上限与 SHA-256/schema 校验） |
+| `PUT /api/v1/tax-kb/documents/{doc_id}/insight` | （K1.5 新增）为已缓存文档保存/更新三层结构化导读卡，复用 `put_insight` 强制校验 `clause_ref` 真实存在于原文、标明 `ai_draft / human_reviewed`，可选联动钉选原文 |
+| `GET /api/v1/tax-kb/notes` | （K1.5 新增）按 `q`、`doc_id`、`tax_tag`、`review_status` 分页检索全局解读笔记（`runtime/local_state/tax_kb/notes/*.md`），返回摘要与实时 `stale_refs` 计数 |
+| `GET /api/v1/tax-kb/notes/{note_id}` | （K1.5 新增）读取单篇全局解读笔记全文、YAML 元数据、关联文档快照及实时 `stale_refs` 失效/修订告警 |
+| `POST /api/v1/tax-kb/notes` | （K1.5 新增）创建或导入外部 Agent 生成的全局解读 `.md` 笔记（强制校验零公司 PII、Frontmatter 合法性与同源写校验） |
+| `PUT /api/v1/tax-kb/notes/{note_id}` | （K1.5 新增）更新全局解读笔记或切换复核态（`ai_draft` ↔ `human_reviewed`），携带 `revision` 执行 CAS 乐观并发控制（冲突返回 409） |
+| `DELETE /api/v1/tax-kb/notes/{note_id}` | （K1.5 新增）移入系统回收站或经界面二次确认后删除指定全局解读笔记，仅作用于 `notes/` 目录，不触碰源发票与缓存库 |
 
 ---
 
@@ -268,7 +318,15 @@ CREATE TABLE tax_kb_meta (
 | `invoicehub.get_tax_policy_full` | `doc_id`, `include_relations=true`, `include_related_qa=true` | 按需联网获取或读本地缓存的**完整 `content_md` 原文（绝不切片）** + **置顶修订/废止警告清单** + 三层结构化要点 + 关联 12366 问答 + 官方原文 URL | 离线且未命中缓存时返回明确错误 `TAX_KB_OFFLINE_UNCACHED`；工具说明强制 Agent 先核对 `amendments_and_repeals` 再引用正文条款，避免遗漏“但书” |
 | `invoicehub.get_company_tax_profile` | `company_id`, `period?` | 当前公司**脱敏税务画像**：版本化纳税人身份史、地区代码、行业、会计准则、税费种认定、B8 已申报/已缴/手工测算状态、以及（若 `AUTO-04` 已同步）异常凭证/优惠资格提示 | 受 §5.4/§5.6 严格控制：默认脱敏（不返真实公司名、税号、原票明细与私密路径）；未知项一律返回 `null` + `missing_fields`，不补默认值 |
 | `invoicehub.explain_tax_estimate` | `company_id`, `month`, `tax_type` | 返回后端确定性算税的 `CalculationTrace`、输入来源、阻断 `blockers` 及关联 `rule_id / doc_no` | 让外部 Agent 基于后端真实算式逐行带教小白，严禁 Agent 自行编造计算过程 |
+| `invoicehub.list_tax_notes` | `q?`, `doc_id?`, `tax_tag?`, `limit<=20` | 列出已归档的全局解读笔记摘要、`related_docs` 与实时 `stale_refs` 标记（L0 只读） | 便于外部 Agent 复用用户已保存的全局笔记，避免重复作答并及时发现引用法规已修订 |
+| `invoicehub.get_tax_note` | `note_id` | 返回单篇全局解读 `.md` 原文、Frontmatter 来源追溯与最新 `stale_refs` 核对结果（L0 只读） | 显式标注笔记所属 `ai_draft / human_reviewed` 辅助属性，不可代替 A 级原文 |
 | `invoicehub.tax_calc_preview`（D0/D1 落地后开放） | 税种 + 十进制字符串参数 + 显式假设声明 | 调用 Python `Decimal` 纯函数引擎返回精确测算结果、`CalculationTrace` 与适用规则版本 | **禁止 LLM 口算税额**：凡涉及具体金额测算，Prompt/Skill 强制指引 Agent 调用此确定性工具 |
+
+### 5.1.1 外部 Agent 解读提案回写机制（人工确认门禁，不静默写盘）
+
+为解决“外部 Agent 答完即散”的问题，同时严格守住 [AGENT_ACCESS_DESIGN.md §4](AGENT_ACCESS_DESIGN.md#4-能力目录与分级)“不让 Agent 静默写盘”的红线，Phase K2 除上述 L0 只读工具外，预留两项**经界面预览确认后才落盘的提案工具**：
+- **`invoicehub.propose_tax_insight`**：外部 Agent 提交某篇 `doc_id` 的三层导读卡 JSON → 网关先在内存中校验 `clause_ref` 在原文中逐字存在并强制锁定 `review_status = "ai_draft"`，生成差异预览卡片推给界面；用户点击「确认保存」后才调用 `PUT /api/v1/tax-kb/documents/{doc_id}/insight` 写入 `tax_kb_insights`（并可选自动钉选）。
+- **`invoicehub.propose_tax_note`**：外部 Agent 提交一篇全局实务解读 Markdown 草稿与 `related_docs[]` → 网关先执行零公司 PII 校验、绑定当前原文 `content_hash` 并生成可读预览卡片；用户在界面查看渲染效果并点击「归档为全局笔记」后，才写入 `runtime/local_state/tax_kb/notes/<note_id>.md`。未获批准或超时一律返回明确拒绝/超时状态，不保留半成品文件。
 
 ### 5.2 四条零幻觉上下文铁律（写入随适配器安装的 InvoiceHub Skill）
 
@@ -299,30 +357,33 @@ CREATE TABLE tax_kb_meta (
 
 ### 6.2 列表检索页
 
-- **顶部三 Tab**：`权威法规原文（A 级）` | `12366 实务问答（B 级）` | `全部（按权威分级标徽）`。
+- **顶部四 Tab**：`权威法规原文（A 级）` | `12366 实务问答（B 级）` | `全部（按权威分级标徽）` | `解读笔记（全局）`（K1.5 新增：浏览、搜索、导入外部 Agent 产出的 `.md` 解读文件，按是否过期与关联文号过滤）。
 - **高频筛选栏**：地区（默认自动选中「当前公司所在省 + 全国」）、税种标签、效力状态（默认筛选有效/部分有效，可一键勾选包含已废止）、发文时间范围、文号/关键字混合搜索框（支持“仅搜本地离线缓存”快捷筛选）。
-- **在线状态与缓存预算条**：列表顶部简洁展示当前联网状态（`在线检索` / `离线缓存模式 · 仅检索已缓存 N 篇`）、各白名单源可达状态、当前缓存占用（如 `8.4 MiB / 64 MiB · 已钉选 12 篇`）与「清理未钉选缓存」入口；离线降级时清晰标黄提示，不静默伪装全网检索。
-- **列表卡片**：标题、权威等级徽章（`A 级原文` / `B 级 12366`）、效力状态标签、发文字号、发文日期、发文机关、已缓存/已钉选小徽章；若已有缓存或远端索引预解读 `one_sentence`，直接透出一行灰色摘要。
+- **在线状态与缓存预算条**：列表顶部简洁展示当前联网状态（`在线检索` / `离线缓存模式 · 仅检索已缓存 N 篇`）、各白名单源可达状态、当前缓存占用（如 `8.4 MiB / 64 MiB · 已钉选 12 篇`）与「清理未钉选缓存」入口；离线降级时清晰标黄提示，不静默伪装全网检索（并在界面标明全局解读笔记独立保存，清缓存不会删除笔记）。
+- **列表卡片**：标题、权威等级徽章（`A 级原文` / `B 级 12366` / `全局笔记 · AI 草稿或已人工复核`）、效力状态标签、发文字号、发文日期、发文机关、已缓存/已钉选小徽章；若已有缓存或远端索引预解读 `one_sentence`，直接透出一行灰色摘要。
 
-### 6.3 沉浸式双栏详情页（Mode 1：原文按需直取 + 静态三层卡 + 一键交接 Agent）
+### 6.3 沉浸式双栏详情页（Mode 1：原文按需直取 + 右栏双标签对照阅读 + 一键交接 Agent）
 
 桌面端采用 **65% 左栏 / 35% 右栏（支持折叠）** 双栏阅读，390px 窄屏自动收折为标签切换或底部抽屉：
 
-- **左侧主阅读区（权威原文）**：
+- **左侧主阅读区（权威原文 / 或独立笔记主阅模式）**：
   - **修订/废止置顶横幅**：凡 `effective_status` 为 `PARTIAL / INVALID` 或存在下游 `AMENDS / REPEALS_*` 关系，在正文正上方以醒目警示条列出受影响条款与新规直达链接；
   - **元数据头部**：发文字号、发文机关、发文/生效日期、效力标签、右上角常驻**「钉选离线保留」**开关与**「查看官方原文」**外链按钮；
-  - **正文渲染**：受控 Markdown 渲染（防 XSS，禁用原始 HTML 脚本执行），高亮条款编号（支持右栏 `[依据：第X条]` 点击平滑定位滚动）；
-  - **划词交互**：用户选中任意晦涩法条段落时，浮出轻量操作条 **「复制条款与 MCP 提问包」**（以及当已有活跃 MCP 会话时的 **「推送至已配对 Agent 上下文」**），直接携带 `doc_id`、文号、选中原文及当前公司脱敏档案 ID，方便在 WorkBuddy / Codex / Claude Code 中无缝追问。
-- **右侧专业解读与关联侧边栏**：
-  - **顶部权威隔离标识**：明确标示当前卡片为 `AI 预解读草稿（仅供参考）`、`已人工复核` 或 `仅原文（未生成结构化要点，可点底部交由外部 Agent 深度解读）`；
-  - **四组可折叠结构化卡片（对齐 `AUTO-03` 三层教学）**：
-    1. **一句话看懂（入门层）**；
-    2. **适用前提与本公司核对项（对照当前公司身份/地区/行业/税费种认定列出已满足与待确认项）**；
-    3. **实操要点与留存备查（中级层，每条附可点击跳转左侧正文的 `[依据：第X条]`）**；
-    4. **避坑提示、时效边界与税会差异（CPA 深度层）**；
-  - **中部关联模块**：展示关联的 **12366 官方实务问答** 折叠列表，以及**确定性算税器直达按钮**；
-  - **底部 Agent 追问快捷区（Mode 1 无内置模型）**：提供 2~3 个面向当前文档的**快捷提问模板胶囊**，点击一键复制结构化提问并提示调用 `invoicehub.get_tax_policy_full` + `get_company_tax_profile` 交给外部 Agent 深入解答；
-  - **常驻合规底栏**：*“AI 预解读与外部 Agent 问答仅供参考，不构成税务裁定、申报依据或筹划建议；具体执行请以税务机关官方原文及主管税务机关口径为准。”*
+  - **正文渲染**：受控 Markdown 渲染（零 `v-html` 防 XSS，禁用原始 HTML 脚本执行），高亮条款编号（支持右栏导读卡片与全局解读笔记中的 `[依据：第X条]` 点击平滑定位滚动）；
+  - **划词交互**：用户选中任意晦涩法条段落时，浮出轻量操作条 **「复制条款与 MCP 提问包」**（在尚未配对 MCP 的过渡期支持勾选“一并附带当前原文与标准笔记/导读卡返回模板”），直接携带 `doc_id`、文号、选中原文及当前公司脱敏档案 ID，方便在 WorkBuddy / Codex / Claude Code 中无缝追问。
+  - **从「解读笔记（全局）」列表直接点开专题笔记时**：左栏展示该 `.md` 解读笔记正文（含顶部 `stale_refs` 告警条与「人工核对确认 / 导出 `.md`」操作），右栏列出其引用的全部 `related_docs` 法规卡片与实时效力状态；点击任一关联法规可**一键切换为「左栏官方原文 + 右栏本篇解读笔记」对照阅读态**。
+- **右侧专业解读与关联侧边栏（K1.5 升级为双标签侧栏）**：
+  - **顶部权威隔离标识与双标签切换**：固定标明右侧整体属于辅助参考，并提供 **`结构化导读与 12366`** ｜ **`全局解读笔记（N）`** 两个切换页签：
+  - **页签 1 · 结构化导读与 12366（K1 已落地 + K1.5 补写回）**：
+    - 明确标示当前卡片为 `AI 预解读草稿（仅供参考）`、`已人工复核`、`解读已失效` 或 `仅原文`，并提供**「导入/更新 Agent 导读卡」**与**「标为已人工复核」**操作（经 `clause_ref` 机检入库）；
+    - 四组可折叠结构化卡片（对齐 `AUTO-03` 三层教学）：1. 一句话看懂；2. 适用前提与本公司核对项；3. 实操要点与留存备查（每条附可点击跳转左侧正文的 `[依据：第X条]`）；4. 避坑提示、时效边界与税会差异；
+    - 中部关联模块：关联的 **12366 官方实务问答** 折叠列表、关联引文与确定性计税规则关联。
+  - **页签 2 · 全局解读笔记（K1.5 新增，左原文右笔记同屏对照）**：
+    - 展示关联到当前 `doc_id` 的全局 `.md` 解读笔记列表，选中后直接复用同一套零 `v-html` `taxKbMarkdown.ts` AST 渲染器在右栏展开阅读；
+    - 顶部展示来源 Agent、更新时间、`ai_draft / human_reviewed` 徽标与实时 `stale_refs` 变动提醒；笔记正文中的 `[依据：第X条]` 同样支持点击并高亮定位左栏对应法条段落；
+    - 提供**「新建 / 粘贴 Agent 解读笔记」**（自动填好当前 `doc_id` 与文号模板、解析后预览并校验零 PII）、**「标为已人工复核」**与**「导出 `.md`」**。
+  - **底部 Agent 追问快捷区（Mode 1 无内置模型）**：提供 2~3 个面向当前文档的**快捷提问模板胶囊**，点击一键复制结构化提问并提示调用 `invoicehub.get_tax_policy_full` + `get_company_tax_profile` 交给外部 Agent 深入解答（可选附带标准笔记/导读回填格式，方便粘贴回系统）；
+  - **常驻合规底栏**：*“AI 预解读、全局解读笔记与外部 Agent 问答仅供参考，不构成税务裁定、申报依据或筹划建议；具体执行请以税务机关官方原文及主管税务机关口径为准。”*
 
 ### 6.4 未来可选扩展位（Phase K4，非首期范围）
 
@@ -348,7 +409,8 @@ CREATE TABLE tax_kb_meta (
 
 | 阶段 | 对应待办与排期位置 | 核心交付物 | 最小验收与停止条件 |
 |---|---|---|---|
-| **Phase K1：联网按需检索 + 有界离线缓存 + Vue 双栏阅读** | [TAX-01](PRODUCT_BACKLOG.md#tax-01)（可与 `AGENT-01` 并行或紧随其后，第 4/5 优先衔接） | `storage/tax_kb_cache.py`（默认 64 MiB LRU + 钉选 + FTS5）+ `services/tax_kb_providers.py`（官方域名白名单/防 SSRF/XSS/零 PII 出站）+ `services/tax_kb.py` / `api/routes/tax_kb.py` + Vue 双栏原文/钉选离线/缓存容量条/划词复制 MCP 上下文 | 合成与本地模拟 HTTP 夹具单测覆盖白名单域校验、SSRF 重定向阻断、入站公司 PII 拦截、联网写穿 → 断网 `offline_cache` 降级、LRU 保留钉选、修订置顶与 `clause_ref` 机检；前端覆盖浅/深色/`?no_skin=1`/390px 与零 XSS |
-| **Phase K2：Tax Knowledge MCP 联动** | [TAX-02](PRODUCT_BACKLOG.md#tax-02)（随第 4 优先 `AGENT-01/02` 同步落地） | 4 个 L0 只读 MCP 工具（`search_tax_kb`、`get_tax_policy_full`、`get_company_tax_profile`、`explain_tax_estimate`）与 InvoiceHub Skill 税务防幻觉条款 | 自动化回归验证长文全文直塞不截断、修订条款置顶、离线未缓存返 `TAX_KB_OFFLINE_UNCACHED`、§5.4 脱敏无泄漏、§5.6 越界返 `SCOPE_DENIED`；在 WorkBuddy / Codex / Claude Code 完成合成企业端到端带教实测 |
+| **Phase K1：联网按需检索 + 有界离线缓存 + Vue 双栏阅读** | [TAX-01](PRODUCT_BACKLOG.md#tax-01)（底座与双栏阅读器已落地开发线；在线官方三源适配器已实站核验待接入） | `storage/tax_kb_cache.py`（默认 64 MiB LRU + 钉选 + FTS5）+ `services/tax_kb_providers.py`（白名单/防 SSRF/XSS/零 PII 出站，下一步接入 2026-12-08 实测核验的 `znhd` `:8443` + `fgk` + `12366` 办税日历公开接口及 gzip 限额解压）+ `services/tax_kb.py` / `api/routes/tax_kb.py` + Vue 双栏原文/钉选离线/缓存容量条/划词复制 MCP 上下文 | 合成与本地模拟 HTTP 夹具单测覆盖白名单域校验（含 36 省 `:8443` 精确枚举与 gzip 炸弹拦截）、SSRF 重定向阻断、入站公司 PII 拦截、联网写穿 → 断网 `offline_cache` 降级、LRU 保留钉选、修订置顶与 `clause_ref` 机检；前端覆盖浅/深色/`?no_skin=1`/390px 与零 XSS |
+| **Phase K1.5：全局解读文件留存与右栏双标签对照阅读（2026-12-08 新增）** | [TAX-01](PRODUCT_BACKLOG.md#tax-01) 增量（可先于或并行 `AGENT-01` 独立落地） | `storage/tax_kb_notes.py`（`runtime/local_state/tax_kb/notes/*.md` 独立于 LRU 缓存、零 PII 校验、打开验鲜 `stale_refs`）+ `PUT /documents/{doc_id}/insight` 与 5 条 `/notes*` 路由 + 列表第 4 Tab「解读笔记（全局）」+ 双栏右栏双标签（`结构化导读与 12366` \| `全局解读笔记`）、笔记 `[依据：第X条]` 左栏定位与导入/粘贴闭环 | 清理缓存不删除任何 `.md` 笔记；含公司名/税号全局笔记被拒；所引原文修订/哈希变化时打开必出 `stale_refs` 告警；导读卡伪造 `clause_ref` 拒入；Vue 覆盖双标签对照、零 `v-html` 与窄屏切换（按公司资料夹归档留待后续阶段） |
+| **Phase K2：Tax Knowledge MCP 联动** | [TAX-02](PRODUCT_BACKLOG.md#tax-02)（随第 4 优先 `AGENT-01/02` 同步落地） | 6 个 L0 只读 MCP 工具（`search_tax_kb`、`get_tax_policy_full`、`get_company_tax_profile`、`explain_tax_estimate`、`list_tax_notes`、`get_tax_note`）、人工确认提案工具（`propose_tax_insight`、`propose_tax_note`）与 InvoiceHub Skill 税务防幻觉条款 | 自动化回归验证长文全文直塞不截断、修订条款置顶、离线未缓存返 `TAX_KB_OFFLINE_UNCACHED`、§5.4 脱敏无泄漏、§5.6 越界返 `SCOPE_DENIED`、未确认提案不落盘；在 WorkBuddy / Codex / Claude Code 完成合成企业端到端带教实测 |
 | **Phase K3：可选轻量远端索引与预解读构建线** | [TAX-01](PRODUCT_BACKLOG.md#tax-01) 深化（第 5 优先） | 独立的轻量远端索引、修订图谱与受控三层预解读分片生成脚本（`scripts/tax_kb/`）及 `RemoteIndexProvider` 对接 | 离线 HTML 合成夹具验证限速退避、失败显式报 `degraded/offline`、幻觉条款引用拦截；以真实会计征期打开率与有效反馈作为是否部署独立索引服务的门禁 |
 | **Phase K4：算税规则闭环与可选扩展** | 与 D0–D3、`AUTO-04` 联动（第 5 优先深化） | `tax_kb_rule_links` 变动联动规则待复核与测算 `stale`、`tax_calc_preview` 确定性 MCP 算税工具、`AUTO-04` 异常凭证直达知识库；按需评估可选 BYOK/Ollama 侧边栏 | 任何 AI 回答均不得修改申报/账套真值或绕过人工签署规则包；历史归档不被新缓存覆写 |
