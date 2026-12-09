@@ -11,11 +11,12 @@ const DOC_NEW = "b".repeat(24);
 const DOC_QA = "c".repeat(24);
 const DOC_UNCACHED = "d".repeat(24);
 
-function makeStatus(online = true) {
+function makeStatus(online = true, onlineSearchConfigured = true) {
   return {
     mode: online ? "online_first" : "offline_only",
     provider: "official_whitelist",
-    online_search_configured: false,
+    online_search_configured: onlineSearchConfigured,
+    znhd_province_count: 36,
     sources: [
       {
         source_id: "chinatax",
@@ -34,6 +35,12 @@ function makeStatus(online = true) {
       pinned_count: 1,
       pinned_bytes: 1024,
       path_hint: "runtime/local_state/tax_kb/cache.sqlite",
+    },
+    notes: {
+      count: 1,
+      stale_count: 0,
+      corrupt_count: 0,
+      path_hint: "runtime/local_state/tax_kb/notes/",
     },
     settings: {
       revision: 1,
@@ -184,6 +191,24 @@ describe("Tax KB markdown sanitization & prompt builder", () => {
     expect(prompt).toContain("invoicehub.get_tax_policy_full");
     expect(prompt).toContain("invoicehub.get_company_tax_profile");
     expect(prompt).not.toContain("<script>");
+
+    const inlineNodes = parseTaxKbMarkdown("请核对门槛 [依据：第一条] 与[链接](https://www.chinatax.gov.cn/)")[0]!.inlines ?? [];
+    const clauseNode = inlineNodes.find((n) => n.kind === "clause_ref");
+    expect(clauseNode?.clauseRef).toBe("第一条");
+
+    const fullPrompt = buildTaxKbAgentPrompt({
+      docId: DOC_A,
+      title: "公告",
+      docNo: "2023-19",
+      effectiveStatus: "现行有效",
+      authorityLevel: "A_STATUTE",
+      includeFullText: true,
+      fullContentMd: "第一条 正文",
+      contentHash: "hash1",
+      includeReturnTemplate: true,
+    });
+    expect(fullPrompt).toContain("完整政策原文");
+    expect(fullPrompt).toContain("schema: invoicehub.tax_kb.note/1");
   });
 });
 
@@ -275,7 +300,7 @@ describe("TaxKnowledgeBase & TaxKbReader (TAX-01 K1)", () => {
     });
     await flushPromises();
 
-    expect(wrapper.text()).toContain("官方在线搜索端点未配置");
+    expect(wrapper.text()).toContain("免登录官方三源已接入");
     expect(wrapper.text()).toContain("仅检索本机已缓存的 3 篇文档");
 
     // 1) PII rejection keeps explicit reasons visible.
@@ -395,5 +420,180 @@ describe("TaxKnowledgeBase & TaxKbReader (TAX-01 K1)", () => {
     expect(kb.text()).toContain("以下企业画像维度当前未登记，系统未作猜测匹配：地区码、会计准则、税费种认定");
     expect(kb.text()).toContain("小规模免税政策");
     kb.unmount();
+  });
+
+  it("supports K1.5 global notes tab, dual-tab reader comparison, inline clause jump, and insight import validation", async () => {
+    const detail = makeDetail();
+    let noteRev = 1;
+    const sampleNote = {
+      schema: "invoicehub.tax_kb.note/1",
+      note_id: "vat-note-1",
+      title: "小规模月度免征与专票处理备忘",
+      created_at: "2026-12-08T05:00:00Z",
+      updated_at: "2026-12-08T05:10:00Z",
+      revision: 1,
+      author_kind: "external_agent" as const,
+      agent_source: "workbuddy",
+      model_version: "",
+      review_status: "ai_draft" as const,
+      review_label: "外部 Agent 解读草稿（仅供参考，以 A 级原文为准）",
+      tax_tags: ["增值税", "小规模纳税人"],
+      region_code: "000000",
+      related_docs: [
+        {
+          doc_id: DOC_A,
+          doc_no: detail.document.doc_no,
+          authority_level: "A_STATUTE" as const,
+          title: detail.document.title,
+          source_content_hash: "old-hash",
+          cached: true,
+          current_effective_status: "VALID" as const,
+          current_title: detail.document.title,
+        },
+      ],
+      stale_refs: [
+        {
+          doc_id: DOC_A,
+          doc_no: detail.document.doc_no,
+          title: detail.document.title,
+          current_effective_status: "VALID" as const,
+          reasons: ["正文内容哈希已更新"],
+        },
+      ],
+      stale_count: 1,
+      byte_size: 512,
+      excerpt: "对月销售额 10 万元以下免征增值税",
+      body_md: "## 实操备忘\n\n- 核对免税口径 [依据：对月销售额10万元以下（含本数）的增值税小规模纳税人，免征增值税。]",
+      raw_markdown: "---\nschema: invoicehub.tax_kb.note/1\n---\n正文",
+    };
+
+    const notesList = [sampleNote];
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        const target = String(url);
+        const method = (init?.method ?? "GET").toUpperCase();
+        if (target.startsWith("/api/v1/tax-kb/status")) {
+          return new Response(JSON.stringify(makeStatus(true)));
+        }
+        if (target.startsWith("/api/v1/tax-kb/documents?")) {
+          return new Response(
+            JSON.stringify({ mode: "local_cache", degraded_reason: null, notice: "", total: 0, page: 1, page_size: 20, items: [] }),
+          );
+        }
+        if (target === `/api/v1/tax-kb/documents/${DOC_A}` && method === "GET") {
+          return new Response(JSON.stringify(detail));
+        }
+        if (target === `/api/v1/tax-kb/documents/${DOC_A}/insight` && method === "PUT") {
+          const body = JSON.parse(String(init?.body || "{}"));
+          if (body.action_steps?.[0]?.clause_ref === "不存在条款") {
+            return new Response(
+              JSON.stringify({ detail: { code: "TAX_KB_CLAUSE_REF_MISSING", message: "action_steps 引用的条款在原文中不存在。" } }),
+              { status: 422 },
+            );
+          }
+          detail.insight!.review_status = body.review_status || "human_reviewed";
+          detail.insight!.one_sentence = body.one_sentence;
+          return new Response(JSON.stringify(detail));
+        }
+        if (target.startsWith("/api/v1/tax-kb/notes?")) {
+          return new Response(JSON.stringify({ total: notesList.length, page: 1, page_size: 20, items: notesList }));
+        }
+        if (target === "/api/v1/tax-kb/notes" && method === "GET") {
+          return new Response(JSON.stringify({ total: notesList.length, page: 1, page_size: 20, items: notesList }));
+        }
+        if (target === "/api/v1/tax-kb/notes/vat-note-1" && method === "GET") {
+          return new Response(JSON.stringify({ ...sampleNote, revision: noteRev }));
+        }
+        if (target === "/api/v1/tax-kb/notes/vat-note-1" && method === "PUT") {
+          const body = JSON.parse(String(init?.body || "{}"));
+          noteRev += 1;
+          sampleNote.revision = noteRev;
+          sampleNote.review_status = body.review_status || "human_reviewed";
+          return new Response(JSON.stringify({ ...sampleNote, revision: noteRev }));
+        }
+        if (target === "/api/v1/tax-kb/notes" && method === "POST") {
+          const body = JSON.parse(String(init?.body || "{}"));
+          const created = {
+            ...sampleNote,
+            note_id: body.note_id || "created-note",
+            title: body.title || "新建笔记",
+            body_md: body.body_md || "新建正文",
+            stale_refs: [],
+            stale_count: 0,
+            revision: 1,
+          };
+          notesList.unshift(created);
+          return new Response(JSON.stringify(created));
+        }
+        return new Response(JSON.stringify({ ok: true }));
+      }),
+    );
+
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const wrapper = mount(TaxKnowledgeBase, {
+      attachTo: document.body,
+      global: { plugins: [pinia] },
+    });
+    await flushPromises();
+
+    // 1) Switch to Tab 4 "解读笔记（全局）" and inspect note viewer + stale_refs banner.
+    await wrapper.findAll('[role="tab"]').find((b) => b.text() === "解读笔记（全局）")!.trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("小规模月度免征与专票处理备忘");
+    expect(wrapper.text()).toContain("所引法规已变化");
+
+    await wrapper.findAll("button").find((b) => b.text() === "阅读笔记")!.trigger("click");
+    await flushPromises();
+    expect(wrapper.get(".tax-kb-alert").text()).toContain("正文内容哈希已更新");
+
+    // 2) Jump into dual-pane comparison ("对照阅读原文 + 本篇笔记"), verify right tab switches to notes & inline clause highlights left original!
+    await wrapper.findAll("button").find((b) => b.text() === "对照阅读原文 + 本篇笔记")!.trigger("click");
+    await flushPromises();
+    const notesTab = wrapper.findAll('[role="tab"]').find((b) => b.text().includes("全局解读笔记"));
+    expect(notesTab?.attributes("aria-selected")).toBe("true");
+    expect(wrapper.text()).toContain("小规模月度免征与专票处理备忘");
+
+    // Click [依据：...] inside the right-pane note -> highlights left original paragraph.
+    await wrapper.get("button.tax-kb-clause-btn--inline").trigger("click");
+    await flushPromises();
+    expect(wrapper.get(".tax-kb-md__block.is-highlighted").text()).toContain("对月销售额10万元以下");
+
+    // Mark note as human_reviewed in right pane.
+    await wrapper.findAll("button").find((b) => b.text() === "标为已人工复核")!.trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("改回 AI 草稿");
+
+    // 3) Switch to insight tab and test clause_ref 422 rejection inside TaxKbInsightModal (teleported to body).
+    await wrapper.findAll('[role="tab"]').find((b) => b.text() === "结构化导读与 12366")!.trigger("click");
+    await flushPromises();
+    await wrapper.findAll("button").find((b) => b.text() === "导入/更新 Agent 导读卡")!.trigger("click");
+    await flushPromises();
+    const dialog = document.body.querySelector('section.ws-modal[aria-label="导入 / 更新结构化导读卡"]') as HTMLElement;
+    expect(dialog).toBeTruthy();
+    const textarea = dialog.querySelector("textarea") as HTMLTextAreaElement;
+    expect(textarea).toBeTruthy();
+    textarea.value = JSON.stringify({
+      one_sentence: "测试",
+      applicability_checklist: ["条件"],
+      action_steps: [{ text: "步骤", clause_ref: "不存在条款" }],
+      pitfalls: [],
+      cpa_notes: [],
+      model_version: "m",
+      prompt_version: "p",
+    });
+    textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    await flushPromises();
+    const saveBtn = Array.from(dialog.querySelectorAll("button")).find(
+      (b) => b.textContent?.includes("机检并保存导读卡"),
+    ) as HTMLButtonElement;
+    saveBtn.click();
+    await flushPromises();
+    const modalAlert = dialog.querySelector('[role="alert"]');
+    expect(modalAlert?.textContent).toContain("原文中不存在");
+
+    wrapper.unmount();
   });
 });

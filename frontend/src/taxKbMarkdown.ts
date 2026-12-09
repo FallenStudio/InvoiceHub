@@ -2,9 +2,10 @@
 // Deliberately renders zero raw HTML (zero v-html) so untrusted upstream markup cannot inject DOM/scripts.
 
 export interface TaxKbInlineNode {
-  kind: "text" | "strong" | "em" | "code" | "link";
+  kind: "text" | "strong" | "em" | "code" | "link" | "clause_ref";
   text: string;
   href?: string;
+  clauseRef?: string;
 }
 
 export interface TaxKbBlockNode {
@@ -50,7 +51,7 @@ function isTableSeparator(line: string): boolean {
 
 export function parseInlineNodes(source: string): TaxKbInlineNode[] {
   const nodes: TaxKbInlineNode[] = [];
-  const pattern = /(\*\*[^*\n]+?\*\*|`[^`\n]+?`|\[[^\]\n]+?\]\([^\s)]+?\)|\*[^*\n]+?\*)/g;
+  const pattern = /(\*\*[^*\n]+?\*\*|`[^`\n]+?`|\[依据[:：][^\]\n]+?\]|\[[^\]\n]+?\]\([^\s)]+?\)|\*[^*\n]+?\*)/g;
   let cursor = 0;
 
   for (const match of source.matchAll(pattern)) {
@@ -65,6 +66,13 @@ export function parseInlineNodes(source: string): TaxKbInlineNode[] {
       nodes.push({ kind: "code", text: token.slice(1, -1) });
     } else if (token.startsWith("*") && token.endsWith("*")) {
       nodes.push({ kind: "em", text: token.slice(1, -1) });
+    } else if (/^\[依据[:：]/.test(token) && token.endsWith("]")) {
+      const clauseRef = token.slice(4, -1).trim();
+      if (clauseRef) {
+        nodes.push({ kind: "clause_ref", text: `依据：${clauseRef}`, clauseRef });
+      } else {
+        nodes.push({ kind: "text", text: token });
+      }
     } else if (token.startsWith("[")) {
       const splitIdx = token.indexOf("](");
       const label = splitIdx > 1 ? token.slice(1, splitIdx) : token;
@@ -231,6 +239,11 @@ export interface TaxKbPromptOptions {
   focusQuestion?: string;
   companyName?: string | null;
   companyTaxpayerLabel?: string | null;
+  includeFullText?: boolean;
+  fullContentMd?: string;
+  contentHash?: string;
+  taxTags?: readonly string[];
+  includeReturnTemplate?: boolean;
 }
 
 export function buildTaxKbAgentPrompt(options: TaxKbPromptOptions): string {
@@ -269,5 +282,41 @@ export function buildTaxKbAgentPrompt(options: TaxKbPromptOptions): string {
     `- 建议调用工具：\`invoicehub.get_tax_policy_full\`（读取完整正文、修订提醒及关联问答）${options.companyTaxpayerLabel ? " 与 `invoicehub.get_company_tax_profile`" : ""}。`,
     `- 具体问题：${question}`,
   );
+  if (options.includeFullText && options.fullContentMd) {
+    lines.push(
+      "",
+      "### 附：完整政策原文（全文直塞，勿切片忽略但书）",
+      options.fullContentMd.replace(/<(?=[a-z!/])/gi, "&lt;").trim(),
+    );
+  }
+  if (options.includeReturnTemplate) {
+    const tags = options.taxTags?.length ? JSON.stringify(options.taxTags) : '["增值税"]';
+    lines.push(
+      "",
+      "### 如需回填保存为 InvoiceHub 全局解读笔记，请严格按以下脱敏 YAML Frontmatter + Markdown 格式输出（禁用公司名、税号、票号或金额，重要结论行末附 [依据：原文精确条款]）：",
+      "```markdown",
+      "---",
+      "schema: invoicehub.tax_kb.note/1",
+      `note_id: kb-${options.docId.slice(0, 8)}-note`,
+      `title: ${options.title}实务解读`,
+      "author_kind: external_agent",
+      "agent_source: workbuddy",
+      "review_status: ai_draft",
+      `tax_tags: ${tags}`,
+      'region_code: "000000"',
+      "related_docs:",
+      `  - doc_id: "${options.docId}"`,
+      `    doc_no: "${options.docNo || ""}"`,
+      `    authority_level: ${options.authorityLevel}`,
+      `    title: "${options.title}"`,
+      `    source_content_hash: "${options.contentHash || ""}"`,
+      "---",
+      "",
+      "## 核心要点与适用边界",
+      "",
+      "- 结论说明 [依据：原文精确条款]",
+      "```",
+    );
+  }
   return lines.join("\n");
 }

@@ -315,31 +315,85 @@ describe("CostStockInvoicing (COST-08)", () => {
     expect(wrapper.text()).not.toContain("不会自动重发");
   });
 
-  it("mounts lazily under CompanyCostsV2 when switching to 库存与开票 tab", async () => {
+  it("lands directly on 库存与开票 main table under unified 3-workflow CompanyCostsV2 and launches AUTO-05 invoicing modal", async () => {
     const urls: string[] = [];
-    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    const calls: Call[] = [];
+    const mockPackage = {
+      ok: true,
+      schema: "invoicehub.invoicing_task_package/1",
+      package_hash: "e".repeat(64),
+      company_id: "co_cost",
+      company_name: "合成公司",
+      pricing_date: "2026-07-31",
+      source_revision: "src_rev_1",
+      recommended_channel: "official_batch_template",
+      recommended_channel_reason: "首选官方批量开票模板（pt:20260401）。",
+      skill_ref: "docs/skills/etax-batch-invoice-template/SKILL.md",
+      blocked: false,
+      gate: { blocked: false, findings: [] },
+      batch_findings: [],
+      stock_warnings: [],
+      totals: { total_with_tax: "2390.62", tax: "275.03", amount_without_tax: "2115.59" },
+      invoice: { serial: "INV20260731001", lines: [] },
+      safety_boundary: "严禁自动点击开具",
+    };
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit = {}) => {
       urls.push(url);
+      const body = init.body ? JSON.parse(String(init.body)) : undefined;
+      calls.push({ url, method: init.method ?? "GET", body });
+      if (url.includes("/invoicing-package/preview")) return response(mockPackage);
       if (url.includes("/stock-invoicing")) return response(makeView({ unacknowledged_alerts: [] }));
       return response({
         company_id: "co_cost", pricing_date: "2026-07-31", revision: "r1", rules_revision: 0,
         rules: {}, legacy_migrated: [], customers: [], default_markup_percent: "8",
-        items: [], complete: true, warnings: [], basis_label: "", sources: {},
+        items: [{
+          key: KEY_A, name: "螺纹钢", spec: "12E", unit: "吨", quantity: "20", category_key: "钢材\u001f吨", account_code: "",
+          closing_quantity: "12", closing_amount: "2064.00", closing_weighted_unit_cost: "172",
+          historical_average_unit_cost: "150", latest_purchase_unit_cost: "200", latest_purchase_date: "2026-07-02",
+          cost_tax_basis: "不含税", output_tax_rate_percent: "13", legacy_markup_percent: null, legacy_state: null,
+          v1_reference: { cost_unit_price: "150.00", net_unit_price: "162.00", gross_unit_price: "183.06", markup_percent: "8", cost_basis: "不含税", basis: "historical_average" },
+          manual_issued_snapshot: { source: "manual_snapshot", quantity: null, net_amount: null, tax_amount: null, gross_amount: null },
+          actual_issued: null, issued: { source: "manual_snapshot", quantity: null, net_amount: null, tax_amount: null, gross_amount: null }, warnings: [],
+        }],
+        complete: true, warnings: [], basis_label: "", sources: {},
         book_reconciliation: { state: "needs_review", message: "", missing_months: [], items: [] },
       });
     }));
 
     const wrapper = mount(CompanyCostsV2, {
-      props: { company },
+      props: { company, showClassicEntry: true },
       global: { plugins: [createPinia()], stubs: { teleport: true } },
     });
     await flushPromises();
-    expect(urls.some(u => u.includes("/stock-invoicing"))).toBe(false);
-
-    await button(wrapper, "库存与开票").trigger("click");
-    await flushPromises();
+    // Default landing view is the unified 库存与开票 main table (no empty quote form on first screen).
     expect(urls.some(u => u.includes("/stock-invoicing"))).toBe(true);
     expect(wrapper.find('[aria-label="库存与开票核对表"]').exists()).toBe(true);
-    expect(wrapper.text()).toContain("手填预估已开");
+    expect(wrapper.text()).toContain("含税参考 183.06");
+    // Secondary workflow groups remain lazy until opened.
+    expect(wrapper.find('[aria-label="定价规则"]').exists()).toBe(false);
+    expect(wrapper.find('[aria-label="毛利分析"]').exists()).toBe(false);
+
+    // Select row A and launch AUTO-05 pre-issuance modal directly from main table.
+    await wrapper.get('[aria-label="勾选开票 螺纹钢 12E"]').setValue(true);
+    await button(wrapper, "发起开票 / 导出官方模板").trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("开票合规预检、任务包与官方模板填充");
+    await wrapper.get('[aria-label="购买方名称"]').setValue("合成买方甲");
+    await wrapper.get('[aria-label="购买方纳税人识别号"]').setValue("91320000000000001X");
+    await wrapper.get('[aria-label="当月可用发票额度"]').setValue("50000");
+    await wrapper.get('[aria-label="税收分类编码 1"]').setValue("1060201070000000000");
+    await button(wrapper, "运行合规预检 & 生成任务包").trigger("click");
+    await flushPromises();
+    const previewCall = calls.find(c => c.url.includes("/invoicing-package/preview"))!;
+    expect(previewCall.body!.buyer_name).toBe("合成买方甲");
+    expect(wrapper.text()).toContain("通过（可导出/交付）");
+    expect(wrapper.text()).toContain("复制 Agent 任务包 JSON");
+    expect(wrapper.text()).toContain("选择空白官方模板并填充下载");
+
+    // Switching to classic v1 emits openClassic cleanly.
+    await button(wrapper, "关闭").trigger("click");
+    await button(wrapper, "历史兼容：经典表（v1）").trigger("click");
+    expect(wrapper.emitted("openClassic")).toHaveLength(1);
   });
 });
 

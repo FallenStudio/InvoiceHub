@@ -166,12 +166,19 @@ const switchPath = computed(() => subdir.value?.path ?? company.value?.subdirs.f
       <WorkspaceConsistency :active="active" :recovery="recovery" />
     </div>
     <div v-if="module === 'costs' && company" class="module-company-content cost-workspace">
-      <div class="tabs" role="tablist" aria-label="成本视图">
-        <button type="button" role="tab" :aria-selected="costSection === 'v2'" @click="costSection = 'v2'">成本分析 V2（本公司）</button>
-        <button type="button" role="tab" :aria-selected="costSection === 'classic'" @click="costSection = 'classic'">经典成本表（v1）</button>
+      <div v-if="costSection === 'classic'" class="banner banner--note cost-workspace__classic-bar" role="status">
+        <span>当前处于「经典成本表（v1）」历史兼容视图（仅读取活动监控目录）。</span>
+        <button type="button" @click="costSection = 'v2'">← 返回成本分析</button>
       </div>
       <template v-for="item in companies.companies" :key="`${item.id}:${modules.refresh.costs ?? 0}`">
-        <CompanyCostsV2 v-if="visitedCompanies.has(item.id)" v-show="item.id === company.id && costSection === 'v2'" :company="item" :active="active && item.id === company.id && costSection === 'v2'" />
+        <CompanyCostsV2
+          v-if="visitedCompanies.has(item.id)"
+          v-show="item.id === company.id && costSection === 'v2'"
+          :company="item"
+          :active="active && item.id === company.id && costSection === 'v2'"
+          :show-classic-entry="true"
+          @open-classic="costSection = 'classic'"
+        />
       </template>
     </div>
     <div v-if="company && !isGlobalModule && module !== 'bookkeeping' && !activeSource && (module !== 'costs' || costSection === 'classic')" class="module-empty">

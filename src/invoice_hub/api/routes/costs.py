@@ -13,8 +13,10 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from starlette.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, Response
 
+from invoice_hub.invoicing.templates import TemplateRefused
 from invoice_hub.services.company_costs import CompanyCostService, _unique_object
 from invoice_hub.services.cost_inventory import CostInventoryService
+from invoice_hub.services.cost_invoicing_bridge import CostInvoicingBridgeService
 from invoice_hub.services.cost_item_types import CostItemTypeService
 from invoice_hub.services.cost_reconciliation import CostStockInvoicingService
 from invoice_hub.services.cost_records import CostRecordService
@@ -39,18 +41,28 @@ async def _v2_call(action):
         return await run_in_threadpool(action)
     except CompanyRegistryError as exc:
         return _error_response(exc)
+    except TemplateRefused as exc:
+        return JSONResponse(
+            status_code=422,
+            content={
+                "ok": False,
+                "detail": str(exc),
+                "error": {"code": "INVOICING_TEMPLATE_REFUSED", "message": str(exc)},
+                "findings": [item.as_dict() for item in exc.findings],
+            },
+        )
     except (ValueError, OSError, DecimalException) as exc:
         message = str(exc) if isinstance(exc, ValueError) else "成本资料无法读取或写入，请核对目录；未知保存结果只能重新查询。"
         return JSONResponse(status_code=422 if isinstance(exc, (ValueError, DecimalException)) else 409,
                             content={"ok": False, "detail": message, "error": {"code": "COST_V2_INVALID", "message": message}})
 
 
-async def _v2_body(request: Request) -> dict:
+async def _v2_body(request: Request, *, max_bytes: int = 2 * 1024 * 1024) -> dict:
     _require_same_origin_write(request)
     data = bytearray()
     async for chunk in request.stream():
-        if len(data) + len(chunk) > 2 * 1024 * 1024:
-            raise HTTPException(413, "成本规则请求超过 2 MiB。")
+        if len(data) + len(chunk) > max_bytes:
+            raise HTTPException(413, f"请求体超过 {max_bytes // (1024 * 1024)} MiB 限制。")
         data.extend(chunk)
     try:
         body = json.loads(data, object_pairs_hook=_unique_object)
@@ -86,6 +98,38 @@ def router() -> APIRouter:
     async def acknowledge_stock_invoicing(request: Request, company_id: str):
         body = await _v2_body(request)
         return await _v2_call(lambda: CostStockInvoicingService(CompanyCostService(_state(request).company_views)).acknowledge(company_id, body))
+
+    @routes.post("/api/v1/companies/{company_id}/cost-analysis/v2/invoicing-package/preview")
+    async def preview_invoicing_package(request: Request, company_id: str):
+        body = await _v2_body(request)
+        return await _v2_call(
+            lambda: CostInvoicingBridgeService(
+                CostStockInvoicingService(CompanyCostService(_state(request).company_views))
+            ).preview(company_id, body)
+        )
+
+    @routes.post("/api/v1/companies/{company_id}/cost-analysis/v2/invoicing-package/export-template")
+    async def export_invoicing_template(request: Request, company_id: str):
+        # Allow up to 15 MiB JSON to accommodate base64 of a <=10 MiB official .xlsx blank template.
+        body = await _v2_body(request, max_bytes=15 * 1024 * 1024)
+        def export():
+            content, checklist = CostInvoicingBridgeService(
+                CostStockInvoicingService(CompanyCostService(_state(request).company_views))
+            ).export_template(company_id, body)
+            version = str(checklist.get("template_version") or "generic")
+            kind = str(checklist.get("kind") or "batch_issue")
+            return Response(
+                content,
+                media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                headers={
+                    "Content-Disposition": f'attachment; filename="etax-{kind}-ready.xlsx"',
+                    "Cache-Control": "no-store",
+                    "X-InvoiceHub-Template-Version": version,
+                    "X-InvoiceHub-Template-Kind": kind,
+                    "X-InvoiceHub-Output-Sha256": str(checklist.get("output_sha256") or ""),
+                },
+            )
+        return await _v2_call(export)
 
     @routes.post("/api/v1/companies/{company_id}/cost-analysis/v2/quote")
     async def company_quote(request: Request, company_id: str):

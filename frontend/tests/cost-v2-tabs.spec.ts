@@ -167,13 +167,25 @@ describe("inventory setup and records", () => {
 });
 
 describe("company cost workbench", () => {
+  const emptyStock = {
+    company_id: "co_cost", pricing_date: "2026-07-31", revision: 0, source_revision: "r", complete: true,
+    estimates: {}, acknowledged_diffs: {}, items: [], unacknowledged_alerts: [],
+    summary: { total: 0, unissued: 0, estimate_only: 0, auto_reconciled: 0, actual_only: 0, mismatch: 0, oversold: 0, needs_review: 0, danger_count: 0, unacknowledged_count: 0 },
+    sources: {}, warnings: [], basis_label: "",
+  };
+
   it("drops the previous date's prices when a new planning date is rejected", async () => {
     const good = { company_id: "co_cost", pricing_date: "2026-07-31", revision: "r", rules_revision: 0, rules: {}, legacy_migrated: [], customers: [], default_markup_percent: "8",
       items: [{ key: KEY, name: "合成七月品目", spec: "", unit: "吨" }], complete: true, warnings: [{ code: "x", message: "对象警告" }], basis_label: "", sources: {},
       book_reconciliation: { state: "needs_review", message: "", missing_months: [], items: [] } };
-    vi.stubGlobal("fetch", vi.fn(async (url: string) => url.includes("2026-05-31")
-      ? response({ detail: "所选日期早于已确认库存期初。" }, 422) : response(good)));
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url.includes("2026-05-31")) return response({ detail: "所选日期早于已确认库存期初。" }, 422);
+      if (url.includes("/stock-invoicing")) return response(emptyStock);
+      return response(good);
+    }));
     const wrapper = mount(CompanyCostsV2, { props: { company }, ...stubs });
+    await flushPromises();
+    await button(wrapper, "定价助手").trigger("click");
     const date = wrapper.get('[aria-label="计划开票日"]');
     await date.setValue("2026-07-31"); await date.trigger("change"); await flushPromises();
     expect(wrapper.text()).toContain("对象警告");
@@ -188,22 +200,23 @@ describe("company cost workbench", () => {
   it("reads the company snapshot for the chosen pricing date and drops a late reply from another company", async () => {
     let finish!: (value: Response) => void;
     const late = new Promise<Response>(resolve => { finish = resolve; });
-    const urls: string[] = [];
+    const snapshotUrls: string[] = [];
     vi.stubGlobal("fetch", vi.fn(async (url: string) => {
-      urls.push(url);
-      if (urls.length === 1) return late;
+      if (url.includes("/stock-invoicing")) return response({ ...emptyStock, company_id: url.includes("co_other") ? "co_other" : "co_cost" });
+      snapshotUrls.push(url);
+      if (snapshotUrls.length === 1) return late;
       return response({ company_id: "co_other", pricing_date: "2026-07-31", revision: "r", rules_revision: 0, rules: {}, legacy_migrated: [], customers: [], default_markup_percent: "8",
         items: [], complete: false, warnings: ["合成提示"], basis_label: "", sources: {}, book_reconciliation: { state: "needs_review", message: "", missing_months: [], items: [] } });
     }));
     const wrapper = mount(CompanyCostsV2, { props: { company }, ...stubs });
     await wrapper.setProps({ company: { ...company, id: "co_other" } }); await flushPromises();
     finish(response({ company_id: "co_cost", warnings: ["迟到旧公司"], items: [], complete: true, sources: {} })); await flushPromises();
-    expect(urls[1]).toMatch(/^\/api\/v1\/companies\/co_other\/cost-analysis\/v2\?pricing_date=\d{4}-\d{2}-\d{2}$/);
+    expect(snapshotUrls[1]).toMatch(/^\/api\/v1\/companies\/co_other\/cost-analysis\/v2\?pricing_date=\d{4}-\d{2}-\d{2}$/);
     expect(wrapper.text()).not.toContain("迟到旧公司");
     expect(wrapper.text()).toContain("合成提示");
     expect(wrapper.text()).toContain("来源投影不完整");
     await wrapper.get('[aria-label="计划开票日"]').setValue("2026-07-31");
     await wrapper.get('[aria-label="计划开票日"]').trigger("change"); await flushPromises();
-    expect(urls.at(-1)).toContain("pricing_date=2026-07-31");
+    expect(snapshotUrls.at(-1)).toContain("pricing_date=2026-07-31");
   });
 });

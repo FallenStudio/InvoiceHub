@@ -8,6 +8,7 @@ from starlette.concurrency import run_in_threadpool
 from invoice_hub.services.tax_kb import TaxKnowledgeError, TaxKnowledgeService
 
 MAX_JSON = 64 * 1024
+MAX_NOTE_JSON = 512 * 1024
 MAX_SEED = 16 * 1024 * 1024
 
 
@@ -78,5 +79,54 @@ def router(service: TaxKnowledgeService, require_write: Callable[[Request], None
     async def import_seed(request: Request):
         require_write(request)
         return await _call(service.import_seed, await _json(request, MAX_SEED))
+
+    @routes.get("/api/v1/tax-kb/calendar")
+    async def calendar(month: str = Query(..., min_length=7, max_length=7), region_code: str = Query("000000", max_length=6)):
+        return await _call(service.calendar, month, region_code)
+
+    @routes.put("/api/v1/tax-kb/documents/{doc_id}/insight")
+    async def put_insight(doc_id: str, request: Request):
+        require_write(request)
+        return await _call(service.put_insight, doc_id, await _json(request, MAX_JSON))
+
+    @routes.get("/api/v1/tax-kb/notes")
+    async def list_notes(
+        q: str = Query("", max_length=100),
+        doc_id: str = "",
+        tax_tag: str = "",
+        review_status: str = "",
+        stale_only: bool = False,
+        page: int = Query(1, ge=1),
+        page_size: int = Query(20, ge=1, le=100),
+    ):
+        return await _call(
+            service.list_notes,
+            q=q,
+            doc_id=doc_id,
+            tax_tag=tax_tag,
+            review_status=review_status,
+            stale_only=stale_only,
+            page=page,
+            page_size=page_size,
+        )
+
+    @routes.get("/api/v1/tax-kb/notes/{note_id}")
+    async def get_note(note_id: str):
+        return await _call(service.get_note, note_id)
+
+    @routes.post("/api/v1/tax-kb/notes")
+    async def create_note(request: Request):
+        require_write(request)
+        return await _call(service.create_note, await _json(request, MAX_NOTE_JSON))
+
+    @routes.put("/api/v1/tax-kb/notes/{note_id}")
+    async def update_note(note_id: str, request: Request):
+        require_write(request)
+        return await _call(service.update_note, note_id, await _json(request, MAX_NOTE_JSON))
+
+    @routes.delete("/api/v1/tax-kb/notes/{note_id}")
+    async def delete_note(note_id: str, request: Request):
+        require_write(request)
+        return await _call(service.delete_note, note_id)
 
     return routes

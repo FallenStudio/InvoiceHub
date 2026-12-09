@@ -10,6 +10,15 @@
 | `src-tauri/src/app_icon.rs::NotificationBadgeState`、`tray.set_icon` | 须保持 `tray.set_icon(Some(next_image.clone()))` 与 `window.set_icon(next_image)` 原位同步更新而不新建第二个托盘句柄，满足现有生命周期源码契约同时实现纯 Rust RGBA 红点合成。 | `test_tauri_lifecycle_contract.py`、`cargo test` |
 | `frontend/src/scrollLock.ts`、`InvoicePreviewZoomStage.vue` | 预览抽屉与 `WsModal` 均需锁定 `html.ws-modal-open`；引用计数锁确保多层叠加关闭时不提前恢复背景滚动；缩放舞台以容器视口中心计算对称滚动补偿，使发票在滚轮与按钮缩放中保持居中均衡。 | `preview-zoom-backdrop.spec.ts`、`tests/app.spec.ts` |
 
+## 2026-12-08 税务知识库在线三源与全局笔记安全边界（TAX-01 / W0-4）
+
+| 文件与符号 | 原因与不变量 | 守护 |
+|---|---|---|
+| `tax_kb_providers.py::ZNHD_PROVINCES`、`validate_url` | 仅对精确枚举的 36 个省级 `znhd` 主机放行 `:8443`，禁止通配符；常规 7 个官方根域继续锁定 `:443`，防止端口越权。 | `test_znhd_36_province_allowlist_ports_and_gzip_bomb_guard` |
+| `tax_kb_providers.py::decompress_response_body` | 实测江苏等节点在未请求 gzip 时也返回 gzip 压缩体；必须边解压边计数至 2 MiB 上限，防压缩炸弹耗尽内存。 | `test_znhd_36_province_allowlist_ports_and_gzip_bomb_guard` |
+| `tax_kb_notes.py::TaxKnowledgeNotesStore` | 纯标准库 YAML 解析 + `lstat` 禁符号链接 + 拒覆写损坏文件 + `revision` CAS，避免引入新依赖或静默覆盖受损笔记。 | `test_notes_store_frontmatter_path_safety_and_cas` |
+| `tax_kb.py::TaxKnowledgeService.create_note` / `update_note` | 剥离 Frontmatter 后再过 `check_outbound_query`，防止元数据里的 24 位 hex `doc_id` 触发长编号误报，同时确保正文/标题零公司 PII；清缓存绝不删笔记。 | `test_global_notes_survive_cache_clear_enforce_zero_pii_and_detect_stale_refs` |
+
 ## 2026-12-06 税务公开知识库的出站与缓存边界（TAX-01 / BE-P4-03）
 
 | 文件与符号 | 原因与不变量 | 守护 |
@@ -29,7 +38,7 @@
 
 | 文件与符号 | 原因与不变量 | 守护 |
 |---|---|---|
-| `invoicing/templates.py` 模块说明、`TEMPLATE_KINDS` | 仓库没有经核实的官方模板副本，所有者 2026-12-04 确认不写死列：用户提供从电税下载的空白模板，按表头名称或显式映射定位；候选名只用于匹配。对不上就拒绝，避免把编造的列位当官方契约。 | `test_invoicing_templates` 映射/必填列/歧义用例 |
+| `invoicing/templates.py` 模块说明、`TEMPLATE_KINDS`、`_locate_specific_sections`、`_official_folded_line_rows` | 仓库仍不附带官方二进制模板，所有列均由表头名称动态定位（2026-12-08 依核验实表 `pt:20260401` / `mx;20250501` 扩展支持多表关联、隐藏 `excelVersion`/字典表原样保留、`1-发票基本信息` 的 `L3:O3` 四级区划合并列、特定业务表按 `Row 1` 合并区块消除重名列歧义、全文本 `@` 写入与折扣行折算正数 `折扣金额`）。对不上即拒绝，避免错列写脏。 | `test_invoicing_templates` 单表与合成同构双实表用例 |
 | `invoicing/templates.py::_cell_value`、`_verify_round_trip` | Excel 以双精度存数，超过 15 位有效数字会被静默截断；19 位编码若写成数字会变科学计数。故超限拒绝、编码写文本，并在交付前重新读回核对。 | 精度与读回用例 |
 | `invoicing/rules.py::_b03`、`_b04`、`_b08`；`red_letter.py::red_letter_path` | 额度口径、纳税人身份、未收录的特定业务要素及买方用途/入账标签未知时一律走更严格路径（阻断或双方确认），与「宁可空，不要脏值」一致；放宽会产生电税拒开或误红冲。 | `test_invoicing_rules` 未知状态参数化用例 |
 | `invoicing/usage_risk.py::agricultural_check`、`explanations.py::POLICY_REVIEWED` | 设计源是 2022 版操作指引，扣除率、税率、编码简称未经 A 级签署，不内置任何政策数值；解释均标未复核。 | 农产品与解释目录用例 |

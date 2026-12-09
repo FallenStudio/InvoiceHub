@@ -3,19 +3,29 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { ApiError, request } from "../api/client";
 import {
   costBase, decimalText, unitCost,
+  type CostItem, type CostSnapshot,
   type StockInvoicingAlert, type StockInvoicingPreview, type StockInvoicingRow, type StockInvoicingView,
 } from "../api/costV2";
 import type { Company } from "../api/types";
 import { errorText } from "../format";
 import { companySourceKey } from "../stores/companies";
 import { toast } from "../toast";
+import CostInvoicingModal from "./CostInvoicingModal.vue";
 import WsModal from "./WsModal.vue";
 
-const props = defineProps<{ company: Company; pricingDate: string; saved: number; active: boolean }>();
+const props = withDefaults(defineProps<{
+  company: Company;
+  pricingDate: string;
+  saved: number;
+  active: boolean;
+  snapshot?: CostSnapshot | null;
+}>(), { snapshot: null });
 const emit = defineEmits<{ changed: [] }>();
 
 const view = ref<StockInvoicingView | null>(null);
 const drafts = ref<Record<string, string>>({});
+const selectedKeys = ref<string[]>([]);
+const invoicingModalOpen = ref(false);
 const filter = ref("");
 const statusFilter = ref<"all" | "danger" | "estimate" | "reconciled" | "remaining">("all");
 const loading = ref(false);
@@ -51,6 +61,51 @@ function isRowDirty(row: StockInvoicingRow): boolean {
 
 const dirtyKeys = computed(() => (view.value?.items ?? []).filter(isRowDirty).map(row => row.key));
 const dirtyCount = computed(() => dirtyKeys.value.length);
+const snapshotItemByKey = computed(() => new Map<string, CostItem>((props.snapshot?.items ?? []).map(item => [item.key, item])));
+const selectedKeySet = computed(() => new Set(selectedKeys.value));
+const selectedRows = computed(() => (view.value?.items ?? []).filter(row => selectedKeySet.value.has(row.key)));
+const allFilteredSelected = computed(() => filteredRows.value.length > 0 && filteredRows.value.every(row => selectedKeySet.value.has(row.key)));
+
+function toggleRowSelect(key: string): void {
+  if (selectedKeySet.value.has(key)) {
+    selectedKeys.value = selectedKeys.value.filter(k => k !== key);
+  } else {
+    selectedKeys.value = [...selectedKeys.value, key];
+  }
+}
+
+function toggleSelectAllFiltered(): void {
+  const visibleKeys = filteredRows.value.map(row => row.key);
+  if (allFilteredSelected.value) {
+    const visibleSet = new Set(visibleKeys);
+    selectedKeys.value = selectedKeys.value.filter(k => !visibleSet.has(k));
+  } else {
+    selectedKeys.value = Array.from(new Set([...selectedKeys.value, ...visibleKeys]));
+  }
+}
+
+function clearSelection(): void {
+  selectedKeys.value = [];
+}
+
+function openInvoicingForSelection(): void {
+  if (selectedRows.value.length === 0) return;
+  invoicingModalOpen.value = true;
+}
+
+function openInvoicingForRow(row: StockInvoicingRow): void {
+  selectedKeys.value = [row.key];
+  invoicingModalOpen.value = true;
+}
+
+function refPriceInfo(row: StockInvoicingRow): { gross: string; net: string; markup: string } | null {
+  const snap = snapshotItemByKey.value.get(row.key);
+  if (!snap?.v1_reference) return null;
+  const gross = snap.v1_reference.gross_unit_price;
+  const net = snap.v1_reference.net_unit_price;
+  if (!gross && !net) return null;
+  return { gross: gross ?? "待核对", net: net ?? "待核对", markup: snap.v1_reference.markup_percent };
+}
 
 const filteredRows = computed(() => {
   const words = filter.value.trim().toLowerCase();
@@ -314,6 +369,8 @@ watch(() => companySourceKey(props.company, ["cost_invoice_dir", "issued_invoice
   companyEpoch += 1;
   view.value = null;
   drafts.value = {};
+  selectedKeys.value = [];
+  invoicingModalOpen.value = false;
   pendingPreview.value = null;
   alertModalOpen.value = false;
   previewing.value = false;
@@ -327,9 +384,9 @@ watch(() => companySourceKey(props.company, ["cost_invoice_dir", "issued_invoice
 </script>
 
 <template>
-  <section class="cost-stock" :class="{ 'cost-stock--with-bar': dirtyCount > 0 }" aria-label="库存与开票">
+  <section class="cost-stock" :class="{ 'cost-stock--with-bar': dirtyCount > 0 || selectedRows.length > 0 }" aria-label="库存与开票">
     <p class="overview-notice">
-      开票前或销项发票尚未归入目录时，可在此录入「手填预估」统计剩余库存；销项入库且数量严格一致且未超购入时自动转为「销项已核对」。手填预估存放在本公司根目录「成本开票预估.json」，绝不影响实际毛利分析、账面库存核对、凭证结转或经典 v1 快照。
+      总表同屏展示购入数量、手填预估、销项实票、剩余可开与参考单价；勾选拟开品目可直接做合规预检、生成 Agent 任务包或填充官方批量/明细模板。手填预估独立存于「成本开票预估.json」，不影响实际毛利、账面库存、做账结转或经典 v1 快照。
     </p>
 
     <p v-if="error" class="banner banner--error" role="alert">
@@ -405,6 +462,14 @@ watch(() => companySourceKey(props.company, ["cost_invoice_dir", "issued_invoice
         <table class="grid cost-stock__table" aria-label="库存与开票核对表">
           <thead>
             <tr>
+              <th class="cost-stock__check-col">
+                <input
+                  type="checkbox"
+                  :checked="allFilteredSelected"
+                  aria-label="全选当前筛选品目"
+                  @change="toggleSelectAllFiltered"
+                >
+              </th>
               <th>品名 · 规格</th>
               <th>单位</th>
               <th class="num">购入数量</th>
@@ -413,7 +478,7 @@ watch(() => companySourceKey(props.company, ["cost_invoice_dir", "issued_invoice
               <th class="num">当前生效已开</th>
               <th class="num">剩余未开数量</th>
               <th>核对状态</th>
-              <th class="num">结存参考成本</th>
+              <th class="num">结存成本 / 参考单价</th>
             </tr>
           </thead>
           <tbody>
@@ -422,11 +487,27 @@ watch(() => companySourceKey(props.company, ["cost_invoice_dir", "issued_invoice
               :key="row.key"
               :class="{
                 'cost-stock__row--danger': row.highlight_danger,
-                'cost-stock__row--draft': isRowDirty(row),
+                'cost-stock__row--draft': isRowDirty(row) || selectedKeySet.has(row.key),
               }"
             >
+              <td class="cost-stock__check-col">
+                <input
+                  type="checkbox"
+                  :checked="selectedKeySet.has(row.key)"
+                  :aria-label="`勾选开票 ${row.name} ${row.spec || '无规格'}`"
+                  @change="toggleRowSelect(row.key)"
+                >
+              </td>
               <td>
                 <strong>{{ row.name }}</strong> · {{ row.spec || "无规格" }}
+                <button
+                  type="button"
+                  class="ghost cost-stock__mini-btn cost-stock__row-act"
+                  :aria-label="`发起开票 ${row.name} ${row.spec || '无规格'}`"
+                  @click="openInvoicingForRow(row)"
+                >
+                  开票
+                </button>
                 <div v-if="row.warnings.length" class="cost-stock__warn">{{ row.warnings.join("；") }}</div>
               </td>
               <td>{{ row.unit }}</td>
@@ -492,7 +573,11 @@ watch(() => companySourceKey(props.company, ["cost_invoice_dir", "issued_invoice
                 <small v-if="row.highlight_danger && row.alert_acknowledged" class="muted cost-stock__ack-tag">已阅标红</small>
               </td>
               <td class="num" :title="row.closing_weighted_unit_cost ?? ''">
-                {{ unitCost(row.closing_weighted_unit_cost) }}
+                <strong>{{ unitCost(row.closing_weighted_unit_cost) }}</strong>
+                <template v-if="refPriceInfo(row)">
+                  <br>
+                  <small class="muted">含税参考 {{ refPriceInfo(row)!.gross }}（+{{ refPriceInfo(row)!.markup }}%）</small>
+                </template>
                 <br>
                 <small class="muted">销项率 {{ row.output_tax_rate_percent }}%</small>
               </td>
@@ -507,11 +592,22 @@ watch(() => companySourceKey(props.company, ["cost_invoice_dir", "issued_invoice
     </template>
     <p v-else-if="loading" class="muted">正在读取库存与开票核对数据…</p>
 
-    <!-- Floating Bottom Action Bar for Unsaved Estimate Edits -->
-    <div v-if="dirtyCount > 0" class="selection-bar cost-action-bar cost-stock__bar" role="region" aria-label="手填预估未保存操作条">
-      <span class="cost-stock__bar-count">已修改 <strong>{{ dirtyCount }}</strong> 行手填预估</span>
-      <span class="muted">保存后立即与当前销项实票比对；不影响毛利与做账</span>
-      <div class="cost-stock__bar-actions">
+    <!-- Floating Bottom Action Bar for Selection Invoicing & Unsaved Estimate Edits -->
+    <div
+      v-if="dirtyCount > 0 || selectedRows.length > 0"
+      class="selection-bar cost-action-bar cost-stock__bar"
+      role="region"
+      aria-label="库存与开票操作条"
+    >
+      <div v-if="selectedRows.length > 0" class="cost-stock__bar-group">
+        <span class="cost-stock__bar-count">已勾选 <strong>{{ selectedRows.length }}</strong> 个拟开品目</span>
+        <button type="button" class="primary" @click="openInvoicingForSelection">
+          发起开票 / 导出官方模板…
+        </button>
+        <button type="button" @click="clearSelection">清空勾选</button>
+      </div>
+      <div v-if="dirtyCount > 0" class="cost-stock__bar-actions">
+        <span class="cost-stock__bar-count">已修改 <strong>{{ dirtyCount }}</strong> 行手填预估</span>
         <button type="button" :disabled="previewing || saving" @click="discardDrafts">放弃修改</button>
         <button
           type="button"
@@ -524,6 +620,16 @@ watch(() => companySourceKey(props.company, ["cost_invoice_dir", "issued_invoice
         </button>
       </div>
     </div>
+
+    <!-- Pre-Issuance Gate, Agent Task Package & Official Template Modal (AUTO-05) -->
+    <CostInvoicingModal
+      v-if="invoicingModalOpen && selectedRows.length > 0"
+      :company="company"
+      :pricing-date="pricingDate"
+      :rows="selectedRows"
+      :snapshot-items="snapshot?.items ?? []"
+      @close="invoicingModalOpen = false"
+    />
 
     <!-- Save Preview Modal -->
     <WsModal v-if="pendingPreview" title="确认保存手填开票预估" :wide="true" @close="!saving && (pendingPreview = null)">
@@ -678,5 +784,8 @@ watch(() => companySourceKey(props.company, ["cost_invoice_dir", "issued_invoice
   color: var(--ws-inverse-ink);
 }
 .cost-stock__bar-count strong { color: var(--primary); }
+.cost-stock__bar-group { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .cost-stock__bar-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.cost-stock__check-col { width: 32px; text-align: center; }
+.cost-stock__row-act { margin-left: 6px; }
 </style>

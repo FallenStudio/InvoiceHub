@@ -97,6 +97,34 @@ export interface StockInvoicingPreview {
   before_estimates: Record<string, string>; after_estimates: Record<string, string>;
   changes: StockInvoicingChange[]; unacknowledged_alerts: StockInvoicingAlert[]; summary: StockInvoicingSummary;
 }
+
+export interface InvoicingFindingExplanation {
+  title: string; beginner: string; intermediate: string; reference: string; policy_reviewed: boolean;
+}
+export interface InvoicingFinding {
+  code: string; severity: "block" | "warn" | "info"; message: string;
+  line_no: number | null; facts: Record<string, unknown>; explanation: InvoicingFindingExplanation;
+}
+export interface InvoicingStockWarning {
+  key: string; name: string; spec: string; requested_quantity: string; remaining_quantity: string; message: string;
+}
+export interface InvoicingPackageLineInput {
+  key: string; item_name?: string; spec?: string; unit?: string; tax_code: string;
+  rate_kind: "taxable" | "exempt" | "non_taxable" | "zero_rate";
+  quantity: string; unit_price: string; tax_rate?: string; discount_amount?: string;
+  preferential_policy?: string; coal_type?: string;
+}
+export interface InvoicingTaskPackage {
+  ok: boolean; schema: string; package_hash: string; company_id: string; company_name: string;
+  pricing_date: string; source_revision: string; recommended_channel: string;
+  recommended_channel_reason: string; skill_ref: string; blocked: boolean;
+  gate: { blocked: boolean; findings: InvoicingFinding[] };
+  batch_findings: InvoicingFinding[];
+  stock_warnings: InvoicingStockWarning[];
+  totals: { total_with_tax: string; tax: string; amount_without_tax: string };
+  invoice: Record<string, unknown>;
+  safety_boundary: string;
+}
 export interface QuoteRequest { revision: string; pricing_date: string; customer: string; lines: QuoteLine[] }
 export interface RulesPreviewRequest extends QuoteRequest { rules_revision: number; rules: Record<string, PricingRule>; legacy_migrated?: string[] }
 export interface RulesPreview { revision: string; rules_revision: number; preview_hash: string; before: QuoteRow[]; after: QuoteRow[]; rules: Record<string, PricingRule>; legacy_migrated: string[] }
@@ -181,4 +209,36 @@ export async function downloadPost(path: string, body: unknown, filename: string
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export interface TemplateExportMeta {
+  version: string;
+  kind: string;
+  sha256: string;
+}
+
+export async function exportInvoicingTemplatePost(path: string, body: unknown, fallbackFilename: string): Promise<TemplateExportMeta> {
+  const response = await fetch(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    credentials: "same-origin",
+  }).catch(() => { throw new ApiError("无法连接本机服务", 0); });
+  if (!response.ok) {
+    const payload = await response.json().catch(() => null) as { detail?: string; error?: { code?: string }; findings?: InvoicingFinding[] } | null;
+    throw new ApiError(payload?.detail ?? `官方模板填充失败（HTTP ${response.status}）`, response.status, payload?.error?.code ?? "", payload?.findings);
+  }
+  const version = response.headers.get("X-InvoiceHub-Template-Version") ?? "";
+  const kind = response.headers.get("X-InvoiceHub-Template-Kind") ?? "";
+  const sha256 = response.headers.get("X-InvoiceHub-Output-Sha256") ?? "";
+  const filename = version ? `etax-${kind || "template"}-${version.replace(/[:;]/g, "_")}-ready.xlsx` : fallbackFilename;
+  const url = URL.createObjectURL(await response.blob());
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return { version, kind, sha256 };
 }

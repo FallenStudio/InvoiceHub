@@ -1,5 +1,25 @@
 # InvoiceHub 完整文件地图
 
+## 2026-12-09 成本分析 V1/V2 统一收敛重构（COST-09）与开票预估→任务包/官方模板打通（AUTO-05）
+
+| 文件 | 职责与联动 |
+|---|---|
+| `src/invoice_hub/services/cost_invoicing_bridge.py` | `CostInvoicingBridgeService`：基于与「库存与开票」同一完整投影代际，将勾选的待开品目组装为 `BlueDraft`/`BatchInvoice`，纯 `Decimal` 校验 `INV-B01`–`B10` 与库存防卖超预警，输出 `invoicehub.invoicing_task_package/1` 任务包并支持内存就地填充用户上传的 `pt:20260401` / `mx;20250501` 空白官方模板；只读零落盘、不挂 `AppState`。 |
+| `src/invoice_hub/api/routes/costs.py` | 新增 `POST .../invoicing-package/preview` 与 `POST .../invoicing-package/export-template`（15 MiB 有界无重复键 JSON + 同源保护 + `TemplateRefused` 422 结构化返回）。 |
+| `frontend/src/components/CostInvoicingModal.vue` | `AUTO-05` 合规预检、三层解释展开、Agent 任务包 JSON 复制与空白官方 `.xlsx` 模板上传填充下载弹窗（硬红线：绝不自动点击开具）。 |
+| `frontend/src/components/CompanyCostsV2.vue`、`CostStockInvoicing.vue`、`WorkspaceModule.vue`、`frontend/src/api/costV2.ts` | `COST-09`：去除外层 V1/V2 割裂双页签（经典表退为次级兼容入口），将 9 平铺页签收敛为 3 级工作流（`库存与开票参考` / `毛利与风控` / `规则与台账设置`），默认首屏直达总表（同屏展示结存成本与参考单价、支持勾选发起开票）；同步重建 `web/static/app/`。 |
+| `tests/test_cost_invoicing_bridge.py`、`frontend/tests/{cost-stock-invoicing,cost-v2-tabs}.spec.ts`、`scripts/dev/cost_v2_e2e.mjs` | 补齐任务包预览/防卖超/双官方模板导出/同源保护后端回归、三级工作流与开票弹窗前端单测及真实 Chrome 合成 E2E 回归。 |
+| `docs/COST_ANALYSIS_UNIFIED_REDESIGN.md` | 2026-12-09 `/grill-me` 锁定的终版统一「成本分析」设计蓝图（v1 台账骨架 + 显式三态实票/预填口径 + 规则模板与数量加权历史开票均价 + 模糊检索/自定义别名 + 购物车式多票「待开票清单」与两波次实施验收规格）。 |
+
+## 2026-12-08 开票业务层官方双实表引擎升级与量化批量开票 Skill（AUTO-05 / BE-P4-05 续）
+
+| 文件 | 职责与联动 |
+|---|---|
+| `src/invoice_hub/invoicing/explanations.py`、`rules.py` | 新增 `INV-B10`（官方模板范围/行数 2000 预警 5000 阻断/煤炭/农产品/电子烟/卷烟/涉税服务/附加要素），并按 `pt:20260401` & `mx;20250501` 补齐全部 7 类特定业务要素与条件互斥校验。 |
+| `src/invoice_hub/invoicing/templates.py` | 新增 `excelVersion` 检测与双官方多表模板就地填充引擎（`pt:20260401` 4 表关联含 `L3:O3` 四级区划与 `3-特定业务信息` 按 `Row 1` 分区定位；`mx;20250501` 2 表含 `*简称*` 剥离与 `商品数量`/`商品单价` 映射），保留隐藏表与数据验证、全文本 `@` 写入、折扣行折算正数 `折扣金额` 及多表读回核对，兼容旧单表接口。 |
+| `docs/skills/etax-batch-invoice-template/SKILL.md`、`references/official-template-schemas.md` | 脱敏版本化 Agent Skill 与官方双模板 104+39 列完整字段字典、全部下拉验证枚举、通道路由决策树、成本分析「开票预估」→ 模板导入 → 回流核销 5 阶段作业流及报错排查表（硬禁自动点击开具）。 |
+| `tests/test_invoicing_rules.py`、`tests/test_invoicing_templates.py` | 补齐 7 类特定业务、`INV-B10` 及合成同构 `pt:20260401` / `mx;20250501` 多表工作簿回归（仓库不存放官方二进制模板或真实企业信息）。 |
+
 ## 2026-12-08 Wave 4：原生 Vue 模块迁移（W4-1）与装饰皮肤协调/项目重命名历史/经典首页标签（W4-2）
 
 | 文件 | 职责与联动 |
@@ -36,6 +56,23 @@
 | `scripts/dev/wave0_ux_e2e.mjs` | Wave 0 UX 真实浏览器回归脚本：通知中心红点清空、全目录增量/全量双按钮、居中缩放预览与左侧遮罩、300ms Tooltip、删除撤销 Snackbar 及浅/深色/390px/`?no_skin=1` 校验。 |
 
 联动修改：后端 `monitoring/daemon.py`（无锁事件队列、`PollingObserver` 回退、稳定文件等待与有限重试）、`monitoring/state.py`（移除 Windows PowerShell `NotifyIcon` 改为 `NOTIFY_IN_APP` SQLite/SSE 通知）、`services/monitor_bridge.py`（子进程 `PYTHONPATH` 兜底）、`services/monitor_control.py` / `services/app_state.py` / `api/app.py` / `api/main.py`（启动/切换监控自动拉起，不增改 `AppState` 公开契约）、`services/company_refresh.py` / `api/routes/companies.py` / `api/routes/monitor.py`（全目录 `mode="incremental" | "full"` 刷新与重建）、`platform/trash.py` / `services/invoice_trash.py` / `services/workspace_files.py` / `services/company_folders.py` / `api/routes/{invoices,workspace_files,company_folders,companies}.py`（内部回收路径与 4 条安全还原路由）、`platform/host_rpc.py` / `api/routes/system.py` / `storage/repository.py`；Tauri 宿主 `src-tauri/src/{app_icon,host_rpc,main}.rs`（纯 Rust RGBA 图标右上角红点绘制与 `SetNotificationBadge` 命令）；前端 `frontend/src/{main.ts,App.vue,toast.ts,prototype.css,api/types.ts}`、`frontend/src/stores/companies.ts`、`frontend/src/views/{HomeView,TemporaryRecognitionView}.vue` 与工作区目录/预览/设置/成本组件、回归测试 `tests/test_monitoring.py` / `tests/test_company_refresh.py` / `frontend/tests/{app,selection-summary-and-refresh}.spec.ts`，以及构建产物 `web/static/app/`。
+
+## 2026-12-08 税务公开知识库免登录三源适配与 K1.5 全局解读笔记（TAX-01 / W0-4）
+
+| 文件 | 职责与联动 |
+|---|---|
+| `src/invoice_hub/storage/tax_kb_notes.py` | `TaxKnowledgeNotesStore`：纯标准库 YAML Frontmatter 解析/序列化、安全 `note_id` 路径隔离与符号链接拒绝、原子写入、`revision` CAS（409）与独立于 `cache.sqlite` 的 `notes/*.md` 仓储。 |
+| `src/invoice_hub/services/tax_kb_providers.py` | 新增 36 省 `znhd.<省>.chinatax.gov.cn:8443` 精确白名单与端口隔离、2 MiB 流式 gzip 防炸弹解压、`https_post_transport`、`znhd` 检索/正文/答复依据关联解析与 `12366` 月度办税日历适配。 |
+| `src/invoice_hub/services/tax_kb.py` | 集成 `TaxKnowledgeNotesStore`、`calendar`（TTL 缓存与诚实未公布态）、`put_insight`（零 PII + `clause_ref` 机检 + 联动钉选）及全局笔记 CRUD 与实时 `stale_refs` 验鲜。 |
+| `src/invoice_hub/api/routes/tax_kb.py` | 扩展至 15 条 `/api/v1/tax-kb/*` 路由（新增 `calendar`、`PUT .../insight` 与 5 条 `/notes*` 路由），维持同源写保护与 JSON 限额。 |
+| `tests/test_tax_kb.py`、`tests/test_tax_kb_notes.py` | 补齐 36 省 `:8443` 白名单/gzip 炸弹/`znhd`/`12366` 合成单测，及 K1.5 全局笔记防路径穿越/零 PII/`stale_refs`/清缓存保留/CAS 409/同源测试。 |
+| `frontend/src/components/TaxKbMarkdownView.vue` | 共享无 `v-html` 受控 Markdown 块级渲染器（支持笔记内 `[依据：...]` 按钮触发左栏条款高亮）。 |
+| `frontend/src/components/TaxKbNoteEditorModal.vue` | `WsModal` 全局笔记新建/粘贴 `.md`/编辑弹窗（自动预填关联文档、零 PII 拦截提示与联动钉选）。 |
+| `frontend/src/components/TaxKbInsightModal.vue` | `WsModal` 单篇三层导读卡导入/更新弹窗（支持 `clause_ref` 机检反馈与联动钉选）。 |
+| `frontend/src/components/TaxKbNoteViewer.vue` | 全局笔记独立阅读视图（顶部 `stale_refs` 告警、复核态切换、导出 `.md`、确认删除及一键进入双栏对照阅读）。 |
+| `frontend/src/components/TaxKbReader.vue`、`TaxKnowledgeBase.vue`、`SettingsTaxKbPanel.vue` | 升级列表 4 Tab（含「解读笔记（全局）」）、右栏双标签同屏对照、36 省地区列表、附带全文+回填模板开关及设置页笔记目录/在线三源展示。 |
+| `frontend/src/taxKbMarkdown.ts`、`frontend/src/stores/taxKb.ts`、`frontend/src/prototype.css`、`frontend/tests/tax-kb.spec.ts` | 扩展 `[依据：...]` AST 节点、笔记/导读/日历 store 动作、双栏双标签样式、K1.5 单测与构建产物 `web/static/app/`。 |
+| `scripts/dev/wave0_sources_taxkb_{fixture.py,e2e.mjs}` | 注入合成笔记与隔离回收函数，覆盖在线接入徽标、Tab 4 全局笔记、切双栏对照、笔记跳原文高亮及清缓存保留笔记真实 Chrome 回归。 |
 
 ## 2026-12-07 税务公开知识库 Vue 3 双栏阅读器与设置面板（TAX-01 K1 前端）
 

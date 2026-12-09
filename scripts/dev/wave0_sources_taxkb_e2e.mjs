@@ -79,11 +79,12 @@ await runBrowserScenario({
     await taxKbSettings.getByRole('button', { name: '打开知识库阅读器', exact: true }).click();
     await page.waitForURL('**/workspace/tax-kb**');
 
-    // 3. Tax KB reader (/workspace/tax-kb): PII guard -> seeded doc -> dual-pane reader -> clause highlight -> pin -> 12366 Q&A.
+    // 3. Tax KB reader (/workspace/tax-kb): PII guard -> seeded doc -> dual-pane dual-tab reader -> clause highlight -> pin -> 12366 Q&A.
     const kbShell = page.locator('.tax-kb-shell');
     await kbShell.waitFor({ state: 'visible' });
     assert((await kbShell.innerText()).includes('联网优先 + 本机缓存'));
-    assert((await kbShell.innerText()).includes('官方在线搜索端点未配置'));
+    assert((await kbShell.innerText()).includes('免登录官方三源已接入'));
+    assert((await kbShell.innerText()).includes('全局笔记 1 篇'));
 
     allowNext422Response = true;
     allowNext422Console = true;
@@ -134,6 +135,28 @@ await runBrowserScenario({
     // Open related 12366 Q&A document from insight pane.
     await reader.getByRole('button', { name: '打开问答原文', exact: true }).click();
     await reader.getByText('按季申报的增值税小规模纳税人').waitFor();
+
+    // K1.5 Global Notes Tab -> open note -> switch to dual-pane comparison -> jump from note clause_ref -> mark reviewed.
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await reader.getByRole('button', { name: '← 返回列表', exact: true }).click();
+    await kbShell.getByRole('tab', { name: '解读笔记（全局）', exact: true }).click();
+    const noteCard = kbShell.locator('.tax-kb-doc-card', { hasText: '小规模纳税人免征增值税与开票实务备忘' });
+    await noteCard.waitFor();
+    await noteCard.getByRole('button', { name: '阅读笔记', exact: true }).click();
+    await kbShell.getByRole('button', { name: '对照阅读原文 + 本篇笔记', exact: true }).click();
+    await reader.locator('.tax-kb-note-pane').waitFor({ state: 'visible' });
+    await reader.locator('button.tax-kb-clause-btn--inline').first().click();
+    await reader.locator('.tax-kb-md__block.is-highlighted').waitFor({ state: 'visible' });
+    await reader.getByRole('button', { name: '标为已人工复核', exact: true }).click();
+    await reader.getByRole('button', { name: '改回 AI 草稿', exact: true }).waitFor();
+    await assertNoOverflow('tax-kb-notes-compare-desktop');
+
+    // Verify clearing unpinned cache never deletes global notes.
+    await kbShell.getByRole('button', { name: '缓存与源设置', exact: true }).click();
+    await page.waitForURL('**/workspace/settings**');
+    await taxKbSettings.getByRole('button', { name: '清理未钉选缓存', exact: true }).click();
+    await taxKbSettings.locator('.banner--ok').waitFor({ state: 'visible' });
+    assert((await taxKbSettings.innerText()).includes('全局解读笔记 1 篇独立存放'));
 
     // Verify Bookkeeping -> Tax subtabs preserve CompanyTax default & switch to Company Matches.
     await page.setViewportSize({ width: 1440, height: 900 });

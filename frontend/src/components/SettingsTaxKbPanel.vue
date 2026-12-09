@@ -232,7 +232,8 @@ async function onSeedFileChange(event: Event): Promise<void> {
             {{ formatKbBytes(store.status?.cache?.budget_bytes ?? 64 * 1024 ** 2) }}
             （{{ usagePercent }}% · 共 {{ store.status?.cache?.document_count ?? 0 }} 篇，其中已钉选常驻
             {{ store.status?.cache?.pinned_count ?? 0 }} 篇，占用
-            {{ formatKbBytes(store.status?.cache?.pinned_bytes ?? 0) }}）。
+            {{ formatKbBytes(store.status?.cache?.pinned_bytes ?? 0) }}）；全局解读笔记
+            {{ store.status?.notes?.count ?? 0 }} 篇独立存放，清理缓存不会删除笔记。
           </p>
         </div>
       </div>
@@ -289,6 +290,13 @@ async function onSeedFileChange(event: Event): Promise<void> {
       >
         当前官方站点在线全文搜索端点尚未配置，关键词检索将在本机已缓存与种子文档内执行；已获官方链接的按需打开与钉选不受影响。
       </p>
+      <p
+        v-else-if="store.status"
+        class="overview-notice"
+        role="status"
+      >
+        已接入免登录官方公开知识源（涵盖全国及 {{ store.status.znhd_province_count ?? 36 }} 省统一税费知识库与 12366 办税日历），无需登录电子税务局或启用浏览器桥接。
+      </p>
 
       <div v-if="store.status?.sources?.length" class="tax-kb-sources-table-wrap">
         <table class="tax-kb-sources-table">
@@ -327,6 +335,8 @@ async function onSeedFileChange(event: Event): Promise<void> {
           <dd>r{{ store.status?.settings?.revision ?? 1 }}</dd>
           <dt>缓存库相对路径</dt>
           <dd>{{ store.status?.cache?.path_hint || "runtime/local_state/tax_kb/cache.sqlite" }}</dd>
+          <dt>全局笔记目录</dt>
+          <dd>{{ store.status?.notes?.path_hint || "runtime/local_state/tax_kb/notes/" }}</dd>
         </dl>
       </details>
     </article>

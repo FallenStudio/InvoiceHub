@@ -15,6 +15,11 @@
   - 文件观察器回调 `Handler.on_any_event` 与写锁彻底解耦：回调仅把归一化变更路径压入待合并集合并刷新防抖时间戳，由主循环统一持锁批处理，避免长周期增量扫描阻塞系统文件事件通知（缺失原生 observer 时回退 `PollingObserver`）。
   - 新增 `_wait_for_stable_paths()` 在读取新写入发票前等待字节大小稳定窗口，配合有界重试退避 `(2.0, 4.0, 8.0)` 秒降低未写完文件被误跳过的概率。
 
+## 2026-12-08 税务公开知识库三源分级与 K1.5 全局解读笔记（TAX-01 / W0-4）
+
+- **36 省 `znhd` 端口与分级约束**：`ZNHD_PROVINCES` 精确枚举 36 个省级税务局节点，仅对 `znhd.<slug>.chinatax.gov.cn` 放行 `:8443`，常规 7 域继续只放行 `:443`；响应体先经 `decompress_response_body` 流式解压并设 2 MiB 硬上限防 gzip 炸弹。`znhd` `Field=181/182/183/184` 保守归 B 级，`180` 仅当提取到文号且非解读时归 `A_STATUTE`；`effective_status` 保持 `UNKNOWN`，仅把 `getAnnotationById` 答复依据写入 `tax_kb_relations`。
+- **全局 `.md` 笔记仓储（`storage/tax_kb_notes.py`）**：存于 `runtime/local_state/tax_kb/notes/<note_id>.md`（`schema: invoicehub.tax_kb.note/1`，上限 512 KiB，纯标准库 YAML Frontmatter 解析与原子写），与 `cache.sqlite` 物理分离（`clear` 缓存绝不删笔记）；写入前剥离 Frontmatter 后对 `title`/`body_md`/`tax_tags` 执行 `check_outbound_query` 零 PII 校验，读取时实时比对 `related_docs[].source_content_hash`、当前 `effective_status` 与 `revision_alerts` 计算 `stale_refs`。
+
 ## 2026-12-06 税务公开知识库有界缓存（TAX-01 / BE-P4-03）
 
 - **存储**：`runtime/local_state/tax_kb/cache.sqlite`（WAL），表结构按[设计 §3](../TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md)，实现差异：`tax_kb_documents.doc_key`（外部键 SHA-256 前 24 位，作公开 id）、`tax_kb_relations.to_external_key`（目标未缓存时保存，目标入库后回填 `to_doc_id`）、新增 `tax_kb_candidates`（检索返回的候选 URL，最多 5000 行），`tax_kb_fts` 采用 `trigram` 分词（`unicode61` 会把连续汉字当一个词）；不足 3 字的检索词改用 `LIKE`。`tax_kb_meta` 保存 `schema_version`、`budget_bytes`、`online_enabled`、`default_region_code`、`settings_revision`。

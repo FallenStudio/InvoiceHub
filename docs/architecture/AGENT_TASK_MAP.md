@@ -52,15 +52,15 @@ BE-P3-03 的游标先读[服务器设计 §7、§11](../SERVER_CONNECTION_AND_CA
 
 <a id="task-tax-kb"></a>
 
-### 税务公开知识库 K1（TAX-01 / BE-P4-03 + Vue 双栏阅读器）
+### 税务公开知识库 K1 / K1.5（TAX-01 / W0-4）
 
-先读[税务规则](rules/TAX_WORKBENCH.md)与[知识库设计 §2–§4、§6–§7](../TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md)。后端入口 `storage/tax_kb_cache.py`（表结构、LRU、钉选、机检）、`services/tax_kb_providers.py`（白名单、重定向、清洗、出站防泄漏）、`services/tax_kb.py`（模式切换与匹配）、`api/routes/tax_kb.py`；前端入口 `frontend/src/stores/taxKb.ts`、`taxKbMarkdown.ts`（零 `v-html`）、`TaxKnowledgeBase.vue`、`TaxKbReader.vue`、`SettingsTaxKbPanel.vue` 与 `WorkspaceModule.vue` 税费三子页签。新增官方主机或检索入口须先实站核验并补合成夹具，测试不得连公网；任何出站参数都要经过 `check_outbound_query`。最低验收 `test_tax_kb`、`test_appstate_service_wiring`、`test_development_documentation`、`frontend/tests/{tax-kb,settings}.spec.ts` 及 `scripts/dev/wave0_sources_taxkb_e2e.mjs`。MCP 工具（TAX-02 / BE-P4-04）与真实官方站检索入口待做。
+先读[税务规则](rules/TAX_WORKBENCH.md)与[知识库设计 §2–§4、§6–§7](../TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md)。后端入口 `storage/tax_kb_cache.py`（表结构、LRU、钉选、机检）、`storage/tax_kb_notes.py`（全局 `.md` 笔记仓储、CAS、路径安全）、`services/tax_kb_providers.py`（7 根域 `:443` + 36 省 `znhd:8443` 精确白名单、2 MiB 流式 gzip 解压、`12366` 办税日历、XSS 清洗、出站防泄漏）、`services/tax_kb.py`（在线/缓存切换、笔记/导读编排、`stale_refs` 验鲜）、`api/routes/tax_kb.py`（15 条路由）；前端入口 `frontend/src/stores/taxKb.ts`、`taxKbMarkdown.ts`（零 `v-html` 与 `[依据：...]` AST）、`TaxKnowledgeBase.vue`（4 Tab 含全局笔记）、`TaxKbReader.vue`（右栏双标签对照）、`TaxKbNoteViewer.vue`、`TaxKbNoteEditorModal.vue`、`TaxKbInsightModal.vue`、`SettingsTaxKbPanel.vue` 与 `WorkspaceModule.vue` 税费三子页签。新增官方主机或检索入口须先实站核验并补合成夹具，测试不得连公网；任何出站或全局笔记文本都要经过 `check_outbound_query`。最低验收 `test_tax_kb`、`test_tax_kb_notes`、`test_appstate_service_wiring`、`test_development_documentation`、`frontend/tests/{tax-kb,settings}.spec.ts` 及 `scripts/dev/wave0_sources_taxkb_e2e.mjs`。MCP 工具（TAX-02 / BE-P4-04）待做。
 
 <a id="task-invoicing"></a>
 
 ### 开票与用票确定性业务层（AUTO-02 / BE-P4-05）
 
-先读[开票业务层设计](../INVOICE_BUSINESS_LAYER_DESIGN.md)与[成本规则](rules/COST_ANALYSIS.md)。入口 `src/invoice_hub/invoicing/`：规则改 `rules.py` / `red_letter.py` / `usage_risk.py`，新增或改写规则码须同步 `explanations.py::EXPLANATIONS`；模板改 `templates.py`，不得内置官方列位。最低验收 `test_invoicing_rules`、`test_invoicing_templates`、`test_development_documentation`。税率、扣除率、编码简称等政策值须经[税务规则](rules/TAX_WORKBENCH.md)签署后由调用方传入。第 2 部分接入服务/路由/暂存时追加接口契约、`test_invoicing_staging` 与 `COST-08` 回归。
+先读[开票业务层设计](../INVOICE_BUSINESS_LAYER_DESIGN.md)、[模板化批量开票 Skill](../skills/etax-batch-invoice-template/SKILL.md)与[成本规则](rules/COST_ANALYSIS.md)。入口 `src/invoice_hub/invoicing/`：规则改 `rules.py` / `red_letter.py` / `usage_risk.py`（含 `INV-B01`–`B10` 与 7 类特定业务），新增或改写规则码须同步 `explanations.py::EXPLANATIONS`；模板改 `templates.py`（支持用户提供的空白 `pt:20260401` / `mx;20250501` 官方多表与单表动态定位，不内置官方二进制模板）。最低验收 `test_invoicing_rules`、`test_invoicing_templates`、`test_development_documentation`。税率、扣除率、编码简称等政策值须经[税务规则](rules/TAX_WORKBENCH.md)签署后由调用方传入。第 2 部分接入服务/路由/暂存时追加接口契约、`test_invoicing_staging` 与 `COST-08` 回归。
 
 <a id="task-browser-e2e"></a>
 

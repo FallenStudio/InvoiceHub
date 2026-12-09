@@ -13,8 +13,9 @@ from datetime import datetime
 from pathlib import Path
 
 from invoice_hub.services.tax_kb_providers import (
-    SOURCE_BY_HOST,
     SOURCES,
+    ZNHD_BY_REGION,
+    ZNHD_HOSTS,
     NotModified,
     OfficialWhitelistProvider,
     ProviderUnavailable,
@@ -22,6 +23,7 @@ from invoice_hub.services.tax_kb_providers import (
     TaxKnowledgeProvider,
     UrlBlocked,
     check_outbound_query,
+    source_for_host,
     validate_url,
 )
 from invoice_hub.storage.tax_kb_cache import (
@@ -35,12 +37,21 @@ from invoice_hub.storage.tax_kb_cache import (
     TaxKnowledgeCacheError,
     doc_key_for,
 )
+from invoice_hub.storage.tax_kb_notes import (
+    NOTE_REVIEW_STATUSES,
+    TaxKnowledgeNoteError,
+    TaxKnowledgeNotesStore,
+)
 
 SEED_SCHEMA = "invoicehub.tax_kb.seed/1"
 MAX_SEED_DOCUMENTS = 500
 OFFLINE_NOTICE = "当前仅检索本机已缓存的 {count} 篇文档，未覆盖全部官方政策；检索不到不代表官方未发布相关规定。"
 REVIEW_LABELS = {"ai_draft": "AI 预解读草稿，未经人工复核，不是官方结论", "human_reviewed": "已人工复核的辅助解读，仍以原文为准",
                  "stale": "原文已变化或条款核验失败，此解读已失效"}
+NOTE_REVIEW_LABELS = {
+    "ai_draft": "外部 Agent 解读草稿（仅供参考，以 A 级原文为准）",
+    "human_reviewed": "已人工复核的全局解读笔记（仍以 A 级原文为准）",
+}
 
 
 class TaxKnowledgeError(Exception):
@@ -66,9 +77,17 @@ def _list_view(row: dict) -> dict:
 
 
 class TaxKnowledgeService:
-    def __init__(self, path: Path, companies=None, *, provider: TaxKnowledgeProvider | None = None,
-                 now: Callable[[], datetime] | None = None) -> None:
+    def __init__(
+        self,
+        path: Path,
+        companies=None,
+        *,
+        provider: TaxKnowledgeProvider | None = None,
+        now: Callable[[], datetime] | None = None,
+        note_trash_fn: Callable[[Path], str] | None = None,
+    ) -> None:
         self.cache = TaxKnowledgeCache(path, now=now)
+        self.notes = TaxKnowledgeNotesStore(Path(path).parent / "notes", now=now, trash_fn=note_trash_fn)
         self.companies = companies
         self.provider = provider or OfficialWhitelistProvider(query_guard=self._guard)
 
@@ -122,6 +141,16 @@ class TaxKnowledgeService:
         return {**stats, "min_budget_bytes": MIN_BUDGET, "max_budget_bytes": MAX_BUDGET,
                 "path_hint": "runtime/local_state/tax_kb/cache.sqlite"}
 
+    def _notes_summary(self) -> dict:
+        records, corrupt = self.notes.list_notes()
+        stale_count = sum(1 for item in records if self._compute_stale_refs(item["related_docs"]))
+        return {
+            "count": len(records),
+            "stale_count": stale_count,
+            "corrupt_count": corrupt,
+            "path_hint": "runtime/local_state/tax_kb/notes/",
+        }
+
     def status(self, *, probe: bool = False) -> dict:
         online = self._online()
         if probe and online:
@@ -130,13 +159,15 @@ class TaxKnowledgeService:
                 source = next(item for item in SOURCES if item.source_id == source_id)
                 self.cache.record_source(source_id, source.name, source.authority_level, ok=result["ok"], error=result["error"])
         recorded = self.cache.source_status()
-        sources = [{"source_id": source.source_id, "name": source.name, "host": source.host, "authority_level": source.authority_level,
+        sources = [{"source_id": source.source_id, "name": source.name,
+                    "host": f"{source.host}:{source.port}" if source.port != 443 else source.host,
+                    "authority_level": source.authority_level,
                     "status": recorded.get(source.source_id, {}).get("status", "unknown"),
                     "last_online_ok_at": recorded.get(source.source_id, {}).get("last_online_ok_at"),
                     "last_error": recorded.get(source.source_id, {}).get("last_error")} for source in SOURCES]
         return {"mode": "online_first" if online else "offline_only", "provider": self.provider.name,
-                "online_search_configured": self.provider.search_configured(), "sources": sources,
-                "cache": self._cache_view(), "settings": self.settings()}
+                "online_search_configured": self.provider.search_configured(), "znhd_province_count": len(ZNHD_HOSTS),
+                "sources": sources, "cache": self._cache_view(), "notes": self._notes_summary(), "settings": self.settings()}
 
     # ---- search -------------------------------------------------------------------------
 
@@ -207,7 +238,9 @@ class TaxKnowledgeService:
     # ---- document detail ----------------------------------------------------------------
 
     def _record(self, url: str, *, ok: bool, error: str = "") -> None:
-        source = SOURCE_BY_HOST.get((url.split("/")[2] if url.count("/") >= 2 else "").lower())
+        from urllib.parse import urlsplit
+
+        source = source_for_host(urlsplit(url).hostname or "")
         if source:
             self.cache.record_source(source.source_id, source.name, source.authority_level, ok=ok, error=error)
 
@@ -339,3 +372,330 @@ class TaxKnowledgeService:
             return self.cache.import_seed(entries)
         except TaxKnowledgeCacheError as exc:
             raise TaxKnowledgeError(exc.code, exc.message, exc.status_code) from None
+
+    # ---- 12366 monthly calendar ---------------------------------------------------------
+
+    def calendar(self, month: str, region_code: str = "000000") -> dict:
+        if not re.fullmatch(r"\d{4}-(?:0[1-9]|1[0-2])", str(month or "")):
+            raise TaxKnowledgeError("TAX_KB_FILTER_INVALID", "month 必须是 YYYY-MM。")
+        region = (region_code or "000000").strip()
+        if region != "000000" and region not in ZNHD_BY_REGION:
+            raise TaxKnowledgeError("TAX_KB_FILTER_INVALID", "region_code 必须是 000000 或 36 个省级税务代码之一。")
+        key = hashlib.sha256(f"calendar:{self.provider.name}:{month}:{region}".encode()).hexdigest()
+        cached = self.cache.cached_search(key)
+        if isinstance(cached, list) and cached and isinstance(cached[0], dict):
+            return {**cached[0], "mode": "cache_fresh"}
+        if not self._online():
+            return {
+                "month": month,
+                "region_code": region,
+                "status": "offline",
+                "mode": "offline_cache",
+                "notice": "当前处于离线模式，无法获取 12366 办税日历；请联网后再核验当期申报期限。",
+                "items": [],
+                "source_url": "https://12366.chinatax.gov.cn/bsfw/calendar/main",
+            }
+        try:
+            fetched = self.provider.fetch_calendar(month, region)
+        except (ProviderUnavailable, UrlBlocked) as exc:
+            self._record("https://12366.chinatax.gov.cn/bsfw/calendar/getCalendarListForMonth", ok=False, error=exc.code)
+            return {
+                "month": month,
+                "region_code": region,
+                "status": "offline",
+                "mode": "offline_cache",
+                "degraded_reason": exc.code,
+                "notice": "12366 办税日历暂不可达，无法核实当月征期（不可视作无需申报）。",
+                "items": [],
+                "source_url": "https://12366.chinatax.gov.cn/bsfw/calendar/main",
+            }
+        self._record("https://12366.chinatax.gov.cn/bsfw/calendar/getCalendarListForMonth", ok=True)
+        # Store as a non-candidate payload in tax_kb_search_cache without polluting tax_kb_candidates.
+        with self.cache._lock, self.cache._db() as db:
+            from invoice_hub.storage.tax_kb_cache import SEARCH_TTL
+
+            now = self.cache.stamp()
+            db.execute(
+                "INSERT OR REPLACE INTO tax_kb_search_cache VALUES (?, ?, ?, ?)",
+                (key, json.dumps([fetched], ensure_ascii=False), now, self.cache.stamp(SEARCH_TTL)),
+            )
+        return {**fetched, "mode": "online"}
+
+    # ---- K1.5 insights & global Markdown notes ------------------------------------------
+
+    def _guard_user_text(self, *parts: object) -> None:
+        """Check human/Agent authored titles, checklists, and note Markdown for company PII."""
+        names = self._company_names()
+        if names is None:
+            raise TaxKnowledgeError("TAX_KB_GUARD_UNAVAILABLE", "公司清单暂时不可读，为防止企业隐私泄漏已暂停保存。", 503)
+        text = "\n".join(str(part or "") for part in parts if part is not None)
+        try:
+            check_outbound_query(text, names)
+        except QueryRejected as exc:
+            raise TaxKnowledgeError(
+                "TAX_KB_QUERY_PII",
+                "内容疑似包含企业名称、税号、发票号或业务金额，全局知识库与笔记禁止保存具体企业隐私。",
+                422,
+                reasons=exc.reasons,
+            ) from None
+
+    def put_insight(self, doc_id: str, body: object) -> dict:
+        doc_id = _doc_id(doc_id)
+        if not isinstance(body, dict):
+            raise TaxKnowledgeError("TAX_KB_INVALID_INSIGHT", "预解读请求体必须是 JSON 对象。")
+        pin_document = bool(body.get("pin_document"))
+        step_texts = [item.get("text") for item in (body.get("action_steps") or []) if isinstance(item, dict)]
+        pit_texts = [item.get("text") for item in (body.get("pitfalls") or []) if isinstance(item, dict)]
+        cpa_texts = [item.get("text") for item in (body.get("cpa_notes") or []) if isinstance(item, dict)]
+        checklist = [item for item in (body.get("applicability_checklist") or []) if isinstance(item, str)]
+        self._guard_user_text(body.get("one_sentence"), *checklist, *step_texts, *pit_texts, *cpa_texts)
+        insight_payload = {key: value for key, value in body.items() if key != "pin_document"}
+        try:
+            self.cache.put_insight(doc_id, insight_payload)
+            if pin_document:
+                self.cache.set_pinned(doc_id, True)
+        except TaxKnowledgeCacheError as exc:
+            raise TaxKnowledgeError(exc.code, exc.message, exc.status_code) from None
+        return self.document(doc_id)
+
+    def _enrich_related_docs_for_write(self, raw_related: object, *, pin_related: bool = False) -> list[dict]:
+        if not isinstance(raw_related, list):
+            return []
+        enriched: list[dict] = []
+        ids: list[str] = []
+        for entry in raw_related:
+            if isinstance(entry, str) and entry.strip():
+                ids.append(entry.strip())
+                enriched.append({"doc_id": entry.strip()})
+            elif isinstance(entry, dict) and str(entry.get("doc_id") or "").strip():
+                doc_id = str(entry["doc_id"]).strip()
+                ids.append(doc_id)
+                enriched.append(dict(entry))
+            else:
+                enriched.append(entry)  # Let TaxKnowledgeNotesStore raise the canonical validation error.
+        cached_map = self.cache.by_doc_keys([item for item in ids if re.fullmatch(r"[0-9a-f]{24}", item)])
+        out: list[dict] = []
+        for entry in enriched:
+            if not isinstance(entry, dict):
+                out.append(entry)
+                continue
+            doc_id = str(entry.get("doc_id") or "").strip()
+            row = cached_map.get(doc_id)
+            if row is not None:
+                if pin_related:
+                    try:
+                        self.cache.set_pinned(doc_id, True)
+                    except TaxKnowledgeCacheError:
+                        pass
+                out.append({
+                    "doc_id": doc_id,
+                    "doc_no": entry.get("doc_no") or row.get("doc_no"),
+                    "authority_level": entry.get("authority_level") or row["authority_level"],
+                    "title": entry.get("title") or row["title"],
+                    "source_content_hash": entry.get("source_content_hash") or row["content_hash"],
+                    "source_effective_status": entry.get("source_effective_status") or row["effective_status"],
+                })
+            else:
+                out.append(entry)
+        return out
+
+    def _compute_stale_refs(self, related_docs: list[dict]) -> list[dict]:
+        stale: list[dict] = []
+        for ref in related_docs:
+            doc_id = ref["doc_id"]
+            detail = self.cache.document(doc_id, touch=False)
+            if detail is None:
+                continue
+            row = detail["document"]
+            reasons: list[str] = []
+            saved_hash = ref.get("source_content_hash") or ""
+            if saved_hash and row["content_hash"] != saved_hash:
+                reasons.append("正文内容哈希已更新")
+            if row["effective_status"] in ("PARTIAL", "INVALID"):
+                reasons.append(f"效力状态已变为 {row['effective_status']}")
+            alerts = detail.get("revision_alerts") or []
+            if alerts:
+                reasons.append(f"存在 {len(alerts)} 条修订/废止上游关联")
+            if reasons:
+                stale.append({
+                    "doc_id": doc_id,
+                    "doc_no": row.get("doc_no") or ref.get("doc_no"),
+                    "title": row["title"],
+                    "current_effective_status": row["effective_status"],
+                    "reasons": reasons,
+                })
+        return stale
+
+    def _note_view(self, record: dict, *, include_body: bool) -> dict:
+        stale_refs = self._compute_stale_refs(record["related_docs"])
+        cached_map = self.cache.by_doc_keys([ref["doc_id"] for ref in record["related_docs"]])
+        related_view = [
+            {
+                **ref,
+                "cached": ref["doc_id"] in cached_map,
+                "current_effective_status": cached_map[ref["doc_id"]]["effective_status"]
+                if ref["doc_id"] in cached_map else None,
+                "current_title": cached_map[ref["doc_id"]]["title"] if ref["doc_id"] in cached_map else ref.get("title"),
+            }
+            for ref in record["related_docs"]
+        ]
+        view = {
+            "schema": record["schema"],
+            "note_id": record["note_id"],
+            "title": record["title"],
+            "created_at": record["created_at"],
+            "updated_at": record["updated_at"],
+            "revision": record["revision"],
+            "author_kind": record["author_kind"],
+            "agent_source": record["agent_source"],
+            "model_version": record["model_version"],
+            "review_status": record["review_status"],
+            "review_label": NOTE_REVIEW_LABELS.get(record["review_status"], NOTE_REVIEW_LABELS["ai_draft"]),
+            "tax_tags": record["tax_tags"],
+            "region_code": record["region_code"],
+            "related_docs": related_view,
+            "stale_refs": stale_refs,
+            "stale_count": len(stale_refs),
+            "byte_size": record["byte_size"],
+            "excerpt": record["body_md"].replace("\n", " ")[:180],
+        }
+        if include_body:
+            view["body_md"] = record["body_md"]
+            view["raw_markdown"] = record["raw_markdown"]
+        return view
+
+    def list_notes(
+        self,
+        *,
+        q: str = "",
+        doc_id: str = "",
+        tax_tag: str = "",
+        review_status: str = "",
+        stale_only: bool = False,
+        page: int = 1,
+        page_size: int = 20,
+    ) -> dict:
+        if page < 1 or not 1 <= page_size <= 100:
+            raise TaxKnowledgeError("TAX_KB_QUERY_INVALID", "分页参数无效。")
+        if doc_id and not re.fullmatch(r"[0-9a-f]{24}", doc_id):
+            raise TaxKnowledgeError("TAX_KB_NOT_FOUND", "文档编号无效。", 404)
+        if review_status and review_status not in NOTE_REVIEW_STATUSES:
+            raise TaxKnowledgeError("TAX_KB_FILTER_INVALID", "笔记复核状态筛选无效。")
+        try:
+            records, corrupt_count = self.notes.list_notes()
+        except TaxKnowledgeNoteError as exc:
+            raise TaxKnowledgeError(exc.code, exc.message, exc.status_code, **exc.extra) from None
+
+        needle = (q or "").strip().casefold()
+        views = []
+        for rec in records:
+            if doc_id and not any(ref["doc_id"] == doc_id for ref in rec["related_docs"]):
+                continue
+            if tax_tag and tax_tag not in rec["tax_tags"]:
+                continue
+            if review_status and rec["review_status"] != review_status:
+                continue
+            if needle:
+                hay = "\n".join([
+                    rec["title"],
+                    rec["note_id"],
+                    " ".join(rec["tax_tags"]),
+                    " ".join(str(ref.get("doc_no") or "") for ref in rec["related_docs"]),
+                    rec["body_md"],
+                ]).casefold()
+                if needle not in hay:
+                    continue
+            view = self._note_view(rec, include_body=False)
+            if stale_only and view["stale_count"] == 0:
+                continue
+            views.append(view)
+        start = (page - 1) * page_size
+        return {
+            "total": len(views),
+            "page": page,
+            "page_size": page_size,
+            "corrupt_count": corrupt_count,
+            "items": views[start : start + page_size],
+        }
+
+    def get_note(self, note_id: str) -> dict:
+        try:
+            record = self.notes.get_note(note_id)
+        except TaxKnowledgeNoteError as exc:
+            raise TaxKnowledgeError(exc.code, exc.message, exc.status_code, **exc.extra) from None
+        return self._note_view(record, include_body=True)
+
+    def create_note(self, body: object) -> dict:
+        if not isinstance(body, dict):
+            raise TaxKnowledgeError("TAX_KB_NOTE_INVALID", "笔记请求体必须是 JSON 对象。")
+        pin_related = bool(body.get("pin_related_docs"))
+        payload = {k: v for k, v in body.items() if k != "pin_related_docs"}
+        raw_md = payload.get("raw_markdown")
+        if isinstance(raw_md, str) and raw_md.strip():
+            # Strip YAML frontmatter before PII guard so 24-char doc_id / 64-char sha256 don't trip long-hex rules.
+            from invoice_hub.storage.tax_kb_notes import parse_note_markdown
+
+            try:
+                parsed_meta, parsed_body = parse_note_markdown(raw_md)
+            except TaxKnowledgeNoteError as exc:
+                raise TaxKnowledgeError(exc.code, exc.message, exc.status_code) from None
+            self._guard_user_text(
+                payload.get("title") or parsed_meta.get("title"),
+                payload.get("body_md") or parsed_body,
+                *(payload.get("tax_tags") or parsed_meta.get("tax_tags") or []),
+            )
+            rel_input = payload.get("related_docs") if "related_docs" in payload else parsed_meta.get("related_docs")
+            if rel_input is not None:
+                payload["related_docs"] = self._enrich_related_docs_for_write(rel_input, pin_related=pin_related)
+        else:
+            tags = payload.get("tax_tags") if isinstance(payload.get("tax_tags"), list) else []
+            self._guard_user_text(payload.get("title"), payload.get("body_md"), *tags)
+            if "related_docs" in payload:
+                payload["related_docs"] = self._enrich_related_docs_for_write(
+                    payload.get("related_docs"), pin_related=pin_related
+                )
+        try:
+            record = self.notes.create_note(payload)
+        except TaxKnowledgeNoteError as exc:
+            raise TaxKnowledgeError(exc.code, exc.message, exc.status_code, **exc.extra) from None
+        return self._note_view(record, include_body=True)
+
+    def update_note(self, note_id: str, body: object) -> dict:
+        if not isinstance(body, dict):
+            raise TaxKnowledgeError("TAX_KB_NOTE_INVALID", "笔记请求体必须是 JSON 对象。")
+        pin_related = bool(body.get("pin_related_docs"))
+        payload = {k: v for k, v in body.items() if k != "pin_related_docs"}
+        raw_md = payload.get("raw_markdown")
+        if isinstance(raw_md, str) and raw_md.strip():
+            from invoice_hub.storage.tax_kb_notes import parse_note_markdown
+
+            try:
+                parsed_meta, parsed_body = parse_note_markdown(raw_md)
+            except TaxKnowledgeNoteError as exc:
+                raise TaxKnowledgeError(exc.code, exc.message, exc.status_code) from None
+            self._guard_user_text(
+                payload.get("title") or parsed_meta.get("title"),
+                payload.get("body_md") or parsed_body,
+                *(payload.get("tax_tags") or parsed_meta.get("tax_tags") or []),
+            )
+            rel_input = payload.get("related_docs") if "related_docs" in payload else parsed_meta.get("related_docs")
+            if rel_input is not None:
+                payload["related_docs"] = self._enrich_related_docs_for_write(rel_input, pin_related=pin_related)
+        else:
+            tags = payload.get("tax_tags") if isinstance(payload.get("tax_tags"), list) else []
+            self._guard_user_text(payload.get("title"), payload.get("body_md"), *tags)
+            if "related_docs" in payload:
+                payload["related_docs"] = self._enrich_related_docs_for_write(
+                    payload.get("related_docs"), pin_related=pin_related
+                )
+        try:
+            record = self.notes.update_note(note_id, payload)
+        except TaxKnowledgeNoteError as exc:
+            raise TaxKnowledgeError(exc.code, exc.message, exc.status_code, **exc.extra) from None
+        return self._note_view(record, include_body=True)
+
+    def delete_note(self, note_id: str) -> dict:
+        try:
+            return self.notes.delete_note(note_id)
+        except TaxKnowledgeNoteError as exc:
+            raise TaxKnowledgeError(exc.code, exc.message, exc.status_code, **exc.extra) from None

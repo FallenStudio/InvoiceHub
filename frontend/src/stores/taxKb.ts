@@ -36,13 +36,132 @@ export interface TaxKbSettings {
   default_region_code: string;
 }
 
+export interface TaxKbNotesSummary {
+  count: number;
+  stale_count: number;
+  corrupt_count?: number;
+  path_hint?: string;
+}
+
 export interface TaxKbStatusPayload {
   mode: "online_first" | "offline_only";
   provider: string;
   online_search_configured: boolean;
+  znhd_province_count?: number;
   sources: TaxKbSourceStatusItem[];
   cache: TaxKbCacheStats;
+  notes?: TaxKbNotesSummary;
   settings: TaxKbSettings;
+}
+
+export interface TaxKbNoteRelatedDoc {
+  doc_id: string;
+  doc_no?: string | null;
+  authority_level?: TaxKbAuthorityLevel;
+  title?: string | null;
+  source_content_hash?: string;
+  source_effective_status?: TaxKbEffectiveStatus;
+  cached?: boolean;
+  current_effective_status?: TaxKbEffectiveStatus | null;
+  current_title?: string | null;
+}
+
+export interface TaxKbNoteStaleRef {
+  doc_id: string;
+  doc_no?: string | null;
+  title: string;
+  current_effective_status: TaxKbEffectiveStatus;
+  reasons: string[];
+}
+
+export interface TaxKbNoteItem {
+  schema: string;
+  note_id: string;
+  title: string;
+  created_at: string;
+  updated_at: string;
+  revision: number;
+  author_kind: "external_agent" | "user";
+  agent_source: string;
+  model_version: string;
+  review_status: "ai_draft" | "human_reviewed";
+  review_label: string;
+  tax_tags: string[];
+  region_code: string;
+  related_docs: TaxKbNoteRelatedDoc[];
+  stale_refs: TaxKbNoteStaleRef[];
+  stale_count: number;
+  byte_size: number;
+  excerpt: string;
+  body_md?: string;
+  raw_markdown?: string;
+}
+
+export interface TaxKbNotesPayload {
+  total: number;
+  page: number;
+  page_size: number;
+  corrupt_count?: number;
+  items: TaxKbNoteItem[];
+}
+
+export interface TaxKbNotesParams {
+  q?: string;
+  doc_id?: string;
+  tax_tag?: string;
+  review_status?: "" | "ai_draft" | "human_reviewed";
+  stale_only?: boolean;
+  page?: number;
+  page_size?: number;
+}
+
+export interface TaxKbNoteWritePayload {
+  note_id?: string;
+  title?: string;
+  body_md?: string;
+  raw_markdown?: string;
+  author_kind?: "external_agent" | "user";
+  agent_source?: string;
+  model_version?: string;
+  review_status?: "ai_draft" | "human_reviewed";
+  tax_tags?: string[];
+  region_code?: string;
+  related_docs?: Array<TaxKbNoteRelatedDoc | { doc_id: string }>;
+  pin_related_docs?: boolean;
+  revision?: number;
+}
+
+export interface TaxKbInsightWritePayload {
+  one_sentence: string;
+  applicability_checklist: string[];
+  action_steps: TaxKbInsightStep[];
+  pitfalls: TaxKbInsightStep[];
+  cpa_notes: TaxKbInsightStep[];
+  review_status: "ai_draft" | "human_reviewed";
+  model_version: string;
+  prompt_version: string;
+  pin_document?: boolean;
+}
+
+export interface TaxKbCalendarItem {
+  calendar_id: string;
+  tax_item: string;
+  start_date: string | null;
+  end_date: string | null;
+  authority_code: string;
+  authority_name: string;
+  note: string;
+}
+
+export interface TaxKbCalendarPayload {
+  month: string;
+  region_code: string;
+  status: "available" | "unannounced" | "offline";
+  mode: string;
+  notice: string;
+  degraded_reason?: string;
+  items: TaxKbCalendarItem[];
+  source_url: string;
 }
 
 export interface TaxKbListItem {
@@ -216,11 +335,50 @@ export const SOURCE_STATUS_LABELS: Record<string, string> = {
 export const TAX_KB_REGIONS: ReadonlyArray<{ code: string; label: string }> = [
   { code: "000000", label: "全国（默认）" },
   { code: "110000", label: "北京市" },
+  { code: "120000", label: "天津市" },
+  { code: "130000", label: "河北省" },
+  { code: "140000", label: "山西省" },
+  { code: "150000", label: "内蒙古自治区" },
+  { code: "210000", label: "辽宁省" },
+  { code: "210200", label: "大连市" },
+  { code: "220000", label: "吉林省" },
+  { code: "230000", label: "黑龙江省" },
   { code: "310000", label: "上海市" },
   { code: "320000", label: "江苏省" },
   { code: "330000", label: "浙江省" },
+  { code: "330200", label: "宁波市" },
+  { code: "340000", label: "安徽省" },
+  { code: "350000", label: "福建省" },
+  { code: "350200", label: "厦门市" },
+  { code: "360000", label: "江西省" },
+  { code: "370000", label: "山东省" },
+  { code: "370200", label: "青岛市" },
+  { code: "410000", label: "河南省" },
+  { code: "420000", label: "湖北省" },
+  { code: "430000", label: "湖南省" },
   { code: "440000", label: "广东省" },
+  { code: "440300", label: "深圳市" },
+  { code: "450000", label: "广西壮族自治区" },
+  { code: "460000", label: "海南省" },
+  { code: "500000", label: "重庆市" },
+  { code: "510000", label: "四川省" },
+  { code: "520000", label: "贵州省" },
+  { code: "530000", label: "云南省" },
+  { code: "540000", label: "西藏自治区" },
+  { code: "610000", label: "陕西省" },
+  { code: "620000", label: "甘肃省" },
+  { code: "630000", label: "青海省" },
+  { code: "640000", label: "宁夏回族自治区" },
+  { code: "650000", label: "新疆维吾尔自治区" },
 ];
+
+export const AGENT_SOURCE_LABELS: Record<string, string> = {
+  workbuddy: "WorkBuddy",
+  codex: "Codex",
+  claude_code: "Claude Code",
+  manual: "人工整理",
+  other: "外部 Agent",
+};
 
 export const TAX_KB_TAGS: ReadonlyArray<string> = [
   "增值税",
@@ -289,6 +447,24 @@ export const useTaxKbStore = defineStore("taxKb", () => {
   const matchesLoading = ref(false);
   const matchesError = ref("");
 
+  const notesResult = ref<TaxKbNotesPayload | null>(null);
+  const notesLoading = ref(false);
+  const notesError = ref("");
+
+  const docNotes = ref<TaxKbNoteItem[]>([]);
+  const docNotesLoading = ref(false);
+  const docNotesError = ref("");
+
+  const activeNoteId = ref("");
+  const noteDetail = ref<TaxKbNoteItem | null>(null);
+  const noteLoading = ref(false);
+  const noteError = ref("");
+
+  const noteSaving = ref(false);
+  const insightSaving = ref(false);
+  const calendarData = ref<TaxKbCalendarPayload | null>(null);
+  const calendarLoading = ref(false);
+
   const settingsSaving = ref(false);
   const pinBusyId = ref("");
   const clearBusy = ref(false);
@@ -298,6 +474,10 @@ export const useTaxKbStore = defineStore("taxKb", () => {
   let searchTurn = 0;
   let docTurn = 0;
   let matchesTurn = 0;
+  let notesTurn = 0;
+  let docNotesTurn = 0;
+  let noteTurn = 0;
+  let calendarTurn = 0;
 
   async function loadStatus(probe = false): Promise<TaxKbStatusPayload | null> {
     const turn = ++statusTurn;
@@ -512,6 +692,182 @@ export const useTaxKbStore = defineStore("taxKb", () => {
     }
   }
 
+  async function saveInsight(docId: string, payload: TaxKbInsightWritePayload): Promise<TaxKbDocumentDetailPayload> {
+    insightSaving.value = true;
+    try {
+      const updated = await request<TaxKbDocumentDetailPayload>(
+        `/api/v1/tax-kb/documents/${encodeURIComponent(docId)}/insight`,
+        { method: "PUT", body: payload },
+      );
+      if (activeDocId.value === docId) {
+        docDetail.value = updated;
+      }
+      if (payload.pin_document) {
+        void loadStatus(false);
+      }
+      return updated;
+    } finally {
+      insightSaving.value = false;
+    }
+  }
+
+  async function loadNotes(params: TaxKbNotesParams = {}): Promise<TaxKbNotesPayload | null> {
+    const turn = ++notesTurn;
+    notesLoading.value = true;
+    notesError.value = "";
+    const query = new URLSearchParams();
+    if (params.q?.trim()) query.set("q", params.q.trim());
+    if (params.doc_id) query.set("doc_id", params.doc_id);
+    if (params.tax_tag) query.set("tax_tag", params.tax_tag);
+    if (params.review_status) query.set("review_status", params.review_status);
+    if (params.stale_only) query.set("stale_only", "true");
+    if (params.page && params.page > 1) query.set("page", String(params.page));
+    if (params.page_size && params.page_size !== 20) query.set("page_size", String(params.page_size));
+    const qs = query.toString();
+    try {
+      const data = await request<TaxKbNotesPayload>(`/api/v1/tax-kb/notes${qs ? `?${qs}` : ""}`);
+      if (turn === notesTurn) notesResult.value = data;
+      return data;
+    } catch (cause) {
+      if (turn === notesTurn) notesError.value = extractTaxKbError(cause).message;
+      return null;
+    } finally {
+      if (turn === notesTurn) notesLoading.value = false;
+    }
+  }
+
+  async function loadDocNotes(docId: string): Promise<TaxKbNoteItem[]> {
+    const turn = ++docNotesTurn;
+    docNotesLoading.value = true;
+    docNotesError.value = "";
+    try {
+      const data = await request<TaxKbNotesPayload>(
+        `/api/v1/tax-kb/notes?doc_id=${encodeURIComponent(docId)}&page_size=50`,
+      );
+      if (turn === docNotesTurn) docNotes.value = data.items ?? [];
+      return data.items ?? [];
+    } catch (cause) {
+      if (turn === docNotesTurn) {
+        docNotesError.value = extractTaxKbError(cause).message;
+        docNotes.value = [];
+      }
+      return [];
+    } finally {
+      if (turn === docNotesTurn) docNotesLoading.value = false;
+    }
+  }
+
+  async function fetchNote(noteId: string): Promise<TaxKbNoteItem | null> {
+    try {
+      return await request<TaxKbNoteItem>(`/api/v1/tax-kb/notes/${encodeURIComponent(noteId)}`);
+    } catch {
+      return null;
+    }
+  }
+
+  async function openNote(noteId: string): Promise<TaxKbNoteItem | null> {
+    const turn = ++noteTurn;
+    activeNoteId.value = noteId;
+    noteLoading.value = true;
+    noteError.value = "";
+    try {
+      const data = await request<TaxKbNoteItem>(`/api/v1/tax-kb/notes/${encodeURIComponent(noteId)}`);
+      if (turn === noteTurn) noteDetail.value = data;
+      return data;
+    } catch (cause) {
+      if (turn === noteTurn) {
+        noteError.value = extractTaxKbError(cause).message;
+        noteDetail.value = null;
+      }
+      return null;
+    } finally {
+      if (turn === noteTurn) noteLoading.value = false;
+    }
+  }
+
+  function clearNote(): void {
+    noteTurn += 1;
+    activeNoteId.value = "";
+    noteDetail.value = null;
+    noteError.value = "";
+  }
+
+  async function createNote(payload: TaxKbNoteWritePayload): Promise<TaxKbNoteItem> {
+    noteSaving.value = true;
+    try {
+      const created = await request<TaxKbNoteItem>("/api/v1/tax-kb/notes", {
+        method: "POST",
+        body: payload,
+      });
+      await loadStatus(false);
+      return created;
+    } finally {
+      noteSaving.value = false;
+    }
+  }
+
+  async function updateNote(noteId: string, payload: TaxKbNoteWritePayload): Promise<TaxKbNoteItem> {
+    noteSaving.value = true;
+    try {
+      const updated = await request<TaxKbNoteItem>(`/api/v1/tax-kb/notes/${encodeURIComponent(noteId)}`, {
+        method: "PUT",
+        body: payload,
+      });
+      if (noteDetail.value?.note_id === noteId) {
+        noteDetail.value = updated;
+      }
+      docNotes.value = docNotes.value.map((item) => (item.note_id === noteId ? updated : item));
+      if (notesResult.value) {
+        notesResult.value = {
+          ...notesResult.value,
+          items: notesResult.value.items.map((item) => (item.note_id === noteId ? updated : item)),
+        };
+      }
+      return updated;
+    } finally {
+      noteSaving.value = false;
+    }
+  }
+
+  async function deleteNote(noteId: string): Promise<{ note_id: string; method: string }> {
+    noteSaving.value = true;
+    try {
+      const result = await request<{ note_id: string; method: string }>(
+        `/api/v1/tax-kb/notes/${encodeURIComponent(noteId)}`,
+        { method: "DELETE" },
+      );
+      if (activeNoteId.value === noteId) {
+        clearNote();
+      }
+      docNotes.value = docNotes.value.filter((item) => item.note_id !== noteId);
+      if (notesResult.value) {
+        notesResult.value = {
+          ...notesResult.value,
+          total: Math.max(0, notesResult.value.total - 1),
+          items: notesResult.value.items.filter((item) => item.note_id !== noteId),
+        };
+      }
+      await loadStatus(false);
+      return result;
+    } finally {
+      noteSaving.value = false;
+    }
+  }
+
+  async function loadCalendar(month: string, regionCode = "000000"): Promise<TaxKbCalendarPayload | null> {
+    const turn = ++calendarTurn;
+    calendarLoading.value = true;
+    try {
+      const data = await request<TaxKbCalendarPayload>(
+        `/api/v1/tax-kb/calendar?month=${encodeURIComponent(month)}&region_code=${encodeURIComponent(regionCode)}`,
+      );
+      if (turn === calendarTurn) calendarData.value = data;
+      return data;
+    } finally {
+      if (turn === calendarTurn) calendarLoading.value = false;
+    }
+  }
+
   return {
     status,
     statusLoading,
@@ -529,6 +885,20 @@ export const useTaxKbStore = defineStore("taxKb", () => {
     companyMatches,
     matchesLoading,
     matchesError,
+    notesResult,
+    notesLoading,
+    notesError,
+    docNotes,
+    docNotesLoading,
+    docNotesError,
+    activeNoteId,
+    noteDetail,
+    noteLoading,
+    noteError,
+    noteSaving,
+    insightSaving,
+    calendarData,
+    calendarLoading,
     settingsSaving,
     pinBusyId,
     clearBusy,
@@ -542,5 +912,15 @@ export const useTaxKbStore = defineStore("taxKb", () => {
     togglePin,
     clearCache,
     importSeed,
+    saveInsight,
+    loadNotes,
+    loadDocNotes,
+    fetchNote,
+    openNote,
+    clearNote,
+    createNote,
+    updateNote,
+    deleteNote,
+    loadCalendar,
   };
 });

@@ -752,6 +752,16 @@ html[data-active-skin='website-dark'] .ws-tooltip { background:#2d3228; color:va
 .tax-kb-card p { margin:0; font-size:13px; line-height:1.55; }
 .tax-kb-card ul, .tax-kb-card ol { margin:0; padding-left:18px; display:grid; gap:6px; font-size:13px; }
 .tax-kb-clause-btn { min-height:26px; padding:2px 8px; margin-top:4px; font-size:12px; border-color:var(--ws-active-line); background:var(--surface-2); color:var(--text); }
+.tax-kb-clause-btn--inline { display:inline-flex; align-items:center; margin:0 3px; min-height:22px; padding:1px 6px; vertical-align:baseline; }
+.tax-kb-right-tabs { margin-top:4px; }
+.tax-kb-note-pane { display:grid; gap:8px; margin-top:4px; }
+.tax-kb-note-pane h4 { margin:0; font-size:15px; line-height:1.4; }
+.tax-kb-doc-card__excerpt { margin:0; font-size:12.5px; line-height:1.45; overflow-wrap:anywhere; }
+.tax-kb-modal-form { display:grid; gap:10px; }
+.tax-kb-form-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:10px; }
+.tax-kb-textarea { width:100%; min-height:140px; padding:8px 10px; border:1px solid var(--line-strong); border-radius:4px; background:var(--surface); color:var(--text); font-family:Consolas,'SFMono-Regular',monospace; font-size:12.5px; line-height:1.5; resize:vertical; }
+.tax-kb-tag-picker { display:flex; flex-wrap:wrap; gap:6px; }
+.tax-kb-tag-picker button { min-height:26px; cursor:pointer; }
 .tax-kb-rel-list { list-style:none; padding-left:0!important; margin:0; display:grid; gap:8px; }
 .tax-kb-rel-list li { display:grid; gap:4px; padding-top:6px; border-top:1px solid var(--line); font-size:12.5px; }
 .tax-kb-rel-list li:first-child { border-top:0; padding-top:0; }

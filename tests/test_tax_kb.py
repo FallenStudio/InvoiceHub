@@ -97,11 +97,22 @@ class Clock:
         self.value += timedelta(**kwargs)
 
 
-def build(tmp_path, *, companies=None, resolver=None):
+def build(tmp_path, *, companies=None, resolver=None, znhd_enabled=False):
     site, clock = Site(), Clock()
-    service = TaxKnowledgeService(tmp_path / "tax_kb" / "cache.sqlite", companies or Companies(), now=clock)
-    service.provider = OfficialWhitelistProvider(transport=site, resolver=resolver or (lambda _host: [PUBLIC_IP]),
-                                                 search_endpoints={"chinatax_fgk": f"{FGK}/search?q={{q}}"}, query_guard=service._guard)
+    service = TaxKnowledgeService(
+        tmp_path / "tax_kb" / "cache.sqlite",
+        companies or Companies(),
+        now=clock,
+        note_trash_fn=lambda path: path.unlink() or "deleted",
+    )
+    service.provider = OfficialWhitelistProvider(
+        transport=site,
+        post_transport=site.post if hasattr(site, "post") else None,
+        resolver=resolver or (lambda _host: [PUBLIC_IP]),
+        search_endpoints={"chinatax_fgk": f"{FGK}/search?q={{q}}"},
+        query_guard=service._guard,
+        znhd_enabled=znhd_enabled,
+    )
     return service, site, clock
 
 
@@ -320,7 +331,12 @@ def test_http_routes_same_origin_cas_bounds_and_no_unattended_network(tmp_path, 
     service = app.state.tax_kb
     assert service.cache.path == tmp_path / "runtime" / "local_state" / "tax_kb" / "cache.sqlite"
     site = Site()
-    service.provider = OfficialWhitelistProvider(transport=site, resolver=lambda _host: [PUBLIC_IP], query_guard=service._guard)
+    service.provider = OfficialWhitelistProvider(
+        transport=site,
+        resolver=lambda _host: [PUBLIC_IP],
+        query_guard=service._guard,
+        znhd_enabled=False,
+    )
     with TestClient(app) as client:
         status = client.get("/api/v1/tax-kb/status")
         body = status.json()
@@ -356,3 +372,183 @@ def test_http_routes_same_origin_cas_bounds_and_no_unattended_network(tmp_path, 
         assert client.get("/api/v1/tax-kb/companies/unknown/matches").status_code == 404
         assert client.post("/api/v1/tax-kb/cache/clear", json={"keep_pinned": True}).json()["document_count"] == 1
         assert site.calls == []
+
+
+def test_znhd_36_province_allowlist_ports_and_gzip_bomb_guard():
+    import gzip
+
+    from invoice_hub.services.tax_kb_providers import ZNHD_HOSTS, decompress_response_body
+
+    assert len(ZNHD_HOSTS) == 36
+    assert validate_url("https://znhd.jiangsu.chinatax.gov.cn:8443/znhdzsknsrd/?id=1") == (
+        "https://znhd.jiangsu.chinatax.gov.cn:8443/znhdzsknsrd/?id=1"
+    )
+    for bad in (
+        "https://znhd.jiangsu.chinatax.gov.cn/znhdzsknsrd/",
+        "https://znhd.evil.chinatax.gov.cn:8443/znhdzsknsrd/",
+        "https://fgk.chinatax.gov.cn:8443/",
+    ):
+        with pytest.raises(UrlBlocked):
+            validate_url(bad)
+
+    compressed = gzip.compress(b'{"Response":{"Error":null,"Data":"ok"}}')
+    assert decompress_response_body(compressed, {}) == b'{"Response":{"Error":null,"Data":"ok"}}'
+
+    bomb = gzip.compress(b"A" * 4096)
+    with pytest.raises(ProviderUnavailable) as caught:
+        decompress_response_body(bomb, {"content-encoding": "gzip"}, limit=1024)
+    assert caught.value.code == "TAX_KB_UPSTREAM_TOO_LARGE"
+
+
+def test_znhd_online_search_detail_relations_and_12366_calendar(tmp_path):
+    import gzip
+
+    calls = []
+    js_host = "https://znhd.jiangsu.chinatax.gov.cn:8443"
+    base_api = f"{js_host}/zsknsrd/api/zsknsrdsjjsService"
+
+    def post_mock(url, headers, body):
+        calls.append((url, dict(headers), body.decode("utf-8")))
+        if url == f"{base_api}/search/v1/listKnowledge":
+            req = json.loads(body)
+            assert req["Range"] == [1, 2, 6]
+            assert 12703 in req["Zsqy"] and 12717 in req["Zsqy"]
+            assert req["Text"] == "小规模纳税人"
+            payload = {
+                "Response": {
+                    "RequestId": "r1",
+                    "Error": None,
+                    "Data": {
+                        "Total": 2,
+                        "List": [
+                            {
+                                "id": "345158",
+                                "question": "国家税务总局关于小规模纳税人免征增值税征管问题的公告",
+                                "field": "180",
+                                "fwzh": "国家税务总局公告2021年第5号",
+                                "fwrq": "2021-03-31",
+                            },
+                            {
+                                "id": "686081",
+                                "question": "小规模纳税人增值税征收率是多少？",
+                                "field": "181",
+                                "fwzh": "",
+                                "fwrq": "2024-12-26",
+                            },
+                        ],
+                    },
+                }
+            }
+            return Response(200, {"content-encoding": "gzip"}, gzip.compress(json.dumps(payload).encode("utf-8")), url)
+        if url == f"{base_api}/knKnowledge/v1/getAnswerAndQuestionByDomainId":
+            kid = json.loads(body)["KnowledgeId"]
+            if kid == 686081:
+                payload = {
+                    "Response": {
+                        "RequestId": "r2",
+                        "Error": None,
+                        "Data": {
+                            "knowledgeVO": {"Id": 686081, "OpenToField": ",181,", "CreateTime": "2024-12-26 10:00:00"},
+                            "questionList": [{"Question": "小规模纳税人增值税征收率是多少？"}],
+                            "answerList": [{"Answer": "<p>第一条 适用简易计税方法计算缴纳增值税的征收率为3%。<script>alert(1)</script></p>"}],
+                            "localSupplementList": [],
+                        },
+                    }
+                }
+            else:
+                payload = {
+                    "Response": {
+                        "RequestId": "r3",
+                        "Error": None,
+                        "Data": {
+                            "knowledgeVO": {"Id": 345158, "OpenToField": ",180,", "CreateTime": "2021-03-31 10:00:00"},
+                            "questionList": [{"Question": "国家税务总局关于小规模纳税人免征增值税征管问题的公告"}],
+                            "answerList": [{"Answer": "<p>国家税务总局公告2021年第5号</p><p>第一条 合成条款正文。</p>"}],
+                            "localSupplementList": [],
+                        },
+                    }
+                }
+            return Response(200, {}, json.dumps(payload).encode("utf-8"), url)
+        if url == f"{base_api}/knKnowledge/v1/getAnnotationById":
+            kid = json.loads(body)["KnowledgeId"]
+            if kid == 686081:
+                payload = {
+                    "Response": {
+                        "RequestId": "r4",
+                        "Error": None,
+                        "Data": [
+                            {
+                                "knowledgeId": 345158,
+                                "question": "国家税务总局关于小规模纳税人免征增值税征管问题的公告",
+                                "content": json.dumps({"k1": {"selectedText": "第一条 合成条款正文。"}}),
+                            }
+                        ],
+                    }
+                }
+            else:
+                payload = {"Response": {"RequestId": "r4b", "Error": None, "Data": []}}
+            return Response(200, {}, json.dumps(payload).encode("utf-8"), url)
+        if url == "https://12366.chinatax.gov.cn/bsfw/calendar/getCalendarListForMonth":
+            form = body.decode("utf-8")
+            if "bssj=2099-04" in form:
+                payload = {
+                    "statusCode": "200",
+                    "json": {
+                        "list": [
+                            {
+                                "rlid": "cal-1",
+                                "bssz": "增值税、消费税及附加税费申报",
+                                "bskssj": "2099-04-01 00:00:00",
+                                "bsjssj": "2099-04-15 23:59:59",
+                                "ssjg": "13200000000",
+                                "ssjgmc": "江苏省税务局",
+                                "bz": "遇节假日顺延",
+                            }
+                        ]
+                    },
+                }
+            else:
+                payload = {"statusCode": "200", "json": {"list": []}}
+            return Response(200, {}, json.dumps(payload).encode("utf-8"), url)
+        return Response(404, {}, b"", url)
+
+    clock = Clock()
+    service = TaxKnowledgeService(
+        tmp_path / "tax_kb" / "cache.sqlite",
+        Companies(),
+        now=clock,
+        note_trash_fn=lambda path: path.unlink() or "deleted",
+    )
+    service.provider = OfficialWhitelistProvider(
+        transport=Site(),
+        post_transport=post_mock,
+        resolver=lambda _host: [PUBLIC_IP],
+        query_guard=service._guard,
+        znhd_enabled=True,
+    )
+
+    assert service.status()["online_search_configured"] is True
+    assert service.status()["znhd_province_count"] == 36
+    found = service.search("小规模纳税人", region_code="320000")
+    assert found["mode"] == "online"
+    assert [item["authority_level"] for item in found["items"]] == ["A_STATUTE", "B_OFFICIAL_QA"]
+
+    qa_id = found["items"][1]["doc_id"]
+    statute_id = found["items"][0]["doc_id"]
+    qa_detail = service.document(qa_id)
+    assert "<script>" not in qa_detail["document"]["content_md"]
+    assert qa_detail["document"]["authority_level"] == "B_OFFICIAL_QA"
+    assert qa_detail["document"]["effective_status"] == "UNKNOWN"
+    assert qa_detail["relations"]["outgoing"][0]["relation_type"] == "INTERPRETS"
+
+    statute_detail = service.document(statute_id)
+    assert statute_detail["document"]["authority_level"] == "A_STATUTE"
+    assert statute_detail["related_qa"][0]["doc_id"] == qa_id
+
+    cal_ok = service.calendar("2099-04", "320000")
+    assert cal_ok["status"] == "available" and cal_ok["items"][0]["end_date"] == "2099-04-15"
+    assert service.calendar("2099-04", "320000")["mode"] == "cache_fresh"
+
+    cal_empty = service.calendar("2099-12", "320000")
+    assert cal_empty["status"] == "unannounced" and "不可视作无需申报" in cal_empty["notice"]
+    assert any("getCalendarListForMonth" in c[0] for c in calls)

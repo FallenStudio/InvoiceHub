@@ -204,6 +204,22 @@ def create_fixture(root: Path):
 
     # Seed public tax knowledge base documents cleanly with canonical SHA-256 verification.
     app.state.tax_kb.import_seed(_build_synthetic_seed())
+    # Prevent DELETE /notes from sending synthetic E2E artifacts to the user's real OS Trash.
+    app.state.tax_kb.notes._trash_fn = lambda path: path.unlink() or "deleted"
+    from invoice_hub.storage.tax_kb_cache import doc_key_for
+
+    base_doc_id = doc_key_for(BASE_DOC_URL)
+    app.state.tax_kb.create_note({
+        "note_id": "wave0-small-scale-guide",
+        "title": "小规模纳税人免征增值税与开票实务备忘",
+        "body_md": "## 实务操作口径\n\n- 确认月销售额是否未超过 10 万元免税门槛 [依据：对月销售额10万元以下（含本数）的增值税小规模纳税人，免征增值税。]\n- 超门槛部分开具普通发票与专用发票分开归集 [依据：减按1%征收率征收增值税]",
+        "author_kind": "external_agent",
+        "agent_source": "workbuddy",
+        "review_status": "ai_draft",
+        "tax_tags": ["增值税", "小规模纳税人"],
+        "region_code": "000000",
+        "related_docs": [{"doc_id": base_doc_id}],
+    })
     return app, company_id
 
 

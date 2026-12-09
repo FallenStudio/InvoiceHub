@@ -2,13 +2,17 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { copyTextToClipboard } from "../settingsHelpers";
 import {
+  AGENT_SOURCE_LABELS,
   AUTHORITY_LABELS,
   EFFECTIVE_LABELS,
   RELATION_LABELS,
   REVIEW_STATUS_LABELS,
+  extractTaxKbError,
   regionLabel,
   type TaxKbDocumentDetailPayload,
   type TaxKbInsightStep,
+  type TaxKbNoteItem,
+  useTaxKbStore,
 } from "../stores/taxKb";
 import {
   buildTaxKbAgentPrompt,
@@ -17,7 +21,9 @@ import {
   sanitizeHttpsUrl,
 } from "../taxKbMarkdown";
 import { toast } from "../toast";
-import TaxKbInlineRuns from "./TaxKbInlineRuns.vue";
+import TaxKbInsightModal from "./TaxKbInsightModal.vue";
+import TaxKbMarkdownView from "./TaxKbMarkdownView.vue";
+import TaxKbNoteEditorModal from "./TaxKbNoteEditorModal.vue";
 import WorkspaceIcon from "./WorkspaceIcon.vue";
 
 const props = withDefaults(
@@ -29,8 +35,16 @@ const props = withDefaults(
     pinBusy?: boolean;
     companyName?: string | null;
     companyTaxpayerLabel?: string | null;
+    initialRightTab?: "insight" | "notes";
+    initialNoteId?: string;
   }>(),
-  { pinBusy: false, companyName: null, companyTaxpayerLabel: null },
+  {
+    pinBusy: false,
+    companyName: null,
+    companyTaxpayerLabel: null,
+    initialRightTab: "insight",
+    initialNoteId: "",
+  },
 );
 
 const emit = defineEmits<{
@@ -40,13 +54,24 @@ const emit = defineEmits<{
   retry: [];
 }>();
 
+const store = useTaxKbStore();
+
 const rightCollapsed = ref(false);
 const mobilePane = ref<"original" | "insight">("original");
+const rightTab = ref<"insight" | "notes">(props.initialRightTab);
+const selectedDocNoteId = ref(props.initialNoteId);
 const highlightedBlockId = ref("");
 const clauseMissNote = ref("");
 const selectedExcerpt = ref("");
+const includeFullContext = ref(false);
+const insightModalOpen = ref(false);
+const noteModalOpen = ref(false);
+const editingNote = ref<TaxKbNoteItem | null>(null);
+const rightActionError = ref("");
+const rightNoteDetail = ref<TaxKbNoteItem | null>(null);
 const bodyContainer = ref<HTMLElement | null>(null);
 let highlightTimer: ReturnType<typeof setTimeout> | undefined;
+let rightNoteTurn = 0;
 
 const doc = computed(() => props.detail?.document ?? null);
 const safeRawUrl = computed(() => sanitizeHttpsUrl(doc.value?.raw_url));
@@ -56,6 +81,33 @@ const relatedQa = computed(() => props.detail?.related_qa ?? []);
 const revisionAlerts = computed(() => props.detail?.revision_alerts ?? []);
 const relatedOutgoing = computed(() => props.detail?.relations.outgoing ?? []);
 const linkedRules = computed(() => props.detail?.linked_rules ?? []);
+
+const docNotes = computed(() => store.docNotes);
+const activeDocNoteSummary = computed(() => {
+  if (!docNotes.value.length) return null;
+  return docNotes.value.find((n) => n.note_id === selectedDocNoteId.value) ?? docNotes.value[0] ?? null;
+});
+const activeDocNoteDetail = computed(() => {
+  const summary = activeDocNoteSummary.value;
+  if (!summary) return null;
+  if (rightNoteDetail.value && rightNoteDetail.value.note_id === summary.note_id) {
+    return rightNoteDetail.value;
+  }
+  return summary;
+});
+const activeNoteBlocks = computed(() => parseTaxKbMarkdown(activeDocNoteDetail.value?.body_md ?? ""));
+
+async function loadRightNote(noteId: string): Promise<void> {
+  const turn = ++rightNoteTurn;
+  if (!noteId) {
+    rightNoteDetail.value = null;
+    return;
+  }
+  const fetched = await store.fetchNote(noteId);
+  if (turn === rightNoteTurn && fetched) {
+    rightNoteDetail.value = fetched;
+  }
+}
 
 const showRevisionBanner = computed(() => {
   if (!doc.value) return false;
@@ -70,13 +122,38 @@ const reviewTone = computed(() => {
 });
 
 watch(
-  () => doc.value?.doc_id,
-  () => {
-    highlightedBlockId.value = "";
-    clauseMissNote.value = "";
-    selectedExcerpt.value = "";
-    mobilePane.value = "original";
-    clearTimeout(highlightTimer);
+  () => [doc.value?.doc_id, props.initialRightTab, props.initialNoteId] as const,
+  async ([docId, tab, noteId], prev) => {
+    const prevDocId = prev?.[0];
+    if (docId !== prevDocId) {
+      highlightedBlockId.value = "";
+      clauseMissNote.value = "";
+      selectedExcerpt.value = "";
+      rightActionError.value = "";
+      rightNoteDetail.value = null;
+      mobilePane.value = "original";
+      clearTimeout(highlightTimer);
+    }
+    rightTab.value = tab || "insight";
+    selectedDocNoteId.value = noteId || "";
+    if (docId && docId !== prevDocId) {
+      const list = await store.loadDocNotes(docId);
+      const targetId = noteId || list[0]?.note_id || "";
+      selectedDocNoteId.value = targetId;
+      if (targetId) {
+        void loadRightNote(targetId);
+      }
+    }
+  },
+  { immediate: true },
+);
+
+watch(
+  () => selectedDocNoteId.value,
+  (noteId) => {
+    if (noteId && (!rightNoteDetail.value || rightNoteDetail.value.note_id !== noteId)) {
+      void loadRightNote(noteId);
+    }
   },
 );
 
@@ -115,10 +192,19 @@ async function copyAgentPrompt(options: {
     focusQuestion: options.question,
     companyName: props.companyName,
     companyTaxpayerLabel: props.companyTaxpayerLabel,
+    includeFullText: includeFullContext.value,
+    fullContentMd: doc.value.content_md,
+    contentHash: doc.value.content_hash,
+    taxTags: doc.value.tax_tags,
+    includeReturnTemplate: includeFullContext.value,
   });
   try {
     await copyTextToClipboard(prompt);
-    toast("已复制带原文上下文与 MCP 工具提示的问题模板");
+    toast(
+      includeFullContext.value
+        ? "已复制包含政策全文与回填模板的 MCP 提问包"
+        : "已复制带原文上下文与 MCP 工具提示的问题模板",
+    );
   } catch {
     toast("写入剪贴板失败，请手动复制", "error");
   }
@@ -150,6 +236,73 @@ function safeHrefOf(raw?: string | null): string {
 
 function stepItemsWithLabels(steps: readonly TaxKbInsightStep[] | undefined): readonly TaxKbInsightStep[] {
   return steps ?? [];
+}
+
+async function markInsightReviewed(): Promise<void> {
+  if (!doc.value || !insight.value || store.insightSaving) return;
+  rightActionError.value = "";
+  try {
+    await store.saveInsight(doc.value.doc_id, {
+      one_sentence: insight.value.one_sentence,
+      applicability_checklist: insight.value.applicability_checklist,
+      action_steps: insight.value.action_steps,
+      pitfalls: insight.value.pitfalls,
+      cpa_notes: insight.value.cpa_notes,
+      review_status: "human_reviewed",
+      model_version: insight.value.model_version,
+      prompt_version: insight.value.prompt_version,
+    });
+    toast("已将导读卡标为人工复核");
+  } catch (cause) {
+    rightActionError.value = extractTaxKbError(cause).message;
+  }
+}
+
+function openCreateNoteModal(): void {
+  editingNote.value = null;
+  noteModalOpen.value = true;
+}
+
+function openEditNoteModal(note: TaxKbNoteItem): void {
+  editingNote.value = note;
+  noteModalOpen.value = true;
+}
+
+async function toggleNoteReviewed(note: TaxKbNoteItem): Promise<void> {
+  if (store.noteSaving) return;
+  rightActionError.value = "";
+  const nextStatus = note.review_status === "human_reviewed" ? "ai_draft" : "human_reviewed";
+  try {
+    const updated = await store.updateNote(note.note_id, {
+      revision: note.revision,
+      review_status: nextStatus,
+    });
+    rightNoteDetail.value = updated;
+    selectedDocNoteId.value = updated.note_id;
+    toast(nextStatus === "human_reviewed" ? "笔记已标为人工复核" : "笔记已切回 AI 草稿");
+  } catch (cause) {
+    rightActionError.value = extractTaxKbError(cause).message;
+  }
+}
+
+function exportActiveNote(note: TaxKbNoteItem): void {
+  const content = note.raw_markdown || `${note.body_md || ""}\n`;
+  const blob = new Blob([content], { type: "text/markdown;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = `${note.note_id}.md`;
+  anchor.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+async function onNoteSaved(saved: TaxKbNoteItem): Promise<void> {
+  if (doc.value) {
+    await store.loadDocNotes(doc.value.doc_id);
+  }
+  rightNoteDetail.value = saved;
+  selectedDocNoteId.value = saved.note_id;
+  rightTab.value = "notes";
 }
 </script>
 
@@ -264,7 +417,9 @@ function stepItemsWithLabels(steps: readonly TaxKbInsightStep[] | undefined): re
         >
           <header class="tax-kb-doc-head">
             <div class="tax-kb-doc-head__badges">
-              <span class="tag pill-ok">{{ AUTHORITY_LABELS[doc.authority_level] ?? doc.authority_level }}</span>
+              <span class="tag" :class="doc.authority_level === 'A_STATUTE' ? 'pill-ok' : ''">
+                {{ AUTHORITY_LABELS[doc.authority_level] ?? doc.authority_level }}
+              </span>
               <span
                 class="tag"
                 :class="doc.effective_status === 'VALID' ? 'pill-ok' : doc.effective_status === 'INVALID' ? 'pill-danger' : 'pill-warn'"
@@ -296,219 +451,246 @@ function stepItemsWithLabels(steps: readonly TaxKbInsightStep[] | undefined): re
 
           <p v-if="clauseMissNote" class="overview-notice overview-notice--warn" role="status">{{ clauseMissNote }}</p>
 
-          <div class="tax-kb-md">
-            <template v-for="block in blocks" :key="block.id">
-              <component
-                :is="`h${Math.max(2, Math.min(6, block.level || 2))}`"
-                v-if="block.kind === 'heading'"
-                :data-kb-block-id="block.id"
-                class="tax-kb-md__block"
-                :class="{ 'is-highlighted': highlightedBlockId === block.id }"
-              >
-                <TaxKbInlineRuns :nodes="block.inlines" />
-              </component>
-
-              <blockquote
-                v-else-if="block.kind === 'blockquote'"
-                :data-kb-block-id="block.id"
-                class="tax-kb-md__block"
-                :class="{ 'is-highlighted': highlightedBlockId === block.id }"
-              >
-                <TaxKbInlineRuns :nodes="block.inlines" />
-              </blockquote>
-
-              <pre
-                v-else-if="block.kind === 'code'"
-                :data-kb-block-id="block.id"
-                class="tax-kb-md__block tax-kb-md__code"
-                :class="{ 'is-highlighted': highlightedBlockId === block.id }"
-              >{{ block.text }}</pre>
-
-              <div
-                v-else-if="block.kind === 'table'"
-                :data-kb-block-id="block.id"
-                class="tax-kb-md__block tax-kb-md__table-wrap"
-                :class="{ 'is-highlighted': highlightedBlockId === block.id }"
-              >
-                <table>
-                  <thead>
-                    <tr>
-                      <th v-for="(cell, ci) in block.headers" :key="ci">
-                        <TaxKbInlineRuns :nodes="cell" />
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr v-for="(row, ri) in block.rows" :key="ri">
-                      <td v-for="(cell, ci) in row" :key="ci">
-                        <TaxKbInlineRuns :nodes="cell" />
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-
-              <component
-                :is="block.ordered ? 'ol' : 'ul'"
-                v-else-if="block.kind === 'list'"
-                :data-kb-block-id="block.id"
-                class="tax-kb-md__block"
-                :class="{ 'is-highlighted': highlightedBlockId === block.id }"
-              >
-                <li v-for="(itemNodes, li) in block.items" :key="li">
-                  <TaxKbInlineRuns :nodes="itemNodes" />
-                </li>
-              </component>
-
-              <p
-                v-else
-                :data-kb-block-id="block.id"
-                class="tax-kb-md__block"
-                :class="{ 'is-highlighted': highlightedBlockId === block.id }"
-              >
-                <TaxKbInlineRuns :nodes="block.inlines" />
-              </p>
-            </template>
-          </div>
+          <TaxKbMarkdownView
+            :blocks="blocks"
+            :highlighted-block-id="highlightedBlockId"
+            :interactive-clauses="false"
+          />
         </article>
 
-        <aside v-if="!rightCollapsed" class="tax-kb-insight" aria-label="B 级辅助解读与 12366 问答区">
+        <aside v-if="!rightCollapsed" class="tax-kb-insight" aria-label="B 级辅助解读与全局笔记区">
           <div class="tax-kb-isolation-header">
-            <strong>层级隔离说明：右侧为 B 级辅助参考</strong>
-            <span v-if="insight" class="tag" :class="reviewTone">
-              {{ REVIEW_STATUS_LABELS[insight.review_status] ?? insight.review_status }}
-            </span>
-            <p class="muted">
-              {{ insight ? insight.review_label : "以下仅展示关联问答与规则引用；所有政策执行与计算口径严格以左侧 A 级官方原文为准。" }}
-            </p>
+            <strong>层级隔离说明：右侧为 B 级辅助参考与外部解读</strong>
+            <p class="muted">所有政策执行与算税口径严格以左侧官方原文为准，外部导读与笔记绝不自动升格为计税规则。</p>
+            <div class="tabs tax-kb-right-tabs" role="tablist" aria-label="右侧解读页签">
+              <button
+                type="button"
+                role="tab"
+                :aria-selected="rightTab === 'insight'"
+                @click="rightTab = 'insight'"
+              >结构化导读与 12366</button>
+              <button
+                type="button"
+                role="tab"
+                :aria-selected="rightTab === 'notes'"
+                @click="rightTab = 'notes'"
+              >全局解读笔记（{{ docNotes.length }}）</button>
+            </div>
           </div>
 
-          <template v-if="insight">
-            <details class="tax-kb-card" open>
-              <summary>一句话结论</summary>
-              <p>{{ insight.one_sentence }}</p>
-            </details>
+          <p v-if="rightActionError" class="banner banner--error" role="alert">{{ rightActionError }}</p>
 
-            <details v-if="insight.applicability_checklist.length" class="tax-kb-card" open>
-              <summary>适用条件清单（{{ insight.applicability_checklist.length }}）</summary>
-              <ul>
-                <li v-for="(item, idx) in insight.applicability_checklist" :key="idx">{{ item }}</li>
-              </ul>
-            </details>
+          <template v-if="rightTab === 'insight'">
+            <div class="tax-kb-card tax-kb-insight-actions">
+              <div class="tax-kb-doc-card__tags">
+                <span v-if="insight" class="tag" :class="reviewTone">
+                  {{ REVIEW_STATUS_LABELS[insight.review_status] ?? insight.review_status }}
+                </span>
+                <span v-else class="tag">暂无导读卡</span>
+              </div>
+              <p v-if="insight" class="muted">{{ insight.review_label }}</p>
+              <div class="actions">
+                <button type="button" class="ghost" @click="insightModalOpen = true">导入/更新 Agent 导读卡</button>
+                <button
+                  v-if="insight && insight.review_status === 'ai_draft'"
+                  type="button"
+                  class="ghost"
+                  :disabled="store.insightSaving"
+                  @click="markInsightReviewed"
+                >标为已人工复核</button>
+              </div>
+            </div>
 
-            <details v-if="insight.action_steps.length" class="tax-kb-card" open>
-              <summary>实操步骤与依据条款（{{ insight.action_steps.length }}）</summary>
-              <ol>
-                <li v-for="(step, idx) in stepItemsWithLabels(insight.action_steps)" :key="idx">
-                  <p>{{ step.text }}</p>
-                  <button
-                    v-if="step.clause_ref"
-                    type="button"
-                    class="tax-kb-clause-btn"
-                    @click="jumpToClause(step.clause_ref)"
-                  >依据：{{ step.clause_ref }}</button>
+            <template v-if="insight">
+              <details class="tax-kb-card" open>
+                <summary>一句话结论</summary>
+                <p>{{ insight.one_sentence }}</p>
+              </details>
+
+              <details v-if="insight.applicability_checklist.length" class="tax-kb-card" open>
+                <summary>适用条件清单（{{ insight.applicability_checklist.length }}）</summary>
+                <ul>
+                  <li v-for="(item, idx) in insight.applicability_checklist" :key="idx">{{ item }}</li>
+                </ul>
+              </details>
+
+              <details v-if="insight.action_steps.length" class="tax-kb-card" open>
+                <summary>实操步骤与依据条款（{{ insight.action_steps.length }}）</summary>
+                <ol>
+                  <li v-for="(step, idx) in stepItemsWithLabels(insight.action_steps)" :key="idx">
+                    <p>{{ step.text }}</p>
+                    <button
+                      v-if="step.clause_ref"
+                      type="button"
+                      class="tax-kb-clause-btn"
+                      @click="jumpToClause(step.clause_ref)"
+                    >依据：{{ step.clause_ref }}</button>
+                  </li>
+                </ol>
+              </details>
+
+              <details v-if="insight.pitfalls.length || insight.cpa_notes.length" class="tax-kb-card">
+                <summary>常见踩坑与实务备注（{{ insight.pitfalls.length + insight.cpa_notes.length }}）</summary>
+                <div v-if="insight.pitfalls.length" class="tax-kb-sublist">
+                  <strong>常见踩坑</strong>
+                  <ul>
+                    <li v-for="(item, idx) in insight.pitfalls" :key="`pit-${idx}`">
+                      <span>{{ item.text }}</span>
+                      <button
+                        v-if="item.clause_ref"
+                        type="button"
+                        class="tax-kb-clause-btn"
+                        @click="jumpToClause(item.clause_ref)"
+                      >依据：{{ item.clause_ref }}</button>
+                    </li>
+                  </ul>
+                </div>
+                <div v-if="insight.cpa_notes.length" class="tax-kb-sublist">
+                  <strong>CPA / 实务备注</strong>
+                  <ul>
+                    <li v-for="(item, idx) in insight.cpa_notes" :key="`cpa-${idx}`">
+                      <span>{{ item.text }}</span>
+                      <button
+                        v-if="item.clause_ref"
+                        type="button"
+                        class="tax-kb-clause-btn"
+                        @click="jumpToClause(item.clause_ref)"
+                      >依据：{{ item.clause_ref }}</button>
+                    </li>
+                  </ul>
+                </div>
+              </details>
+            </template>
+            <div v-else class="tax-kb-card">
+              <p class="muted">当前文档暂无结构化预解读卡片，可点击上方按钮导入外部 Agent 导读或使用下方提问模板。</p>
+            </div>
+
+            <section v-if="relatedQa.length" class="tax-kb-card" aria-label="12366 实务问答">
+              <strong>12366 官方实务问答（{{ relatedQa.length }}）</strong>
+              <ul class="tax-kb-rel-list">
+                <li v-for="(qa, idx) in relatedQa" :key="`${qa.doc_id || 'qa'}-${idx}`">
+                  <span>{{ qa.title || qa.doc_no || "12366 问答" }}</span>
+                  <small v-if="qa.note" class="muted">{{ qa.note }}</small>
+                  <div class="actions">
+                    <button
+                      v-if="qa.doc_id"
+                      type="button"
+                      class="link"
+                      @click="emit('openDoc', qa.doc_id)"
+                    >打开问答原文</button>
+                    <a
+                      v-else-if="safeHrefOf(qa.raw_url)"
+                      :href="safeHrefOf(qa.raw_url)"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >官方链接 ↗</a>
+                  </div>
                 </li>
-              </ol>
-            </details>
+              </ul>
+            </section>
 
-            <details v-if="insight.pitfalls.length || insight.cpa_notes.length" class="tax-kb-card">
-              <summary>常见踩坑与实务备注（{{ insight.pitfalls.length + insight.cpa_notes.length }}）</summary>
-              <div v-if="insight.pitfalls.length" class="tax-kb-sublist">
-                <strong>常见踩坑</strong>
-                <ul>
-                  <li v-for="(item, idx) in insight.pitfalls" :key="`pit-${idx}`">
-                    <span>{{ item.text }}</span>
+            <section v-if="relatedOutgoing.length" class="tax-kb-card" aria-label="关联文件与引文">
+              <strong>关联引文与衍生文件（{{ relatedOutgoing.length }}）</strong>
+              <ul class="tax-kb-rel-list">
+                <li v-for="(rel, idx) in relatedOutgoing" :key="`${rel.doc_id || rel.doc_no || 'out'}-${idx}`">
+                  <span class="tag">{{ RELATION_LABELS[rel.relation_type] ?? rel.relation_type }}</span>
+                  <span>{{ rel.title || rel.doc_no || "关联文件" }}</span>
+                  <span v-if="!rel.cached" class="tag">未缓存</span>
+                  <div class="actions">
                     <button
-                      v-if="item.clause_ref"
+                      v-if="rel.doc_id"
                       type="button"
-                      class="tax-kb-clause-btn"
-                      @click="jumpToClause(item.clause_ref)"
-                    >依据：{{ item.clause_ref }}</button>
-                  </li>
-                </ul>
-              </div>
-              <div v-if="insight.cpa_notes.length" class="tax-kb-sublist">
-                <strong>CPA / 实务备注</strong>
-                <ul>
-                  <li v-for="(item, idx) in insight.cpa_notes" :key="`cpa-${idx}`">
-                    <span>{{ item.text }}</span>
-                    <button
-                      v-if="item.clause_ref"
-                      type="button"
-                      class="tax-kb-clause-btn"
-                      @click="jumpToClause(item.clause_ref)"
-                    >依据：{{ item.clause_ref }}</button>
-                  </li>
-                </ul>
-              </div>
-            </details>
+                      class="link"
+                      @click="emit('openDoc', rel.doc_id)"
+                    >打开文件</button>
+                    <a
+                      v-else-if="safeHrefOf(rel.raw_url)"
+                      :href="safeHrefOf(rel.raw_url)"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >官方链接 ↗</a>
+                  </div>
+                </li>
+              </ul>
+            </section>
+
+            <section v-if="linkedRules.length" class="tax-kb-card" aria-label="本地确定性规则关联">
+              <strong>本地确定性计税规则关联（{{ linkedRules.length }}）</strong>
+              <ul class="tax-kb-rel-list">
+                <li v-for="rule in linkedRules" :key="rule.rule_id">
+                  <span>规则：{{ rule.rule_id }}</span>
+                  <span v-if="rule.clause_ref" class="muted">（{{ rule.clause_ref }}）</span>
+                  <span v-if="rule.stale" class="tag pill-warn">原文变化 · 规则待重核</span>
+                </li>
+              </ul>
+            </section>
           </template>
-          <div v-else class="tax-kb-card">
-            <p class="muted">当前文档暂无结构化预解读卡片，请结合左侧原文与下方 MCP 提问模板核实。</p>
-          </div>
 
-          <section v-if="relatedQa.length" class="tax-kb-card" aria-label="12366 实务问答">
-            <strong>12366 官方实务问答（{{ relatedQa.length }}）</strong>
-            <ul class="tax-kb-rel-list">
-              <li v-for="(qa, idx) in relatedQa" :key="`${qa.doc_id || 'qa'}-${idx}`">
-                <span>{{ qa.title || qa.doc_no || "12366 问答" }}</span>
-                <small v-if="qa.note" class="muted">{{ qa.note }}</small>
-                <div class="actions">
-                  <button
-                    v-if="qa.doc_id"
-                    type="button"
-                    class="link"
-                    @click="emit('openDoc', qa.doc_id)"
-                  >打开问答原文</button>
-                  <a
-                    v-else-if="safeHrefOf(qa.raw_url)"
-                    :href="safeHrefOf(qa.raw_url)"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >官方链接 ↗</a>
+          <template v-else>
+            <div class="tax-kb-card">
+              <div class="actions">
+                <button type="button" class="primary" @click="openCreateNoteModal">新建 / 粘贴本篇笔记</button>
+              </div>
+              <p v-if="store.docNotesLoading" class="muted">正在加载关联全局笔记…</p>
+              <p v-else-if="store.docNotesError" class="banner banner--error" role="alert">{{ store.docNotesError }}</p>
+              <p v-else-if="!docNotes.length" class="muted">暂无关联到本政策的全局解读笔记，点击上方按钮即可粘贴外部 Agent 回答并保留。</p>
+
+              <template v-else>
+                <label v-if="docNotes.length > 1" class="field">
+                  <span>切换关联笔记（{{ docNotes.length }} 篇）</span>
+                  <select v-model="selectedDocNoteId">
+                    <option v-for="item in docNotes" :key="item.note_id" :value="item.note_id">
+                      {{ item.title }}（{{ item.review_status === "human_reviewed" ? "已复核" : "AI草稿" }}）
+                    </option>
+                  </select>
+                </label>
+
+                <div v-if="activeDocNoteDetail" class="tax-kb-note-pane">
+                  <div class="tax-kb-doc-card__tags">
+                    <span class="tag" :class="activeDocNoteDetail.review_status === 'human_reviewed' ? 'pill-ok' : 'pill-warn'">
+                      {{ activeDocNoteDetail.review_status === "human_reviewed" ? "已人工复核" : "AI 解读草稿" }}
+                    </span>
+                    <span class="tag">{{ AGENT_SOURCE_LABELS[activeDocNoteDetail.agent_source] ?? activeDocNoteDetail.agent_source }}</span>
+                    <span v-if="activeDocNoteDetail.stale_refs.length" class="tag pill-danger">引用法规已变更</span>
+                  </div>
+                  <h4>{{ activeDocNoteDetail.title }}</h4>
+                  <p class="muted tax-kb-doc-meta">
+                    更新：{{ activeDocNoteDetail.updated_at }} · r{{ activeDocNoteDetail.revision }}
+                  </p>
+                  <div v-if="activeDocNoteDetail.stale_refs.length" class="tax-kb-alert" role="alert">
+                    <strong>提示：本笔记所引政策已更新或存在修订关系，请复核后继续参照</strong>
+                    <ul>
+                      <li v-for="ref in activeDocNoteDetail.stale_refs" :key="ref.doc_id">
+                        {{ ref.title }}：{{ ref.reasons.join("；") }}
+                      </li>
+                    </ul>
+                  </div>
+                  <div class="actions">
+                    <button
+                      type="button"
+                      class="ghost"
+                      :disabled="store.noteSaving"
+                      @click="toggleNoteReviewed(activeDocNoteDetail)"
+                    >{{ activeDocNoteDetail.review_status === "human_reviewed" ? "改回 AI 草稿" : "标为已人工复核" }}</button>
+                    <button type="button" class="ghost" @click="openEditNoteModal(activeDocNoteDetail)">编辑</button>
+                    <button type="button" class="ghost" @click="exportActiveNote(activeDocNoteDetail)">导出 .md</button>
+                  </div>
+                  <TaxKbMarkdownView
+                    :blocks="activeNoteBlocks"
+                    :interactive-clauses="true"
+                    @jump-clause="jumpToClause"
+                  />
                 </div>
-              </li>
-            </ul>
-          </section>
-
-          <section v-if="relatedOutgoing.length" class="tax-kb-card" aria-label="关联文件与引文">
-            <strong>关联引文与衍生文件（{{ relatedOutgoing.length }}）</strong>
-            <ul class="tax-kb-rel-list">
-              <li v-for="(rel, idx) in relatedOutgoing" :key="`${rel.doc_id || rel.doc_no || 'out'}-${idx}`">
-                <span class="tag">{{ RELATION_LABELS[rel.relation_type] ?? rel.relation_type }}</span>
-                <span>{{ rel.title || rel.doc_no || "关联文件" }}</span>
-                <span v-if="!rel.cached" class="tag">未缓存</span>
-                <div class="actions">
-                  <button
-                    v-if="rel.doc_id"
-                    type="button"
-                    class="link"
-                    @click="emit('openDoc', rel.doc_id)"
-                  >打开文件</button>
-                  <a
-                    v-else-if="safeHrefOf(rel.raw_url)"
-                    :href="safeHrefOf(rel.raw_url)"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >官方链接 ↗</a>
-                </div>
-              </li>
-            </ul>
-          </section>
-
-          <section v-if="linkedRules.length" class="tax-kb-card" aria-label="本地确定性规则关联">
-            <strong>本地确定性计税规则关联（{{ linkedRules.length }}）</strong>
-            <ul class="tax-kb-rel-list">
-              <li v-for="rule in linkedRules" :key="rule.rule_id">
-                <span>规则：{{ rule.rule_id }}</span>
-                <span v-if="rule.clause_ref" class="muted">（{{ rule.clause_ref }}）</span>
-                <span v-if="rule.stale" class="tag pill-warn">原文变化 · 规则待重核</span>
-              </li>
-            </ul>
-          </section>
+              </template>
+            </div>
+          </template>
 
           <section class="tax-kb-card" aria-label="Agent 快捷提问">
             <strong>复制给外部 Agent（经 MCP 只读查询）</strong>
+            <label class="tax-kb-checkbox">
+              <input v-model="includeFullContext" type="checkbox">
+              <span>附带当前全文与回填模板（未配对 MCP 时可直接粘贴给 AI）</span>
+            </label>
             <div class="tax-kb-quick-asks">
               <button
                 type="button"
@@ -526,10 +708,35 @@ function stepItemsWithLabels(steps: readonly TaxKbInsightStep[] | undefined): re
           </section>
 
           <p class="tax-kb-compliance-footer">
-            合规声明：本页面仅提供官方政策原文检索与 B 级辅助参考，不替代官方税务机关意见，不执行自动算税或在线申报，禁止由大语言模型脱离确定性规则直接推算税额。
+            合规声明：AI 预解读、全局解读笔记与外部 Agent 问答仅供参考，不构成税务裁定、申报依据或筹划建议；具体执行请以税务机关官方原文及主管税务机关口径为准。
           </p>
         </aside>
       </div>
     </template>
+
+    <TaxKbInsightModal
+      v-if="doc"
+      :open="insightModalOpen"
+      :doc-id="doc.doc_id"
+      :doc-title="doc.title"
+      :existing-insight="insight"
+      @close="insightModalOpen = false"
+    />
+
+    <TaxKbNoteEditorModal
+      :open="noteModalOpen"
+      :editing-note="editingNote"
+      :default-doc="doc ? {
+        doc_id: doc.doc_id,
+        doc_no: doc.doc_no,
+        title: doc.title,
+        authority_level: doc.authority_level,
+        content_hash: doc.content_hash,
+        effective_status: doc.effective_status,
+        tax_tags: doc.tax_tags,
+      } : null"
+      @close="noteModalOpen = false"
+      @saved="onNoteSaved"
+    />
   </section>
 </template>

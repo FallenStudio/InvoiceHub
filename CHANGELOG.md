@@ -2,6 +2,53 @@
 
 ## 未发布
 
+### 2026-12-09 落盘新一代统一「成本分析」终版设计蓝图与待办（COST-09 / AUTO-05，纯文档）
+
+- **任务需求与起点**：基于 `codex/tax-kb-public-sources-and-notes-design` 实机预览后的 5 轮 `/grill-me` 决策结果，将跳出旧 V2 原型的终版统一「成本分析」与批量开票衔接方案沉淀入仓库设计文档与待办清单，同时停止端口 `8879` 上的临时合成预览服务。
+- **采用方案**：
+  - 新增 [docs/COST_ANALYSIS_UNIFIED_REDESIGN.md](docs/COST_ANALYSIS_UNIFIED_REDESIGN.md)，固化 5 项已锁定决策与 6 项实务护栏：（1）以 v1 台账视觉与交互为骨架原生重做多公司互通统一工作台（5 主入口 + 6 顶部金额卡 + 8 列 `1440px` 免横滚主表，彻底淘汰 V1/V2 割裂与旧 `iframe`）；（2）命令栏全局三态显式口径切换（`智能核销`/`仅看已开实票`/`仅看人工预填`）+ 行内 `实票`/`预填`/`差异·卖超` 色标胶囊 + 顶部统计卡口径构成标注；（3）单一计价真相源（结存加权成本 + 行内加价率写回 `成本定价规则.json`）+ 5 类一键规则模板 + **数量加权平均**历史开票单价/自动实际加价率/单价波动区间与逐张明细；（4）强模糊搜索（空格分词）+ 行内自定义库存检索别名（与品目合并清晰区隔、不篡改法定品名与源票）+ 购物车式多票「待开票清单」（历史购方下拉、三层只读 19 位商编推荐、按限额辅助拆票与混税率/跨单位防护、导出 `pt:20260401`/`mx;20250501` 或交付 Agent，严禁自动开具）；（5）补齐 `package_hash` 幂等防重与可撤销占位/待开批次留痕、行内与购物车即时亏本/进价倒挂警示、来源与历史开票直通原票居中预览，以及两波次实施验收门禁。
+  - 同步更新 `docs/PRODUCT_BACKLOG.md`（设计稿索引表、待办总览表及 `COST-09`/`AUTO-05` 正文）与 `docs/architecture/FILE_MAP.md`。
+- **验证范围与未覆盖项**：本轮为纯文档沉淀，已运行 `.venv/bin/python -m pytest -q tests/test_development_documentation.py` 与 `git diff --check` 验证通过；未修改源码或构建产物，未执行业务全回归、真实默认配置、Windows BAT、浏览器前台、系统原生选择器或双平台打包验收，未执行 `git commit` 或 `git push`。
+
+### 2026-12-09 成本分析 V1/V2 统一收敛重构（COST-09）与开票预估→官方模板/Agent 任务包打通（AUTO-05）
+
+- **任务需求与起点**：基于当前分支 `codex/tax-kb-public-sources-and-notes-design`（`HEAD = 812bf2f`，保留工作树既有未提交 `tax_kb` 与 12-08 开票模板引擎/Skill 改动不触碰），一次性推进两项串联需求：（1）落地 `COST-09`，消除成本分析 V1/V2 外层割裂与 9 页签平铺、默认空白报价表单的反直觉体验；（2）打通 `AUTO-05` 上下游链路，使用户在成本分析默认主表中勾选拟开品目即可执行 `INV-B01`–`B10` 合规预检、复制交付 Agent 的结构化待开票任务包，或直接上传空白官方模板（`pt:20260401` / `mx;20250501`）就地填充下载。
+- **执行过程与采用方案**：
+  - **后端只读开票桥接（`src/invoice_hub/services/cost_invoicing_bridge.py`、`src/invoice_hub/api/routes/costs.py`）**：新建 `CostInvoicingBridgeService`（不进入 `AppState`，零写盘），挂载 `POST /api/v1/companies/{company_id}/cost-analysis/v2/invoicing-package/preview`（同源保护、2 MiB 无重复键 JSON，基于与 `stock-invoicing` 同一完整代际精确 `Decimal` 计算金额/税额、提示库存卖超、跑 `INV-B01`–`B10` 与批量规则、输出含三层解释与 `skill_ref` 的 `invoicehub.invoicing_task_package/1`）和 `POST .../invoicing-package/export-template`（15 MiB 有界 JSON + `template_base64`，按隐藏 `excelVersion` 自动路由至 `pt:20260401` 四表或 `mx;20250501` 双表引擎全文本填充、读回校验并返回 `.xlsx` 附件，任一阻断返回 `422 INVOICING_TEMPLATE_REFUSED`）。
+  - **成本分析信息架构收敛（`COST-09`）**：改造 `WorkspaceModule.vue` 去除外层「成本分析 V2（本公司）| 经典成本表（v1）」割裂双页签，默认直入统一「成本分析」工作台，经典 `/costs` iframe 收拢至头部次级「历史兼容：经典表（v1）」入口并配返回条；改造 `CompanyCostsV2.vue` 将 9 个平铺页签收敛为 **3 级工作流**（`库存与开票参考`〔库存与开票 / 定价助手〕、`毛利与风控`〔毛利分析 / 价格监控 / 报价记录〕、`规则与台账设置`〔定价规则 / 品目与迁移 / 库存对照 / 服务成本〕），默认首屏直接展示「库存与开票」总表；增强 `CostStockInvoicing.vue` 同屏展示结存成本与含税参考单价，并增加行勾选与发起开票底条。
+  - **前端开票预检与模板填充弹窗（`AUTO-05`）**：新增 `frontend/src/components/CostInvoicingModal.vue` 并扩展 `frontend/src/api/costV2.ts`，支持从总表勾选品目自动带入剩余库存与参考单价、运行后端合规预检并折叠展示三层教学解释、零阻断后一键复制 Agent 任务包 JSON 或选择本地空白官方 `.xlsx` 模板实时填充下载（界面显性声明绝不自动点击开具），并重建 `web/static/app/`。
+- **验证范围与未覆盖项**：
+  - 已验证：后端 `pytest` 覆盖 `test_cost_invoicing_bridge.py`、`test_cost_reconciliation.py`、`test_invoicing_rules.py`、`test_invoicing_templates.py`、`test_appstate_service_wiring.py`、`test_workspace_frontend.py`、`test_frontend_contract.py`、`test_browser_e2e.py`、`test_development_documentation.py` 全通；`ruff check`、`compileall`、`git diff --check` 全通；前端 `pnpm --dir frontend run typecheck`、`pnpm --dir frontend test`（30 文件 230 项全通）、`pnpm --dir frontend run build` 全通；真机 Chrome + 临时合成 FastAPI 跑通 `scripts/dev/cost_v2_e2e.mjs`（8 组浅/深/390px/`?no_skin=1` 零溢出零报错，覆盖默认总表首屏、三级工作流与 `AUTO-05` 真实预检闭环，临时输出已清理）。
+  - 未覆盖项：未将导出模板上传至线上电子税务局做实网导入验收，MCP 网关直连与开具后自动暂存回流仍待 `AGENT-01` Wave 2 接通；未覆盖本机真实默认配置、Windows 正式 BAT、系统原生文件/目录选择器弹窗或双平台离线打包成品；未执行 `git commit` 或 `git push`。
+
+### 2026-12-08 升级开票业务层支持双官方模板（pt:20260401 / mx;20250501）并提炼量化批量开票 Skill（AUTO-05）
+
+- **任务需求与起点**：基于当前分支 `codex/tax-kb-public-sources-and-notes-design`（`HEAD = 812bf2f`，保留工作树既有未提交 `tax_kb` 与待办修改不触碰），依据用户提供的最新官方《批量开票-导入开票模板》（`pt:20260401`）、《项目明细导入模板》（`mx;20250501`）与《发票电子化改革操作手册-V1.0》，完成 `src/invoice_hub/invoicing/` 规则与模板填充引擎升级，并将全部实表字段、条件规则与操作流程提炼量化为脱敏 Agent Skill。
+- **执行过程与采用方案**：
+  - **规则与解释升级（`src/invoice_hub/invoicing/explanations.py`、`rules.py`）**：新增 `INV-B10`（批量导入不支持差额/减按开具、明细单票 >2000 行预警 / >5000 行硬阻断、煤炭三类商编与单票 1000 万煤质指标互斥、自产农产品/农产品收购 0 税率+免税、电子烟/卷烟单位与整数数量约束、涉税专业服务协议编号、附加要素禁命名为「备注」）；在 `SPECIFIC_ELEMENTS` 与 `_b04` 中补齐官方 `3-特定业务信息` 全部 7 类特定业务（建筑服务、货物运输服务、不动产销售、不动产经营租赁服务、代收车船税、旅客运输服务、拖拉机和联合收割机）的字段、枚举、日期精度（含 `3040502020200000000` 12 位分钟格式）及跨字段条件互斥校验。
+  - **多表实表填充引擎升级（`src/invoice_hub/invoicing/templates.py`）**：新增隐藏 `excelVersion` 检测与双官方模板自动路由——支持 `pt:20260401` 四表联动（`1-发票基本信息` 含 `L3:O3` 报废产品收购 4 级区划合并表头、`2-发票明细信息` 兼容 `商品和服务税收编码`、`3-特定业务信息` 按 `Row 1` 合并区消除重名列歧义、`4-附加要素信息`）与 `mx;20250501` 双表联动（`1-明细模板` 自动剥离 `*分类简称*`、映射 `商品数量`/`商品单价` 及 21–22 涉税服务列、`2-特定业务信息` 不动产分区）；强制全文本 `@` 写入、折扣行折叠为正数 `折扣金额`、完整保留隐藏字典表与 `DataValidation`、写后多表逐格与 `excelVersion` 读回核对，并保持旧单表合成接口向后兼容。
+  - **量化 Skill 与文档同步**：新增脱敏版本化 Skill [docs/skills/etax-batch-invoice-template/SKILL.md](docs/skills/etax-batch-invoice-template/SKILL.md) 与官方双模板完整字段字典 [official-template-schemas.md](docs/skills/etax-batch-invoice-template/references/official-template-schemas.md)（含通道路由、成本分析「开票预估」→ 模板导入 → 核销回流 5 阶段作业流、全量下拉枚举与电税报错排查表，严禁自动点击开具）；同步更新 `docs/INVOICE_BUSINESS_LAYER_DESIGN.md`、`docs/PRODUCT_BACKLOG.md`（`AUTO-05`）、`docs/architecture/{FILE_MAP,COMMENT_RATIONALE_MAP,AGENT_TASK_MAP}.md`。
+- **验证范围与未覆盖项**：
+  - 已验证：`.venv/bin/python -m pytest -q tests/test_invoicing_rules.py tests/test_invoicing_templates.py tests/test_development_documentation.py`、`.venv/bin/ruff check src/invoice_hub/invoicing tests/test_invoicing_rules.py tests/test_invoicing_templates.py`、`.venv/bin/python -m compileall -q src/invoice_hub/invoicing tests/test_invoicing_rules.py tests/test_invoicing_templates.py`、`git diff --check`，以及基于用户上传的两份真实空白官方模板（仅内存只读、未入库）完成四表与双表端到端读写与 `DataValidation`/隐藏表完整保留冒烟。
+  - 未覆盖项：未将真实生成的模板上传至线上电子税务局做实网导入验收；未实现 `BE-P4-05` 第 2 部分（API/前端/暂存/MCP 路由），未覆盖真实默认配置、Windows 正式 BAT、浏览器前台、系统原生选择器或双平台打包产物；未执行 `git commit` 或 `git push`。
+
+### 2026-12-08 W0-4：税务知识库免登录三源在线适配与 K1.5 全局解读笔记双标签阅读器（TAX-01）
+
+- **任务需求与起点**：基于 `codex/tax-kb-public-sources-and-notes-design`（`HEAD = 812bf2f`，保留既有 `AUTO-05 / COST-09` 纯文档登记），按 2026-12-08 更新版排期中的 `W0-4` 与 `TAX-01` K1.5 设计落地免登录官方三源在线适配器、全局外部 Agent 解读笔记仓储及 Vue 3 双栏双标签对照阅读器。
+- **执行过程与采用方案**：
+  - **免登录官方三源适配（`services/tax_kb_providers.py`）**：在保留 7 个根域仅放行 `:443` 的同时，精确枚举 36 省 `znhd.<slug>.chinatax.gov.cn` 白名单并仅放行 `:8443`（禁止主机通配符）；新增 `decompress_response_body`（`zlib` 流式解压严格上限 2 MiB 防 gzip 炸弹）、`https_post_transport`、统一税费知识库检索/全文/答复依据关联解析（`listKnowledge` / `getAnswerAndQuestionByDomainId` / `getAnnotationById`，保守分级、不从正文猜效力）以及 `12366` 办税日历适配器（`getCalendarListForMonth`，空列表诚实报 `unannounced`）。
+  - **全局 `.md` 笔记仓储与服务/路由（`storage/tax_kb_notes.py`、`services/tax_kb.py`、`api/routes/tax_kb.py`）**：使用纯标准库实现 YAML Frontmatter（`invoicehub.tax_kb.note/1`）解析与序列化、`note_id` 路径安全与防符号链接、拒覆写损坏文件、`revision` 409 CAS 与与 `cache.sqlite` 物理隔离的 `runtime/local_state/tax_kb/notes/*.md`（清缓存绝不删除笔记）；在 `TaxKnowledgeService` 接入 `calendar`、`put_insight`（强制 `clause_ref` 逐字机检 + 零 PII + 联动钉选）与 5 条 `/notes*` CRUD（写入前剥离 Frontmatter 后强制过 `check_outbound_query` 零公司 PII 校验，读取实时比对原文哈希/效力与修订关系输出 `stale_refs`）。
+  - **Vue 3 双栏双标签与设置同步（`frontend/` → `web/static/app/`）**：扩展 `taxKbMarkdown.ts` 识别 `[依据：...]` 节点与「附带全文+回填模板」Prompt 构造，新增 `TaxKbMarkdownView.vue`、`TaxKbNoteViewer.vue`、`TaxKbNoteEditorModal.vue`、`TaxKbInsightModal.vue`；`TaxKnowledgeBase.vue` 新增第 4 Tab「解读笔记（全局）」，`TaxKbReader.vue` 右栏升级为「结构化导读与 12366」|「全局解读笔记（N）」同屏对照（点击笔记 `[依据：...]` 跳左栏原文高亮），`SettingsTaxKbPanel.vue` 增补全局笔记统计与路径折叠详情（保持零 `<code>`），并扩充 `TAX_KB_REGIONS` 至全国 + 36 省。
+- **验证范围与未覆盖项**：本轮通过合成夹具与进程内 HTTP mock（`no_real_network` 阻断真实 socket）验证 `test_tax_kb.py`、`test_tax_kb_notes.py`、`test_workspace_frontend.py`、`test_appstate_service_wiring.py`、`test_development_documentation.py`、`test_browser_e2e.py`、`ruff check`、`compileall`、`pnpm --dir frontend run {typecheck,test,build}`、`git diff --check` 及真实 Chrome 合成回归 `scripts/dev/wave0_sources_taxkb_e2e.mjs`（临时目录已清理，无废纸篓污染）；未在本轮自动化中连接公网执行全链路实机联调，亦未涉及真实默认配置、Windows 正式 BAT、原生文件/目录选择器弹窗或双平台离线打包产物，未执行 `git commit` 或 `git push`。
+
+### 2026-12-08 登记模板化批量开票量化 Skill 与成本分析 V1/V2 收敛重构待办（AUTO-05 / COST-09，纯文档）
+
+- **任务需求与起点**：基于当前干净分支 `codex/tax-kb-public-sources-and-notes-design`（`HEAD = 812bf2f`），响应用户提出的两项产品需求与体验反馈，将新增待办规范登记至 `docs/PRODUCT_BACKLOG.md`：（1）依据电子税务局官方教程文档量化提炼「开票 / 模板化-批量开票」标准化 Agent Skill，并打通成本分析「开票预估」板块交付 Agent 执行受控自动化开票；（2）针对成本分析 V2 与经典 v1 割裂及 V2 九页签碎片化、默认空白表单难以理解的问题，登记信息架构收敛重构待办。
+- **采用方案**：
+  - 在 `docs/PRODUCT_BACKLOG.md` 待办总览表与正文新增 `AUTO-05`（P1 / 待评估 / `v1.2`）：明确官方教程量化 Skill（模板化-批量开票优先 + `AUTO-02` 受控草稿按需增强）与成本分析「开票预估」待开任务包交付闭环、零自动开具红线及开票后回流 `COST-08` 核销的验收标准。
+  - 在 `docs/PRODUCT_BACKLOG.md` 待办总览表与正文新增 `COST-09`（P1 / 待评估 / `v1.1+ / v1.2`）：记录 V1/V2 双轨并列、9 个按后端概念平铺的顶级页签及默认空「定价助手」表单的实测根因，给出“主表回归默认首屏 + 压缩至 ≤4 个工作流视角 + 平滑收拢 v1 过渡入口”的收敛方向与兼容不变量。
+- **验证范围与未覆盖项**：本轮为纯文档待办登记，仅修改 `docs/PRODUCT_BACKLOG.md` 与 `CHANGELOG.md`，运行文档契约测试（`tests/test_development_documentation.py`）与 `git diff --check`；未修改前后端源码、静态构建产物或配置，未执行无关产品全回归、真机/Windows 入口或打包验收，未执行 `git commit` 或 `git push`。
+
 ### 2026-12-08 Wave 4：原生 Vue 业务模块迁移（W4-1）与装饰皮肤协调/项目重命名历史/经典首页标签（W4-2）
 
 - **任务需求**：完成会话 `ef30e617-533c-4bc2-bbe4-833c9f4b6bfd` 规划的 Wave 4 两条主线：（1）将 `WorkspaceModule.vue` 中剩余的 `ocr`、`consistency`、`documents`（含首页批量入库 `sessionStorage` 交接）及 `bookkeeping` 的 `mapping` / `setup` 页签从 `ClassicModuleView` iframe 替换为原生 Vue 3 组件，仅保留 `costs`「经典成本表（v1）」过渡页签；（2）完成 `Ink Pulse` 与 `Animal Island` 在 `/workspace` 下的视觉协调与恢复启用，补齐项目重命名历史与别名移除，以及经典首页（`/`）发票标签与批量调整项目能力。

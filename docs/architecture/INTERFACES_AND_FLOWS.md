@@ -38,22 +38,29 @@
   - `POST /api/v1/companies/{company_id}/directories/{key}/refresh-data` 与 `POST /api/v1/bridge/rebuild` 均接受 `{mode: "incremental" | "full"}`（缺省兼容各自原有默认行为），统一覆盖活动监控目录、非监控本机目录与已绑定服务器发票目录的增量刷新和全量重算。
   - `POST /api/v1/settings` 切换 `watch_dir` 时支持 `{start_monitor: true}` 在停止旧目录后自动拉起新监控目录；`api/main.py` 默认传 `auto_start_monitor=True` 使服务就绪后自动激活监控守护进程，而 `create_app()` 测试工厂默认保持 `False` 隔离并发单测。
 
-## 2026-12-06 税务公开知识库 K1 接口（TAX-01 / BE-P4-03）
+## 2026-12-08 税务公开知识库免登录三源适配与 K1.5 全局解读笔记接口（TAX-01 / W0-4）
 
 服务挂在 `app.state.tax_kb`，不进 `AppState`；全部 `/api/v1/tax-kb/` 响应 `Cache-Control: private, no-store`。错误统一为 `detail={code,message,...}`。
 
 | 接口 | 语义 |
 |---|---|
-| `GET /api/v1/tax-kb/status` | 运行模式 `online_first` / `offline_only`、`online_search_configured`、7 个白名单源最近记录状态（未访问为 `unknown`）、缓存占用/上限/篇数/钉选数与设置；只有 `?probe=true` 才联网探测。 |
-| `GET /api/v1/tax-kb/documents` | `q≤100`、`authority_level`、`source_type`、`region_code`（含全国 `000000`）、`tax_tag`、`effective_status`、`include_invalid`、`page`、`page_size≤100`。`mode`：`online`（联网结果，未缓存项 `cached:false`）、`cache_fresh`（30 分钟搜索 TTL 命中）、`offline_cache`（断网、源失败、未配置检索入口或联网关闭，附 `degraded_reason` 与未全覆盖提示）、`local_cache`（空检索词浏览缓存）。检索词含已登记公司名、税号、长数字编号或金额 → 422 `TAX_KB_QUERY_PII`（只回类别，不回原值）。 |
-| `GET /api/v1/tax-kb/documents/{doc_id}` | `doc_id` 为外部键 SHA-256 前 24 位，只接受缓存或检索候选中的 id（不是任意 URL 代理）。新鲜缓存 `mode=cache`；过期则带 ETag 联网，304 续期；联网失败返回旧全文并标 `stale:true`、`mode=offline_cache`；未缓存且离线 → 503 `TAX_KB_OFFLINE_UNCACHED`；未知 id → 404。返回完整 `content_md`、置顶 `revision_alerts`（全文废止→部分废止→替代→修订）、`related_qa`、`relations`、`insight`（含 `review_label`）与 `linked_rules`（含 `stale`）。 |
+| `GET /api/v1/tax-kb/status` | 运行模式 `online_first` / `offline_only`、`online_search_configured`（默认启用 `znhd` 后为 `true`）、`znhd_province_count`（36）、8 个白名单源最近状态、`cache` 占用与 `notes`（`count`/`stale_count`/`corrupt_count`/`path_hint`）汇总及设置；只有 `?probe=true` 才联网探测。 |
+| `GET /api/v1/tax-kb/documents` | `q≤100`、`authority_level`、`source_type`、`region_code`（含全国 `000000` 与 36 省级代码）、`tax_tag`、`effective_status`、`include_invalid`、`page`、`page_size≤100`。联网优先查询 `znhd.<省>.chinatax.gov.cn:8443`（与可选 `search_endpoints`），30 分钟搜索 TTL 缓存命中标 `cache_fresh`；断网/关闭联网/失败降级 `offline_cache`；出站与入站均执行 `check_outbound_query` 零 PII 拦截（422 `TAX_KB_QUERY_PII`）。 |
+| `GET /api/v1/tax-kb/documents/{doc_id}` | `doc_id` 为外部键 SHA-256 前 24 位，只接受缓存或检索候选中的 id（含 `znhd` `:8443` 文档，拉取正文并映射 `getAnnotationById` 答复依据关系）。新鲜缓存 `mode=cache`；过期按需刷新，联网失败返回旧全文标 `stale:true`、`mode=offline_cache`；未缓存且离线 → 503 `TAX_KB_OFFLINE_UNCACHED`；未知 id → 404。 |
+| `GET /api/v1/tax-kb/calendar` | 查询 12366 免登录月度办税日历（`month=YYYY-MM`、`region_code`），30 分钟 TTL 缓存；空列表诚实返回 `status="unannounced"` 与提醒文案（绝不视作无需申报）；离线/不可达返回 `status="offline"`。 |
 | `GET /api/v1/tax-kb/companies/{company_id}/matches` | 只在本机缓存中按纳税人身份标签与全国范围匹配，必附 `match_reasons`；公司清单暂无地区码、会计准则、税费种认定，列入 `unavailable_dimensions`；不联网。 |
 | `PUT /api/v1/tax-kb/cache/settings` | `{revision, cache_budget_mib 16–256, online_enabled, default_region_code}`；revision 不符 409 `TAX_KB_REVISION_CONFLICT`；新上限低于钉选占用 409 `TAX_KB_BUDGET_BELOW_PINNED`；调小立即回收未钉选项。 |
 | `POST /api/v1/tax-kb/documents/{doc_id}/pin` | `{pinned: bool}`；钉选总量将超上限 409 `TAX_KB_PIN_BUDGET`；未缓存 404。 |
-| `POST /api/v1/tax-kb/cache/clear` | `{keep_pinned: bool=true}`；同时清空搜索 TTL 与候选登记。 |
+| `POST /api/v1/tax-kb/cache/clear` | `{keep_pinned: bool=true}`；同时清空搜索 TTL 与候选登记，**绝不删除** `notes/*.md` 全局解读笔记。 |
 | `POST /api/v1/tax-kb/seed/import` | `{schema:"invoicehub.tax_kb.seed/1", sha256, documents[]}`，SHA-256 覆盖规范化 `documents` JSON；只收白名单原文链接、A/B 级；超上限 413 `TAX_KB_SEED_OVER_BUDGET`；任一条无效则整包不导入。请求体上限 16 MiB。 |
+| `PUT /api/v1/tax-kb/documents/{doc_id}/insight` | 保存/更新单篇三层导读卡，强校验 `action_steps[].clause_ref` 逐字存在于原文（422 `TAX_KB_CLAUSE_REF_MISSING`）与零公司 PII（422 `TAX_KB_QUERY_PII`），支持 `pin_document=true` 联动钉选原文。 |
+| `GET /api/v1/tax-kb/notes` | 分页检索全局 `.md` 解读笔记（`q`、`doc_id`、`tax_tag`、`review_status`、`stale_only`、`page`、`page_size≤100`），实时返回 `stale_refs` 与 `stale_count`。 |
+| `GET /api/v1/tax-kb/notes/{note_id}` | 读取单篇全局解读笔记全文、YAML Frontmatter 元数据、关联法规实时状态与 `stale_refs` 告警；拒绝符号链接与路径越界。 |
+| `POST /api/v1/tax-kb/notes` | 新建或粘贴外部 Agent 生成的全局 `.md` 解读笔记（支持结构化字段或 `raw_markdown`），强制零公司 PII 校验（422）与 `pin_related_docs` 联动钉选；重复 `note_id` 返 409。 |
+| `PUT /api/v1/tax-kb/notes/{note_id}` | 更新笔记内容或切换 `ai_draft` ↔ `human_reviewed` 复核态，校验 `revision` 乐观锁（409 `TAX_KB_NOTE_REVISION_CONFLICT`），拒覆写已损坏文件。 |
+| `DELETE /api/v1/tax-kb/notes/{note_id}` | 移除指定全局笔记（macOS/Windows 优先进系统回收站，受限无回收站环境仅安全删除 `notes/` 内 verified 文件），不触碰源发票与缓存库。 |
 
-写端点经 `_require_same_origin_write`（跨源 403），非 JSON 415、超限 413。联网只发生在用户检索、打开全文或 `probe=true` 时，没有后台任务。前端 `frontend/src/api/client.ts`（`ApiError.data` 保留结构化 `reasons`/`revision`）与 `stores/taxKb.ts` 经 `/workspace/tax-kb`、做账「税费 › 公开税法知识库 / 本公司适用政策」及设置 `#tax-kb` 消费全部 8 条路由：正文采用零 `v-html` 受控块解析、外链仅允许 `https://`、修订置顶、`[依据：clause_ref]` 原文块定位高亮、`ai_draft` 隔离展示及剪贴板 MCP 提问模板。
+写端点经 `_require_same_origin_write`（跨源 403），非 JSON 415、超限 413。联网只发生在用户检索、打开全文、查办税日历或 `probe=true` 时，没有后台任务。前端 `frontend/src/api/client.ts` 与 `stores/taxKb.ts` 经 `/workspace/tax-kb`、做账「税费 › 公开税法知识库 / 本公司适用政策」及设置 `#tax-kb` 消费上述路由：列表支持 4 个 Tab（含「解读笔记（全局）」）、阅读器右栏升级为「结构化导读与 12366」|「全局解读笔记（N）」双标签同屏对照、笔记 `[依据：...]` 点击定位左栏原文、提供导读/笔记弹窗、独立笔记切双栏对照及「附带全文与回填模板」开关，保持零 `v-html` 与 `https://` 外链白名单。
 
 ## 2026-12-03 「关于与更新」离线阅读接口、扩展外链白名单与支持包脱敏契约（WS-14）
 
@@ -78,6 +85,11 @@
   | `POST /api/v1/companies/{company_id}/cost-analysis/v2/stock-invoicing/preview` | `{revision:int, source_revision:str, pricing_date?:str, estimates:{item_key:decimal_str}}`；校验修订号与品目存在性，零写计算 `before_estimates`/`after_estimates`、逐行变化 `changes[]`、保存后预计 `unacknowledged_alerts[]` 与绑定全量输入的 `preview_hash`；修订或来源过期返回 `409 COST_V2_CONFLICT`。 |
   | `PUT /api/v1/companies/{company_id}/cost-analysis/v2/stock-invoicing` | 原预览请求体 + `{preview_hash, confirm: true}`；在 `PRICING_LOCK` 内重算预览并复核 `preview_hash`、来源指纹与公司根目录实时 `(dev, ino)` 身份，自动清理已恢复正常或差异已变化的旧确认指纹，原子替换 `<company_root>/成本开票预估.json` 并读回核验；内容无变化返回 `changed: false` 不写盘。 |
   | `POST /api/v1/companies/{company_id}/cost-analysis/v2/stock-invoicing/acknowledge` | `{revision:int, source_revision:str, pricing_date?:str, fingerprints:{item_key:sha256}, confirm: true}`；核对每条指纹与当前活动异常一致后写入 `acknowledged_diffs`，同一未变化差异后续读取 `unacknowledged_alerts` 为空（前端不再重复弹窗，行继续保持红色警示）；差异数值变化或恢复一致时旧指纹自动失效。 |
+- **成本分析「开票预估」→ 待开票任务包与官方模板填充路由（2026-12-09，`AUTO-05` / `COST-09`，`api/routes/costs.py` → `CostInvoicingBridgeService`，只读零落盘、强制同源）**：
+  | 方法与路径 | 契约 |
+  |---|---|
+  | `POST /api/v1/companies/{company_id}/cost-analysis/v2/invoicing-package/preview` | 接收勾选品目 `lines[]`、票头信息、含税口径、可用额度及可选特定业务/附加要素；基于与 `stock-invoicing` 同一完整投影代际计算精确 `Decimal` 金额/税额与防卖超提示，执行 `INV-B01`–`B10` 与批量导入校验，返回带 `package_hash`、三层解释、推荐通道与 `skill_ref` 的 `invoicehub.invoicing_task_package/1` JSON（可直接交付 Agent）。 |
+  | `POST /api/v1/companies/{company_id}/cost-analysis/v2/invoicing-package/export-template` | 接收同上载荷 + `template_base64`（上限 10 MiB `.xlsx`，整包上限 15 MiB JSON）+ `template_mode`（`auto`/`batch_issue`/`blue_detail`）；零阻断时按隐藏表 `excelVersion` 自动路由至 `pt:20260401` 四表或 `mx;20250501` 双表引擎就地全文本填充并读回核对，返回 `.xlsx` 附件与 `X-InvoiceHub-Template-{Version,Kind}`、`X-InvoiceHub-Output-Sha256` 响应头；任一规则阻断或模板异常返回 `422 INVOICING_TEMPLATE_REFUSED`。 |
 - **单行合同价对照与偏差百分比（`COST-05`）**：
   - `POST .../quote`、`POST .../rules/preview`、`PUT .../rules` 及报价归档预览 `POST .../records/preview` 的 `lines[]` 新增可选 `contract_reference: {unit_price: decimal_str, price_basis: "net" | "gross"}`（正数单价，缺省省略，100% 兼容既有调用方）。
   - 报价结果行新增 `contract_reference: {unit_price, price_basis, compared_unit_price, difference_unit_price, deviation_percent}` 并在 `steps[]` 追加中文对照说明：严格按同口径（不含税对 `net_unit_price`，含税对 `gross_unit_price`）计算差额与偏差百分比（`HALF_UP` 至 `0.01%`），仅作偏离核对提示，绝不改动报价金额、税额或毛利率。
