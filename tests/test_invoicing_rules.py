@@ -96,12 +96,136 @@ def test_b04_specific_business_registration_and_elements():
     missing = check_blue_draft(draft(**travel, specific_elements={"出行人": "甲"}))
     hit = next(f for f in missing.findings if f.code == "INV-B04")
     assert "出行日期" in hit.facts["missing"] and "出行人" not in hit.facts["missing"]
-    full = {name: "x" for name in ("出行人", "出行日期", "证件类型", "证件号码", "出发地", "到达地", "交通工具类型", "等级")}
+    full = {
+        "出行人": "甲", "出行日期": "20260401", "证件类型": "居民身份证", "证件号码": "110101199001010011",
+        "出发地": "北京市东城区", "到达地": "上海市黄浦区", "交通工具类型": "火车", "等级": "二等座",
+    }
     assert not check_blue_draft(draft(**travel, specific_elements=full)).blocked
+    bad_transport = {**full, "交通工具类型": "热气球"}
+    assert "INV-B04" in codes(check_blue_draft(draft(**travel, specific_elements=bad_transport)), BLOCK)
+    bad_grade = {**full, "等级": "豪华卧铺"}
+    assert "INV-B04" in codes(check_blue_draft(draft(**travel, specific_elements=bad_grade)), BLOCK)
     unregistered = check_blue_draft(draft(specific_business="旅客运输", specific_elements=full))
     assert "INV-B04" in codes(unregistered, BLOCK)
-    unknown = check_blue_draft(draft(specific_business="建筑服务", registered_specific_businesses=frozenset({"建筑服务"})))
+    unknown = check_blue_draft(draft(specific_business="稀土", registered_specific_businesses=frozenset({"稀土"})))
     assert any("尚未收录" in f.message for f in unknown.findings)
+
+
+def test_b04_all_verified_specific_businesses_from_official_templates():
+    # 建筑服务: cross-city flag vs report number mutual constraint
+    build_base = {
+        "建筑服务发生地": "江苏省南通市崇川区", "发生地详细地址": "合成路1号",
+        "建筑项目名称": "合成工程", "跨地市标志": "是", "跨区域涉税事项报验管理编号": "BY-001",
+    }
+    assert not check_blue_draft(draft(
+        specific_business="建筑服务", registered_specific_businesses=frozenset({"建筑服务"}),
+        specific_elements=build_base,
+    )).blocked
+    assert "INV-B04" in codes(check_blue_draft(draft(
+        specific_business="建筑服务", registered_specific_businesses=frozenset({"建筑服务"}),
+        specific_elements={**build_base, "跨区域涉税事项报验管理编号": ""},
+    )), BLOCK)
+    assert "INV-B04" in codes(check_blue_draft(draft(
+        specific_business="建筑服务", registered_specific_businesses=frozenset({"建筑服务"}),
+        specific_elements={**build_base, "跨地市标志": "否"},
+    )), BLOCK)
+
+    # 货物运输服务: vehicle type enum
+    freight = {
+        "起运地": "江苏省南通市崇川区", "到达地": "上海市浦东新区",
+        "运输工具种类": "公路运输", "运输工具牌号": "苏F00001", "运输货物名称": "合成建材",
+    }
+    assert not check_blue_draft(draft(
+        specific_business="货物运输服务", registered_specific_businesses=frozenset({"货物运输服务"}),
+        specific_elements=freight,
+    )).blocked
+    assert "INV-B04" in codes(check_blue_draft(draft(
+        specific_business="货物运输服务", registered_specific_businesses=frozenset({"货物运输服务"}),
+        specific_elements={**freight, "运输工具种类": "马车"},
+    )), BLOCK)
+
+    # 不动产经营租赁服务: 8-digit date vs 12-digit minute date for 3040502020200000000
+    lease = {
+        "产权证书/不动产权证号码": "无", "不动产地址": "江苏省南通市崇川区", "不动产详细地址": "合成街道8号",
+        "租赁期起": "20260401", "租赁期止": "20260430", "跨地市标志": "否", "面积单位": "平方米",
+    }
+    assert not check_blue_draft(draft(
+        specific_business="不动产经营租赁服务", registered_specific_businesses=frozenset({"不动产经营租赁服务"}),
+        specific_elements=lease,
+    )).blocked
+    assert "INV-B04" in codes(check_blue_draft(draft(
+        line(tax_code="3040502020200000000"),
+        specific_business="不动产经营租赁服务", registered_specific_businesses=frozenset({"不动产经营租赁服务"}),
+        specific_elements=lease,
+    )), BLOCK)
+    assert not check_blue_draft(draft(
+        line(tax_code="3040502020200000000"),
+        specific_business="不动产经营租赁服务", registered_specific_businesses=frozenset({"不动产经营租赁服务"}),
+        specific_elements={**lease, "租赁期起": "202604010900", "租赁期止": "202604011800"},
+    )).blocked
+
+    # 拖拉机和联合收割机: registration flag vs engine/chassis mutual constraint
+    assert not check_blue_draft(draft(
+        specific_business="拖拉机和联合收割机", registered_specific_businesses=frozenset({"拖拉机和联合收割机"}),
+        specific_elements={"是否用于办理拖拉机和联合收割机登记": "是", "发动机号码": "ENG-001"},
+    )).blocked
+    assert "INV-B04" in codes(check_blue_draft(draft(
+        specific_business="拖拉机和联合收割机", registered_specific_businesses=frozenset({"拖拉机和联合收割机"}),
+        specific_elements={"是否用于办理拖拉机和联合收割机登记": "否", "发动机号码": "ENG-001"},
+    )), BLOCK)
+
+
+def test_b10_industry_rules_row_limits_and_extra_elements():
+    # Coal type & 10M metrics threshold
+    coal_line = line(tax_code="1020101000000000000", coal_type="市场煤")
+    assert not check_blue_draft(draft(coal_line)).blocked
+    assert "INV-B10" in codes(check_blue_draft(draft(line(tax_code="1020101000000000000"))), BLOCK)
+    assert "INV-B10" in codes(check_blue_draft(draft(coal_line, coal_calorific_value="5500")), BLOCK)
+    big_coal = line(tax_code="1020101000000000000", coal_type="市场煤",
+                    amount=D("10000000.00"), tax_amount=D("1300000.00"), quantity=D("10000"), unit_price=D("1000"))
+    assert "INV-B10" in codes(check_blue_draft(draft(big_coal, available_credit=D("20000000"))), BLOCK)
+    assert not check_blue_draft(draft(
+        big_coal, available_credit=D("20000000"),
+        coal_calorific_value="5500", coal_total_sulfur="0.80", coal_volatile_matter="32.10",
+    )).blocked
+
+    # E-cigarette & cigarette & agricultural rules
+    assert "INV-B10" in codes(check_blue_draft(draft(
+        line(unit="支", quantity=D("1.5"), unit_price=D("10"), amount=D("15.00"), tax_amount=D("1.95")),
+        specific_business="电子烟", registered_specific_businesses=frozenset({"电子烟"}),
+    )), BLOCK)
+    assert not check_blue_draft(draft(
+        line(unit="盒", quantity=D("2"), unit_price=D("50"), amount=D("100.00"), tax_amount=D("13.00")),
+        specific_business="电子烟", registered_specific_businesses=frozenset({"电子烟"}),
+    )).blocked
+    assert "INV-B10" in codes(check_blue_draft(draft(
+        line(unit="箱"), specific_business="卷烟", registered_specific_businesses=frozenset({"卷烟"}),
+    )), BLOCK)
+    agri_bad = line(rate_kind="taxable", tax_rate=D("0.09"), amount=D("100.00"), tax_amount=D("9.00"))
+    assert "INV-B10" in codes(check_blue_draft(draft(
+        agri_bad, invoice_type="ordinary",
+        specific_business="自产农产品销售", registered_specific_businesses=frozenset({"自产农产品销售"}),
+    )), BLOCK)
+    agri_ok = line(rate_kind="exempt", tax_rate=None, tax_amount=D("0.00"), preferential_policy="免税")
+    assert not check_blue_draft(draft(
+        agri_ok, invoice_type="ordinary",
+        specific_business="自产农产品销售", registered_specific_businesses=frozenset({"自产农产品销售"}),
+    )).blocked
+
+    # Tax service protocol & extra elements forbidding "备注"
+    assert "INV-B10" in codes(check_blue_draft(draft(tax_service_agency=True)), BLOCK)
+    assert not check_blue_draft(draft(tax_service_agency=True, tax_service_protocol="XY-2026-01")).blocked
+    assert "INV-B10" in codes(check_blue_draft(draft(extra_elements=(("备注", "非法命名"),))), BLOCK)
+    assert not check_blue_draft(draft(extra_elements=(("合同编号", "HT-001"),))).blocked
+
+    # Row limit warning (>2000) and hard block (>5000)
+    many_warn = tuple(line(no=i, item_name=f"*金属制品*螺栓{i}", amount=D("1.00"), tax_amount=D("0.13"),
+                           quantity=D("1"), unit_price=D("1")) for i in range(1, 2002))
+    res_warn = check_blue_draft(draft(*many_warn, available_credit=D("100000")))
+    assert not res_warn.blocked and "INV-B10" in codes(res_warn, WARN)
+    many_block = tuple(line(no=i, item_name=f"*金属制品*螺栓{i}", amount=D("1.00"), tax_amount=D("0.13"),
+                            quantity=D("1"), unit_price=D("1")) for i in range(1, 5002))
+    assert "INV-B10" in codes(check_blue_draft(draft(*many_block, available_credit=D("100000"))), BLOCK)
 
 
 def test_b05_price_mode_rounding_and_discount_binding():
