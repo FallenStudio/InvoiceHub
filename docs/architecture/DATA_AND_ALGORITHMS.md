@@ -18,7 +18,26 @@
 ## 2026-12-08 税务公开知识库三源分级与 K1.5 全局解读笔记（TAX-01 / W0-4）
 
 - **36 省 `znhd` 端口与分级约束**：`ZNHD_PROVINCES` 精确枚举 36 个省级税务局节点，仅对 `znhd.<slug>.chinatax.gov.cn` 放行 `:8443`，常规 7 域继续只放行 `:443`；响应体先经 `decompress_response_body` 流式解压并设 2 MiB 硬上限防 gzip 炸弹。`znhd` `Field=181/182/183/184` 保守归 B 级，`180` 仅当提取到文号且非解读时归 `A_STATUTE`；`effective_status` 保持 `UNKNOWN`，仅把 `getAnnotationById` 答复依据写入 `tax_kb_relations`。
-- **全局 `.md` 笔记仓储（`storage/tax_kb_notes.py`）**：存于 `runtime/local_state/tax_kb/notes/<note_id>.md`（`schema: invoicehub.tax_kb.note/1`，上限 512 KiB，纯标准库 YAML Frontmatter 解析与原子写），与 `cache.sqlite` 物理分离（`clear` 缓存绝不删笔记）；写入前剥离 Frontmatter 后对 `title`/`body_md`/`tax_tags` 执行 `check_outbound_query` 零 PII 校验，读取时实时比对 `related_docs[].source_content_hash`、当前 `effective_status` 与 `revision_alerts` 计算 `stale_refs`。
+- **全局 `.md` 笔记仓储（`storage/tax_kb_notes.py`）**：存于 `runtime/local_state/tax_kb/notes/<note_id>.md`（`schema`/`format: invoicehub.tax_kb.note/1`，REST/Vue 上限 512 KiB、MCP 提案上限 256 KiB，纯标准库互认 YAML 与 JSON Frontmatter 与原子写，编辑时保留 `approval_ids` 收据），与 `cache.sqlite` 物理分离（`clear` 缓存绝不删笔记）；写入前剥离 Frontmatter 后对 `title`/`body_md`/`tax_tags` 执行 `check_outbound_query` 零 PII 校验，读取时实时比对关联法规哈希、当前 `effective_status` 与 `revision_alerts` 计算 `stale_refs`。
+
+## BE-P4-02 事件头与活动审计
+
+复用 `events` 表，无 schema 变更。事件回放在 SQL 按 `seq`、允许类型和 `payload_json.target_id` 过滤，先过滤再分页，投影只选 `seq/event_type/ts`。内部查询可跳过已核实不匹配的历史。公共游标只随可见事件推进。活动分页按已登记审计类型过滤并倒序返回。审计 payload 只含网关生成的 Agent/会话/请求 ID 和受控元数据，业务快照与票面正文继续留在原来源。
+
+## 2026-12-07 Agent 授权设置与输出视图（BE-P4-01）
+
+- `settings.agent_gateway.v1`：version/revision、agents（agent_id → source/token_hash/revoked/target_id/level/created_at）与 rules。令牌明文在 `runtime/local_state/agent/<source>.json`，HMAC 密钥在 `<agent_id>.json`；均以私有权限原子发布。SQLite 仍只存设置、任务、事件和缓存，发票与做账文件没有新主存储。
+- 每次管理 apply 在领域 RLock → `bookkeeping_write_lock` 中重算 preview_hash、lstat 与 revision，并以 `BEGIN IMMEDIATE` 的 settings revision CAS 提交。坏 JSON/重复键/坏规则/坏凭据拒写。配对先提交元数据再发布令牌；文件发布失败不能使未提交令牌获得权限。
+- 规则维度 agent_id/target_id/company_id/period/module，通配为 `*`。先最高具体程度，再 deny > ask > allow；同等规则合并最小行数/每日限额和关闭字段并集。detail_level 限制 summary_only < redacted < full，默认未命中 ask。
+- `tasks.task_type=agent_approval`：detail 只有范围、工具名与请求粒度；状态从 pending_approval 到 approved / approval_denied / approval_timeout / agent_not_paired 等最终状态，completed_at 可查询。默认 600 秒，hour 授权 expires_at 为当前秒+3600，session 只驻内存，always 追加规则。`settings.agent_usage.v1` 保存本地日期与每 Agent 当日计数，不记录业务参数。
+- 网关不做金额算术；所有数值字符串、未知 null 复用服务。summary_only 递归筛选结构合计白名单，明细数组不保留条目；redacted 仅保留已知数值、日期、固定形状 ID，其他文字/动态键使用既有 HMAC 化名或自由文本白名单，最后全载荷扫描；full 仅删除 denied_fields。路径代号→私有路径只在会话内有界保存（1024），化名碰撞拒绝返回，不写投影与 SQLite。
+- 设置以严格运行时模型校验（不依赖 assert，`python -O` 仍拒绝坏版本/字段）；取得独占端点后将遗留 pending 授权标为 `approval_interrupted`，不会重放原工具调用。
+- 适配器 revision 是原配置与 Skill 原始字节的规范 SHA-256；after_hash 绑定两个候选。原始备份和 fragment 所有权 manifest 只在 Agent 私有目录。transaction 在首个配置写入前标 pending，正常完成 completed，可确认回滚 rolled_back，歧义 recovery_required；后两种未知状态 pending/recovery_required 拒绝继续写。原配置其他成员不重新序列化。
+- 生命周期和读取独立于 AppState 公开方法；调用前后活动 target、身份与策略 revision 必须闭合。服务读取可重建缓存不属于业务写入，但源发票、CSV/XLSX/人工 JSON 必须保持字节不变。
+
+### TAX-02 提案任务与全局笔记
+
+`agent_tax_proposal` 任务 detail 保存经 PII 检查的预览、Agent/工具/TargetProfile 与审批类型；状态从 `pending_approval` 先到 `proposal_approving`，再到 `proposal_saved`、`proposal_denied`、`proposal_timeout`、`approval_interrupted` 或明确错误终态；网关重启将 pending 标记为 `approval_interrupted`；对 approving 先核对目标存储中的审批收据，有收据恢复为 `proposal_saved`，无收据才标记中断，绝不自动重放。笔记在同一原子替换文件中保留 `approval_ids`，导读卡在 SQLite 同一事务中写入 `approval_id`；重复批准按收据 no-op。批准闭包不接受客户端重传提案正文；笔记以 JSON frontmatter（同时兼容 YAML frontmatter）保存于 `runtime/local_state/tax_kb/notes/`，进程锁 + 文件锁 + revision CAS 原子替换。关联法规快照包含 `doc_id/content_hash/effective_status/doc_no`；读取返回实时 `stale_refs`，批准再次核查哈希、效力与修订/废止告警。
 
 ## 2026-12-06 税务公开知识库有界缓存（TAX-01 / BE-P4-03）
 
@@ -28,6 +47,10 @@
 - **权威分级**：12366 主机 → `B_OFFICIAL_QA/FAQ`；其余白名单主机只有提取到文号且标题不含“解读/答记者问”才为 `A_STATUTE/REGULATION`，否则 `B_INTERPRETATION/INTERPRETATION`。效力状态与修订关系不从网页文字推断，默认 `UNKNOWN`、无关系；只有种子或未来索引显式提供。
 - **条款机检**：去除全部空白后，`action_steps` 每项 `clause_ref` 必须是原文子串，`pitfalls`、`cpa_notes` 有引用时同样校验；被拒的更新回滚，既有解读另起事务置 `stale`。
 - **出站防泄漏**：NFKC 归一后拒绝：已登记公司全称或去后缀名（≥4 字）、15–20 位含数字的字母数字串、≥8 位连续数字、`¥/￥` 后接数字、两位小数、≥5 位数字加“元”。公开政策阈值如“10万元”放行。
+
+## 2026-12-09 开票草稿读回验收（AUTO-02 / BE-P4-05 第 2 部分）
+
+`services/invoicing_automation.py::verify_draft_exact_match` 是纯校验，不触碰浏览器、公司目录或电税接口。预期名称仅由调用方提供的 `official_short_cat` 与 `item_name` 组成 `*简称*品名`，按原行序与实际读回名称全等比较；规格、单位也必须全等。单价、数量、行金额和价税合计均用有限 `Decimal` 比较，绝对误差最多 `0.01`；明细上限 500 行。行数不一致、任一身份字段不等或超差均返回差异，调用方必须停止而不能开具。本批尚未接入 HTTP/MCP，也未创建暂存文件。
 
 ## 2026-12-04 开票前置门禁、红字/入账状态机与模板填写（AUTO-02 / BE-P4-05 第 1 部分）
 

@@ -1,6 +1,6 @@
-# Agent 接入设计（未实现）
+# Agent 接入设计（L0 后端已接入开发线）
 
-本页是“让各类 AI Agent 接入 InvoiceHub、即时读取与操作”的设计提案，不代表已实现能力。现行接口以[接口与流程](architecture/INTERFACES_AND_FLOWS.md)和源码为准；落地拆分见[未来工作总览 AGENT-01—04](PRODUCT_BACKLOG.md#agent-01)。
+本页保留整体设计，不能把所有阶段视为已实现。2026-12-07 BE-P4-01 已在开发线实现 14 个 L0 的 MCP/CLI 网关、配对/策略/脱敏、管理 API 与三客户端适配器；Vue 设置页、活动面板、BE-P4-02 订阅/审计、税务 MCP 及 L1/L2 尚未包含。Windows 管道已有源码，尚无真机证据，不再属于必须等待 L1/L2 的设计项。现行接口以[接口与流程](architecture/INTERFACES_AND_FLOWS.md)、[Agent 规则](architecture/rules/AGENT_ACCESS.md)和源码为准；落地拆分见[未来工作总览 AGENT-01—04](PRODUCT_BACKLOG.md#agent-01)。
 
 ## 0. 需求与决策
 
@@ -168,7 +168,7 @@ Claude Code 等客户端在调用 MCP 工具前也有自己的权限提示（Vib
 - 移除：只删除自己写入的条目，其余配置原样保留；有备份可一键还原。
 - 各 Agent 的配置位置与格式在落地时逐一核实，不在本设计里写死。
 - 首批顺序：**WorkBuddy → Codex → Claude Code**；之后按需增加 Gemini CLI、Cursor、Claude Desktop 等。
-- WorkBuddy（腾讯的桌面办公 Agent，2026-11-09 本机观察到 5.3.x 版本）：用户目录下有 MCP 服务器配置（`mcpServers`，已有条目为 URL 型）、独立的 MCP 批准记录、skills 目录，以及与 Claude Code 同形的 hooks（Vibe Island 也接入了它）。所以它可以走同一套 MCP 适配器，并配一份 InvoiceHub skill。落地前要核实：是否支持 stdio 型 MCP 条目（不支持则网关另提供仅本机可达、带令牌的 HTTP MCP 端点）、配置写入后是否需要重启、其自带 MCP 批准与本系统询问卡片如何叠加。
+- WorkBuddy（腾讯桌面办公 Agent）：2026-12-07 本机 5.3.14 的应用代码确认通过 `StdioClientTransport` 启动 command/args，并读取用户级 `mcp.json`，支持本票 stdio 适配器。未修改真实配置或验证客户端重启/批准交互，配置写入后返回重启提示。不支持 stdio 的版本应明确拒接，不能新增 TCP/HTTP MCP 降级。
 
 ## 8. 辅助导入：第一个写入场景（2026-11-09 用户提出）
 
@@ -253,7 +253,7 @@ flowchart TD
 | 2 | 事件订阅与 `wait_for_events`；Agent 活动面板；审计 | [AGENT-02](PRODUCT_BACKLOG.md#agent-02) |
 | 2.2 | MCP 成立后首条端到端自动化流程、「自动化」下拉分栏、电税防御性只读取数与税务知识库 MCP 问答：数电票蓝字自动化开票（永不自动点开具）+ 电税低频只读取数/申报前差异对照/申报后回写（不做自动申报）+ 离线只读税务知识包与 L0 税务知识/脱敏画像 MCP 工具（不内置模型），MCP 输出带业务依据与教学要点支持通用 Agent 带教 | [AUTO-01](PRODUCT_BACKLOG.md#auto-01)、[AUTO-02](PRODUCT_BACKLOG.md#auto-02)、[AUTO-04](PRODUCT_BACKLOG.md#auto-04)、[TAX-01](PRODUCT_BACKLOG.md#tax-01)、[TAX-02](PRODUCT_BACKLOG.md#tax-02) |
 | 2.5 | 辅助导入与业务数据实例纠错：Agent 起草版式档案 / 逐格更正，并结合 [AUTO-03](PRODUCT_BACKLOG.md#auto-03) 专业化框架联动深化银行/做账/OCR 与税务工作台业务数据实例，软件校验后进暂存、用户确认落盘（§8；需 BANK-01） | [AGENT-04](PRODUCT_BACKLOG.md#agent-04)、[AUTO-03](PRODUCT_BACKLOG.md#auto-03) |
-| 3 | （暂缓，只读用顺手后再决定）写入审批；L1 / L2 写工具；Windows 命名管道 | [AGENT-03](PRODUCT_BACKLOG.md#agent-03) |
+| 3 | （暂缓，只读用顺手后再决定）写入审批；L1 / L2 写工具；Windows 管道源码随阶段 1，运行验收另记 | [AGENT-03](PRODUCT_BACKLOG.md#agent-03) |
 
 ## 11. 验收要点
 

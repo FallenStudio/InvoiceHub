@@ -19,6 +19,7 @@ import { toast } from "../toast";
 import TaxKbNoteEditorModal from "./TaxKbNoteEditorModal.vue";
 import TaxKbNoteViewer from "./TaxKbNoteViewer.vue";
 import TaxKbReader from "./TaxKbReader.vue";
+import TaxProposalApprovals from "./TaxProposalApprovals.vue";
 import WorkspaceIcon from "./WorkspaceIcon.vue";
 
 const props = withDefaults(
@@ -246,6 +247,8 @@ onMounted(() => {
         <button type="button" class="ghost" @click="emit('openSettings')">缓存与源设置</button>
       </div>
     </header>
+
+    <TaxProposalApprovals />
 
     <p v-if="store.statusError" class="banner banner--error" role="alert">{{ store.statusError }}</p>
     <p v-if="actionError" class="banner banner--error" role="alert">{{ actionError }}</p>

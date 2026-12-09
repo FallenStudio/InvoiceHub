@@ -1,8 +1,11 @@
-"""Global external-Agent tax KB interpretation notes stored as UTF-8 Markdown files (TAX-01 K1.5).
+"""Global external-Agent tax KB interpretation notes stored as UTF-8 Markdown files (TAX-01 K1.5 & TAX-02).
 
 Notes live under ``runtime/local_state/tax_kb/notes/<note_id>.md`` and are physically
 isolated from ``cache.sqlite`` so clearing the bounded document cache never deletes notes.
-Zero external YAML dependencies are used; Frontmatter parsing and dumping are stdlib-only.
+Zero external YAML dependencies are used; both YAML Frontmatter (written by the REST/Vue
+``TaxKnowledgeNotesStore``) and JSON Frontmatter (a strict YAML 1.2 subset written by the
+MCP approval ``TaxKnowledgeNotes`` store) are mutually readable and interoperable on the
+same ``notes/`` directory while preserving ``approval_ids`` receipts across edits.
 """
 from __future__ import annotations
 
@@ -18,11 +21,15 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from invoice_hub.platform.trash import move_to_trash
+from invoice_hub.services.tax_kb_providers import QueryRejected, check_outbound_query
 from invoice_hub.storage.tax_kb_cache import AUTHORITY_LEVELS, EFFECTIVE_STATUSES
 
 NOTE_SCHEMA = "invoicehub.tax_kb.note/1"
+FORMAT = NOTE_SCHEMA
 MAX_NOTE_BYTES = 512 * 1024
+MCP_MAX_NOTE_BYTES = 256 * 1024
 NOTE_ID_PATTERN = re.compile(r"^[a-z0-9][a-z0-9_-]{1,63}$")
+NOTE_ID = re.compile(r"[a-z0-9][a-z0-9_-]{1,63}\Z")
 DOC_ID_PATTERN = re.compile(r"^[0-9a-f]{24}$")
 REGION_PATTERN = re.compile(r"^\d{6}$")
 AUTHOR_KINDS = ("external_agent", "user")
@@ -31,6 +38,12 @@ NOTE_REVIEW_STATUSES = ("ai_draft", "human_reviewed")
 
 
 class TaxKnowledgeNoteError(ValueError):
+    def __init__(self, code: str, message: str, status_code: int = 422, **extra) -> None:
+        super().__init__(message)
+        self.code, self.message, self.status_code, self.extra = code, message, status_code, extra
+
+
+class TaxNoteError(ValueError):
     def __init__(self, code: str, message: str, status_code: int = 422, **extra) -> None:
         super().__init__(message)
         self.code, self.message, self.status_code, self.extra = code, message, status_code, extra
@@ -107,7 +120,7 @@ def _dump_scalar(value: object) -> str:
 
 
 def parse_note_markdown(raw_text: str) -> tuple[dict, str]:
-    """Parse ``---\\nYAML\\n---\\n<body>`` without PyYAML. Rejects malformed headers."""
+    """Parse ``---\\nYAML or JSON\\n---\\n<body>`` without PyYAML. Rejects malformed headers."""
     text = str(raw_text or "").replace("\r\n", "\n")
     if text.startswith("\ufeff"):
         text = text[1:]
@@ -122,8 +135,26 @@ def parse_note_markdown(raw_text: str) -> tuple[dict, str]:
     if end_idx is None:
         raise TaxKnowledgeNoteError("TAX_KB_NOTE_INVALID", "笔记 YAML Frontmatter 未以 --- 闭合。")
 
-    meta: dict[str, object] = {}
     fm_lines = lines[1:end_idx]
+    fm_raw = "\n".join(fm_lines).strip()
+    body_md = "\n".join(lines[end_idx + 1 :]).lstrip("\n").rstrip()
+
+    # Interop: JSON is a strict YAML 1.2 subset (written by MCP TaxKnowledgeNotes).
+    if fm_raw.startswith("{"):
+        try:
+            loaded = json.loads(fm_raw)
+        except json.JSONDecodeError:
+            raise TaxKnowledgeNoteError("TAX_KB_NOTE_INVALID", "笔记 JSON Frontmatter 格式无效。") from None
+        if not isinstance(loaded, dict):
+            raise TaxKnowledgeNoteError("TAX_KB_NOTE_INVALID", "笔记 Frontmatter 须为键值对象。")
+        meta: dict[str, object] = dict(loaded)
+        if "schema" not in meta and meta.get("format"):
+            meta["schema"] = meta["format"]
+        if "format" not in meta and meta.get("schema"):
+            meta["format"] = meta["schema"]
+        return meta, body_md
+
+    meta = {}
     i = 0
     while i < len(fm_lines):
         line = fm_lines[i]
@@ -131,9 +162,9 @@ def parse_note_markdown(raw_text: str) -> tuple[dict, str]:
             i += 1
             continue
         if line[0].isspace():
-            raise TaxKnowledgeNoteError("TAX_KB_NOTE_INVALID", "Frontmatter 存在无法识别的缩进格式。")
+            raise TaxKnowledgeNoteError("TAX_KB_NOTE_INVALID", f"Frontmatter 第 {i + 2} 行存在意外缩进。")
         if ":" not in line:
-            raise TaxKnowledgeNoteError("TAX_KB_NOTE_INVALID", "Frontmatter 存在缺少冒号的字段行。")
+            raise TaxKnowledgeNoteError("TAX_KB_NOTE_INVALID", f"Frontmatter 第 {i + 2} 行缺少键值分隔符。")
         key, _, rest = line.partition(":")
         key = key.strip()
         if not key:
@@ -181,7 +212,10 @@ def parse_note_markdown(raw_text: str) -> tuple[dict, str]:
                 i += 1
         meta[key] = items
 
-    body_md = "\n".join(lines[end_idx + 1 :]).lstrip("\n").rstrip()
+    if "schema" not in meta and meta.get("format"):
+        meta["schema"] = meta["format"]
+    if "format" not in meta and meta.get("schema"):
+        meta["format"] = meta["schema"]
     return meta, body_md
 
 
@@ -202,6 +236,9 @@ def dump_note_markdown(meta: dict, body_md: str) -> str:
         f"tax_tags: {json.dumps(meta['tax_tags'], ensure_ascii=False)}",
         f"region_code: {_dump_scalar(meta['region_code'])}",
     ]
+    approval_ids = [str(item).strip() for item in (meta.get("approval_ids") or []) if str(item).strip()]
+    if approval_ids:
+        lines.append(f"approval_ids: {json.dumps(approval_ids, ensure_ascii=False)}")
     related = meta.get("related_docs") or []
     if not related:
         lines.append("related_docs: []")
@@ -244,15 +281,24 @@ def _clean_related_docs(raw: object) -> list[dict]:
         authority = str(entry_dict.get("authority_level") or "A_STATUTE").strip() or "A_STATUTE"
         if authority not in AUTHORITY_LEVELS:
             raise TaxKnowledgeNoteError("TAX_KB_NOTE_INVALID", "关联文档 authority_level 无效。")
-        eff = str(entry_dict.get("source_effective_status") or "UNKNOWN").strip() or "UNKNOWN"
+        eff = str(
+            entry_dict.get("source_effective_status")
+            or entry_dict.get("effective_status")
+            or "UNKNOWN"
+        ).strip() or "UNKNOWN"
         if eff not in EFFECTIVE_STATUSES:
             raise TaxKnowledgeNoteError("TAX_KB_NOTE_INVALID", "关联文档 source_effective_status 无效。")
+        content_hash = str(
+            entry_dict.get("source_content_hash")
+            or entry_dict.get("content_hash")
+            or ""
+        ).strip()[:128] or ""
         cleaned.append({
             "doc_id": doc_id,
             "doc_no": str(entry_dict.get("doc_no") or "").strip()[:200] or None,
             "authority_level": authority,
             "title": str(entry_dict.get("title") or "").strip()[:500] or "",
-            "source_content_hash": str(entry_dict.get("source_content_hash") or "").strip()[:128] or "",
+            "source_content_hash": content_hash,
             "source_effective_status": eff,
         })
     return cleaned
@@ -262,7 +308,12 @@ def clean_note_payload(raw: dict, *, existing: dict | None = None, stamp: str) -
     """Validate and normalize note metadata and Markdown body."""
     if not isinstance(raw, dict):
         raise TaxKnowledgeNoteError("TAX_KB_NOTE_INVALID", "笔记内容格式无效。")
-    schema = str(raw.get("schema") or (existing or {}).get("schema") or NOTE_SCHEMA).strip()
+    schema = str(
+        raw.get("schema")
+        or raw.get("format")
+        or (existing or {}).get("schema")
+        or NOTE_SCHEMA
+    ).strip()
     if schema != NOTE_SCHEMA:
         raise TaxKnowledgeNoteError("TAX_KB_NOTE_INVALID", f"不支持的笔记 schema：{schema}。")
     title = str(raw.get("title") if "title" in raw else (existing or {}).get("title") or "").strip()
@@ -298,6 +349,12 @@ def clean_note_payload(raw: dict, *, existing: dict | None = None, stamp: str) -
     related_raw = raw.get("related_docs") if "related_docs" in raw else (existing or {}).get("related_docs") or []
     related_docs = _clean_related_docs(related_raw)
 
+    approval_ids = [
+        str(item).strip()
+        for item in (raw.get("approval_ids") if "approval_ids" in raw else (existing or {}).get("approval_ids") or [])
+        if str(item).strip()
+    ]
+
     created_at = str((existing or {}).get("created_at") or raw.get("created_at") or stamp).strip() or stamp
     revision = int((existing or {}).get("revision") or 0) + 1
     meta = {
@@ -315,6 +372,8 @@ def clean_note_payload(raw: dict, *, existing: dict | None = None, stamp: str) -
         "region_code": region_code,
         "related_docs": related_docs,
     }
+    if approval_ids:
+        meta["approval_ids"] = approval_ids
     serialized = dump_note_markdown(meta, body_md)
     if len(serialized.encode("utf-8")) > MAX_NOTE_BYTES:
         raise TaxKnowledgeNoteError("TAX_KB_NOTE_TOO_LARGE", "单篇全局解读笔记超过 512 KiB 上限。", 413)
@@ -332,7 +391,7 @@ def _default_trash(path: Path) -> str:
 
 
 class TaxKnowledgeNotesStore:
-    """Thread-safe file store for global tax KB Markdown notes under ``notes/``."""
+    """Thread-safe file store for global tax KB Markdown notes under ``notes/`` (REST/Vue K1.5)."""
 
     def __init__(
         self,
@@ -385,18 +444,17 @@ class TaxKnowledgeNotesStore:
         file_id = path.stem
         if meta.get("note_id") != file_id:
             meta["note_id"] = _safe_note_id(file_id)
-        # Re-normalize fields via clean_note_payload style checks without bumping revision.
         rev_raw = meta.get("revision")
         revision = int(rev_raw) if isinstance(rev_raw, int) and rev_raw >= 1 else 1
         record = {
-            "schema": str(meta.get("schema") or NOTE_SCHEMA),
+            "schema": str(meta.get("schema") or meta.get("format") or NOTE_SCHEMA),
             "note_id": file_id,
             "title": str(meta.get("title") or file_id).strip(),
             "created_at": str(meta.get("created_at") or "").strip(),
             "updated_at": str(meta.get("updated_at") or "").strip(),
             "revision": revision,
             "author_kind": str(meta.get("author_kind") or "external_agent"),
-            "agent_source": str(meta.get("agent_source") or "workbuddy"),
+            "agent_source": str(meta.get("agent_source") or meta.get("source") or "workbuddy"),
             "model_version": str(meta.get("model_version") or ""),
             "review_status": str(meta.get("review_status") or "ai_draft"),
             "tax_tags": [str(item).strip() for item in (meta.get("tax_tags") or []) if str(item).strip()],
@@ -406,26 +464,27 @@ class TaxKnowledgeNotesStore:
             "raw_markdown": raw_markdown,
             "byte_size": len(raw_bytes),
         }
+        if meta.get("approval_ids"):
+            record["approval_ids"] = [str(item).strip() for item in meta["approval_ids"] if str(item).strip()]
         return record
 
     def _atomic_write(self, target: Path, content: str) -> None:
-        encoded = content.encode("utf-8")
-        if _is_link(target):
-            raise TaxKnowledgeNoteError("TAX_KB_NOTE_PATH_UNSAFE", "拒绝覆盖符号链接笔记文件。", 403)
-        fd, tmp_name = tempfile.mkstemp(prefix=f".{target.stem}.", suffix=".tmp", dir=target.parent)
+        fd, tmp_name = tempfile.mkstemp(prefix=f".{target.stem}-", suffix=".tmp", dir=target.parent)
         tmp_path = Path(tmp_name)
         try:
-            with os.fdopen(fd, "wb") as handle:
-                handle.write(encoded)
+            with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
+                handle.write(content)
                 handle.flush()
                 os.fsync(handle.fileno())
+            if _is_link(target):
+                raise TaxKnowledgeNoteError("TAX_KB_NOTE_PATH_UNSAFE", "拒绝写入符号链接目标。", 403)
             os.replace(tmp_path, target)
         finally:
-            if tmp_path.exists():
-                with suppress(OSError):
-                    tmp_path.unlink()
+            with suppress(FileNotFoundError):
+                tmp_path.unlink()
 
     def list_notes(self) -> tuple[list[dict], int]:
+        """Return ``(valid_notes, corrupt_count)`` sorted by ``updated_at`` descending."""
         with self._lock:
             directory = self._ensure_safe_dir(create=False)
             if directory is None:
@@ -462,8 +521,11 @@ class TaxKnowledgeNotesStore:
             merged = dict(payload)
             if isinstance(payload.get("raw_markdown"), str) and payload["raw_markdown"].strip():
                 parsed_meta, parsed_body = parse_note_markdown(payload["raw_markdown"])
-                merged = {**parsed_meta, **{k: v for k, v in payload.items() if k != "raw_markdown" and v is not None},
-                          "body_md": payload.get("body_md") or parsed_body}
+                merged = {
+                    **parsed_meta,
+                    **{k: v for k, v in payload.items() if k != "raw_markdown" and v is not None},
+                    "body_md": payload.get("body_md") or parsed_body,
+                }
             meta, body_md = clean_note_payload(merged, existing=None, stamp=self._stamp())
             target = self._resolve_target(meta["note_id"], create_dir=True)
             if target.exists():
@@ -519,3 +581,277 @@ class TaxKnowledgeNotesStore:
                 raise TaxKnowledgeNoteError("TAX_KB_NOTE_NOT_FOUND", "没有找到这篇全局解读笔记。", 404)
             method = self._trash_fn(target)
             return {"note_id": _safe_note_id(note_id), "method": method}
+
+
+class TaxKnowledgeNotes:
+    """MCP TAX-02 proposal/approval note store sharing ``notes/*.md`` with ``TaxKnowledgeNotesStore``."""
+
+    def __init__(self, root: Path, *, companies, cache):
+        self.root = Path(root)
+        self.companies = companies
+        self.cache = cache
+        self._lock = threading.RLock()
+
+    def _safe_root(self) -> Path:
+        self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
+        root = self.root.resolve(strict=True)
+        if root != self.root.absolute() and self.root.is_symlink():
+            raise TaxNoteError("TAX_NOTE_UNSAFE_PATH", "笔记目录路径不安全。", 409)
+        os.chmod(root, 0o700)
+        return root
+
+    @staticmethod
+    def _note_id(value: str) -> str:
+        if not isinstance(value, str) or not NOTE_ID.fullmatch(value):
+            raise TaxNoteError("TAX_NOTE_INVALID_ID", "笔记编号无效。", 422)
+        return value
+
+    def _path(self, note_id: str) -> Path:
+        root = self._safe_root()
+        path = root / f"{self._note_id(note_id)}.md"
+        if path.is_symlink() or path.parent.resolve() != root:
+            raise TaxNoteError("TAX_NOTE_UNSAFE_PATH", "笔记路径不安全。", 409)
+        return path
+
+    def _guard(self, content: str) -> None:
+        if self.companies is None:
+            raise TaxNoteError("TAX_NOTE_GUARD_UNAVAILABLE", "公司清单不可读，已暂停笔记保存。", 503)
+        try:
+            names = [row.get("name", "") for row in self.companies.list_companies()["companies"]]
+            check_outbound_query(content, names)
+        except QueryRejected:
+            raise TaxNoteError("TAX_NOTE_PII_REJECTED", "笔记包含公司或业务敏感信息，已拒绝保存。", 422) from None
+        except TaxNoteError:
+            raise
+        except Exception:
+            raise TaxNoteError("TAX_NOTE_GUARD_UNAVAILABLE", "公司清单不可读，已暂停笔记保存。", 503) from None
+
+    @staticmethod
+    def _parse(path: Path) -> dict:
+        try:
+            raw = path.read_text(encoding="utf-8")
+            meta, body = parse_note_markdown(raw)
+            fmt = meta.get("format") or meta.get("schema")
+            if not isinstance(meta, dict) or fmt != FORMAT or not isinstance(body, str):
+                raise ValueError
+            normalized_refs = []
+            for ref in meta.get("related_docs") or []:
+                if isinstance(ref, dict) and ref.get("doc_id"):
+                    normalized_refs.append({
+                        "doc_id": str(ref["doc_id"]),
+                        "content_hash": str(ref.get("content_hash") or ref.get("source_content_hash") or ""),
+                        "effective_status": str(ref.get("effective_status") or ref.get("source_effective_status") or "UNKNOWN"),
+                        "doc_no": ref.get("doc_no"),
+                    })
+            normalized_meta = {
+                **meta,
+                "format": FORMAT,
+                "schema": FORMAT,
+                "note_id": str(meta.get("note_id") or path.stem),
+                "title": str(meta.get("title") or path.stem),
+                "revision": int(meta.get("revision") or 1),
+                "review_status": str(meta.get("review_status") or "ai_draft"),
+                "related_docs": normalized_refs,
+                "tax_tags": [str(tag) for tag in (meta.get("tax_tags") or [])],
+            }
+            return {"metadata": normalized_meta, "content_md": body.rstrip("\n")}
+        except (OSError, UnicodeError, ValueError, json.JSONDecodeError, TaxKnowledgeNoteError):
+            raise TaxNoteError("TAX_NOTE_INVALID", "笔记文件无效或不可读取。", 409) from None
+
+    def _stale_refs(self, related: list[dict]) -> list[dict]:
+        stale = []
+        for ref in related:
+            current = self.cache.document(ref["doc_id"], touch=False)
+            reasons = []
+            if current is None:
+                reasons.append("document_missing_from_cache")
+            else:
+                row = current["document"]
+                ref_hash = ref.get("content_hash") or ref.get("source_content_hash") or ""
+                ref_eff = ref.get("effective_status") or ref.get("source_effective_status") or ""
+                if row["content_hash"] != ref_hash:
+                    reasons.append("content_hash_changed")
+                if row["effective_status"] != ref_eff:
+                    reasons.append("effective_status_changed")
+                if current.get("revision_alerts"):
+                    reasons.append("revision_or_repeal_alert")
+            if reasons:
+                stale.append({"doc_id": ref["doc_id"], "reasons": reasons})
+        return stale
+
+    def _view(self, path: Path) -> dict:
+        parsed = self._parse(path)
+        meta = parsed["metadata"]
+        related = meta.get("related_docs", [])
+        return {**parsed, "stale_refs": self._stale_refs(related)}
+
+    def list(self, *, q: str = "", doc_id: str = "", tax_tag: str = "", limit: int = 20) -> dict:
+        if not 1 <= limit <= 20:
+            raise TaxNoteError("TAX_NOTE_INVALID_QUERY", "limit 必须在 1–20 之间。")
+        needle = (q or "").casefold()
+        rows = []
+        root = self._safe_root()
+        for path in sorted(root.glob("*.md")):
+            if path.is_symlink():
+                continue
+            item = self._view(path)
+            meta, body = item["metadata"], item["content_md"]
+            if doc_id and doc_id not in {ref["doc_id"] for ref in meta["related_docs"]}:
+                continue
+            if tax_tag and tax_tag not in meta.get("tax_tags", []):
+                continue
+            if needle and needle not in (meta.get("title", "") + " " + body).casefold():
+                continue
+            rows.append({
+                "note_id": meta["note_id"], "title": meta["title"], "revision": meta["revision"],
+                "review_status": meta["review_status"], "related_docs": meta["related_docs"],
+                "stale_refs": item["stale_refs"], "summary": body[:240],
+            })
+            if len(rows) >= limit:
+                break
+        return {"items": rows, "limit": limit}
+
+    def get(self, note_id: str) -> dict:
+        path = self._path(note_id)
+        if not path.is_file():
+            raise TaxNoteError("TAX_NOTE_NOT_FOUND", "笔记不存在。", 404)
+        return self._view(path)
+
+    def propose(self, *, note_id: str, title: str, content_md: str, related_docs: list[dict],
+                tax_tags: list[str] | None = None, expected_revision: int = 0) -> dict:
+        note_id = self._note_id(note_id)
+        if not isinstance(title, str) or not title.strip() or len(title) > 200:
+            raise TaxNoteError("TAX_NOTE_INVALID", "笔记标题无效。")
+        if not isinstance(content_md, str) or not content_md.strip() or len(content_md.encode("utf-8")) > MCP_MAX_NOTE_BYTES:
+            raise TaxNoteError("TAX_NOTE_INVALID", "笔记正文为空或超出大小限制。")
+        if not isinstance(related_docs, list) or len(related_docs) > 32:
+            raise TaxNoteError("TAX_NOTE_INVALID", "关联法规列表无效。")
+        if isinstance(expected_revision, bool) or not isinstance(expected_revision, int) or expected_revision < 0:
+            raise TaxNoteError("TAX_NOTE_INVALID", "笔记版本号无效。")
+        if tax_tags is not None and (not isinstance(tax_tags, list) or len(tax_tags) > 32 or
+                not all(isinstance(tag, str) and 0 < len(tag.strip()) <= 64 for tag in tax_tags)):
+            raise TaxNoteError("TAX_NOTE_INVALID", "税种标签无效。")
+        refs = []
+        for ref in related_docs:
+            if not isinstance(ref, dict) or not re.fullmatch(r"[0-9a-f]{24}", str(ref.get("doc_id", ""))):
+                raise TaxNoteError("TAX_NOTE_INVALID", "关联法规编号无效。")
+            current = self.cache.document(ref["doc_id"], touch=False)
+            if current is None:
+                raise TaxNoteError("TAX_NOTE_DOC_UNAVAILABLE", "关联法规未在本机缓存，无法安全确认版本。", 409)
+            row = current["document"]
+            refs.append({
+                "doc_id": row["doc_key"], "content_hash": row["content_hash"],
+                "effective_status": row["effective_status"], "doc_no": row["doc_no"],
+            })
+        self._guard(title + "\n" + content_md)
+        path = self._path(note_id)
+        current = self._parse(path)["metadata"].get("revision", 0) if path.exists() else 0
+        if current != expected_revision:
+            raise TaxNoteError("TAX_NOTE_STALE_REVISION", "笔记版本已变化，请重新读取后再提案。", 409,
+                               current_revision=current)
+        return {
+            "note_id": note_id, "title": title.strip(), "content_md": content_md,
+            "related_docs": refs, "tax_tags": sorted(set(tax_tags or [])), "expected_revision": expected_revision,
+        }
+
+    def commit(self, proposal: dict, *, approval_id: str | None = None) -> dict:
+        path = self._path(proposal["note_id"])
+        lock_path = path.parent / ".notes.lock"
+        lock_fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+        try:
+            if os.name == "nt":
+                import msvcrt
+                os.lseek(lock_fd, 0, os.SEEK_SET)
+                msvcrt.locking(lock_fd, msvcrt.LK_LOCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(lock_fd, fcntl.LOCK_EX)
+            return self._commit_locked(proposal, path, approval_id)
+        finally:
+            if os.name == "nt":
+                import msvcrt
+                os.lseek(lock_fd, 0, os.SEEK_SET)
+                msvcrt.locking(lock_fd, msvcrt.LK_UNLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(lock_fd, fcntl.LOCK_UN)
+            os.close(lock_fd)
+
+    def has_approval_receipt(self, approval_id: str) -> bool:
+        if not re.fullmatch(r"[a-f0-9]{32}", approval_id):
+            return False
+        root = self._safe_root()
+        for path in root.glob("*.md"):
+            if path.is_symlink():
+                continue
+            try:
+                if approval_id in self._parse(path)["metadata"].get("approval_ids", []):
+                    return True
+            except TaxNoteError:
+                continue
+        return False
+
+    def _commit_locked(self, proposal: dict, path: Path, approval_id: str | None = None) -> dict:
+        with self._lock:
+            existing = self._parse(path) if path.exists() else None
+            if approval_id and existing and approval_id in existing["metadata"].get("approval_ids", []):
+                return self.get(proposal["note_id"])
+            current_revision = existing["metadata"].get("revision", 0) if existing else 0
+            if current_revision != proposal["expected_revision"]:
+                raise TaxNoteError("TAX_NOTE_STALE_REVISION", "笔记已被修改，请重新读取后再提案。", 409,
+                                   current_revision=current_revision)
+            # Re-run PII and source snapshot checks at the approval boundary, not just proposal creation.
+            self._guard(proposal["title"] + "\n" + proposal["content_md"])
+            for ref in proposal["related_docs"]:
+                current = self.cache.document(ref["doc_id"], touch=False)
+                if current is None or current["document"]["content_hash"] != ref["content_hash"] or \
+                        current["document"]["effective_status"] != ref["effective_status"] or current.get("revision_alerts"):
+                    raise TaxNoteError("TAX_NOTE_STALE_REFERENCE", "关联法规版本或修订关系已变化，请重新生成提案。", 409)
+            approval_ids = list(existing["metadata"].get("approval_ids", [])) if existing else []
+            if approval_id and approval_id not in approval_ids:
+                approval_ids.append(approval_id)
+            stamp = _iso(datetime.now(UTC))
+            created_at = str((existing["metadata"].get("created_at") if existing else "") or stamp)
+            meta = {
+                "format": FORMAT,
+                "schema": FORMAT,
+                "note_id": proposal["note_id"],
+                "title": proposal["title"],
+                "created_at": created_at,
+                "updated_at": stamp,
+                "revision": current_revision + 1,
+                "author_kind": "external_agent",
+                "agent_source": "other",
+                "review_status": "ai_draft",
+                "source": "external_agent",
+                "region_code": str((existing["metadata"].get("region_code") if existing else "") or "000000"),
+                "related_docs": proposal["related_docs"],
+                "tax_tags": proposal["tax_tags"],
+                "approval_ids": approval_ids,
+            }
+            text = "---\n" + json.dumps(meta, ensure_ascii=False, indent=2) + "\n---\n" + proposal["content_md"].rstrip() + "\n"
+            root = self._safe_root()
+            fd, tmp = tempfile.mkstemp(prefix=".note-", suffix=".tmp", dir=root)
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                    stream.write(text)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                os.chmod(tmp, 0o600)
+                if path.is_symlink() or path.parent.resolve() != root:
+                    raise TaxNoteError("TAX_NOTE_UNSAFE_PATH", "笔记路径不安全。", 409)
+                os.replace(tmp, path)
+                # The approval receipt lives in this same file; flush the directory entry so
+                # a process restart cannot observe a successful write without its receipt.
+                if os.name != "nt":
+                    dir_fd = os.open(root, os.O_RDONLY)
+                    try:
+                        os.fsync(dir_fd)
+                    finally:
+                        os.close(dir_fd)
+            finally:
+                try:
+                    os.unlink(tmp)
+                except FileNotFoundError:
+                    pass
+            return self.get(proposal["note_id"])

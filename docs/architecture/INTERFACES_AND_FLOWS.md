@@ -38,6 +38,63 @@
   - `POST /api/v1/companies/{company_id}/directories/{key}/refresh-data` 与 `POST /api/v1/bridge/rebuild` 均接受 `{mode: "incremental" | "full"}`（缺省兼容各自原有默认行为），统一覆盖活动监控目录、非监控本机目录与已绑定服务器发票目录的增量刷新和全量重算。
   - `POST /api/v1/settings` 切换 `watch_dir` 时支持 `{start_monitor: true}` 在停止旧目录后自动拉起新监控目录；`api/main.py` 默认传 `auto_start_monitor=True` 使服务就绪后自动激活监控守护进程，而 `create_app()` 测试工厂默认保持 `False` 隔离并发单测。
 
+<a id="agent-events-activity"></a>
+
+## 2026-12-08 MCP 资源订阅与活动审计（BE-P4-02）
+
+| 入口 | 契约 |
+|---|---|
+| `invoicehub.wait_for_events` | 使用必填 `target_id`、`after_seq`，可选 `types` 与 `timeout_seconds`（默认 30、范围 0–60）。空类型列表使用全部允许类型。返回 `events`、`next_seq`、`timed_out`。非空结果以最后返回事件的 `seq` 续读，空结果保持客户端游标。结果数服从策略 `max_rows`。 |
+| `invoicehub://events` | MCP `resources/list/read/subscribe/unsubscribe`。`read` 返回最近一条允许事件的头部。`subscribe` 从批准时的库尾开始，`notifications/resources/updated` 仅带 URI，客户端可用 `wait_for_events` 补读。每条 stdio 会话最多一个订阅。 |
+| `GET /api/v1/agents/activity` | 本机管理 API，`private, no-store`。`limit` 1–200，默认 50。`before_seq` 为独占上界。返回 `{items,next_before_seq}`，结束时游标为空。 |
+
+工具与订阅走 `events` 模块的配对与规则。事件头是 `seq/event_type/ts`，`summary_only` 返回批次计数及游标/超时标记。`denied_fields` 适用于返回结构，屏蔽事件头时拒绝资源订阅。目录级事件只接受空 `company_id` 和 `period`。吊销或关闭唤醒等待。同一订阅在活动目录变化、策略 revision 或有效规则变化时结束，须重新订阅。订阅使用独立 IPC 会话，通知与 RPC 响应逐帧序列化。
+
+SQLite 审计类型为 `agent.session_opened/closed`、`agent.tool_called`、`agent.prompt_requested/resolved`。参数摘要只保留已验证的字段名。支持包保留审计事件的 `seq/event_type/ts`，清空载荷、任务 ID 和错误。
+
+## 2026-12-07 本机 Agent 网关与管理（BE-P4-01）
+
+`app.state.agent_gateway` 由 lifespan 启停，MCP/单次 CLI → 私有 socket/Named Pipe → 令牌会话 → 严格 Schema/target/公司/期间/策略 → 同一领域服务 → 独立返回过滤。不开 TCP，不复用 HTTP Origin 作为 Agent 身份。HTTP 管理路径均 `private, no-store`，POST 先做同源、JSON 与 128 KiB 边界校验。
+
+| 管理接口 | 契约 |
+|---|---|
+| `GET /api/v1/agents` | 网关状态、revision、已配对元数据和规则，不返回令牌及其哈希。 |
+| `POST /api/v1/agents/preview` | `{action: pair|rules|revoke, args}` 零写 preview，返回 args/revision/preview_hash。 |
+| `POST /api/v1/agents/apply` | 提交完整 rules/revoke preview；pair 必须经一次性确认码。双锁 CAS 冲突 409。 |
+| `POST /api/v1/agents/pairings` | 提交 pair preview，生成 300 秒一次性 pair_code；未确认不发令牌。 |
+| `POST /api/v1/agents/pairings/confirm` | `{pair_code}` 单次消费，在双锁内重新验证 preview 并发布私有令牌。 |
+| `POST /api/v1/agents/{agent_id}/simulate` | 精确传 target_id/company_id/period/module/detail_level，使用同一策略函数；不执行工具。 |
+| `GET /api/v1/agents/approvals` | 当前等待任务，不含调用原始参数或返回业务数据。 |
+| `GET /api/v1/agents/approvals/{request_id}` | 已持久化授权回执；超时/未知结果只查该 ID，不重提。 |
+| `POST /api/v1/agents/approvals/{request_id}/resolve` | 普通授权接受 `{choice: once|session|hour|always|deny}`；税务提案只接受 `{choice: approve|deny}`。均绑定既有 request ID，拒绝过期/已解决任务；税务批准时重核策略 revision、TargetProfile 与提案法规快照。 |
+| 税务 MCP 工具 | stdio 工具目录新增法规搜索/全文、公司税务画像、测算解释、全局笔记读取与 `propose_tax_insight` / `propose_tax_note`。提案仅创建待审批任务；用户只在税务知识库本机页面预览后批准/拒绝。批准请求先将任务标记 `proposal_approving`，再复核并写入；未知响应查询同一任务，不重发；拒绝/超时不写入。任务提交回执若在数据提交后丢失，重启按同 ID 收据恢复 `proposal_saved`；目标存储无收据则以 `approval_interrupted` 终结，不重试写入。 |
+| `GET /api/v1/agents/adapters` | WorkBuddy → Codex → Claude Code 的配置存在性与事务状态。 |
+| `POST /api/v1/agents/adapters/preview` | `{source, operation: install|remove, install_skill: bool}`，零写 diff 与配置/Skill 哈希。 |
+| `POST /api/v1/agents/adapters/apply` | 完整 preview；双锁、lstat、CAS、时间戳备份与事务意图后安全修改，结果含重启客户端提示。 |
+
+工具参数共用 `target_id`（必填）、`company_id`/`period`（默认空）、`detail_level`（默认 redacted），拒绝未知参数。full 且无关闭字段时直接保留领域 JSON；summary_only 仅合计，redacted 关闭明文自由文本与动态分组键。`period=YYYY-MM` 目前仅 list_invoices 可用；get_task 仅接受具有当前 target 范围的任务，授权任务还核对 agent_id。
+
+| `invoicehub.` 工具 | 复用服务 / HTTP |
+|---|---|
+| `health` | `state.health` / `/api/v1/health` |
+| `list_invoices` | `invoices.list_invoices` + `company_views.active_project_fields` / `/api/v1/invoices`，分页 ≤200 |
+| `invoice_detail` | `invoices.invoice_detail` / `/api/v1/invoices/{invoice_key}` |
+| `selection_summary` | `selection.invoice_selection_summary` / `/api/v1/invoices/selection-summary`，会话内反解路径代号 |
+| `cost_view` | `costs.cost_view` / `/api/v1/cost-analysis/view`，details/project/reference/checks |
+| `consistency_report` | `invoices.consistency_report` / `/api/v1/consistency-report` |
+| `document_preview` | `documents.document_inbound_preview` / `/api/v1/documents/inbound/preview`，或 outbound 同路径 |
+| `business_dossier` | `dossier.business_dossier` / `/api/v1/business-dossier` |
+| `bookkeeping_state` | `bookkeeping.bookkeeping_state` / `/api/v1/bookkeeping/state` |
+| `vouchers` | `bookkeeping.bookkeeping_vouchers` / `/api/v1/bookkeeping/vouchers` |
+| `accounts` | `bookkeeping.bookkeeping_accounts` / `/api/v1/bookkeeping/accounts`，limit ≤200 |
+| `mapping_rules_preview` | `bookkeeping.preview_mapping_rule` / `/api/v1/bookkeeping/mapping-rules/preview`，candidate 只预览 |
+| `bridge_status` | `monitor.bridge_status` / `/api/v1/bridge/status`，不启停 daemon |
+| `get_task` | `state.get_task` / `/api/v1/tasks/{task_id}` |
+
+`invoicehub mcp --source workbuddy|codex|claude` 按 [MCP stdio 规范](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) 使用 UTF-8 换行 JSON-RPC 2.0，协议协商支持 2025-11-25 / 2025-06-18 / 2024-11-05；initialize 的 clientInfo 不能替代配对身份。`invoicehub agent call <tool> --json <object>` 走同一网关，`--runtime-dir` 可显式绑定运行态；未传时使用同一 INVOICE_HUB_ROOT/INVOICE_HUB_CONFIG 解析规则，不受 cwd 影响。随包命令也可用 `python scripts/tools/invoicehub.py`。
+
+工具错误为 `{ok:false,error:{code,request_id}}`：AGENT_NOT_PAIRED、SCOPE_DENIED、APPROVAL_DENIED、APPROVAL_TIMEOUT、HUB_NOT_RUNNING；另有 STALE_REVISION、INVALID_ARGUMENTS、AGENT_LIMIT_EXCEEDED、AGENT_BUSY、REDACTION_BLOCKED、RESPONSE_TOO_LARGE、NOT_FOUND、SERVICE_UNAVAILABLE。管理坏设置为 AGENT_SETTINGS_CORRUPT；适配器冲突/坏配置/失败/待恢复分别用 ADAPTER_ENTRY_CONFLICT / ADAPTER_CONFIG_INVALID / ADAPTER_WRITE_FAILED / ADAPTER_RECOVERY_REQUIRED。错误不包含服务原始异常、私有路径或票面。CLI 不拉起应用、不自动重试；支持包不枚举 Agent 私有目录。当前没有完整 Vue 管理页（税务知识库已挂接最小提案审批卡片 `TaxProposalApprovals.vue`）。
+
 ## 2026-12-08 税务公开知识库免登录三源适配与 K1.5 全局解读笔记接口（TAX-01 / W0-4）
 
 服务挂在 `app.state.tax_kb`，不进 `AppState`；全部 `/api/v1/tax-kb/` 响应 `Cache-Control: private, no-store`。错误统一为 `detail={code,message,...}`。

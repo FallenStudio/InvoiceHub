@@ -17,7 +17,7 @@
 |---|---|
 | `src/invoice_hub/invoicing/explanations.py`、`rules.py` | 新增 `INV-B10`（官方模板范围/行数 2000 预警 5000 阻断/煤炭/农产品/电子烟/卷烟/涉税服务/附加要素），并按 `pt:20260401` & `mx;20250501` 补齐全部 7 类特定业务要素与条件互斥校验。 |
 | `src/invoice_hub/invoicing/templates.py` | 新增 `excelVersion` 检测与双官方多表模板就地填充引擎（`pt:20260401` 4 表关联含 `L3:O3` 四级区划与 `3-特定业务信息` 按 `Row 1` 分区定位；`mx;20250501` 2 表含 `*简称*` 剥离与 `商品数量`/`商品单价` 映射），保留隐藏表与数据验证、全文本 `@` 写入、折扣行折算正数 `折扣金额` 及多表读回核对，兼容旧单表接口。 |
-| `docs/skills/etax-batch-invoice-template/SKILL.md`、`references/official-template-schemas.md` | 脱敏版本化 Agent Skill 与官方双模板 104+39 列完整字段字典、全部下拉验证枚举、通道路由决策树、成本分析「开票预估」→ 模板导入 → 回流核销 5 阶段作业流及报错排查表（硬禁自动点击开具）。 |
+| `docs/skills/etax-batch-invoice-template/SKILL.md`、`docs/skills/etax-batch-invoice-template/references/official-template-schemas.md` | 脱敏版本化 Agent Skill 与官方双模板 104+39 列完整字段字典、全部下拉验证枚举、通道路由决策树、成本分析「开票预估」→ 模板导入 → 回流核销 5 阶段作业流及报错排查表（硬禁自动点击开具）。 |
 | `tests/test_invoicing_rules.py`、`tests/test_invoicing_templates.py` | 补齐 7 类特定业务、`INV-B10` 及合成同构 `pt:20260401` / `mx;20250501` 多表工作簿回归（仓库不存放官方二进制模板或真实企业信息）。 |
 
 ## 2026-12-08 Wave 4：原生 Vue 模块迁移（W4-1）与装饰皮肤协调/项目重命名历史/经典首页标签（W4-2）
@@ -82,23 +82,66 @@
 | `frontend/src/stores/taxKb.ts` | 税务公开知识库 Pinia 状态库：对接 `/api/v1/tax-kb/*` 8 条接口、请求轮次竞态丢弃、409 冲突/422 PII/`503 TAX_KB_OFFLINE_UNCACHED` 解析及中文字典。 |
 | `frontend/src/components/TaxKbInlineRuns.vue` | 受控行内 Markdown 节点渲染子组件（加粗/斜体/代码标记/HTTPS 安全外链，不生成原生 HTML）。 |
 | `frontend/src/components/TaxKbReader.vue` | 65/35 税务政策双栏阅读器（可折叠右栏、390px 分段切换、修订/废止置顶横幅、`[依据：clause_ref]` 跳转高亮、划词/快捷 MCP 复制、钉选常驻、`ai_draft` 隔离标识、12366 问答与未缓存离线态）。 |
-| `frontend/src/components/TaxKnowledgeBase.vue` | 知识库主视图（联网/缓存条、三层权威 Tab、PII 拦截警告、地区/税种/效力筛选、公司适用政策匹配、挂接 `<TaxKbReader>` 与做账「税费」及 `/tax-kb` 直达路由）。 |
+| `frontend/src/components/TaxKnowledgeBase.vue` | 知识库主视图（联网/缓存条、权威筛选、PII 警告、公司匹配、挂接 `<TaxKbReader>` 与税务提案审批卡）。 |
+| `frontend/src/components/TaxProposalApprovals.vue` | TAX-02 本机提案审核：纯文本预览、显式批准/拒绝、未知结果只查询同一回执并禁止自动重发。 |
 | `frontend/src/components/SettingsTaxKbPanel.vue` | 设置 › 税务知识库（`#tax-kb`）：联网开关、16—256 MiB 上限 CAS、清理未钉选/弹窗确认全部清空、SHA-256 种子 JSON 导入、7 个官方白名单源探测；遵守零 `<code>` 与技术详情默认折叠。 |
+| `frontend/tests/tax-proposal-approvals.spec.ts` | 税务提案纯文本预览、明确批准、未知结果回执查询与不重发 Vitest 回归。 |
 | `frontend/tests/tax-kb.spec.ts` | TAX-01 K1 前端单测：防 XSS 与安全链接、PII 422 原因、修订置顶、条款跳转高亮、钉选与预算 409、离线未缓存 503、划词/快捷 MCP 复制、`ai_draft` 隔离及公司本地匹配。 |
 | `scripts/dev/wave0_sources_taxkb_fixture.py` | 独立合成 FastAPI E2E 夹具：小规模公司档案、挂载/SFTP 双来源及 SHA-256 签名种子包（不触碰本机默认配置）。 |
 | `scripts/dev/wave0_sources_taxkb_e2e.mjs` | Wave 0 W0-2/W0-3 真实 Chrome E2E：设置 14 项 `#sources` 与 `#tax-kb`、阅读器双栏与条款高亮、做账「税费」三标签切换、浅/深/`?no_skin=1`/390px 零溢出与零报错。 |
 
 联动修改：`frontend/src/api/client.ts`（`ApiError.data` 保留结构化 `detail` 字典字段 `reasons`/`revision`）、`frontend/src/settingsHelpers.ts`（扩展为 4 组 14 项含 `tax-kb`）、`WorkspaceSettings.vue`、`WorkspaceModule.vue`（做账「税费」保留默认 `CompanyTax` 并挂接「公开税法知识库 / 本公司适用政策」）、`modules.ts`、`router.ts`、`App.vue`、`.tax-kb-*` 与 `.pill-danger` 样式（`prototype.css`）、`settings.spec.ts`（14 项设置与 `#tax-kb` 面板回归）及构建产物 `web/static/app/`。
 
+## BE-P4-02 Agent 事件与审计文件
+
+`services/agent_gateway.py` 复用 `storage/repository.py` 查询允许事件、记录与分页审计。`mcp/protocol.py` 和 `mcp/client.py` 转发资源订阅。`api/routes/agents.py` 暴露活动管理查询，`services/diagnostics.py` 导出审计事件头。`tests/test_agent_activity.py` 守护同步、权限、真实 stdio 订阅和支持包。
+
+## 2026-12-07 本机 Agent L0 网关（BE-P4-01）
+
+| 文件 | 职责与联动 |
+|---|---|
+| `src/invoice_hub/cli.py` | `invoicehub mcp` 和 `invoicehub agent call`；只连接现有网关，不创建 AppState 或拉起后台。 |
+| `src/invoice_hub/mcp/__init__.py` | 无导入副作用的 MCP 包入口。 |
+| `src/invoice_hub/mcp/protocol.py` | 有界 UTF-8 换行 JSON-RPC、initialize/initialized、工具发现与工具结果。 |
+| `src/invoice_hub/mcp/client.py` | 同一 root/config/runtime 的只读路径解析、私有凭据与本机连接；无自动重试。 |
+| `src/invoice_hub/mcp/tools.py` | 封闭 14 个 L0 的严格 Pydantic Schema、≤200 分页与数据不是指令的描述。 |
+| `src/invoice_hub/mcp/transport.py` | 内部有界帧、严格 JSON、Unix peer UID 与 Windows 管道客户端。 |
+| `src/invoice_hub/platform/agent_pipe.py` | Windows 当前 SID、protected DACL、双向进程 SID 与非远程 Named Pipe。 |
+| `src/invoice_hub/services/agent_gateway.py` | 独立生命周期、令牌会话、工具服务复用、授权任务、限额、调用前后范围/策略复核。 |
+| `src/invoice_hub/services/agent_store.py` | 私有令牌/化名密钥、SQLite 哈希元数据、规则/吊销双锁和 revision CAS。 |
+| `src/invoice_hub/services/agent_policy.py` | 具体程度与 deny/ask/allow、明细级别、关闭字段和限额的纯决策。 |
+| `src/invoice_hub/services/agent_redaction.py` | 网关返回单独脱敏、稳定 HMAC、动态键保护、汇总白名单与 fail-closed 扫描。 |
+| `src/invoice_hub/services/agent_adapters.py` | 三种客户端配置/Skill 的零写 diff、精确插入/移除、私有备份、双锁 CAS 与失败事务状态。 |
+| `src/invoice_hub/api/routes/agents.py` | 同源管理 API；不接受 Agent 令牌作为 HTTP 授权。 |
+| `scripts/tools/invoicehub.py` | 源码与发布核心共用的启动器，设置随包 src 后转交 CLI。 |
+| `tests/test_tax_mcp_tools.py` | TAX-02 工具目录、全文/条款校验、全局笔记 PII/CAS/法规修订安全。 |
+| `tests/test_agent_gateway.py` | 配对/授权/吊销/策略漂移/限额、全部 L0 HTTP 服务字段一致与真实发票投影零写入。 |
+| `tests/test_agent_policy.py` | 规则优先级/期限/粒度、稳定化名、汇总、未知字段与扫描阻断。 |
+| `tests/test_agent_adapters.py` | 三客户端字节保留、CAS、链接/坏文件/冲突、Skill 所有权与失败恢复状态。 |
+| `tests/test_mcp_stdio.py` | MCP 握手/帧边界、真实 stdio/CLI 子进程与关闭应用时零启动/零配置写入。 |
+| `docs/architecture/rules/AGENT_ACCESS.md` | 本机 Agent 授权例外与强制接入边界。 |
+
+联动已有 `api/app.py` lifespan、`pyproject.toml` console script、`release/build_core.py` / `build_manifest.py` / 两类 Windows 验包白名单与三类 Tauri staging 白名单；不扩展 AppState 公开方法。
+
 ## 2026-12-06 税务公开知识库 K1 后端底座（TAX-01 / BE-P4-03）
 
 | 文件 | 职责与联动 |
 |---|---|
+| `src/invoice_hub/storage/tax_kb_notes.py` | 全局外部 Agent 税务解读笔记；PII 双边界检查、法规快照、revision CAS、文件锁与原子 Markdown 保存。 |
 | `src/invoice_hub/storage/tax_kb_cache.py` | `TaxKnowledgeCache`：`runtime/local_state/tax_kb/cache.sqlite`（WAL）有界缓存；A/B 权威级与来源类型校验（C/D 拒收）、按 `byte_size` 的 LRU（钉选豁免）、钉选/上限冲突 409、修订关系回填、`clause_ref` 机检与 `stale` 传播、trigram FTS5 与短词 LIKE 回退、搜索 TTL 与候选登记、来源可达性、仅 A 级可建 `rule_links`、种子全有或全无导入。 |
 | `src/invoice_hub/services/tax_kb_providers.py` | `TaxKnowledgeProvider` 协议；`OfficialWhitelistProvider` 硬编码 7 个官方主机、逐跳重定向复核、解析到非公网即阻断、单跳 8s+守护线程限时、2 MiB 上限、HTML 仅留文本的 Markdown 清洗、文号/发布日期提取与保守权威分级；`check_outbound_query` 出站防泄漏；`RemoteIndexProvider` 预留槽位。默认未配置在线检索入口。 |
 | `src/invoice_hub/services/tax_kb.py` | `TaxKnowledgeService`：联网优先检索与 `cache_fresh` / `offline_cache` / `local_cache` 降级、详情写穿与 304 续期、过期缓存诚实降级、`TAX_KB_OFFLINE_UNCACHED`、本地公司抽象标签匹配、设置 revision CAS、钉选/清理/种子导入；公司清单只读，不可读时停止联网。 |
 | `src/invoice_hub/api/routes/tax_kb.py` | 8 条 `/api/v1/tax-kb/*` 路由；写端点同源校验、JSON 415/413/400 边界与 `TaxKnowledgeError` → `{code,message}`；由 app 工厂挂到 `app.state.tax_kb`。 |
 | `tests/test_tax_kb.py` | 合成官方页面与进程内 HTTP mock（真实 socket/DNS 被阻断）：白名单/重定向/内网解析、出站 PII、XSS 清洗、写穿→断网降级、LRU 保留钉选、修订置顶、`clause_ref` 伪造、种子校验与 HTTP 契约。 |
+
+## 2026-12-09 开票草稿精确读回校验（AUTO-02 / BE-P4-05 第 2 部分）
+
+| 文件 | 职责与联动 |
+|---|---|
+| `src/invoice_hub/services/invoicing_automation.py` | 纯 `Decimal`、只读 `verify_draft_exact_match`：按行数与顺序比较 `*官方分类简称*品名`、规格、单位及单价/数量/行金额/合计；不做子串匹配，不连接浏览器或调用开票动作。 |
+| `tests/test_invoicing_staging.py` | 守护精确名称/规格/单位、分级容差、行数、总额和非有限 Decimal 拒绝；后续服务/暂存闭环测试继续扩展此文件。 |
+
+本批只新增验收原语，不新增 API 或文件写入；服务、路由、plan_hash/revision 暂存和 COST-08 回写衔接仍待后续完成。
 
 ## 2026-12-04 开票与用票确定性业务层第 1 部分（AUTO-02 / BE-P4-05）
 

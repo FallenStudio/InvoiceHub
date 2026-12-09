@@ -53,6 +53,7 @@ WINDOWS_ALLOWED_FILES = REQUIRED_PATHS | {
     "IMPLEMENTATION_STATUS.md",
     "pyproject.toml",
     "scripts/tools/jierui_voucher_import.py",
+    "scripts/tools/invoicehub.py",
     "requirements/windows-x64-py314.lock",
     "LICENSE",
     "NOTICE",

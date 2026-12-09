@@ -241,6 +241,9 @@ describe("TaxKnowledgeBase & TaxKbReader (TAX-01 K1)", () => {
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
       const target = String(url);
       const method = (init?.method ?? "GET").toUpperCase();
+      if (target === "/api/v1/agents/approvals") {
+        return new Response(JSON.stringify([]));
+      }
       if (target.startsWith("/api/v1/tax-kb/status")) {
         return new Response(JSON.stringify(makeStatus(true)));
       }

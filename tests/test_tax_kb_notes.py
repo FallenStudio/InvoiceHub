@@ -247,3 +247,50 @@ def test_k15_http_routes_put_insight_notes_crud_and_same_origin(tmp_path, monkey
         assert res_del.status_code == 200 and res_del.json()["note_id"] == "http-note-1"
         assert client.get("/api/v1/tax-kb/notes/http-note-1").status_code == 404
         assert Path(tmp_path / "runtime" / "local_state" / "tax_kb" / "notes" / "http-note-1.md").exists() is False
+
+
+def test_rest_yaml_and_mcp_json_notes_are_mutually_interoperable_and_keep_receipts(tmp_path):
+    from invoice_hub.storage.tax_kb_notes import TaxKnowledgeNotes
+
+    service = TaxKnowledgeService(
+        tmp_path / "tax_kb" / "cache.sqlite",
+        companies=Companies(),
+        provider=OfficialWhitelistProvider(znhd_enabled=False),
+    )
+    doc_id = _seed_doc(service)
+    mcp_notes = TaxKnowledgeNotes(
+        tmp_path / "tax_kb" / "notes",
+        companies=Companies(),
+        cache=service.cache,
+    )
+
+    # 1. Note committed via MCP JSON frontmatter is immediately readable & editable via REST/Vue YAML store,
+    #    and preserves its approval receipt across UI edits.
+    approval_id = "a" * 32
+    proposal = mcp_notes.propose(
+        note_id="interop-mcp-note",
+        title="MCP 提案笔记",
+        content_md="按第一条执行 [依据：第一条]",
+        related_docs=[{"doc_id": doc_id}],
+        tax_tags=["增值税"],
+    )
+    mcp_notes.commit(proposal, approval_id=approval_id)
+
+    listed = service.list_notes(doc_id=doc_id)
+    assert listed["total"] == 1 and listed["items"][0]["note_id"] == "interop-mcp-note"
+    updated = service.update_note("interop-mcp-note", {"revision": 1, "review_status": "human_reviewed"})
+    assert updated["revision"] == 2 and updated["review_status"] == "human_reviewed"
+    assert mcp_notes.has_approval_receipt(approval_id) is True
+
+    # 2. Note created via REST/Vue YAML frontmatter is immediately readable & searchable via MCP TaxKnowledgeNotes.
+    service.create_note({
+        "note_id": "interop-ui-note",
+        "title": "页面手建笔记",
+        "body_md": "页面手建正文 [依据：第一条]",
+        "tax_tags": ["增值税"],
+        "related_docs": [{"doc_id": doc_id}],
+    })
+    fetched = mcp_notes.get("interop-ui-note")
+    assert fetched["metadata"]["title"] == "页面手建笔记"
+    assert fetched["stale_refs"] == []
+    assert any(item["note_id"] == "interop-ui-note" for item in mcp_notes.list(doc_id=doc_id)["items"])

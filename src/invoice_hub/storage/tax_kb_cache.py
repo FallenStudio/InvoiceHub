@@ -24,7 +24,7 @@ SEARCH_TTL = timedelta(minutes=30)
 DOCUMENT_TTL = timedelta(days=7)
 MAX_SEARCH_ROWS = 500
 MAX_CANDIDATES = 5000
-SCHEMA_VERSION = "1"
+SCHEMA_VERSION = "2"
 
 AUTHORITY_LEVELS = ("A_STATUTE", "B_OFFICIAL_QA", "B_INTERPRETATION")
 SOURCE_TYPES = ("REGULATION", "FAQ", "INTERPRETATION")
@@ -90,7 +90,8 @@ CREATE TABLE IF NOT EXISTS tax_kb_insights (
     review_status TEXT NOT NULL DEFAULT 'ai_draft' CHECK (review_status IN {REVIEW_STATUSES}),
     model_version TEXT NOT NULL,
     prompt_version TEXT NOT NULL,
-    updated_at TEXT NOT NULL
+    updated_at TEXT NOT NULL,
+    approval_id TEXT
 );
 CREATE VIRTUAL TABLE IF NOT EXISTS tax_kb_fts USING fts5(
     title, doc_no_norm, tax_tags_json, content_md,
@@ -309,7 +310,11 @@ class TaxKnowledgeCache:
             if not self._ready:
                 connection.execute("PRAGMA journal_mode=WAL")
                 connection.executescript(SCHEMA)
-                connection.execute("INSERT OR IGNORE INTO tax_kb_meta VALUES ('schema_version', ?)", (SCHEMA_VERSION,))
+                insight_columns = {row[1] for row in connection.execute("PRAGMA table_info(tax_kb_insights)")}
+                if "approval_id" not in insight_columns:
+                    connection.execute("ALTER TABLE tax_kb_insights ADD COLUMN approval_id TEXT")
+                connection.execute("INSERT INTO tax_kb_meta VALUES ('schema_version', ?) "
+                                   "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (SCHEMA_VERSION,))
                 connection.execute("INSERT OR IGNORE INTO tax_kb_meta VALUES ('budget_bytes', ?)", (str(DEFAULT_BUDGET),))
                 connection.commit()
                 self._ready = True
@@ -416,7 +421,9 @@ class TaxKnowledgeCache:
 
     def _write_insight(self, db: sqlite3.Connection, doc_id: int, raw: dict, content_md: str, now: str) -> None:
         insight = clean_insight(raw, content_md)
-        db.execute("INSERT INTO tax_kb_insights VALUES (:doc_id, :one_sentence, :applicability_checklist_json, :action_steps_json, "
+        db.execute("INSERT INTO tax_kb_insights (doc_id, one_sentence, applicability_checklist_json, action_steps_json, "
+                   "pitfalls_json, cpa_notes_json, review_status, model_version, prompt_version, updated_at) "
+                   "VALUES (:doc_id, :one_sentence, :applicability_checklist_json, :action_steps_json, "
                    ":pitfalls_json, :cpa_notes_json, :review_status, :model_version, :prompt_version, :updated_at) "
                    "ON CONFLICT(doc_id) DO UPDATE SET one_sentence=excluded.one_sentence, "
                    "applicability_checklist_json=excluded.applicability_checklist_json, action_steps_json=excluded.action_steps_json, "
@@ -424,12 +431,46 @@ class TaxKnowledgeCache:
                    "model_version=excluded.model_version, prompt_version=excluded.prompt_version, updated_at=excluded.updated_at",
                    {**insight, "doc_id": doc_id, "updated_at": now})
 
-    def put_insight(self, doc_key: str, raw: dict) -> None:
+    def put_insight_for_approval(self, doc_key: str, raw: dict, *, expected_content_hash: str, approval_id: str) -> dict:
+        """Commit insight and its approval receipt in one SQLite transaction."""
         with self._lock:
             with self._db() as db:
-                row = db.execute("SELECT id, content_md FROM tax_kb_documents WHERE doc_key=?", (doc_key,)).fetchone()
+                receipt = db.execute("SELECT d.doc_key FROM tax_kb_insights i JOIN tax_kb_documents d ON d.id=i.doc_id WHERE i.approval_id=?", (approval_id,)).fetchone()
+                if receipt:
+                    if receipt["doc_key"] != doc_key:
+                        raise TaxKnowledgeCacheError("TAX_KB_APPROVAL_CONFLICT", "审批回执与法规不匹配。", 409)
+                    return {"doc_id": doc_key, "saved": True, "replayed": True}
+                row = db.execute("SELECT id, content_md, content_hash FROM tax_kb_documents WHERE doc_key=?", (doc_key,)).fetchone()
                 if not row:
                     raise TaxKnowledgeCacheError("TAX_KB_NOT_FOUND", "文档未缓存。", 404)
+                if row["content_hash"] != expected_content_hash:
+                    raise TaxKnowledgeCacheError("TAX_KB_STALE_REFERENCE", "法规原文已变化，请重新生成提案。", 409)
+                insight = clean_insight(raw, row["content_md"])
+                now = self.stamp()
+                db.execute("INSERT INTO tax_kb_insights (doc_id, one_sentence, applicability_checklist_json, action_steps_json, "
+                           "pitfalls_json, cpa_notes_json, review_status, model_version, prompt_version, updated_at, approval_id) "
+                           "VALUES (:doc_id, :one_sentence, :applicability_checklist_json, :action_steps_json, :pitfalls_json, "
+                           ":cpa_notes_json, :review_status, :model_version, :prompt_version, :updated_at, :approval_id) "
+                           "ON CONFLICT(doc_id) DO UPDATE SET one_sentence=excluded.one_sentence, "
+                           "applicability_checklist_json=excluded.applicability_checklist_json, action_steps_json=excluded.action_steps_json, "
+                           "pitfalls_json=excluded.pitfalls_json, cpa_notes_json=excluded.cpa_notes_json, review_status=excluded.review_status, "
+                           "model_version=excluded.model_version, prompt_version=excluded.prompt_version, updated_at=excluded.updated_at, "
+                           "approval_id=excluded.approval_id",
+                           {**insight, "doc_id": row["id"], "updated_at": now, "approval_id": approval_id})
+                return {"doc_id": doc_key, "saved": True, "replayed": False}
+
+    def has_approval_receipt(self, approval_id: str) -> bool:
+        with self._lock, self._db() as db:
+            return db.execute("SELECT 1 FROM tax_kb_insights WHERE approval_id=?", (approval_id,)).fetchone() is not None
+
+    def put_insight(self, doc_key: str, raw: dict, *, expected_content_hash: str | None = None) -> None:
+        with self._lock:
+            with self._db() as db:
+                row = db.execute("SELECT id, content_md, content_hash FROM tax_kb_documents WHERE doc_key=?", (doc_key,)).fetchone()
+                if not row:
+                    raise TaxKnowledgeCacheError("TAX_KB_NOT_FOUND", "文档未缓存。", 404)
+                if expected_content_hash is not None and row["content_hash"] != expected_content_hash:
+                    raise TaxKnowledgeCacheError("TAX_KB_STALE_REFERENCE", "法规原文已变化，请重新生成提案。", 409)
             try:
                 with self._db() as db:
                     self._write_insight(db, row["id"], raw, row["content_md"], self.stamp())

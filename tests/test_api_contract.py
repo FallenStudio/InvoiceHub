@@ -986,6 +986,7 @@ def test_health_reads_packaged_build_manifest(tmp_path: Path) -> None:
     (tmp_path / "src" / "a.py").write_text("x = 1\n", encoding="utf-8")
     (tmp_path / "web" / "index.html").write_text("ok\n", encoding="utf-8")
     (tmp_path / "scripts" / "tools" / "jierui_voucher_import.py").write_text("MODE = 'dry-run'\n", encoding="utf-8")
+    (tmp_path / "scripts" / "tools" / "invoicehub.py").write_text("ENTRY_POINT = 'invoicehub.cli:main'\n", encoding="utf-8")
     (tmp_path / "docs" / "jierui" / "voucher-import-template.facts.json").write_text("{}\n", encoding="utf-8")
     (tmp_path / "pyproject.toml").write_text("[project]\n", encoding="utf-8")
     manifest = write_build_manifest(
@@ -1014,6 +1015,7 @@ def test_health_uses_capabilities_from_present_build_manifest(tmp_path: Path) ->
     (tmp_path / "src" / "a.py").write_text("x = 1\n", encoding="utf-8")
     (tmp_path / "web" / "index.html").write_text("ok\n", encoding="utf-8")
     (tmp_path / "scripts" / "tools" / "jierui_voucher_import.py").write_text("MODE = 'dry-run'\n", encoding="utf-8")
+    (tmp_path / "scripts" / "tools" / "invoicehub.py").write_text("ENTRY_POINT = 'invoicehub.cli:main'\n", encoding="utf-8")
     (tmp_path / "docs" / "jierui" / "voucher-import-template.facts.json").write_text("{}\n", encoding="utf-8")
     (tmp_path / "pyproject.toml").write_text("[project]\n", encoding="utf-8")
     manifest_path = tmp_path / "invoice-hub-build.json"
