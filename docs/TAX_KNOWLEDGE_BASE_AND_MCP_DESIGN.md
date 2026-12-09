@@ -1,5 +1,7 @@
 # 税务工作台公开知识库、12366 业务问答与 Agent MCP 联动设计（未实现）
 
+> **实现进度（2026-12-09）**：TAX-02 开发线已接入 8 个后端税务 MCP 工具、`agent_tax_proposal` approve/deny API 与税务知识库最小纯文本审批卡片；法规全文、笔记 PII/CAS/法规快照及审批超时有合成回归。真实浏览器审批、真实站点和 WorkBuddy/Codex/Claude Code 端到端仍未完成，详见 [实现状态](../IMPLEMENTATION_STATUS.md) 与 [TAX-02 backlog](PRODUCT_BACKLOG.md#tax-02)。
+
 > **实现进度（2026-12-07；2026-12-08 实站核验更新）**：Phase K1 后端底座（有界缓存、白名单提供方、服务与 `/api/v1/tax-kb/*` 路由）及 Vue 3 双栏阅读器与 `#tax-kb` 设置面板（`TaxKnowledgeBase.vue`、`TaxKbReader.vue`、`TaxKbInlineRuns.vue`、`SettingsTaxKbPanel.vue`、`taxKbMarkdown.ts`、`stores/taxKb.ts`，入口位于 `/workspace/tax-kb` 与「做账 › 税费」子标签，设置位于 `#tax-kb`）已在开发线实现，接口见[接口与流程](architecture/INTERFACES_AND_FLOWS.md)；2026-12-08 已通过免登录只读实测核验统一「税费知识库」（`znhd.<省>.chinatax.gov.cn:8443/znhdzsknsrd` 含政策法规/问题解答/常用资料/表证单书/办税指南与 `答复依据`）、`fgk.chinatax.gov.cn` 与 `12366.chinatax.gov.cn/bsfw/calendar/getCalendarListForMonth` 可用纯 Python 按需直连（无需登录电税、无需 Chrome 桥接），官方在线适配器接入（含 `:8443` 白名单与 gzip 限额解压）及 K1.5/K2/K3/K4 仍待实现。
 >
 > 2026-12-01（**2026-12-03 架构修订**：知识库由“全量离线 SQLite 整包”调整为**“联网正常访问为主 + 适量有界离线缓存”**；**2026-12-08 补充决策**：① 纳入**全局外部 Agent 解读文件留存与双栏双标签对照阅读**——先全局 `runtime/local_state/tax_kb/notes/*.md` 与单篇 `put_insight` 写入/查看闭环，暂不写入各公司资料夹；② 确认公网检索采用**免登录官方三源直连、零 Chrome 桥接、严禁依赖登录态电税自更新**）· 本文为 `v1.0.0` 上线后税务工作台的最新架构演进提案，**不代表已实现产品能力**。现行能力以[实现状态](../IMPLEMENTATION_STATUS.md)、[税务规则](architecture/rules/TAX_WORKBENCH.md)与源码（`services/company_tax.py` B8 手工基础）为准；待办拆分见[未来工作总览 TAX-01 / TAX-02](PRODUCT_BACKLOG.md#tax-01)与[后端 Codex 开工规格](POST_V1_BACKEND_CODEX_SPEC.md)。

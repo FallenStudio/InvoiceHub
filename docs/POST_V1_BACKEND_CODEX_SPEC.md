@@ -187,6 +187,8 @@ flowchart LR
 
 ### `BE-P4-01` Agent MCP 网关、CLI 入口、配对与灵活控制模型（`AGENT-01`，P1）
 
+> 2026-12-07 执行记录：所有者确认继续基于 `codex/tax-01-kb-runtime@26a6968`，以 `codex/agent-01-mcp-gateway` 实施本票。因原工作区有并行修改，使用隔离临时 worktree，保留原目录全部修改；未 push/合并。后端范围与未覆盖项见[实现状态](../IMPLEMENTATION_STATUS.md)、[接入规则](architecture/rules/AGENT_ACCESS.md)及当日 CHANGELOG，不把本规格其他票或设计中的 UI/审计视为完成。
+
 - **必读文档**：[AGENT_ACCESS_DESIGN.md](AGENT_ACCESS_DESIGN.md)（§1–§7、§9） · [AGENTS.md](../AGENTS.md)（需在“项目边界”增补本机 Agent 授权例外）。
 - **实现落点**：
   1. **CLI 与分发**：在 `pyproject.toml` 注册 `[project.scripts]` `invoicehub = "invoice_hub.cli:main"`，新建 `src/invoice_hub/cli.py` 支持 `invoicehub mcp --source <agent>` 与 `invoicehub agent call <tool> --json <payload>`，并纳入 `src/invoice_hub/release/build_core.py` 打包清单；

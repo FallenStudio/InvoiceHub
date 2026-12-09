@@ -846,3 +846,13 @@ html[data-active-skin='animal-island'] .ws-row:focus-within { background:#f3e4b8
   .ws-native-grid { grid-template-columns:minmax(0,1fr); }
   .ws-native-kpis, .ws-native-kpis--six { grid-template-columns:repeat(2,minmax(0,1fr)); }
 }
+
+/* Tax MCP proposals are rendered as text; no agent-authored HTML is executed. */
+.tax-proposal-approvals { display:grid; gap:12px; margin:14px 0; padding:14px 16px; border:1px solid var(--line); border-radius:4px; background:var(--surface-2); }
+.tax-proposal-approvals__header, .tax-proposal-card__header { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
+.tax-proposal-approvals__header h3 { margin:0 0 4px; font-size:16px; }
+.tax-proposal-approvals__header p, .tax-proposal-card__header p { margin:0; font-size:12px; }
+.tax-proposal-card { display:grid; gap:10px; padding:12px; border:1px solid var(--line); border-radius:4px; background:var(--surface); min-width:0; }
+.tax-proposal-card__header code { overflow-wrap:anywhere; font-size:11px; color:var(--muted); }
+.tax-proposal-card__preview pre { max-height:320px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; padding:10px; border:1px solid var(--line); border-radius:4px; background:var(--surface-2); font:12px/1.55 ui-monospace,SFMono-Regular,Consolas,monospace; }
+@media (max-width:640px) { .tax-proposal-approvals__header, .tax-proposal-card__header { flex-direction:column; } }

@@ -1,0 +1,141 @@
+import json
+import os
+
+import pytest
+
+from invoice_hub.services.agent_adapters import AgentAdapters, SKILL
+from invoice_hub.services.agent_policy import AgentError
+from invoice_hub.services.agent_store import private_directory, private_json
+
+
+@pytest.fixture
+def adapters(tmp_path):
+    return AgentAdapters(tmp_path / "private", tmp_path / "core", tmp_path / "runtime", home=tmp_path / "home")
+
+
+@pytest.mark.parametrize("source", ["workbuddy", "codex", "claude"])
+def test_preview_backup_install_remove_preserve_other_bytes(adapters, source):
+    config, skill = adapters._paths(source)
+    config.parent.mkdir(parents=True)
+    original = (b'# synthetic comment\nmodel = "synthetic"\n[mcp_servers.other]\ncommand="other"\n' if source == "codex"
+                else b'{\n "otherSetting" : {"nested": [1, 2]},\n "mcpServers": { "other" : { "command" : "synthetic" } }\n}\n')
+    config.write_bytes(original)
+    mode = config.parent.stat().st_mode
+    plan = adapters.preview(source, "install")
+    assert config.read_bytes() == original and not skill.exists() and not adapters.root.exists()
+    assert "otherSetting" not in plan["diff"] and "otherSetting" not in json.dumps(plan)
+    adapters.apply(plan)
+    installed = config.read_bytes()
+    assert installed.replace(plan["diff"][2:].encode(), b"", 1) == original
+    assert config.parent.stat().st_mode == mode
+    assert skill.read_text() == SKILL
+    assert adapters.detect()[["workbuddy", "codex", "claude"].index(source)]["detected"]
+    backups = list(adapters.root.glob(source + ".backup.*"))
+    assert any(path.read_bytes() == original for path in backups)
+    if os.name != "nt":
+        assert all(path.stat().st_mode & 0o777 == 0o600 for path in backups)
+    adapters.apply(adapters.preview(source, "remove"))
+    assert config.read_bytes() == original and not skill.exists()
+
+
+@pytest.mark.parametrize("source", ["workbuddy", "codex", "claude"])
+def test_created_config_and_existing_skill_ownership(adapters, source):
+    config, skill = adapters._paths(source)
+    skill.parent.mkdir(parents=True)
+    skill.write_text(SKILL)
+    adapters.apply(adapters.preview(source, "install"))
+    adapters.apply(adapters.preview(source, "remove"))
+    assert not config.exists() and skill.read_text() == SKILL
+
+
+def test_cas_conflicts_invalid_originals_and_exact_removal(adapters):
+    config, _ = adapters._paths("workbuddy")
+    config.parent.mkdir(parents=True)
+    config.write_bytes(b'{"mcpServers": {}}')
+    plan = adapters.preview("workbuddy", "install", False)
+    config.write_bytes(b'{"changed": true}')
+    with pytest.raises(AgentError, match="STALE_REVISION"):
+        adapters.apply(plan)
+    assert config.read_bytes() == b'{"changed": true}'
+    for bad in (b"{broken", b'{"mcpServers":{},"mcpServers":{}}', b'{"mcpServers": {"invoicehub": {}}}'):
+        config.write_bytes(bad)
+        with pytest.raises(AgentError):
+            adapters.preview("workbuddy", "install")
+        assert config.read_bytes() == bad
+    config.write_bytes(b"{}")
+    adapters.apply(adapters.preview("workbuddy", "install"))
+    changed = config.read_bytes().replace(b'"mcp"', b'"changed"')
+    config.write_bytes(changed)
+    with pytest.raises(AgentError, match="ADAPTER_ENTRY_CONFLICT"):
+        adapters.preview("workbuddy", "remove")
+    assert config.read_bytes() == changed
+
+
+def test_symlink_corrupt_manifest_and_skill_conflicts_are_never_overwritten(adapters, tmp_path):
+    config, skill = adapters._paths("workbuddy")
+    config.parent.mkdir(parents=True)
+    foreign = tmp_path / "foreign.json"
+    foreign.write_bytes(b'{"preserve": true}')
+    try:
+        config.symlink_to(foreign)
+    except OSError:
+        pytest.skip("symlink privilege unavailable")
+    with pytest.raises(AgentError, match="UNSAFE_AGENT_PATH"):
+        adapters.preview("workbuddy", "install")
+    assert foreign.read_bytes() == b'{"preserve": true}'
+    config.unlink()
+    skill.parent.mkdir(parents=True)
+    skill.write_text("user owned instruction")
+    with pytest.raises(AgentError, match="ADAPTER_ENTRY_CONFLICT"):
+        adapters.preview("workbuddy", "install")
+    private_directory(adapters.root)
+    manifest = adapters.root / "workbuddy.adapter.json"
+    manifest.write_bytes(b"{broken")
+    manifest.chmod(0o600)
+    with pytest.raises(AgentError):
+        adapters.preview("workbuddy", "install", False)
+    assert manifest.read_bytes() == b"{broken"
+
+
+def test_partial_write_rolls_back_and_crash_intent_blocks_new_edits(adapters, monkeypatch):
+    from invoice_hub.services import agent_adapters as module
+    config, skill = adapters._paths("codex")
+    config.parent.mkdir(parents=True)
+    original = b'model = "synthetic"\n'
+    config.write_bytes(original)
+    write = module._atomic
+    def fail_skill(path, content):
+        if path == skill:
+            raise OSError("synthetic write failure")
+        return write(path, content)
+    monkeypatch.setattr(module, "_atomic", fail_skill)
+    with pytest.raises(AgentError, match="ADAPTER_WRITE_FAILED"):
+        adapters.apply(adapters.preview("codex", "install"))
+    assert config.read_bytes() == original and not skill.exists()
+    assert adapters.detect()[1]["state"] == "rolled_back"
+    journal = adapters.root / "codex.transaction.json"
+    private_json(journal, {"status": "pending"})
+    with pytest.raises(AgentError, match="ADAPTER_RECOVERY_REQUIRED"):
+        adapters.preview("codex", "install")
+    assert config.read_bytes() == original
+
+
+def test_whitespace_only_configuration_round_trip(adapters):
+    config, _ = adapters._paths("workbuddy")
+    config.parent.mkdir(parents=True)
+    original = b" \n\t"
+    config.write_bytes(original)
+    adapters.apply(adapters.preview("workbuddy", "install", False))
+    adapters.apply(adapters.preview("workbuddy", "remove", False))
+    assert config.read_bytes() == original
+
+
+def test_remove_keeps_later_unrelated_server_bytes(adapters):
+    config, _ = adapters._paths("workbuddy")
+    adapters.apply(adapters.preview("workbuddy", "install", False))
+    text = config.read_text()
+    text = text.replace('"mcpServers": {', '"mcpServers": { "later" : {"command":"synthetic"}, ')
+    config.write_text(text)
+    adapters.apply(adapters.preview("workbuddy", "remove", False))
+    assert '"later" : {"command":"synthetic"}' in config.read_text()
+    assert json.loads(config.read_text())["mcpServers"] == {"later": {"command": "synthetic"}}

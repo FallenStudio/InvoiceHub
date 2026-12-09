@@ -42,6 +42,7 @@ SOURCE_COPY_ALLOWLIST = (
     Path("web"),
     Path("docs/jierui"),
     Path("scripts/tools/jierui_voucher_import.py"),
+    Path("scripts/tools/invoicehub.py"),
     Path("pyproject.toml"),
 )
 STAGED_TOP_LEVEL_NAMES = {

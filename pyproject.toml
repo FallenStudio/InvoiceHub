@@ -22,6 +22,9 @@ dependencies = [
   "certifi==2026.7.22",
 ]
 
+[project.scripts]
+invoicehub = "invoice_hub.cli:main"
+
 [project.urls]
 Homepage = "https://lyc1126.github.io/InvoiceHub/"
 Source = "https://github.com/lyc1126/InvoiceHub"

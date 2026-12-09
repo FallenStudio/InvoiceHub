@@ -10,6 +10,31 @@
 | `src-tauri/src/app_icon.rs::NotificationBadgeState`、`tray.set_icon` | 须保持 `tray.set_icon(Some(next_image.clone()))` 与 `window.set_icon(next_image)` 原位同步更新而不新建第二个托盘句柄，满足现有生命周期源码契约同时实现纯 Rust RGBA 红点合成。 | `test_tauri_lifecycle_contract.py`、`cargo test` |
 | `frontend/src/scrollLock.ts`、`InvoicePreviewZoomStage.vue` | 预览抽屉与 `WsModal` 均需锁定 `html.ws-modal-open`；引用计数锁确保多层叠加关闭时不提前恢复背景滚动；缩放舞台以容器视口中心计算对称滚动补偿，使发票在滚轮与按钮缩放中保持居中均衡。 | `preview-zoom-backdrop.spec.ts`、`tests/app.spec.ts` |
 
+## 2026-12-09 税务 MCP 提案审批与法规快照复核（BE-P4-04）
+
+| 位置 | 原因与约束 | 守护测试 |
+|---|---|---|
+| `AgentGateway._expire_tax_proposal_locked/_create_tax_proposal/resolve` | 税务提案没有等待中的 MCP 调用线程负责超时收尾；审批列表读取与新提案入队都需清除过期项并写入终态，否则 UI 可继续显示待处理且 16 项上限会被永久占满。批准只引用服务端闭包绑定的预览，不接受客户端重放正文，并重核 policy revision 与当前 TargetProfile；写入前先持久化 `proposal_approving`，让 UI 的未知回执可查询且避免重放，重启时核对目标存储的同 ID 收据：已写入则恢复 saved，无收据才转为中断；禁止在结果未知时盲目重放。 | `test_tax_proposal_timeout_is_persisted_and_removed_from_pending`、`test_tax_proposal_receipt_recovers_after_commit_exception_and_is_not_replayed`、`test_tax_proposal_restart_recovers_only_with_destination_receipt`、TAX MCP 收据测试 |
+| `TaxKnowledgeNotes._commit_locked`、`propose_tax_insight` 提交闭包 | 提案与批准之间法规可能被修订、废止或切换效力；仅比较原文 hash 不足以识别关系图变化，因此批准时复核 `effective_status` 与 revision/repeal alert，并在笔记写入边界再次扫描 PII/CAS。失败时不得写盘。税务页使用受限纯文本预览而非执行 Agent Markdown；审批网络结果未知时只查同一任务，不自动重发。 | `tests/test_tax_mcp_tools.py` |
+
+## 2026-12-08 Agent 等待与审计保护（BE-P4-02）
+
+| 位置 | 原因与约束 | 守护测试 |
+|---|---|---|
+| `AgentGateway._wait_events` / `SQLiteRepository.scoped_event_headers` | 独立 monitor 写同一个 SQLite。等待在应用锁外，读前后重验授权，先按绑定目录过滤再分页。取消事件唤醒吊销会话。 | `tests/test_agent_activity.py` |
+| `mcp/protocol.py` 订阅线程 / `AgentGateway._audit` / 支持包 | 通知从独立会话送达并与 RPC 帧串行。只传播 URI。审计记录字段名，支持包抽掉事件载荷和标识。 | `tests/test_agent_activity.py`、`tests/test_mcp_stdio.py` |
+
+## 2026-12-07 本机 Agent 信任与失败边界（BE-P4-01）
+
+| 文件与符号 | 原因与不变量 | 守护 |
+|---|---|---|
+| `mcp/client.py::GatewayClient.call`、`protocol.py` | 先连接现有网关再读凭据；MCP 发现可独立完成，未启动不构造 AppState、不拉起 daemon，stdout 只有协议帧。 | `test_mcp_stdio` 真实子进程与停止场景 |
+| `agent_store.py::private_json`、`apply` | secret 的临时文件也须先具备私有权限；元数据 CAS 提交后才发布令牌，不能存在已发出的未授权令牌。坏原文件不是空设置。 | `test_agent_gateway` 私有权限、坏文件与 CAS |
+| `agent_gateway.py::_ask`、`call` | 用户等待期间规则可被收紧，读取期间目录/身份也可变；审批后重读限制、服务前后复核 revision，避免旧授权泄漏新范围。任务先落库再显示待批。 | 五种选择、超时/吊销、deny 与读取漂移用例 |
+| `agent_redaction.py::filter` | 数值外观不能证明字段是金额；动态键也可能是客户名。只信字段白名单，过滤仅作用于返回，泄漏扫描命中则拒绝整个结果。 | `test_agent_policy` 未知数字/键与扫描、真实投影零写入 |
+| `agent_adapters.py::_atomic`、`apply` | Claude 用户配置位于 home，不能为保护一个文件 chmod 整个 home；写入须私有备份、意图和已知像回滚，陌生并发编辑绝不覆盖。 | 三客户端字节保留、故障注入与 pending 阻断 |
+| `platform/agent_pipe.py::_descriptor`、`verify_peer` | 管道名和来源标签不是身份；只授权当前 SID 并双向核验对端进程，不允许 TCP 或远程管道降级。 | 当前为源码/编译门禁，Windows 运行待验 |
+
 ## 2026-12-06 税务公开知识库的出站与缓存边界（TAX-01 / BE-P4-03）
 
 | 文件与符号 | 原因与不变量 | 守护 |
@@ -24,6 +49,12 @@
 | `tax_kb_cache.py::_evict`、`_check_pin_room`、`set_budget` | 钉选豁免 LRU，所以钉选总量必须受上限约束，否则上限永远无法兑现。 | LRU 用例 |
 | `tax_kb_cache.py::put_insight` | 失败写入在同一事务内会被回滚，置 `stale` 必须另起事务才能留下。 | `clause_ref` 用例 |
 | `tax_kb.py::TaxKnowledgeService.document` | 过期但可读时返回旧全文并标 `stale`；未缓存时报 503，不返回空正文冒充成功。 | 写穿→断网用例 |
+
+## 2026-12-09 开票草稿精确读回（AUTO-02 / BE-P4-05）
+
+| 文件与符号 | 原因与不变量 | 守护 |
+|---|---|---|
+| `services/invoicing_automation.py::verify_draft_exact_match` | 浏览器读回验收必须逐行核对组合品名、规格、单位与金额；子串包含会把附加材料/不同分类误当成匹配。字段身份全等，数值按 `Decimal` 允许最多一分钱误差；任一差异都不得放行。该 helper 只验证，不发起电税动作。 | `tests/test_invoicing_staging.py` 子串、字段差异、容差、非有限值用例 |
 
 ## 2026-12-04 开票业务层的保守判定与模板列位（AUTO-02 / BE-P4-05）
 

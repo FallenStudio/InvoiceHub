@@ -10,7 +10,9 @@
 
 | 问题/改动关键词 | 必须读取的功能规则 | 代码、联动与验收入口 |
 |---|---|---|
+| Agent MCP、CLI、配对/吊销、访问规则、授权等待、脱敏、客户端适配器、事件等待/订阅与审计（BE-P4-01/02） | [Agent 接入](rules/AGENT_ACCESS.md)、[做账](rules/BOOKKEEPING.md)、[页面/API](rules/WEB_UI.md)、[发行](rules/RELEASE.md) | [本机 Agent 网关](#task-agent-access) |
 | 建议与反馈、Issue、中转、About 技术详情、关于页升级/隐私/致谢/诊断脱敏（`WS-14`） | [页面](rules/WEB_UI.md)、[反馈设计](../FEEDBACK_DESIGN.md)、[设置与关于架构设计](../SETTINGS_ARCHITECTURE_DESIGN.md#ws-14-about-design) | 本页“2026-11-19 应用内建议与反馈”、[8. 设置、偏好、诊断与 WebUI 关闭](#task-settings)、[13.1 About、更新 Feed 与平台安装](#task-release) |
+| 税务法规/笔记/画像 MCP 与人工确认提案（BE-P4-04 / TAX-02） | [税务](rules/TAX_WORKBENCH.md)、[Agent 接入](rules/AGENT_ACCESS.md)、[页面/API](rules/WEB_UI.md) | [TAX-02 MCP 工具组](#task-tax-mcp) |
 | 税务计算器、公司绑定、规则包、政策来源、征期与申报表映射、D0—D5、公开知识库、12366 问答、税务 MCP | [税务设计](rules/TAX_WORKBENCH.md) | [税务计算器与公司资料设计入口（2026-09-11）](#task-tax) |
 | PDF/OFD/XML/OCR、金额异常、购销方错位 | [提取与分类](rules/INVOICE_EXTRACTION.md) | [3. 发票提取与金额准确性](#task-extraction) |
 | 票种、大类、业务样式、同票格式冲突 | [提取与分类](rules/INVOICE_EXTRACTION.md) | [4. 发票分类与同票家族](#task-classification) |
@@ -40,6 +42,14 @@
 | 服务器链接（SMB/SFTP）、增量缓存与容量治理（WS-08/09、ENG-09） | [监控](rules/MONITORING.md)、[页面](rules/WEB_UI.md) | [服务器链接与增量缓存](#task-source-cache) |
 | 合成浏览器 E2E 门禁（ENG-05） | [页面](rules/WEB_UI.md)、[监控](rules/MONITORING.md) | [合成浏览器 E2E](#task-browser-e2e) |
 
+<a id="task-agent-access"></a>
+
+### 本机 Agent 网关（AGENT-01 / BE-P4-01）
+
+先读[Agent 接入规则](rules/AGENT_ACCESS.md)与[接入设计 §1–7、§9](../AGENT_ACCESS_DESIGN.md)。入口 `services/agent_gateway.py`（独立生命周期、L0 服务复用与授权等待）、`agent_store.py`（凭据与双锁 CAS）、`agent_policy.py` / `agent_redaction.py`（范围与返回过滤）、`mcp/` / `cli.py`（stdio 和单次调用）、`platform/agent_pipe.py`（Windows SID）、`agent_adapters.py` / `api/routes/agents.py`（管理）。最低专项为 `test_agent_gateway`、`test_agent_policy`、`test_agent_adapters`、`test_mcp_stdio`；相邻跑 `test_api_contract`、`test_api_bookkeeping`、`test_documents`、`test_selection_workflow`、`test_bank_workpaper`、`test_paths`、`test_release`、`test_build_manifest`、`test_source_snapshot`、`test_release_provenance`、`test_tauri_dev_app`、`test_tauri_windows_portable`，及装配/文档、ruff、compileall、diff 门禁。适配器入口白名单与共享 Build ID 必须联动；真实 Windows、客户端界面及成品另验。Vue 管理页待做。
+
+BE-P4-02 先读[接口与活动契约](INTERFACES_AND_FLOWS.md#agent-events-activity)及[监控规则](rules/MONITORING.md)。入口是 `AgentGateway._wait_events/_audit`、`SQLiteRepository.scoped_event_headers/list_agent_activity`、MCP 资源注册与 `GET /api/v1/agents/activity`。最低验收加入 `tests/test_agent_activity.py`，相邻跑现有 Agent、monitor、API/SSE 与支持包回归。
+
 <a id="task-source-cache"></a>
 
 ### 服务器链接、增量汇总与容量治理（WS-08/09、ENG-09）
@@ -54,13 +64,19 @@ BE-P3-03 的游标先读[服务器设计 §7、§11](../SERVER_CONNECTION_AND_CA
 
 ### 税务公开知识库 K1（TAX-01 / BE-P4-03 + Vue 双栏阅读器）
 
-先读[税务规则](rules/TAX_WORKBENCH.md)与[知识库设计 §2–§4、§6–§7](../TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md)。后端入口 `storage/tax_kb_cache.py`（表结构、LRU、钉选、机检）、`services/tax_kb_providers.py`（白名单、重定向、清洗、出站防泄漏）、`services/tax_kb.py`（模式切换与匹配）、`api/routes/tax_kb.py`；前端入口 `frontend/src/stores/taxKb.ts`、`taxKbMarkdown.ts`（零 `v-html`）、`TaxKnowledgeBase.vue`、`TaxKbReader.vue`、`SettingsTaxKbPanel.vue` 与 `WorkspaceModule.vue` 税费三子页签。新增官方主机或检索入口须先实站核验并补合成夹具，测试不得连公网；任何出站参数都要经过 `check_outbound_query`。最低验收 `test_tax_kb`、`test_appstate_service_wiring`、`test_development_documentation`、`frontend/tests/{tax-kb,settings}.spec.ts` 及 `scripts/dev/wave0_sources_taxkb_e2e.mjs`。MCP 工具（TAX-02 / BE-P4-04）与真实官方站检索入口待做。
+先读[税务规则](rules/TAX_WORKBENCH.md)与[知识库设计 §2–§4、§6–§7](../TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md)。后端入口 `storage/tax_kb_cache.py`、`services/tax_kb_providers.py`、`services/tax_kb.py`、`api/routes/tax_kb.py`；前端入口 `frontend/src/stores/taxKb.ts`、`taxKbMarkdown.ts`（零 `v-html`）、`TaxKnowledgeBase.vue`、`TaxKbReader.vue`、`SettingsTaxKbPanel.vue` 与 `WorkspaceModule.vue`。出站参数必须经 `check_outbound_query`；新增官方主机须先核实并用合成夹具测试。K1 最低验收 `test_tax_kb`、`test_appstate_service_wiring`、`test_development_documentation`、前端 tax-kb/settings 与合成浏览器回归。TAX-02 后端状态见 [税务 MCP 工具组](#task-tax-mcp)。
+
+<a id="task-tax-mcp"></a>
+
+### 税务知识与画像 MCP（TAX-02 / BE-P4-04）
+
+入口为 `mcp/tools.py`、`services/agent_gateway.py`、`storage/tax_kb_notes.py`、`storage/tax_kb_cache.py` 与 `api/routes/agents.py`。法规正文不得静默截断；公司数据始终受 Agent L0 policy/redaction；提案在批准前不写入，审批时复核策略 revision、TargetProfile、PII、法规哈希/效力/修订关系与笔记 revision CAS。最低验收 `test_tax_mcp_tools.py`、`test_agent_gateway.py`、`test_mcp_stdio.py`、`test_tax_kb.py` 及 Ruff/compileall。税务知识库已接入最小 Vue 审批卡片；需继续做真实浏览器验收，完整 Agent 管理页、真实官方站与客户端端到端仍未完成。
 
 <a id="task-invoicing"></a>
 
 ### 开票与用票确定性业务层（AUTO-02 / BE-P4-05）
 
-先读[开票业务层设计](../INVOICE_BUSINESS_LAYER_DESIGN.md)与[成本规则](rules/COST_ANALYSIS.md)。入口 `src/invoice_hub/invoicing/`：规则改 `rules.py` / `red_letter.py` / `usage_risk.py`，新增或改写规则码须同步 `explanations.py::EXPLANATIONS`；模板改 `templates.py`，不得内置官方列位。最低验收 `test_invoicing_rules`、`test_invoicing_templates`、`test_development_documentation`。税率、扣除率、编码简称等政策值须经[税务规则](rules/TAX_WORKBENCH.md)签署后由调用方传入。第 2 部分接入服务/路由/暂存时追加接口契约、`test_invoicing_staging` 与 `COST-08` 回归。
+先读[开票业务层设计](../INVOICE_BUSINESS_LAYER_DESIGN.md)与[成本规则](rules/COST_ANALYSIS.md)。入口 `src/invoice_hub/invoicing/` 与 `services/invoicing_automation.py::verify_draft_exact_match`：草稿读回按行严格全等且金额用 `Decimal` 容差校验（仅验收原语，未接 API/写入）；规则改 `rules.py` / `red_letter.py` / `usage_risk.py`，新增或改写规则码须同步 `explanations.py::EXPLANATIONS`；模板改 `templates.py`，不得内置官方列位。最低验收 `test_invoicing_rules`、`test_invoicing_templates`、`test_development_documentation`。税率、扣除率、编码简称等政策值须经[税务规则](rules/TAX_WORKBENCH.md)签署后由调用方传入。第 2 部分接入服务/路由/暂存时追加接口契约、`test_invoicing_staging` 与 `COST-08` 回归。
 
 <a id="task-browser-e2e"></a>
 

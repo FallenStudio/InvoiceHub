@@ -46,7 +46,9 @@ def test_synthetic_receipts_match_and_render_their_own_page(setup):
     assert page.status_code == 200 and page.content.startswith(b'\x89PNG')
     assert 'no-store' in page.headers['cache-control']
     assert client.post(job['keep_alive_url']).status_code == 200
-    assert client.get(url.replace('/3', '/99')).status_code in (404, 422)
+    # Opaque job IDs can also start with 3; change only the page placeholder.
+    invalid_page = job['files'][0]['page_url_template'].replace('{page_number}', '99')
+    assert client.get(invalid_page).status_code in (404, 422)
     assert {p: p.stat().st_mtime_ns for p in bank.rglob('*')} == before
 
 

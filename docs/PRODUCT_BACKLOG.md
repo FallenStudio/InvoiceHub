@@ -110,7 +110,7 @@
 | [BK-01](#bk-01) | 凭证导出改为通用格式，记账软件按导入模板适配 | P1 | `v1.0.0` 已发布（通用凭证默认导出）；非捷锐模板实测与辅助核算排入第 5 优先 | v1.0.0 / v1.2+ |
 | [OCR-01](#ocr-01) | OCR 接入 PaddleOCR（官方 API / 自建服务） | P1 | `v1.0.0` 已发布（代码接入）；实网官方 API 与真实扫描件/社保截图复验排入第 5 优先 | v1.0.0 / v1.2+ |
 | [AGENT-01](#agent-01) | Agent 只读接入：MCP 网关、灵活控制与一键安装（WorkBuddy 优先） | P2 | 已排期（第 4 优先） | v1.1+ / v1.2 |
-| [AGENT-02](#agent-02) | Agent 事件订阅、活动面板与审计 | P2 | 已排期（第 4 优先，衔接 `AGENT-01`） | v1.1+ / v1.2 |
+| [AGENT-02](#agent-02) | Agent 事件订阅、活动面板与审计 | P2 | 开发线后端已实现，活动面板与客户端验收待做 | v1.1+ / v1.2 |
 | [AGENT-04](#agent-04) | Agent 辅助导入与业务数据实例纠错（联动银行/做账/OCR 与税务工作台） | P2 | 已排期（第 5 优先，在 `AGENT-01/02` 后联动深化 4/5） | v1.2+ |
 | [AGENT-03](#agent-03) | Agent 写入：应用内审批与 L1/L2 写工具 | P3 | 暂缓（先完成只读与受控暂存纠错） | 待定 |
 | [AUTO-01](#auto-01) | 做账模块升级为「自动化」下拉分栏工作台（凭证生成 / 自动化开票 / 电税只读取数与对账 / 税务准备 / 扩展槽位） | P1 | 已排期（设计已登记，衔接第 4 优先落地） | v1.2 |
@@ -458,7 +458,8 @@
 
 ### AGENT-01 Agent 只读接入：MCP 网关、灵活控制与一键安装（WorkBuddy 优先）
 
-- 优先级 / 状态 / 目标版本：P2 / 已排期（第 4 优先） / v1.1+ / v1.2
+- 优先级 / 状态 / 目标版本：P1 / BE-P4-01 后端已接入开发线；设置页与客户端/平台真实验收待做 / v1.2
+- 2026-12-07 实现范围：14 个 L0、stdio/CLI、当前用户私有网关、配对/吊销、五种授权选择、规则模拟与单独返回脱敏；管理 API 和三客户端适配器具备零写预演、双锁 CAS、私有备份与失败状态。WorkBuddy 本机 5.3.14 应用代码确认使用 `StdioClientTransport` 及用户级 `mcp.json`；本轮只操作合成配置。剩余设置页卡片/规则表/安装入口和三款客户端的重启/批准界面验收仍在本条目，不以 API 代替 UI；Windows SID/管道/正式 BAT 与双平台成品另验。证据、接口与最低测试见[Agent 规则](architecture/rules/AGENT_ACCESS.md)。
 - 问题与证据：2026-11-09 用户希望 Claude Code、Codex 等 Agent 能接入 InvoiceHub 即时读取和操作，接入形态参照 Vibe Island。现在 Agent 只能读 `watch_dir` 下的 CSV / XLSX 或调用只服务浏览器的 HTTP 接口：写接口要求同源 `Origin`，读接口没有面向 Agent 的身份、分页约定与范围控制。
 - 方案：新增 `invoicehub mcp`（stdio MCP，按会话启动）与后端 Agent 网关，经本机 socket 与配对令牌通信，调用与 HTTP 相同的领域服务方法；只开放 L0 只读工具（发票列表 / 详情、成本视图、一致性、单据预览、业务资料夹、做账状态等）；同时落地灵活控制模型：规则 = Agent × 目录 / 期间 × 模块 × 明细粒度（只看汇总 / 脱敏 / 完整）→ 允许 / 询问 / 拒绝，界面分预设、询问卡片（仅一次 / 本会话 / 1 小时 / 始终）、规则表与模拟三层；设置页“Agent 接入”按 WorkBuddy → Codex → Claude Code 顺序一键写入 / 移除 MCP 配置，写前 dry-run 与备份，并安装 InvoiceHub skill。WorkBuddy 落地前核实是否支持 stdio 型 MCP 条目。详见设计 §3—§5、§5.6、§7。
 - 验收标准：未配对或已吊销连接被拒；无规则时询问、拒绝优先、“只看汇总”不返回逐张明细、活动目录不在范围内返回 `SCOPE_DENIED`、“始终允许”生成的规则可在规则表删除并立即恢复询问；L0 工具与对应 HTTP 接口逐字段一致；InvoiceHub 未运行时返回 `HUB_NOT_RUNNING` 且 Agent 不卡住；接入 / 移除前后 Agent 配置除本条目外逐字节一致。
@@ -468,7 +469,8 @@
 
 ### AGENT-02 Agent 事件订阅、活动面板与审计
 
-- 优先级 / 状态 / 目标版本：P2 / 已排期（第 4 优先，衔接 `AGENT-01`） / v1.1+ / v1.2
+- 优先级 / 状态 / 目标版本：P2 / 开发线后端已实现（2026-12-08 `BE-P4-02`），活动面板与客户端验收待做 / v1.1+ / v1.2。
+- 本地实现：合成发票同步触发 `wait_for_events` 和 MCP 资源通知，活动分页聚合会话、工具和授权审计。活动面板后续消费 `/api/v1/agents/activity` 并验收真实客户端的订阅行为、批准/吊销反馈与在线状态。
 - 问题与证据：AGENT-01 只能拉取；Agent 不知道新发票入库、重新汇总完成或成本状态变化，只能轮询。用户也看不到哪个 Agent 正在读写什么。
 - 方案：把 SQLite `events` 映射为 MCP 资源更新通知，并提供 `wait_for_events`（有界等待 ≤60 秒）；新增事件 `agent.session_*`、`agent.tool_called`；页面新增 Agent 活动面板（已接入 Agent、在线会话、最近调用、吊销），审计只记工具名与参数摘要。详见设计 §3、§6。
 - 验收标准：合成目录新增一张发票后，已订阅的 Agent 在一次同步完成内收到通知；面板与事件一致；审计不含票面正文。
@@ -565,6 +567,7 @@
 ### TAX-02 税务知识库、全局解读笔记与脱敏企业画像 MCP 工具组（模式 1：全文直塞 + 修订置顶 + 人工确认回写 + 确定性算税外包）
 
 - 优先级 / 状态 / 目标版本：P1 / 已排期（2026-12-01 确认模式 1，2026-12-08 纳入笔记读取与人工确认提案，随 2026-12-03 联网+缓存底座衔接 `AGENT-01/02` 落地） / v1.2（依赖 `AGENT-01`、`TAX-01` Phase K1/K1.5）
+- 当前进度（2026-12-09）：8 个税务 MCP 工具和后端审批 API 已接入开发线；新增法规关系漂移/审批超时保护与专项合成测试。Vue 审批卡片、三款 Agent 实操、真实官方站和发行验收仍未完成，因此本票保持进行中。
 - 问题与证据：InvoiceHub 不内置大模型，但用户已通过 WorkBuddy / Codex / Claude Code 等外部 Agent 开展日常财税协作；若外部 Agent 仅靠随意公网搜索或模型记忆答税，极易引用过时条款、漏掉法条“但书”、不知道本公司纳税人身份与属地，甚至自行口算出错；且外部 Agent 产出的优质实务解答若无法经用户确认后回存系统，会丢失在过往会话中。
 - 方案：在 `AGENT-01` 本地 MCP 网关中新增税务知识、笔记与画像工具组（详见[设计 §5](TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md#5-agent-mcp-深度关联设计mode-1-核心放大器)）：L0 只读工具 `invoicehub.search_tax_kb`（返回当前 `online_live / cache_fresh / offline_cache` 模式）、`invoicehub.get_tax_policy_full`（联网按需获取或读本地缓存，**单篇全文直塞不切片 + 置顶修订/废止关系警告** + 关联 12366 问答，离线未缓存返回 `TAX_KB_OFFLINE_UNCACHED`）、`invoicehub.list_tax_notes` / `invoicehub.get_tax_note`（读取已保存的全局 `.md` 解读笔记与实时 `stale_refs`）、`invoicehub.get_company_tax_profile`（受 `AGENT-01 §5.4/§5.6` 脱敏与范围控制的纳税人身份史/属地/行业/会计准则/税费种认定/B8 与异常凭证红灯摘要）、`invoicehub.explain_tax_estimate`（返回确定性 `CalculationTrace` 用于带教），D0/D1 落地后再开放 `invoicehub.tax_calc_preview`（强制把所有税额计算外包给 Python `Decimal` 引擎）；并新增受界面人工预览确认门禁约束的提案工具 `invoicehub.propose_tax_insight` 与 `invoicehub.propose_tax_note`（外部 Agent 仅提交草稿，校验 `clause_ref` / 零 PII 后弹出预览卡片，用户批准才写入 `cache.sqlite` 或 `notes/*.md`）；随适配器安装的 InvoiceHub Skill 固化四条防幻觉铁律（全文直塞、区分 A/B 权威级、禁模型口算、逐项条件核对不拍板不筹划）。
 - 验收标准：全文直塞测试断言长法规不被静默截断、关联修订/废止清单置顶返回且离线未缓存明确报错；脱敏与范围测试验证默认不泄露真实公司名/税号/原票明细、联网查询词不含公司 PII、越界公司返回 `SCOPE_DENIED`；未知画像字段返回 `null` 与 `missing_fields` 不补默认值；笔记提案未获确认或含企业 PII 时绝不落盘，导读提案伪造 `clause_ref` 直接拒收；与 `AUTO-04` 异常凭证场景联动可定位关联 A 级公告与 12366 问答；在 WorkBuddy / Codex / Claude Code 以合成脱敏企业跑通端到端实务问答与带教验收。
