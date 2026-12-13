@@ -353,7 +353,9 @@ class CompanyCostService:
             raise _conflict()
         from invoice_hub.services.cost_inventory import reconcile_inventory
         reconciliation = reconcile_inventory(inventory, book, on, complete=complete)
-        context.update(cost_inputs=cost, purchases=purchases, sale_rows=sale_rows, book=book)
+        # Keep the same cutoff and canonical grouping for COST-08 receipt checks.
+        # Per-invoice rows stay internal, outside the public cost snapshot.
+        context.update(cost_inputs=cost, purchases=purchases, sale_rows=sale_rows, issued_by_key=issued, book=book)
         payload = {"ok": True, "schema_version": 2, "company_id": company_id, "pricing_date": on,
                    "revision": before, "rules_revision": rules["revision"], "rules": section["rules"],
                    "legacy_migrated": sorted(migrated),

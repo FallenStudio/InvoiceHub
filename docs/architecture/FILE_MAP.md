@@ -157,14 +157,16 @@
 | `src/invoice_hub/api/routes/tax_kb.py` | 8 条 `/api/v1/tax-kb/*` 路由；写端点同源校验、JSON 415/413/400 边界与 `TaxKnowledgeError` → `{code,message}`；由 app 工厂挂到 `app.state.tax_kb`。 |
 | `tests/test_tax_kb.py` | 合成官方页面与进程内 HTTP mock（真实 socket/DNS 被阻断）：白名单/重定向/内网解析、出站 PII、XSS 清洗、写穿→断网降级、LRU 保留钉选、修订置顶、`clause_ref` 伪造、种子校验与 HTTP 契约。 |
 
-## 2026-12-09 开票草稿精确读回校验（AUTO-02 / BE-P4-05 第 2 部分）
+## 2026-12-13 开票草稿、精确读回与核销（AUTO-02 / BE-P4-05 第 2 部分）
 
 | 文件 | 职责与联动 |
 |---|---|
-| `src/invoice_hub/services/invoicing_automation.py` | 纯 `Decimal`、只读 `verify_draft_exact_match`：按行数与顺序比较 `*官方分类简称*品名`、规格、单位及单价/数量/行金额/合计；不做子串匹配，不连接浏览器或调用开票动作。 |
-| `tests/test_invoicing_staging.py` | 守护精确名称/规格/单位、分级容差、行数、总额和非有限 Decimal 拒绝；后续服务/暂存闭环测试继续扩展此文件。 |
-
-本批只新增验收原语，不新增 API 或文件写入；服务、路由、plan_hash/revision 暂存和 COST-08 回写衔接仍待后续完成。
+| `src/invoice_hub/services/invoicing_automation.py` | 只读服务原语：`verify_draft_exact_match` 以纯 `Decimal` 按序全等核对读回字段；`InvoicingAutomationService.prepare_cost_bound_selections` 重读 COST-08 并按公司、revision、来源状态与剩余量绑定品目选择。不持久化，不访问电税。 |
+| `tests/test_invoicing_staging.py` | 守护精确名称/规格/单位、分级容差、行数、总额和非有限 Decimal 拒绝。 |
+| `src/invoice_hub/api/routes/invoicing.py` | `api/app.py` 注册本地档案、计划、读回、暂存、确认与状态查询。 |
+| `src/invoice_hub/services/invoicing_plans.py` | 核准档案、逐票补充与用户改码，复用单票预检生成计划。 |
+| `src/invoice_hub/services/invoicing_staging.py` | 公司级草稿版本、读回、暂存与按状态恢复计划列表，确认调用 COST-08 原子写入数量与回执。 |
+| `tests/test_invoicing_workflow.py` | 合成公司全链路、分批核销、列表恢复、并发、重启、损坏文件和来源冲突回归。 |
 
 ## 2026-12-04 开票与用票确定性业务层第 1 部分（AUTO-02 / BE-P4-05）
 

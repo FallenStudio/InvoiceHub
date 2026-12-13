@@ -1,5 +1,62 @@
 # InvoiceHub 接口与运行流程
 
+<a id="invoice-draft-flow"></a>
+
+## 2026-12-13 本地公司开票计划与确认回采
+
+以下接口由 [invoicing.py](../../src/invoice_hub/api/routes/invoicing.py) 注册。仅供本地公司，服务器绑定返回 409。请求使用同源 JSON，最大 2 MiB，禁止重复键。预览和查询不落盘。没有自动开具、提交、作废、访问电税或 MCP 写工具。
+
+| 方法及路径 | 使用方式 |
+|---|---|
+| `GET /api/v1/companies/{company_id}/invoicing/profile` | 返回 `revision`、按税号索引的 `buyers`、按 COST-08 行键索引的 `items`。空档案版本 0 |
+| `POST /api/v1/companies/{company_id}/invoicing/profile/preview` | 传 `pricing_date, source_revision, profile_revision, buyers, items`，增量合并。展示 `previous` 和 `profile` 差异，取 `preview_hash` |
+| `PUT /api/v1/companies/{company_id}/invoicing/profile` | 原请求加 `preview_hash` 和 `confirm: true`。用户可永久改码，变更时重填编码、官方简称和税率。旧计划不能继续使用 |
+| `POST /api/v1/companies/{company_id}/invoicing/draft/plan/preview` | 从 COST-08 选行接下例请求，服务器复核公司身份、可开量、档案、额度和单票规则，返回 `plan` 与 `plan_hash` |
+| `POST /api/v1/companies/{company_id}/invoicing/draft/plan` | 版本 0。附 `request`（原预览输入）和 `confirm: true`。展示全部 `plan.supplements`，非空时须另传 `confirm_supplements: true`。成功为 `planned` |
+| `POST /api/v1/companies/{company_id}/invoicing/draft/verify` | 版本 1。附 `actual`，只读回实际字段，预期值取已保存计划。通过后为 `verified`，停止并交由人处理 |
+| `POST /api/v1/companies/{company_id}/invoicing/draft/stage` | 版本 2。人工开具后传 `issued: {invoice_number, invoice_date, actual}`。20 位票号、计划同日，再验逐行数据，返回 `staged`、`stage_hash`、含税单价。此时未写 COST-08 |
+| `POST /api/v1/companies/{company_id}/invoicing/draft/confirm` | 版本 3。用户核对后传 `stage_hash` 和 `confirm: true`。一次写入核对数量和回执，状态为 `confirmed`（版本 4）。实票入库后由 COST-08 核对 |
+| `GET /api/v1/companies/{company_id}/invoicing/draft/plans` | 返回 `{ok, company_id, plans: []}`。可选单个 `status` 为 `planned`、`verified`、`staged`、`confirmed`，空值、重复或非法值返回 422。按日期、计划哈希降序，响应 `Cache-Control: private, no-store` |
+| `GET /api/v1/companies/{company_id}/invoicing/draft/plans/{plan_hash}` | 按公司与计划取状态、版本、计划、暂存、回执。未知结果先查询，不自动重发。404 未找到，409 冲突需重读，422 输入或读回不符 |
+
+四次推进均带 `plan_hash` 与当前 `draft_revision`。这与 COST-08 的 `revision`、`source_revision` 和档案版本分别校验。完全相同的重放返回当前状态及 `changed=false`，不得用旧版本替换已有结果。
+
+刷新或断线先查列表，再按原哈希查详情。摘要含 `plan_hash, status, draft_revision, pricing_date, buyer_tax_id, buyer_name, invoice_type, price_mode, line_count, totals, stage_hash, invoice_number, confirmed`，暂存前票号和暂存哈希为 null。`confirmed` 取自 COST-08 回执，仅表示用户已确认回采。列表不重算计划、重放写入或推断实票入库。
+
+同品目分批开票先核对每张回执的票号、品目和数量，再检查累计销项与预估。未核销时 `draft_confirmed=true` 阻止再开。对平后按剩余量再开，确认将预估改为实票量加本票量。仅实票行须先核对预估。购入 10、首票 2.5 对平后可开 7.5，再确认 3 后预估 5.5，余量 4.5，第二票入库对平前保留差异告警。
+
+### 计划预览输入示例
+
+以下仅为合成格式。公司、日期、版本和行键均取当前库存视图。税率用小数文本，购方和品目字段在档案齐全时省略，仅保留购方税号与品目行键。
+
+```json
+{
+  "pricing_date":"2026-07-31", "revision":0, "source_revision":"sample",
+  "invoice_type":"special", "price_mode":"tax_exclusive",
+  "buyer_tax_id":"91320000000000001X", "buyer_name":"合成购方",
+  "available_credit":"8000.00", "credit_basis":"total_with_tax",
+  "lines":[{"key":"sample-key", "quantity":"2.5", "unit_price":"200",
+            "tax_code":"1060201070000000000", "official_short_cat":"合成分类", "tax_rate":"0.13"}]
+}
+```
+
+- 档案优先。仅本票改码时，在该行传 `override_tax_code: true` 与全套新编码、简称和税率，展示新旧值并单独复核。补充和改码均不更新档案。长期修改走档案预览和保存。
+- `actual` 必含 `buyer_name, buyer_tax_id, invoice_type, price_mode, total_with_tax, lines`。每行仅收 `name, spec, unit, tax_code, tax_rate, quantity, unit_price, amount, tax_amount`。名称须完整包含两颗星且逐字相等。全部数值为十进制文本。实际报文见 [合成工作流测试](../../tests/test_invoicing_workflow.py)。
+- 读回时单价、数量、行金额和价税合计的绝对差各不超过 `0.01`。已核准的逐行税额按 Decimal 精确相等，防止分差在行间抵消。暂存复用该检查，并要求实开数量完全相等、明细含税合计严格等于回采总额。
+- 当前范围为企业购方、应税蓝字、单票 1–500 行。人工核准值不等同于官方编码树校验。未实现优惠、折扣、特殊业务或自然人购方的本流程回采，原 AUTO-05 模板能力保持独立。
+
+## 2026-12-13 开票草稿选行预览（BE-P4-05）
+
+`POST /api/v1/companies/{company_id}/invoicing/draft/preview` 只读。先取同公司的 `cost-analysis/v2/stock-invoicing`，原样传回两个版本和日期。下例为合成占位值。
+
+```json
+{"revision":3,"source_revision":"sample","pricing_date":"2026-12-01","selections":[{"key":"goods-1","quantity":"2.50"}]}
+```
+
+- 有 Origin 时要求同源。沿用 COST-08 请求体上限 2 MiB，拒绝重复 JSON 键。仅接受上述字段，1–500 行，数量用十进制文本或整数。工作线程按日期重读 `company_views` 的 COST-08 视图，逐行绑定，不信任客户端品名、单价、购方或编码。
+- 200 返回 `ok=true`、`stage=selection_preview`、公司、日期、双版本和有序 `lines`（`source_key/item_name/spec/unit/quantity/available_quantity`）。`missing_fields` 列出 `buyer/tax_code/official_short_cat`，不产生计划、文件或开具动作。保留 AUTO-05 单票预检与模板导出独立入口。
+- 403 拒绝跨源，415 拒绝缺失或非 `application/json` 的媒体类型，413 拒绝超限，422 拒绝输入、状态或数量错误。409 `COST_V2_CONFLICT` 要求重新读取并重新选行，禁止沿用旧版本自动重试。公司访问失败沿用公司注册表错误。
+
 ## 2026-12-09 自动化子栏目导航、15 项设置注册表与 Agent/MCP 管理前端（N1-1 / N1-2）
 
 - **「自动化」下拉分栏与路由契约（`AUTO-01`）**：

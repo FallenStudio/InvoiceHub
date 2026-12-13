@@ -4,7 +4,7 @@
 
 [产品顺序](PRODUCT_BACKLOG.md#next-delivery)决定先后，[分支状态](BRANCH_STATUS.md)记录提交归属，[实现状态](../IMPLEMENTATION_STATUS.md)界定现有能力。下文保留各票技术目标和最低验收。已有实现先核查差距，不能照旧规格重复建模块或从早期分支重新起步。
 
-**[BE-P4-05 第 2 部分](#draft-next) 接下来做计划与读回**。只读选行预览在独立工作区，尚未提交，先按[交接协议](AGENT_HANDOFF.md)确认持有人和现场。N0 已集成网关、事件、税务工具和读回函数。不要照旧记录重开 BE-P4-01。
+**[BE-P4-05 第 2 部分](#draft-next) 本地公司 HTTP 工作流已提交 `1ecd170` 并合流至 `codex/n2-unified-integration`**。下一步后端线从 `codex/n2-unified-integration` 接续 **第 4 项 `COST-09 / AUTO-05` 波次 1 后端**（见 [统一成本分析重设计 §四](COST_ANALYSIS_UNIFIED_REDESIGN.md) 与 [开发顺序](PRODUCT_BACKLOG.md#next-delivery)），前端与真实验收并行排期。不要照旧记录重开 BE-P4-01。
 
 ### 不重复派发的事项
 
@@ -187,6 +187,8 @@
 
 ### `BE-P4-05` 开票与用票确定性业务层 + 官方模板 + MCP 开票暂存（`AUTO-02`，P1）
 
+本地 HTTP 进度见[接口契约与请求示例](architecture/INTERFACES_AND_FLOWS.md#invoice-draft-flow)。读回与回采由调用方提供实际字段，预期值来自服务端已确认计划。后续联调不开放 MCP 写入。
+
 - **必读文档**：[INVOICE_BUSINESS_LAYER_DESIGN.md](INVOICE_BUSINESS_LAYER_DESIGN.md) · [AUTOMATION_WORKFLOWS_AND_SPECIALIZATION_DESIGN.md](AUTOMATION_WORKFLOWS_AND_SPECIALIZATION_DESIGN.md)（§2–§3） · [COST_ANALYSIS.md](architecture/rules/COST_ANALYSIS.md)。
 - **接续范围**：第 1 部分及精确读回函数已进 N0。第 2 部分按[下列步骤](#draft-next)接续。
 - **实现落点**：
@@ -211,8 +213,8 @@
 |---|---|---|
 | 1. 选行已实现 | `codex/be-p4-05-part2` 已有 `prepare_cost_bound_selections`。按公司和日期重读 [COST-08](../src/invoice_hub/services/cost_reconciliation.py)，逐行只收 `key`、`quantity` | 不完整、异公司、旧版本、重复行、异常状态与超量均拒绝。仅预估行不能重复扣减预估量 |
 | 2. 预览已接 HTTP | 独立后端工作区提供 `POST /api/v1/companies/{company_id}/invoicing/draft/preview`。传入日期、双版本和选行。响应为 `selection_preview`，冲突返回 409，输入无效返回 422。与[单票桥接](../src/invoice_hub/services/cost_invoicing_bridge.py)分开 | 用服务端数据确定品目和可用量。购方和 19 位编码缺可信来源时明确待补，不从品名、税率推测。保留原预检和导出 |
-| 3. 计划与读回 | 先核准购方、税收编码与官方简称来源，再由服务端绑定公司、日期、`plan_hash`、预估 `revision` 和来源 `source_revision`，再用已保存的期望值执行 `verify_draft_exact_match` | 不接受调用方自报两套数值互证。版本变化返回 409，逐行错位、子串及超差必须检出。预览不得改动业务文件 |
-| 4. 暂存与确认 | 人工开具后的回采先独立暂存，确认时复核计划与来源，再衔接 COST-08。MCP 保持现有权限边界 | 拒绝越界路径、损坏文件、重复核销。超时只查回执。无开具、提交、作废接口或工具 |
+| 3. 计划与读回（已合流 N2） | 已实现 `开票核准档案.json`（档案优先、永久改码 preview/PUT、单票 `override_tax_code`）、服务端计划与 `verify_draft_exact_match` 读回，逐行税额精确相等 | 拒绝调用方伪造期望值、版本变化返回 409、行间税额抵消及子串/超差均拦截，预览零写盘 |
+| 4. 暂存、确认与列表（已合流 N2） | 已实现人工回采暂存、`COST-08` 原子确认回执、只读四态列表 `GET /invoicing/draft/plans` 与同品目逐票核销后按余量续开；MCP 保持只读边界 | 覆盖并发确认、断线重启、异票同总量拦截、损坏文件/链接保护与远程 409 拒绝；无开具、提交、作废接口或工具 |
 
 每步按[开票任务行](architecture/AGENT_TASK_MAP.md#task-invoicing)验证，补跑 `test_cost_invoicing_bridge` 和 `test_cost_reconciliation`。新增路由后补接口测试与[接口地图](architecture/INTERFACES_AND_FLOWS.md)。多票预填的 `package_hash` 用于批次防重，不能替代服务端草稿的 `plan_hash`。
 

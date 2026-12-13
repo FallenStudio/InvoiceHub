@@ -1,0 +1,302 @@
+"""Local company workflow: reviewed plan -> read-back -> issued evidence -> COST-08 receipt."""
+from __future__ import annotations
+
+import re
+from decimal import Decimal, localcontext
+
+from invoice_hub.services.company_costs import PRICING_LOCK, _conflict, _hash
+from invoice_hub.services.company_files import write_state
+from invoice_hub.services.company_registry import CompanyRegistryError
+from invoice_hub.services.cost_pricing import decimal_text, decimal_value, pricing_date
+from invoice_hub.services.cost_reconciliation import draft_receipts
+from invoice_hub.services.cost_records import HASH, read_company_state
+from invoice_hub.services.invoicing_automation import verify_draft_exact_match
+from invoice_hub.services.invoicing_plans import (
+    PROFILE_FILE, build_plan, fields, profile_candidate, read_profile, text,
+)
+
+DRAFT_FILE = "开票草稿暂存.json"
+STEPS = ("planned", "verified", "staged", "confirmed")
+IDENTITY = {"buyer_name", "buyer_tax_id", "invoice_type", "price_mode"}
+ACTUAL = {"name", "spec", "unit", "tax_code", "tax_rate", "quantity", "unit_price", "amount", "tax_amount"}
+
+
+def _digest(value):
+    if not isinstance(value, str) or not HASH.fullmatch(value):
+        raise ValueError("计划标识无效。")
+    return value
+
+
+def _read_records(root, cid):
+    state = read_company_state(root, DRAFT_FILE, cid, "records")
+    if state["revision"] != sum(r.get("draft_revision", 0) for r in state["records"].values()
+                                if isinstance(r, dict) and type(r.get("draft_revision")) is int):
+        raise ValueError("草稿版本不一致，请核对原文件。")
+    try:
+        for digest, row in state["records"].items():
+            _digest(digest)
+            revision = row["draft_revision"]
+            if type(revision) is not int or revision not in (1, 2, 3):
+                raise ValueError
+            required = {"plan", "draft_revision", "checksum", "requests"}
+            plan = row["plan"]
+            fields(plan, IDENTITY | {"company_id", "pricing_date", "revision", "source_revision",
+                                     "profile_revision", "taxpayer_status", "available_credit", "credit_basis",
+                                     "supplements", "lines", "totals", "gate"})
+            if not isinstance(plan["lines"], list) or not 1 <= len(plan["lines"]) <= 500:
+                raise ValueError
+            for line in plan["lines"]:
+                fields(line, (ACTUAL - {"name"}) | {"key", "item_name", "official_short_cat"})
+                decimal_value(line["quantity"])
+            if revision >= 2:
+                required.add("verified_hash")
+                _digest(row["verified_hash"])
+            if revision == 3:
+                required.update({"stage", "stage_hash"})
+                fields(row["stage"], {"invoice_number", "invoice_date", "actual", "source", "gross_unit_prices"})
+                if row["stage_hash"] != _hash([digest, row["stage"]]):
+                    raise ValueError
+            fields(row, required)
+            if (row["plan"]["company_id"] != cid or digest != _hash(row["plan"])
+                    or not isinstance(row["requests"], list) or len(row["requests"]) != revision
+                    or row["checksum"] != _hash({k: v for k, v in row.items() if k != "checksum"})):
+                raise ValueError
+    except (ValueError, KeyError, TypeError, AttributeError) as exc:
+        raise ValueError("草稿暂存内容或校验损坏，保留原文件。") from exc
+    return state
+
+
+def _compare(plan, actual):
+    fields(actual, IDENTITY | {"lines", "total_with_tax"})
+    for key in sorted(IDENTITY):
+        if actual[key] != plan[key]:
+            raise ValueError(f"读回字段 {key} 与计划不符。")
+    rows = actual["lines"]
+    if not isinstance(rows, list) or len(rows) != len(plan["lines"]):
+        raise ValueError("读回行数不符。")
+    decimal_value(actual["total_with_tax"], "价税合计")
+    for index, (want, got) in enumerate(zip(plan["lines"], rows), 1):
+        fields(got, ACTUAL)
+        for key in ("unit_price", "quantity", "amount", "tax_rate", "tax_amount"):
+            decimal_value(got[key], key)
+        # The reviewed plan already fixes each line's tax to cents. A gross
+        # match can hide offsetting tax shifts, so neither verify nor stage
+        # applies the generic 0.01 read-back tolerance to tax_amount.
+        if (want["tax_code"] != got["tax_code"] or Decimal(want["tax_rate"]) != Decimal(got["tax_rate"])
+                or Decimal(want["tax_amount"]) != Decimal(got["tax_amount"])):
+            raise ValueError(f"第 {index} 行税收编码、税率或税额不符。")
+        if any(Decimal(got[k]) <= 0 for k in ("quantity", "unit_price", "amount")):
+            raise ValueError("读回的数量、单价与金额须为正。")
+    result = verify_draft_exact_match(plan["lines"], rows, expected_total=plan["totals"]["total_with_tax"],
+                                      actual_total=actual["total_with_tax"])
+    if not result["ok"]:
+        diff = result["differences"][0]
+        raise ValueError(f"读回与计划不符，行 {diff.get('line', '合计')}，{diff['code']}。")
+
+
+def _stage(plan, issued):
+    fields(issued, {"invoice_number", "invoice_date", "actual"})
+    if not re.fullmatch("[0-9]{20}", text(issued["invoice_number"])):
+        raise ValueError("请提供已开数电票的 20 位票号。")
+    if pricing_date(issued["invoice_date"]) != plan["pricing_date"]:
+        raise _conflict("开票日期与计划截止日不同，请重新核对。")
+    actual = issued["actual"]
+    _compare(plan, actual)
+    prices = []
+    gross = Decimal(0)
+    with localcontext() as ctx:
+        ctx.prec = 50
+        for expected, line in zip(plan["lines"], actual["lines"]):
+            # A cent tolerance is useful for displaying a draft difference, but
+            # allowing it to change physical quantities would corrupt reconciliation.
+            qty = Decimal(line["quantity"])
+            if qty != Decimal(expected["quantity"]):
+                raise ValueError("实开数量须与计划完全一致。")
+            amount = Decimal(line["amount"])
+            if actual["price_mode"] == "tax_exclusive":
+                amount += Decimal(line["tax_amount"])
+            gross += amount
+            prices.append(decimal_text(amount / qty))
+    if gross != Decimal(actual["total_with_tax"]):
+        raise ValueError("实开明细与价税合计不守恒。")
+    return {**issued, "gross_unit_prices": prices, "source": "manual_issued_preview"}
+
+
+def _result(digest, row, receipt=None, *, changed=False):
+    if receipt and receipt["stage_hash"] != row.get("stage_hash"):
+        raise _conflict("已确认回执与暂存不一致，请人工核对。")
+    revision = 4 if receipt else row["draft_revision"]
+    return {"ok": True, "changed": changed, "plan_hash": digest, "draft_revision": revision,
+            "status": STEPS[revision - 1], "plan": row["plan"], "stage": row.get("stage"),
+            "stage_hash": row.get("stage_hash"), "receipt": receipt}
+
+
+class InvoiceDraftService:
+    def __init__(self, stock):
+        self.stock = stock
+        self.pricing = stock.pricing
+
+    def _root(self, cid):
+        views = self.pricing.views
+        views.require_local_source(cid)
+        return views._company_root(views._registry.get_company(cid)["company"])
+
+    def _load(self, cid, on):
+        root = self._root(cid)
+        view, snapshot, context = self.stock._load(cid, pricing_date(on))
+        if context["root"] != root or context["binding_key"] or view["company_id"] != cid or not view["complete"]:
+            raise _conflict("本地公司或来源不可用，请重新读取。")
+        return view, snapshot, context
+
+    def profile(self, cid, body=None, *, save=False):
+        with PRICING_LOCK:
+            if body is None:
+                return {"ok": True, **read_profile(self._root(cid), cid)}
+            body = dict(body)
+            if save:
+                digest = body.pop("preview_hash", None)
+                if body.pop("confirm", None) is not True:
+                    raise ValueError("请明确确认档案变更。")
+            view, snapshot, context = self._load(cid, body.get("pricing_date"))
+            root = context["root"]
+            current = read_profile(root, cid)
+            candidate, preview = profile_candidate(body, current, view)
+            if not save:
+                return {"ok": True, "preview_hash": preview, "previous": current, "profile": candidate["approved"]["content"]}
+            with self.pricing._manual_write(context, root / PROFILE_FILE, snapshot["revision"]) as identity:
+                if digest != preview or current != read_profile(root, cid):
+                    raise _conflict("核准档案已变化。")
+                write_state(root, PROFILE_FILE, candidate, expected_identity=identity)
+                saved = read_profile(root, cid)
+                if saved != {**candidate["approved"]["content"], "revision": candidate["revision"]}:
+                    raise _conflict("档案保存结果未知，请查询。")
+                return {"ok": True, **saved}
+
+    def preview(self, cid, body):
+        with PRICING_LOCK:
+            view, _, context = self._load(cid, body.get("pricing_date"))
+            plan = build_plan(self.stock, context, view, read_profile(context["root"], cid), body)
+            return {"ok": True, "plan_hash": _hash(plan), "plan": plan}
+
+    def _records(self, cid):
+        # Receipts must remain queryable even if the invoice directory has
+        # subsequently changed. Never reapply a command to discover its result.
+        root = self._root(cid)
+        state = _read_records(root, cid)
+        stock = self.stock._state({"root": root, "company": {"id": cid}})
+        receipts = draft_receipts(stock["stock_invoicing"])
+        if receipts.keys() - state["records"].keys():
+            raise _conflict("确认回执缺少对应的暂存记录，请人工核对。")
+        return state, receipts
+
+    def _lookup(self, cid, digest):
+        _digest(digest)
+        state, receipts = self._records(cid)
+        return state, state["records"].get(digest), receipts.get(digest)
+
+    def list_plans(self, cid, status=None):
+        if status is not None and status not in STEPS:
+            raise ValueError("草稿状态须为 planned、verified、staged 或 confirmed。")
+        with PRICING_LOCK:
+            state, receipts = self._records(cid)
+            plans = []
+            for digest, row in state["records"].items():
+                # Confirmation lives only in COST-08. Resolve it before filtering
+                # so a lost confirm response never resurfaces as a staged draft.
+                result = _result(digest, row, receipts.get(digest))
+                if status is not None and status != result["status"]:
+                    continue
+                plan = result["plan"]
+                plans.append({
+                    **{k: result[k] for k in ("plan_hash", "status", "draft_revision", "stage_hash")},
+                    **{k: plan[k] for k in ("pricing_date", "buyer_tax_id", "buyer_name",
+                                            "invoice_type", "price_mode", "totals")},
+                    "line_count": len(plan["lines"]),
+                    "invoice_number": result["stage"]["invoice_number"] if result["stage"] else None,
+                    "confirmed": result["receipt"] is not None,
+                })
+            plans.sort(key=lambda p: (p["pricing_date"], p["plan_hash"]), reverse=True)
+            return {"ok": True, "company_id": cid, "plans": plans}
+
+    def read(self, cid, digest):
+        with PRICING_LOCK:
+            _, row, receipt = self._lookup(cid, digest)
+            if not row:
+                raise CompanyRegistryError("DRAFT_NOT_FOUND", "草稿计划不存在。", status_code=404)
+            return _result(digest, row, receipt)
+
+    def advance(self, cid, action, body):
+        step = {"plan": 0, "verify": 1, "stage": 2, "confirm": 3}[action]
+        required = ({"request", "confirm"}, {"actual"}, {"issued"}, {"stage_hash", "confirm"})[step]
+        fields(body, required | {"plan_hash", "draft_revision"}, {"confirm_supplements"} if not step else ())
+        digest = _digest(body["plan_hash"])
+        if type(body["draft_revision"]) is not int or body["draft_revision"] != step:
+            raise _conflict("草稿阶段版本不符，请查询当前状态。")
+        if step in (0, 3) and body["confirm"] is not True:
+            raise ValueError("请明确确认本次操作。")
+        request_hash = _hash(body)
+        with PRICING_LOCK:
+            state, row, receipt = self._lookup(cid, digest)
+            if row and row["draft_revision"] > step:
+                if row["requests"][step] != request_hash:
+                    raise _conflict("该阶段已处理其他内容，请查询原回执。")
+                return _result(digest, row, receipt)
+            if (row is None and step != 0) or (row is not None and row["draft_revision"] != step):
+                raise _conflict("草稿阶段未就绪，请先查询。")
+            if step == 3:
+                if body["stage_hash"] != row["stage_hash"]:
+                    raise _conflict("请重新核对回采内容。")
+                if receipt:
+                    return _result(digest, row, receipt)
+            inputs = row["plan"] if row else body["request"]
+            if not isinstance(inputs, dict):
+                raise ValueError("计划请求格式无效。")
+            view, snapshot, context = self._load(cid, inputs.get("pricing_date"))
+            root = context["root"]
+            profile = read_profile(root, cid)
+            if not step:
+                plan = build_plan(self.stock, context, view, profile, inputs)
+                if _hash(plan) != digest:
+                    raise _conflict("计划已变化，请重新预览。")
+                if plan["supplements"] and body.get("confirm_supplements") is not True:
+                    raise ValueError("逐票补充的购方或编码信息须单独复核确认。")
+                row = {"plan": plan, "requests": []}
+            else:
+                if (inputs["source_revision"] != view["source_revision"] or inputs["revision"] != view["revision"]
+                        or inputs["profile_revision"] != profile["revision"]):
+                    raise _conflict("来源、预估或档案已变化，请重新核对。")
+                if step == 1:
+                    _compare(inputs, body["actual"])
+                    row = {**row, "verified_hash": _hash(body["actual"])}
+                elif step == 2:
+                    stage = _stage(inputs, body["issued"])
+                    # Check all dates. A later projection row can be hidden by
+                    # this plan's cutoff, yet already carry the same invoice ID.
+                    sales = self.pricing._input_rows(context, "output")["detail_rows"]
+                    if any(str(r.get("发票号码", "")) == stage["invoice_number"] for r in sales):
+                        raise _conflict("票号已在销项投影中，请先核对实票。")
+                    if any(r.get("stage", {}).get("invoice_number") == stage["invoice_number"]
+                           for r in state["records"].values()):
+                        raise _conflict("票号已暂存，请查询原计划。")
+                    row = {**row, "stage": stage, "stage_hash": _hash([digest, stage])}
+
+            # All cooperating writers share the company root lock. Recheck both
+            # state files inside it, then replace exactly one file per transition.
+            with self.pricing._manual_write(context, root / DRAFT_FILE, snapshot["revision"]) as identity:
+                if (state != _read_records(root, cid) or self.stock._state(context) != context["stock_state"]
+                        or profile != read_profile(root, cid)):
+                    raise _conflict("草稿或来源发生并发变化，请查询。")
+                if step == 3:
+                    quantities = {line["key"]: decimal_text(Decimal(line["quantity"])) for line in inputs["lines"]}
+                    receipt = self.stock.confirm_draft(context, snapshot, view, digest, row["stage_hash"],
+                                                       row["stage"]["invoice_number"], quantities)
+                    return _result(digest, row, receipt, changed=True)
+                updated = {**row, "draft_revision": step + 1, "requests": [*row["requests"], request_hash]}
+                updated.pop("checksum", None)
+                updated["checksum"] = _hash(updated)
+                next_state = {**state, "revision": state["revision"] + 1,
+                              "records": {**state["records"], digest: updated}}
+                write_state(root, DRAFT_FILE, next_state, expected_identity=identity)
+                if _read_records(root, cid) != next_state:
+                    raise _conflict("草稿保存结果未知，请查询原计划。")
+                return _result(digest, updated, changed=True)

@@ -9,8 +9,9 @@
 | 最新 v1 标签 | `v1.0.0@ba259c3` | 远端仅此 v1 标签。[版本源](../src/invoice_hub/version.py)仍为 `1.0.0 / stable` |
 | 主线 | 本地与远端 `main@b44f1f2` | 比标签多两次提交，仅文档与截图。未含下列开发增量 |
 | 本地 N0 | `codex/n0-unified-integration@fdda079` | 父提交 `f242ebd` 和 `a6456ef`。相对 main 领先 26 个提交，落后 0 个，含合并提交。未合入 main |
-| 界面与设计 | `codex/n1-automation-agent-ui` | 自 N0 分为两次本地提交。自动化与 Agent 界面 `a5de715`，行业图谱原型与离线致谢 `0834610`。均未推送或合入 main |
-| 开票后端 | `codex/be-p4-05-part2@fdda079` | 独立工作区有 COST-08 选行绑定、只读预览接口、测试及文档改动。尚未提交，N1 不含该实现 |
+| 界面与设计 | `codex/n1-automation-agent-ui@6c929e5` | 自 N0 分为三次本地提交：自动化与 Agent 界面 `a5de715`、行业图谱原型与离线致谢 `0834610`、进度整理 `6c929e5`。未推送或合入 main |
+| 开票后端 | `codex/be-p4-05-part2@1ecd170` | 自 N0 本地提交 BE-P4-05 第 2 部分：本地核准档案、服务端计划、读回、暂存、确认回执、四态计划列表与同品目分批核销。未推送或合入 main |
+| 本地 N2 | `codex/n2-unified-integration` | 由 `codex/n1-automation-agent-ui@6c929e5` 非快进合流 `codex/be-p4-05-part2@1ecd170`，逐条融合文档并保留两父分支作为回退点。未推送或合入 main |
 
 ## 已进入 N0 的提交
 

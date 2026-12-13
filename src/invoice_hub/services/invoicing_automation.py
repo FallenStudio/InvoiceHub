@@ -1,6 +1,6 @@
 """Deterministic, read-only checks for manually prepared invoice drafts.
 
-This service only verifies browser read-back data. It never talks to the tax portal
+This service binds selections and verifies browser read-back data. It never talks to the tax portal
 or exposes an action that can issue, void, submit, or confirm an invoice.
 """
 from __future__ import annotations
@@ -9,8 +9,13 @@ from decimal import Decimal, InvalidOperation
 
 
 MAX_DRAFT_LINES = 500
+MAX_COST_SELECTIONS = 500
 MATCH_TOLERANCE = Decimal("0.01")
 _DECIMAL_FIELDS = ("unit_price", "quantity", "amount")
+
+
+class DraftSourceConflict(ValueError):
+    """The selected COST-08 snapshot cannot be used. Require a fresh read."""
 
 
 def _decimal(value: object, *, field: str) -> Decimal:
@@ -20,7 +25,7 @@ def _decimal(value: object, *, field: str) -> Decimal:
         number = Decimal(str(value).strip())
     except (InvalidOperation, ValueError, AttributeError):
         raise ValueError(f"{field} 必须是有限十进制数。") from None
-    if not number.is_finite() or abs(number) >= Decimal("1e15") or number.as_tuple().exponent < -8:
+    if not number.is_finite() or number.copy_abs() >= Decimal("1e15") or number.as_tuple().exponent < -8:
         raise ValueError(f"{field} 超出支持的十进制范围。")
     return number
 
@@ -99,3 +104,110 @@ def verify_draft_exact_match(
         differences.append({"code": "total_mismatch", "expected": str(wanted_total),
                             "actual": str(observed_total), "difference": str(total_delta)})
     return {"ok": not differences, "tolerance": str(MATCH_TOLERANCE), "differences": differences}
+
+
+def bind_draft_selections_to_cost_view(
+    cost_view: object,
+    selections: object,
+    *,
+    expected_revision: object,
+    expected_source_revision: object,
+) -> dict:
+    """Bind selected draft quantities to a fresh COST-08 server read.
+
+    The caller supplies only opaque row keys and quantities; item identity and
+    available quantity are copied from the server-side view. This read-only
+    preparation primitive does not issue, submit, or persist an invoice.
+    """
+    if not isinstance(cost_view, dict) or cost_view.get("ok") is not True:
+        raise DraftSourceConflict("成本开票核对数据不可用，请重新读取。")
+    if cost_view.get("complete") is not True:
+        raise DraftSourceConflict("成本来源尚未完整核验，不能准备开票草稿。")
+    if (type(expected_revision) is not int or type(expected_source_revision) is not str
+            or expected_revision != cost_view.get("revision")
+            or expected_source_revision != cost_view.get("source_revision")):
+        raise DraftSourceConflict("成本或销项来源版本已变化，请重新读取后再准备草稿。")
+    if not isinstance(selections, list) or not selections or len(selections) > MAX_COST_SELECTIONS:
+        raise ValueError(f"拟开品目须为 1–{MAX_COST_SELECTIONS} 行。")
+
+    source_items = cost_view.get("items")
+    if not isinstance(source_items, list):
+        raise ValueError("成本开票品目数据格式无效。")
+    by_key = {}
+    for row in source_items:
+        key = row.get("key") if isinstance(row, dict) else None
+        if not isinstance(key, str) or not key or key in by_key:
+            raise DraftSourceConflict("成本视图品目标识缺失或重复，请重新核对。")
+        by_key[key] = row
+    seen: set[str] = set()
+    lines: list[dict] = []
+    for index, selection in enumerate(selections, start=1):
+        if not isinstance(selection, dict) or set(selection) != {"key", "quantity"}:
+            raise ValueError(f"第 {index} 行只能包含品目标识和拟开数量。")
+        key = selection.get("key")
+        if not isinstance(key, str) or key not in by_key or key in seen:
+            raise ValueError(f"第 {index} 行品目标识无效、重复或已不在当前成本视图中。")
+        seen.add(key)
+        item = by_key[key]
+        if item.get("draft_confirmed"):
+            raise ValueError("该品目有未核销的确认回执，请先核对销项实票。")
+        if item.get("state") not in {"unissued", "estimate_only", "auto_reconciled"} or item.get("highlight_danger"):
+            raise ValueError(f"{item.get('name') or '该品目'}存在已开/差异/异常状态，暂不能加入草稿。")
+        # Do not let JSON float rounding turn an over-limit quantity into a valid one.
+        raw = selection["quantity"]
+        if type(raw) not in (int, str) or len(str(raw)) > 64:
+            raise ValueError(f"第 {index} 行拟开数量须为整数或十进制文本。")
+        quantity = _decimal(raw, field=f"第 {index} 行拟开数量")
+        # COST-08 subtracts manual estimates from remaining_quantity for display, but
+        # an estimate is not an issued invoice. For estimate_only rows, bind against
+        # purchased quantity; otherwise a valid selected estimate would be double-subtracted.
+        available_text = item.get("purchase_quantity") if item.get("state") == "estimate_only" else item.get("remaining_quantity")
+        available = _decimal(available_text, field=f"第 {index} 行剩余可开数量")
+        if quantity <= 0 or quantity > available:
+            raise ValueError(f"{item.get('name') or '该品目'}拟开数量须大于 0 且不超过剩余可开数量。")
+        lines.append({
+            "source_key": key,
+            "item_name": item.get("name"),
+            "spec": item.get("spec") or "",
+            "unit": item.get("unit") or "",
+            "quantity": format(quantity, "f"),
+            "available_quantity": format(available, "f"),
+        })
+
+    return {
+        "company_id": cost_view.get("company_id"),
+        "pricing_date": cost_view.get("pricing_date"),
+        "revision": cost_view["revision"],
+        "source_revision": cost_view["source_revision"],
+        "lines": lines,
+    }
+
+
+class InvoicingAutomationService:
+    """Read-only service facade binding plans to a fresh COST-08 view."""
+
+    def __init__(self, stock_invoicing):
+        self.stock_invoicing = stock_invoicing
+
+    def prepare_cost_bound_selections(
+        self,
+        company_id: str,
+        selections: object,
+        *,
+        revision: object,
+        source_revision: object,
+        pricing_date: str = "",
+    ) -> dict:
+        # Re-read COST-08 inside the service before binding selections. Caller-supplied
+        # row identities or stale quantities must never become the source of truth.
+        view = self.stock_invoicing.read(company_id, on=pricing_date)
+        if not isinstance(view, dict) or view.get("company_id") != company_id:
+            raise DraftSourceConflict("成本开票核对数据所属公司不匹配，请重新读取。")
+        if pricing_date and view.get("pricing_date") != pricing_date:
+            raise DraftSourceConflict("成本开票日期不匹配，请重新读取。")
+        return bind_draft_selections_to_cost_view(
+            view,
+            selections,
+            expected_revision=revision,
+            expected_source_revision=source_revision,
+        )

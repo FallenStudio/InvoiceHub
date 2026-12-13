@@ -2,11 +2,34 @@
 
 ## 未发布
 
+### 2026-12-13 合流 N1 与 BE-P4-05 第 2 部分至统一分支 codex/n2-unified-integration
+
+- 先在独立后端工作区完成 `codex/be-p4-05-part2` 的本地 DCO 提交（`1ecd170`，含本地开票核准档案、服务端计划、读回、回采暂存、原子确认回执、四态列表恢复与同品目分批核销）；再自 `codex/n1-automation-agent-ui@6c929e5` 新建统一合流分支 `codex/n2-unified-integration` 执行非快进合流，源码与测试零冲突，6 份重叠文档逐条融合并保留双方父分支作为回退点。
+- 合流后在 `codex/n2-unified-integration` 验证：16 组跨线 `pytest`（开票工作流/规则/模板/暂存、成本核销/桥接/公司成本、来源绑定、WS-14 关于与脱敏、Agent 网关/活动审计、税务 MCP、工作区前端/契约、AppState 装配与文档契约，共 258 项）全通、`ruff check --no-cache src tests scripts` 全通、`compileall -q src tests` 通过、前端 `vue-tsc --noEmit` 与全量 Vitest（32 文件 237 项）全通、零冲突标记。
+- 未覆盖全量 Python 回归、真实业务副本、默认配置、官方税收编码树、真实电税门户、三客户端实机联调、正式 Windows BAT、浏览器前台拉起、系统原生选择器与双平台打包成品；未推送、未合入 `main`、未删除任何分支或工作区。
+
+### 2026-12-13 同品目分批核销与草稿列表恢复
+
+- 在 `codex/be-p4-05-part2@fdda079` 修正历史回执永久锁行。按票号、品目与数量核对销项，逐笔及累计对平后可按余量再开。确认写累计预估和独立回执，缺票能解释的占位差额保留告警。仅有实票时仍须先核对预估。
+- 增加本地公司只读计划列表和状态筛选。选行预览统一检查 JSON 媒体类型并拒绝服务器绑定。逐行税额保持精确相等，防止行间分差抵消。
+- 合成资料下开票、成本、公司库存、凭证、来源、投影、接口与前端契约等 592 项 pytest 通过，5 条 SWIG 依赖弃用警告。成本页 12 项 Vitest 通过。未做真实业务、默认配置、电税门户、浏览器前台、正式 Windows BAT、原生选择器与打包成品验收。
+
+### 2026-12-13 本地开票档案、读回暂存与确认核销
+
+- 在 `codex/be-p4-05-part2@fdda079` 接续只读选行。优先采用核准档案，缺项逐票补充，支持用户更改已有税收编码。单票覆盖单独复核，永久变更展示差异后另行确认。
+- 复用公司成本视图和单票规则，服务端保存绑定公司、日期、档案和来源版本的计划。读回只收实际值，人工开具后再回采。暂存不改预估，最终确认把核对数量和回执原子写入 COST-08，实票入库后按原规则接管。未改源票、工作簿、真实公司或现有前端。
+- 开票、库存、成本、来源绑定、API 和文档契约 479 项回归通过，另有 5 条 SWIG 依赖弃用警告。测试使用合成资料，覆盖冲突、并发、超时重启、损坏文件、跨公司与服务器隔离。未验证真实业务或默认配置、官方编码树、真实电税页面、前端联调、Windows 正式 BAT、浏览器前台、原生选择器和双平台成品。未接 MCP 写入或自动开具。
+
 ### 2026-12-13 分批提交 N1 并更新后续安排
 
 - 在 `codex/n1-automation-agent-ui` 从 `fdda079` 分批本地提交 N1（`a5de715`）和图谱原型与离线致谢（`0834610`），修订分支、验收与任务安排。独立后端工作区已增加只读草稿选行预览，未随 N1 提交。下一步分别推进客户端验收与服务端草稿计划。
 - 两批检出副本复用本机依赖，类型检查、各 237 项前端测试与构建通过，产物一致。工作区 271 项 Python、41 项 Node、ruff、编译和图谱脚本语法检查通过。进度更新后复跑 16 项文档契约并检查本地链接与差异。无头 Chrome 覆盖 N1、皮肤、来源与税务，工作区、成本与经典首页三轮通过，刷新反向测试能拦截整表重绘。
 - 未覆盖全量 Python、真实业务、默认配置、税务网站、真实客户端或服务器、正式 Windows BAT、浏览器前台拉起、原生选择器、图谱手工视觉验收或双平台成品。未推送、合并或发布。
+
+### 2026-12-13 开票草稿只读选行预览
+
+- 从 `codex/be-p4-05-part2@fdda079` 接续 COST-08 选行绑定。新增同源 HTTP 预览，明确日期、双版本冲突和购方及编码缺项，拒绝附加字段、浮点舍入与重复键。未提供开具、提交或作废入口。
+- 开票、成本、接口、装配和文档回归共 463 项通过，5 条 SWIG 依赖弃用警告。ruff、编译、文档链接与差异检查通过。合成公司回归检查预览前后文件内容和修改时间、预估与来源分别变化后的拒绝路径。未做真实资料、税务网站、默认配置、正式 Windows BAT、浏览器前台、原生选择器、官方模板或双平台成品验收。持久化、回采、人工确认核销和 MCP 待接。
 
 ### 2026-12-13 整理 N1 前端并防止跨入口重复审批
 
@@ -39,6 +62,12 @@
 - **验证范围与未覆盖项**：
   - 已验证：前端 `pnpm --dir frontend run typecheck`、全量 Vitest（**32 文件 236 项全通**，含新增 `n1-automation-agent-ui.spec.ts` 与升级后的 `settings.spec.ts`）、`pnpm --dir frontend run build` 通过；隔离临时目录与隔离 `HOME` 真实 Chrome 合成 E2E 跑通 **4 套脚本**（新增 `scripts/dev/n1_automation_agent_e2e.mjs`〔含真实网关配对、WorkBuddy 适配器 dry-run/应用、规则预设、权限模拟、活动日志、SSE 唤醒税务提案审批并验证笔记落盘及浅/深/`?no_skin=1`/390px 零报错零溢出〕、`wave0_sources_taxkb_e2e.mjs`、`cost_v2_e2e.mjs`、`wave4_native_skins_e2e.mjs`）；后端与文档门禁覆盖 `pytest`（`test_workspace_frontend`、`test_frontend_contract`、`test_browser_e2e`、`test_development_documentation`、`test_agent_gateway`、`test_agent_policy`、`test_agent_adapters`、`test_agent_activity`、`test_tax_mcp_tools`）、`ruff check src tests scripts`、`compileall -q src tests`、`git diff --check`。
   - 未覆盖项：未执行真实 WorkBuddy / Codex / Claude Code 客户端实机端到端联调、Windows Named Pipe 与正式 Windows BAT、真实默认配置、系统原生目录/文件选择器弹窗或双平台打包成品验收；`BE-P4-05` 第 2 部分（开票草稿暂存与 MCP 工具）及 `BE-P4-06`（电税防御性只读取数后端）仍待后端落地；未执行 `git push` 或合并 `main`。
+
+### 2026-12-09 BE-P4-05 第 2 部分：COST-08 服务端来源绑定原语
+
+- **任务需求与起点**：基于 `codex/n0-unified-integration@fdda079` 推进开票暂存后端，先建立草稿选择与 COST-08 当前服务端视图的安全绑定。
+- **采用方案**：新增只读 `InvoicingAutomationService.prepare_cost_bound_selections()`，每次从 COST-08 服务重新读取品目视图，校验公司、完整性及 `revision/source_revision`，仅接受行 key 与数量；品名、规格、单位和可开数量均由当前视图回填；`estimate_only` 行按购入量判断，因为手填预估不是已开票数量，不能把 COST-08 展示中已扣除预估的 `remaining_quantity` 再扣一次。拒绝重复/过期品目、已开/差异/异常状态及超可开量数量。未新增文件写入、HTTP/MCP 路由或任何开具/提交动作。
+- **验证范围与未覆盖项**：新增合成单测覆盖来源重读、版本失配、危险状态与数量上限；本条记录不代表相关测试已通过。尚未实现持久化 `plan_hash/revision` CAS、已开票回采、用户确认回写或 API/MCP；未做真实浏览器、税务平台、官方模板与默认配置验收。
 
 ### 2026-12-09 N0-1：主工作树与 Codex 后端集成分支合流（W0-4 + AUTO-05 + COST-09 + BE-P4-01/02/04/05）
 

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
 
@@ -331,3 +332,58 @@ def test_contract_price_deviation_percentage_and_quote_archive_compatibility(env
     # Zero or negative contract price rejected cleanly.
     bad = {**req, "lines": [{"key": key_a, "quantity": "2", "contract_reference": {"unit_price": "0", "price_basis": "net"}}]}
     assert client.post(f"{base}/quote", json=bad).status_code == 422
+
+
+def test_draft_preview_binds_real_stock_and_never_mutates_company(env):
+    app, client, root, cid, base = env
+    view = _read_stock(client, base)
+    url = f"/api/v1/companies/{cid}/invoicing/draft/preview"
+    rows = {row["spec"]: row for row in view["items"]}
+    key = rows["14E"]["key"]
+    body = {k: view[k] for k in ("revision", "source_revision", "pricing_date")}
+    body["selections"] = [{"key": key, "quantity": "2.500"}]
+
+    def files():
+        return {p: (p.stat().st_mtime_ns, hashlib.sha256(p.read_bytes()).digest())
+                for p in root.rglob("*") if p.is_file()}
+
+    before = files()
+    response = client.post(url, json=body, headers={"Origin": "http://testserver"})
+    assert response.status_code == 200, response.text
+    assert "no-store" in response.headers["cache-control"]
+    result = response.json()
+    assert result["stage"] == "selection_preview"
+    assert result["missing_fields"] == ["buyer", "tax_code", "official_short_cat"]
+    assert result["company_id"] == cid
+    assert all(result[k] == body[k] for k in ("revision", "source_revision", "pricing_date"))
+    assert result["lines"] == [{
+        "source_key": key, "item_name": rows["14E"]["name"], "spec": "14E",
+        "unit": rows["14E"]["unit"], "quantity": "2.500", "available_quantity": "10",
+    }]
+    assert client.post(url, json=body).json() == result
+    assert client.post(url, json=body, headers={"Origin": "https://foreign.invalid"}).status_code == 403
+    assert client.post(url, json=body, headers={"Origin": "https://testserver"}).status_code == 403
+    duplicate = json.dumps(body).replace('"quantity":', '"quantity": "1", "quantity":')
+    headers = {"Content-Type": "application/json; charset=utf-8"}
+    assert client.post(url, content=json.dumps(body)).status_code == 415
+    assert client.post(url, json=body, headers={"Content-Type": "text/plain"}).status_code == 415
+    assert client.post(url, content=json.dumps(body), headers=headers).json() == result
+    assert client.post(url, content=duplicate, headers=headers).status_code == 422
+    assert client.post(url, content=b" " * (2 * 1024 * 1024 + 1), headers=headers).status_code == 413
+    for patch in ({"buyer": "伪造"}, {"revision": True}, {"source_revision": ""},
+                  {"pricing_date": ""}, {"pricing_date": "2026-02-30"},
+                  {"selections": [{"key": rows["12E"]["key"], "quantity": 1}]},
+                  {"selections": [{"key": key, "quantity": 1, "tax_code": "伪造"}]}):
+        assert client.post(url, json={**body, **patch}).status_code == 422
+    assert files() == before
+
+    # Both epochs must be re-read independently, even when the selection key survives.
+    _save_estimates(client, base, view, {key: "8"})
+    conflict = client.post(url, json=body)
+    assert conflict.status_code == 409 and conflict.json()["error"]["code"] == "COST_V2_CONFLICT"
+    updated = _read_stock(client, base)
+    body["revision"] = updated["revision"]
+    assert client.post(url, json=body).json()["lines"][0]["available_quantity"] == "10"
+    _write_invoice(root, "成本发票", "6", "2026-07-06", "2", "360", "46.8", spec="14E")
+    _sync(app, root / "成本发票")
+    assert client.post(url, json=body).status_code == 409
