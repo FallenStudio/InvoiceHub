@@ -7,6 +7,16 @@
 - 从 `codex/n1-automation-agent-ui@fdda079` 分离自动化、设置与 Agent 界面及构建产物。税务页和全局弹窗共用审批状态，异常回执只查询原请求，其他提案在核查结束后仍可操作。
 - 新增异常回执与多提案回归。经典首页浏览器测试对齐现有 Wave 4 资源版本，保留内容哈希与刷新行为检查。工作区前端类型检查和 237 项单测通过。合成测试不覆盖真实客户端、默认配置、正式 Windows BAT、浏览器前台拉起、原生选择器或打包成品。
 
+### 2026-12-10 行业财税图谱深化（可滚触发图与默认全局/企业精准关联）及「设置 › 致谢」财税数据来源与学习免责声明
+
+- **任务需求与起点**：基于当前分支 `codex/n1-automation-agent-ui`（严格保留工作树既有未提交的 `N1-1 / N1-2` 自动化与 Agent 前端改动不触碰），分两步完成：（1）深化 `AUTO-03` × `TAX-01/02`「行业财税图谱与新手成长」设计与独立交互原型，按反馈将过长 4 阶段触发图改为横向滑轨 + 泳道内部有界滚动、引入「默认全局学习态 + 可选关联本企业/项目（资料完备精准叠加《税费种认定》、资料不全诚实标缺不伪造叠层）」机制；（2）在真实产品「设置 › 关于 › 致谢」与 `THIRD_PARTY_NOTICES.md` 中正式补充税务工作台、税务公开知识库、行业财税图谱与新手成长的公开官方数据来源说明及学习/自查辅助目的免责声明。
+- **采用方案**：
+  - **「设置 › 关于 › 致谢」真实代码落地**：在 `src/invoice_hub/about_documents.py`（`GET /api/v1/about/acknowledgements`，保持零网络）新增 `public_data_sources`（覆盖 `fgk.chinatax.gov.cn`、36 省免登录 `znhd.<省>.chinatax.gov.cn:8443`、`12366.chinatax.gov.cn`、`mof.gov.cn`/`www.gov.cn`/`flk.npc.gov.cn` 与 `pt:20260401`/`mx;20250501` 公开契约，明确不分发官方二进制模板）与 `learning_disclaimer`（学习与自查辅助目的、非执业 CPA/税务师/律师意见或税务机关正式裁定、以电税《税费种认定》及现行有效 A 级原文为准、不做税收筹划与自动开票/申报、风险自担）；同步更新 `frontend/src/api/types.ts`、`frontend/src/components/SettingsAboutPanel.vue`（零 `<code>` 渲染免责提示与公开来源表）、`frontend/src/settingsRegistry.ts`（`#about` 补齐「数据来源/免责声明」筛选词）、`THIRD_PARTY_NOTICES.md`、`docs/architecture/INTERFACES_AND_FLOWS.md`，并重建 `web/static/app/`。
+  - **行业财税图谱深化设计与独立交互原型**：更新 `docs/AUTOMATION_WORKFLOWS_AND_SPECIALIZATION_DESIGN.md` §4.4、升级 `docs/design/industry-tax-atlas-prototype.html`（4 阶段单排横滑 + 每列 `max-height` 列内有界滚动且不阻塞外层 scroll chaining、默认全局学习态 + 3 家合成公司/7 项项目切换的精准叠层与缺项诚实披露、同源数据来源与免责弹窗、8 大行业 × 4 维口径 × 5 种交互视图与右侧三层知识库抽屉），并同步登记 `docs/PRODUCT_BACKLOG.md` 与 `docs/architecture/FILE_MAP.md`。
+- **验证范围与未覆盖项**：
+  - 已验证：前端 `pnpm --dir frontend run typecheck`、全量 Vitest（**32 文件 236 项全通**，含 `tests/settings.spec.ts` 致谢弹窗免责与公开来源断言及零 `<code>` 守卫）与 `pnpm --dir frontend run build` 通过；后端与契约回归 `.venv/bin/python -m pytest -q tests/test_ws14_about_and_redaction.py tests/test_sbom.py tests/test_workspace_frontend.py tests/test_frontend_contract.py tests/test_development_documentation.py`（**60 passed**）、`.venv/bin/ruff check src/invoice_hub/about_documents.py tests/test_ws14_about_and_redaction.py`、`.venv/bin/python -m compileall -q ...` 与 `git diff --check` 全部通过；Node `vm.Script` 严格校验升级后原型脚本语法、零外链、滚动 CSS 契约（含禁 `overscroll-behavior: contain`）、默认全局/完备公司/不全公司三态、7 项项目切换、免责弹窗及 8 行业 × 5 视图（80 次渲染）× 72 组决策树组合零报错。
+  - 未覆盖项：未在真实浏览器中手工逐屏截图走查原型与「设置 › 致谢」弹窗视觉，未执行全量 Python 回归、真实默认配置、正式 Windows BAT、浏览器前台拉起、系统原生选择器弹窗或双平台打包成品验收；未执行 `git commit` 或 `git push`。
+
 ### 2026-12-09 N1-1 + N1-2：左栏「自动化」下拉分栏、15 项设置注册表筛选与 Agent/MCP 管理/全局审批/活动面板
 
 - **任务需求与起点**：基于统一集成基线 `codex/n0-unified-integration@fdda079` 切出功能分支 `codex/n1-automation-agent-ui`，同步推进 `N1-1`（按 `AUTO-01` 将左栏「做账」升级为「自动化」下拉分栏与 5 子工作流壳层，并按 `SETTINGS_ARCHITECTURE_DESIGN.md §6` 将扩展至 15 项的设置中心重构为声明式注册表与侧栏关键词筛选）与 `N1-2`（消费已就绪的 13 条 `/api/v1/agents/*` 管理路由，补齐设置中心 `#agent`、全局 SSE 实时询问卡片与分页 Agent 活动审计面板）。

@@ -164,6 +164,54 @@ def acknowledgements_payload(version: str = PRODUCT_VERSION) -> dict:
                 ],
             },
         ],
+        # Public tax/accounting sources and the educational disclaimer are bundled offline here
+        # alongside THIRD_PARTY_NOTICES.md so Settings -> About -> Acknowledgements serves them
+        # consistently for Tax Workbench, Tax KB, Industry Tax Atlas, and Novice Growth modules.
+        "public_data_sources": [
+            {
+                "name": "国家税务总局税收政策法规库",
+                "source": "fgk.chinatax.gov.cn",
+                "authority": "A 级法规公文",
+                "role": "税务工作台、公开税法知识库与行业财税图谱引用的法律、法规、规章及规范性文件原文",
+            },
+            {
+                "name": "全国 36 省统一税费知识库（免登录公开通道）",
+                "source": "znhd.<省>.chinatax.gov.cn:8443",
+                "authority": "B 级问答与办税指南",
+                "role": "按所选省份实时检索地方税费口径、热点问答与操作说明（出站严禁携带企业名、税号或金额）",
+            },
+            {
+                "name": "12366 纳税服务平台与月度办税日历",
+                "source": "12366.chinatax.gov.cn",
+                "authority": "B 级服务口径与征期",
+                "role": "提供月度申报征期节点参考与高频实务问答，不替代主管税务机关个案答复",
+            },
+            {
+                "name": "财政部 / 中国政府网 / 国家法律法规数据库",
+                "source": "mof.gov.cn / www.gov.cn / flk.npc.gov.cn",
+                "authority": "A 级法律与会计准则",
+                "role": "会计准则对照（小企业会计准则 / 企业会计准则）与涉税基本法律条文溯源",
+            },
+            {
+                "name": "国家税务总局公开操作指引与空白导入模板契约",
+                "source": "pt:20260401 / mx;20250501（公开列头规范）",
+                "authority": "公开格式契约",
+                "role": "数电票蓝字前置规则与官方空白模板就地填充；本软件不附带官方模板二进制副本，需用户自行从电子税务局下载",
+            },
+        ],
+        "learning_disclaimer": {
+            "title": "财税学习与辅助自查免责声明",
+            "summary": (
+                "InvoiceHub 中的税务工作台、税务公开知识库、行业财税图谱、新手三层成长解析与演练沙箱"
+                "均以财税学习、知识梳理与内部账前自查辅助为目的，不构成任何执业意见或正式纳税裁定。"
+            ),
+            "points": [
+                "非执业建议声明：上述模块展示的税种、税率档位、会计分录示例、三层导读与外部 Agent 解读笔记均不构成注册会计师（CPA）、税务师或律师的专业鉴证与咨询意见，亦不替代主管税务机关的正式认定或个案答复。",
+                "以法定认定与现行原文为准：企业实际应申报税费种、计税方式、适用税率/征收率与阶段性优惠资格，一律以电子税务局有效《税费种认定》及现行有效 A 级法律法规原文为准；阶段性优惠存在到期或地方调整风险，使用前须核验最新原文。",
+                "严守合规与人工终态红线：本软件不提供税收筹划、避税方案或无票/虚开建议，亦绝不自动执行正式发票开具、正式纳税申报、更正申报或税款扣缴；一切对外报送与开票决定须由人工最终复核并承担相应责任。",
+                "风险自担边界：软件内本地图谱、规则预检与离线缓存内容可能存在时滞、理解偏差或未覆盖特殊行业/地区口径；因直接照搬学习或演示结果导致申报差异、滞纳金或税务风险的，由使用者自行承担责任，开发者与开源贡献者不承担连带法律责任。",
+            ],
+        },
         "links": {
             "notices_link_key": "notices",
             "github_link_key": "github",

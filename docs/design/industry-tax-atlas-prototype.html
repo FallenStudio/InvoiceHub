@@ -1,0 +1,2609 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>InvoiceHub · 行业财税图谱与新手成长交互原型（AUTO-03 × TAX-01/02）</title>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #f8f9f5;
+  --surface: #ffffff;
+  --surface-2: #f3f5ef;
+  --line: #dfe2d7;
+  --line-strong: #b9bfb1;
+  --text: #242520;
+  --muted: #686b60;
+  --primary: #d9fb5c;
+  --ws-lime-deep: #9bb52a;
+  --ws-selected: rgba(217, 251, 92, 0.22);
+  --ws-active-line: #becba7;
+  --green: #15803d;
+  --green-soft: rgba(21, 128, 61, 0.11);
+  --amber: #b7791f;
+  --amber-soft: rgba(183, 121, 31, 0.13);
+  --red: #b42318;
+  --red-soft: rgba(180, 35, 24, 0.11);
+  --ws-primary-bg: #242520;
+  --ws-primary-ink: #d9fb5c;
+  --ws-inverse-bg: #242520;
+  --ws-inverse-ink: #f8f9f5;
+  --ws-modal-scrim: rgba(27, 33, 29, 0.44);
+  --focus: #e96c51;
+  --shadow: 0 24px 70px rgba(0, 0, 0, 0.2);
+}
+
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #171915;
+  --surface: #20231d;
+  --surface-2: #272b24;
+  --line: #34392f;
+  --line-strong: #4b4f43;
+  --text: #eef1e8;
+  --muted: #a1a798;
+  --primary: #d9fb5c;
+  --ws-lime-deep: #d9fb5c;
+  --ws-selected: #353c25;
+  --ws-active-line: #586a33;
+  --green: #4ade80;
+  --green-soft: rgba(74, 222, 128, 0.14);
+  --amber: #f5b951;
+  --amber-soft: rgba(245, 185, 81, 0.15);
+  --red: #f97066;
+  --red-soft: rgba(249, 112, 102, 0.15);
+  --ws-primary-bg: #d9fb5c;
+  --ws-primary-ink: #171915;
+  --ws-inverse-bg: #30352a;
+  --ws-inverse-ink: #eef1e8;
+  --ws-modal-scrim: rgba(6, 9, 7, 0.68);
+  --shadow: 0 24px 70px rgba(0, 0, 0, 0.55);
+}
+
+* { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", Arial, sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-x: clip;
+}
+html.modal-open, body.modal-open { overflow: hidden !important; }
+button, input, select { font: inherit; color: inherit; }
+button {
+  cursor: pointer;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  min-height: 36px;
+  padding: 0 13px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: border-color .14s, background .14s, transform .1s;
+}
+button:hover:not(:disabled) { border-color: var(--text); }
+button:active:not(:disabled) { transform: translateY(1px); }
+button:disabled { opacity: .45; cursor: default; }
+button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+button.primary {
+  background: var(--ws-primary-bg);
+  color: var(--ws-primary-ink);
+  border-color: var(--ws-primary-bg);
+  font-weight: 600;
+}
+button.ghost { background: transparent; border-color: transparent; color: var(--muted); }
+button.ghost:hover:not(:disabled) { color: var(--text); border-color: var(--line); }
+button.sm { min-height: 30px; padding: 0 10px; font-size: 13px; }
+.mono { font-family: Consolas, "SFMono-Regular", monospace; font-size: 12.5px; }
+.num { font-variant-numeric: tabular-nums; }
+[hidden] { display: none !important; }
+
+/* Demo top banner */
+.demo-bar {
+  background: var(--ws-inverse-bg);
+  color: var(--ws-inverse-ink);
+  padding: 9px 20px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  border-bottom: 1px solid var(--line);
+}
+.demo-bar strong { color: var(--primary); font-weight: 700; }
+.demo-controls { margin-left: auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.demo-toggle {
+  min-height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ws-inverse-ink);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+}
+.demo-toggle:hover:not(:disabled) { border-color: var(--primary); }
+.demo-toggle[aria-pressed="true"] {
+  background: var(--primary);
+  color: #1c1f18;
+  border-color: var(--primary);
+  font-weight: 600;
+}
+
+/* App shell */
+.shell {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  min-height: calc(100dvh - 46px);
+}
+.rail {
+  background: var(--surface-2);
+  border-right: 1px solid var(--line);
+  padding: 14px 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  position: sticky;
+  top: 0;
+  height: 100dvh;
+}
+.brand {
+  font-weight: 800;
+  font-size: 20px;
+  letter-spacing: -0.04em;
+  padding: 6px 0 10px;
+}
+.rail-btn {
+  width: 54px;
+  min-height: 46px;
+  padding: 6px 4px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  flex-direction: column;
+  gap: 3px;
+}
+.rail-btn.active {
+  background: var(--primary);
+  color: #1f221b;
+  font-weight: 700;
+}
+.rail-sep { width: 32px; height: 1px; background: var(--line); margin: 4px 0; }
+
+/* Main area */
+.main {
+  max-width: 1360px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 20px 24px 64px;
+  min-width: 0;
+}
+.page-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+.crumb { font-size: 12.5px; color: var(--muted); margin-bottom: 4px; }
+.page-head h1 { margin: 0; font-size: 24px; line-height: 1.25; }
+.page-head .sub { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
+.head-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+
+/* Notice banner */
+.notice {
+  margin-top: 14px;
+  padding: 10px 14px;
+  background: var(--surface-2);
+  border-left: 3px solid var(--ws-lime-deep);
+  border-radius: 4px;
+  font-size: 12.5px;
+  color: var(--text);
+}
+.notice.warn { border-left-color: var(--amber); background: var(--amber-soft); }
+.notice.danger { border-left-color: var(--red); background: var(--red-soft); }
+
+/* Context filter panel */
+.context-panel {
+  margin-top: 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 14px 16px;
+  display: grid;
+  gap: 12px;
+}
+.industry-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  align-items: center;
+}
+.ind-pill {
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  font-size: 13px;
+}
+.ind-pill[aria-pressed="true"] {
+  background: var(--primary);
+  color: #1f221b;
+  border-color: var(--ws-active-line);
+  font-weight: 700;
+}
+.filters-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: flex-end;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.field { display: grid; gap: 4px; min-width: 150px; }
+.field label { font-size: 12px; color: var(--muted); }
+.field select, .field input[type="search"] {
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  background: var(--surface);
+}
+.field.grow { flex: 1 1 220px; }
+.period-segment {
+  display: inline-flex;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--surface);
+}
+.period-segment button {
+  border: 0;
+  border-right: 1px solid var(--line);
+  border-radius: 0;
+  min-height: 34px;
+  padding: 0 12px;
+  font-size: 13px;
+}
+.period-segment button:last-child { border-right: 0; }
+.period-segment button[aria-pressed="true"] {
+  background: var(--primary);
+  color: #1f221b;
+  font-weight: 700;
+}
+
+.addon-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: center;
+  font-size: 13px;
+}
+.addon-row .label-cap { font-size: 12px; color: var(--muted); font-weight: 600; }
+.check-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-2);
+  font-size: 12.5px;
+}
+.check-chip input { accent-color: var(--ws-primary-bg); margin: 0; }
+
+/* KPI row */
+.kpi-grid {
+  margin-top: 14px;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+.kpi {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-left: 2px solid var(--line-strong);
+  border-radius: 4px;
+  padding: 12px 14px;
+}
+.kpi.accent { border-left-color: var(--ws-lime-deep); }
+.kpi .k-label { font-size: 12.5px; color: var(--muted); }
+.kpi .k-val { font-size: 20px; font-weight: 700; margin: 4px 0 2px; line-height: 1.25; }
+.kpi .k-note { font-size: 12px; color: var(--muted); }
+
+/* View toolbar */
+.view-bar {
+  margin-top: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.view-bar h2 { margin: 0; font-size: 16px; }
+.view-meta { font-size: 12.5px; color: var(--muted); }
+
+/* Badges & pills */
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--text);
+  white-space: nowrap;
+}
+.tag.ok { background: var(--green-soft); color: var(--green); border-color: transparent; }
+.tag.warn { background: var(--amber-soft); color: var(--amber); border-color: transparent; }
+.tag.danger { background: var(--red-soft); color: var(--red); border-color: transparent; }
+.tag.lime { background: var(--primary); color: #1f221b; border-color: var(--ws-active-line); }
+
+/* Scope binding bar (Global default vs Optional Company/Project binding) */
+.scope-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+}
+.scope-left { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.scope-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.company-bind-box {
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 10px 12px;
+  display: grid;
+  gap: 8px;
+}
+.company-bind-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: flex-end;
+}
+.completeness-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+}
+
+/* View 1: Lifecycle flow map (horizontal 4-lane track + bounded internal scroll per lane) */
+.flow-grid {
+  margin-top: 12px;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(264px, 1fr));
+  gap: 12px;
+  overflow-x: auto;
+  padding-bottom: 6px;
+  scroll-snap-type: x proximity;
+  align-items: stretch;
+}
+.stage-col {
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: clamp(340px, 54vh, 460px);
+  overflow: hidden;
+  scroll-snap-align: start;
+}
+.stage-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+.stage-cards {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: grid;
+  gap: 10px;
+  align-content: start;
+  padding-right: 4px;
+}
+.stage-scroll-hint {
+  flex: none;
+  font-size: 11.5px;
+  color: var(--muted);
+  text-align: center;
+  padding-top: 4px;
+  border-top: 1px dashed var(--line);
+}
+.stage-step {
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  background: var(--ws-primary-bg);
+  color: var(--ws-primary-ink);
+  font-size: 12px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.stage-title { font-weight: 700; font-size: 13.5px; }
+.stage-desc { font-size: 12px; color: var(--muted); }
+
+.tax-card {
+  width: 100%;
+  min-height: 0;
+  padding: 11px 12px;
+  text-align: left;
+  display: grid;
+  gap: 6px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  justify-content: stretch;
+  align-items: start;
+}
+.tax-card:hover { border-color: var(--ws-active-line); background: var(--ws-selected); }
+.tax-card.selected { border-color: var(--ws-lime-deep); box-shadow: inset 3px 0 0 var(--ws-lime-deep); }
+.tax-card.muted-card { opacity: 0.56; border-style: dashed; }
+.tc-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+.tc-name { font-weight: 700; font-size: 14px; }
+.tc-rate { font-size: 13px; font-weight: 700; color: var(--green); }
+.tc-rate.pref { color: var(--amber); }
+.tc-trigger { font-size: 12.5px; color: var(--muted); line-height: 1.45; }
+.tc-tags { display: flex; flex-wrap: wrap; gap: 5px; }
+
+/* View 2: Tax Stack (layered blocks) */
+.stack-wrap { margin-top: 12px; display: grid; gap: 14px; }
+.stack-block {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 16px;
+  display: grid;
+  gap: 12px;
+}
+.stack-block.core { border-left: 4px solid var(--ws-lime-deep); }
+.stack-block.surcharge { border-left: 4px solid var(--amber); margin-left: 26px; position: relative; }
+.stack-block.surcharge::before {
+  content: "↳ 随实缴主税联动";
+  position: absolute;
+  top: -11px;
+  left: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  padding: 0 8px;
+  font-size: 11px;
+  color: var(--muted);
+  border-radius: 999px;
+}
+.stack-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.stack-head h3 { margin: 0; font-size: 15px; }
+.stack-head span { font-size: 12.5px; color: var(--muted); }
+.rate-bands { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+.band-card {
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 11px 12px;
+  display: grid;
+  gap: 5px;
+  text-align: left;
+  min-height: 0;
+  justify-content: stretch;
+}
+.band-card:hover { border-color: var(--text); background: var(--ws-selected); }
+.band-rate { font-size: 20px; font-weight: 800; line-height: 1.1; }
+.band-sub { font-size: 12.5px; color: var(--muted); }
+
+/* CIT 300w cliff visualizer */
+.cliff-box {
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 12px 14px;
+  display: grid;
+  gap: 8px;
+}
+.cliff-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.cliff-bar-wrap { display: grid; gap: 6px; }
+.cliff-track {
+  height: 10px;
+  background: var(--line);
+  border-radius: 999px;
+  overflow: hidden;
+}
+.cliff-fill { height: 100%; background: var(--green); transition: width .2s, background .2s; }
+.cliff-fill.over { background: var(--red); }
+
+.reef-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+
+/* View 3: Decision tree */
+.tree-layout {
+  margin-top: 12px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  gap: 14px;
+  align-items: start;
+}
+.tree-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 16px;
+  display: grid;
+  gap: 14px;
+}
+.q-step { display: grid; gap: 7px; }
+.q-step .q-label { font-weight: 600; font-size: 13.5px; }
+.q-opts { display: flex; flex-wrap: wrap; gap: 8px; }
+.q-opts button[aria-pressed="true"] {
+  background: var(--primary);
+  color: #1f221b;
+  border-color: var(--ws-active-line);
+  font-weight: 700;
+}
+.verdict-box {
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--ws-lime-deep);
+  border-radius: 4px;
+  padding: 14px;
+  display: grid;
+  gap: 8px;
+}
+.entry-box {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 10px 12px;
+  font-size: 12.5px;
+  white-space: pre-line;
+}
+
+/* View 4: 12-month rhythm timeline */
+.rhythm-wrap { margin-top: 12px; display: grid; gap: 14px; }
+.month-strip {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(64px, 1fr));
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+.month-btn {
+  min-height: 62px;
+  padding: 8px 6px;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  font-size: 12px;
+}
+.month-btn[aria-pressed="true"] {
+  background: var(--primary);
+  color: #1f221b;
+  border-color: var(--ws-active-line);
+  font-weight: 700;
+}
+.m-dots { display: flex; gap: 4px; }
+.dot { width: 7px; height: 7px; border-radius: 999px; display: inline-block; }
+.dot.m { background: var(--green); }
+.dot.q { background: var(--amber); }
+.dot.y { background: var(--red); }
+.rhythm-detail {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: 14px;
+}
+
+/* View 5: Compact table */
+.table-wrap {
+  margin-top: 12px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--surface);
+  overflow-x: auto;
+}
+table.grid { width: 100%; border-collapse: collapse; font-size: 13px; }
+table.grid th {
+  text-align: left;
+  padding: 9px 12px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--line);
+  font-weight: 600;
+  white-space: nowrap;
+}
+table.grid td {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+table.grid tbody tr:hover { background: var(--ws-selected); cursor: pointer; }
+
+/* Fallback online search card */
+.fallback-card {
+  margin-top: 14px;
+  padding: 14px 16px;
+  background: var(--surface);
+  border: 1px dashed var(--line-strong);
+  border-radius: 4px;
+  display: grid;
+  gap: 8px;
+}
+
+/* Sandbox footer bar */
+.sandbox-banner {
+  margin-top: 22px;
+  padding: 14px 18px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+/* Right slide-over Knowledge Drawer */
+.drawer-scrim {
+  position: fixed;
+  inset: 0;
+  background: var(--ws-modal-scrim);
+  z-index: 40;
+}
+.drawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(600px, 100vw);
+  background: var(--surface);
+  border-left: 1px solid var(--line);
+  box-shadow: var(--shadow);
+  z-index: 41;
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  animation: slideIn .16s ease-out;
+}
+@keyframes slideIn {
+  from { opacity: 0; transform: translateX(18px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+.drawer-head {
+  padding: 16px 18px 12px;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: flex-start;
+}
+.drawer-head h2 { margin: 0; font-size: 17px; }
+.tabs {
+  display: flex;
+  gap: 18px;
+  padding: 0 18px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+.tabs button {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+  padding: 0 2px;
+  min-height: 40px;
+  font-size: 13.5px;
+}
+.tabs button[aria-selected="true"] {
+  color: var(--text);
+  font-weight: 700;
+  border-bottom-color: var(--text);
+}
+.drawer-body {
+  padding: 16px 18px;
+  overflow-y: auto;
+  display: grid;
+  gap: 14px;
+  align-content: start;
+}
+.drawer-foot {
+  padding: 12px 18px;
+  border-top: 1px solid var(--line);
+  background: var(--surface-2);
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+}
+.layer-card {
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--surface-2);
+  padding: 12px 14px;
+  display: grid;
+  gap: 6px;
+}
+.layer-card.beginner { border-left: 3px solid var(--green); }
+.layer-card.mid { border-left: 3px solid var(--amber); }
+.layer-card.cpa { border-left: 3px solid var(--text); }
+.clause-btn {
+  display: inline-flex;
+  min-height: 24px;
+  padding: 0 7px;
+  font-size: 12px;
+  border-radius: 4px;
+  background: var(--ws-selected);
+  border: 1px solid var(--ws-active-line);
+  color: var(--text);
+}
+.statute-block {
+  padding: 10px 12px;
+  border-radius: 4px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  font-size: 13px;
+  line-height: 1.65;
+  transition: background .25s, border-color .25s;
+}
+.statute-block.highlight {
+  background: var(--ws-selected);
+  border-color: var(--ws-lime-deep);
+}
+
+/* Modal */
+.modal {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(640px, 92vw);
+  max-height: 82vh;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  box-shadow: var(--shadow);
+  z-index: 51;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+.modal-head {
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.modal-body { padding: 16px 18px; overflow-y: auto; display: grid; gap: 10px; }
+.modal-foot {
+  padding: 12px 18px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* Toast */
+.toast {
+  position: fixed;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--ws-inverse-bg);
+  color: var(--ws-inverse-ink);
+  padding: 9px 16px;
+  border-radius: 6px;
+  font-size: 13px;
+  box-shadow: var(--shadow);
+  z-index: 60;
+}
+
+@media (max-width: 1080px) {
+  .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tree-layout, .rhythm-detail { grid-template-columns: 1fr; }
+}
+@media (max-width: 720px) {
+  .shell { grid-template-columns: 1fr; }
+  .rail {
+    position: static;
+    height: auto;
+    flex-direction: row;
+    overflow-x: auto;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+    padding: 8px 12px;
+  }
+  .rail-sep { width: 1px; height: 24px; }
+  .main { padding: 14px 14px 48px; }
+  .kpi-grid { grid-template-columns: 1fr; }
+  .flow-grid { grid-template-columns: repeat(4, minmax(248px, 84vw)); }
+  .stack-block.surcharge { margin-left: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+</style>
+</head>
+<body>
+
+<div class="demo-bar" role="region" aria-label="原型演示控制条">
+  <strong>合成交互原型</strong>
+  <span>AUTO-03 行业财税图谱 × TAX-01/02 税务知识库深度绑定（默认全局学习态，可选关联本企业叠加认定）</span>
+  <div class="demo-controls">
+    <button type="button" class="demo-toggle" id="btnAckDisclaimer">数据来源与学习免责声明</button>
+    <button type="button" class="demo-toggle" id="btnStaleDemo" aria-pressed="false">模拟政策修订告警</button>
+    <button type="button" class="demo-toggle" id="btnTheme" aria-pressed="false">深色外观</button>
+  </div>
+</div>
+
+<div class="shell">
+  <nav class="rail" aria-label="工作区模块列">
+    <div class="brand">hi.</div>
+    <button type="button" class="rail-btn" title="首页">首页</button>
+    <button type="button" class="rail-btn" title="自动化">自动化</button>
+    <button type="button" class="rail-btn active" aria-current="page" title="税务与成长">税务</button>
+    <div class="rail-sep" aria-hidden="true"></div>
+    <button type="button" class="rail-btn" title="成本分析">成本</button>
+    <button type="button" class="rail-btn" title="设置">设置</button>
+  </nav>
+
+  <main class="main">
+    <header class="page-head">
+      <div>
+        <div class="crumb">自动化 › 税务测算与政策知识库 › 行业财税图谱与新手成长</div>
+        <h1>行业财税图谱 &amp; 知识库导航</h1>
+        <p class="sub">按「主行业 + 纳税人身份 + 省份 + 兼营/资产场景」看懂常见税种、税率分支与踩坑点，点击任意节点直达 A 级法条原文与 12366 省域口径。</p>
+      </div>
+      <div class="head-actions">
+        <button type="button" id="btnOpenSandbox">用本行业开演练沙箱</button>
+        <button type="button" class="primary" id="btnCopyAgent">复制本行业 MCP 带教提问</button>
+      </div>
+    </header>
+
+    <div class="notice" id="complianceNotice">
+      <strong>合规与口径声明：</strong>本图谱区分为 <strong>L1 结构化学习骨架</strong>（核验基准截至 2026-12，区分法定基本税率与阶段性优惠）+ <strong>L2 免登录省域知识库直查</strong>（<span class="mono">fgk</span> / 36 省 <span class="mono">znhd:8443</span> / <span class="mono">12366</span> 日历）。企业实际应报税种以电子税务局<strong>《税费种认定》</strong>为准，本页不替代申报判断或筹划建议。
+    </div>
+
+    <section class="context-panel" aria-label="行业与四维口径筛选">
+      <div class="scope-bar">
+        <div class="scope-left">
+          <span style="font-size:12.5px;font-weight:700">上下文范围：</span>
+          <div class="period-segment" role="group" aria-label="切换全局状态或关联本企业">
+            <button type="button" data-scope="global" aria-pressed="true">全局学习状态（默认）</button>
+            <button type="button" data-scope="company" aria-pressed="false">关联本企业 / 项目</button>
+          </div>
+        </div>
+        <div class="scope-status" id="scopeStatus"></div>
+      </div>
+
+      <div class="company-bind-box" id="companyBindBox" hidden>
+        <div class="company-bind-row">
+          <div class="field" style="min-width:240px;flex:1 1 240px">
+            <label for="companySelect">选择已登记企业（独立于活动监控目录，显式绑定才读取）</label>
+            <select id="companySelect"></select>
+          </div>
+          <div class="field" style="min-width:210px;flex:1 1 210px">
+            <label for="projectSelect">关联项目上下文（可选，影响跨地市/业务叠加）</label>
+            <select id="projectSelect"></select>
+          </div>
+          <label class="check-chip" style="height:36px">
+            <input type="checkbox" id="chkOverrideDemo"> 临时解锁维度试看其他场景
+          </label>
+        </div>
+        <div class="completeness-bar" id="completenessBar"></div>
+      </div>
+
+      <div class="industry-strip" id="industryStrip" role="group" aria-label="选择中小企业主行业"></div>
+
+      <div class="filters-row">
+        <div class="field">
+          <label>纳税人身份</label>
+          <div class="period-segment" role="group" aria-label="纳税人身份">
+            <button type="button" data-taxpayer="general" aria-pressed="true">一般纳税人</button>
+            <button type="button" data-taxpayer="small_scale" aria-pressed="false">小规模纳税人</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="regionSelect">所在省份（决定地方口径与 znhd 节点）</label>
+          <select id="regionSelect">
+            <option value="320000" selected>江苏省 · znhd.jiangsu:8443</option>
+            <option value="110000">北京市 · znhd.beijing:8443</option>
+            <option value="310000">上海市 · znhd.shanghai:8443</option>
+            <option value="440000">广东省 · znhd.guangdong:8443</option>
+            <option value="330000">浙江省 · znhd.zhejiang:8443</option>
+            <option value="000000">全国通用 · 000000</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label>执行会计准则（联动分录对照）</label>
+          <div class="period-segment" role="group" aria-label="会计准则">
+            <button type="button" data-std="small_business" aria-pressed="true">小企业准则</button>
+            <button type="button" data-std="enterprise" aria-pressed="false">企业会计准则</button>
+          </div>
+        </div>
+
+        <div class="field grow">
+          <label for="searchInput">检索税种 / 场景 / 冷门业务（出站零 PII 保护）</label>
+          <input id="searchInput" type="search" placeholder="如：印花税、清包工、餐饮不得抵扣、或试输税号看拦截...">
+        </div>
+      </div>
+
+      <div class="addon-row" aria-label="叠加兼营与持产标签">
+        <span class="label-cap">叠加业务 / 持产场景：</span>
+        <label class="check-chip"><input type="checkbox" id="chkPayroll" checked> 有雇员工资社保</label>
+        <label class="check-chip"><input type="checkbox" id="chkProperty"> 名下自有房产 / 土地</label>
+        <label class="check-chip"><input type="checkbox" id="chkCrossCity"> 涉及跨地市工程 / 不动产</label>
+        <label class="check-chip"><input type="checkbox" id="chkMicro" checked> 试看小微 / 六税两费优惠（须逐项核验资格）</label>
+      </div>
+    </section>
+
+    <div class="notice danger" id="piiWarning" hidden></div>
+
+    <section class="kpi-grid" id="kpiGrid" aria-label="当前行业涉税概览"></section>
+
+    <div class="view-bar">
+      <div>
+        <h2 id="viewHeading">生意全链路 · 涉税触发图</h2>
+        <div class="view-meta" id="viewSub">按交易发生顺序排列；点击任一税种卡片在右侧滑出三层教学卡、A 级法条原文与本省 12366 问答。</div>
+      </div>
+      <div class="period-segment" id="viewSwitcher" role="group" aria-label="切换展示方式">
+        <button type="button" data-view="flow" aria-pressed="true">全链路图谱</button>
+        <button type="button" data-view="stack" aria-pressed="false">分层积木卡</button>
+        <button type="button" data-view="tree" aria-pressed="false">税率决策树</button>
+        <button type="button" data-view="rhythm" aria-pressed="false">12 个月节奏</button>
+        <button type="button" data-view="table" aria-pressed="false">速查表</button>
+      </div>
+    </div>
+
+    <section id="viewStage" aria-live="polite"></section>
+
+    <section class="fallback-card" id="onlineFallback" hidden></section>
+
+    <section class="sandbox-banner" aria-label="行业演练沙箱联动">
+      <div>
+        <strong id="sandboxTitle">学完图谱马上练手：一键进入「商贸批发零售」零风险合成演练沙箱</strong>
+        <div class="view-meta">内置全脱敏季度进销项票、银行对账单与典型实务陷阱题（与真实公司物理隔离），每处报错直连同一份三层教学卡与原文条款。</div>
+      </div>
+      <button type="button" class="primary" id="btnOpenSandbox2">预览本行业演练题库</button>
+    </section>
+  </main>
+</div>
+
+<!-- Knowledge Drawer -->
+<div class="drawer-scrim" id="drawerScrim" hidden></div>
+<aside class="drawer" id="taxDrawer" role="dialog" aria-modal="true" aria-labelledby="drawerTitle" hidden>
+  <div class="drawer-head">
+    <div>
+      <div class="tc-tags" id="drawerBadges" style="margin-bottom:6px"></div>
+      <h2 id="drawerTitle">税种详情</h2>
+      <div class="view-meta" id="drawerMeta"></div>
+    </div>
+    <button type="button" class="sm" id="btnCloseDrawer" aria-label="关闭抽屉">×</button>
+  </div>
+  <div class="tabs" role="tablist" aria-label="抽屉内容视图">
+    <button type="button" role="tab" data-dtab="layers" aria-selected="true">三层成长与分录</button>
+    <button type="button" role="tab" data-dtab="statute" aria-selected="false">A 级法条原文</button>
+    <button type="button" role="tab" data-dtab="local" aria-selected="false">本省口径与笔记</button>
+  </div>
+  <div class="drawer-body" id="drawerBody"></div>
+  <div class="drawer-foot">
+    <span class="view-meta" id="drawerFootNote">缓存状态：已钉选离线 · 零公司 PII 出站</span>
+    <div style="display:flex;gap:8px">
+      <button type="button" class="sm" id="btnPinDoc">钉选离线保留</button>
+      <button type="button" class="sm primary" id="btnDrawerAgent">复制 MCP 深度追问</button>
+    </div>
+  </div>
+</aside>
+
+<!-- Sandbox Modal -->
+<div class="drawer-scrim" id="modalScrim" hidden></div>
+<div class="modal" id="sandboxModal" role="dialog" aria-modal="true" aria-labelledby="sandboxModalTitle" hidden>
+  <div class="modal-head">
+    <strong id="sandboxModalTitle">行业脱敏演练沙箱预览</strong>
+    <button type="button" class="sm" id="btnCloseModal" aria-label="关闭对话框">×</button>
+  </div>
+  <div class="modal-body" id="sandboxModalBody"></div>
+  <div class="modal-foot">
+    <button type="button" id="btnCloseModal2">关闭预览</button>
+    <button type="button" class="primary" id="btnConfirmSandbox">模拟创建隔离练习公司</button>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script>
+"use strict";
+
+const REGIONS = {
+  "320000": { name: "江苏省", host: "znhd.jiangsu.chinatax.gov.cn:8443", houseDeduct: "30%", waterFund: "省定阶段性优惠（请查本省最新公告）", disability: "按省定比例及小微减免口径核验" },
+  "110000": { name: "北京市", host: "znhd.beijing.chinatax.gov.cn:8443", houseDeduct: "30%", waterFund: "未单设地方水利建设基金（以最新口径为准）", disability: "按北京市残保金申报通告执行" },
+  "310000": { name: "上海市", host: "znhd.shanghai.chinatax.gov.cn:8443", houseDeduct: "20%", waterFund: "按上海市地方教育/河道等现行政策核验", disability: "按上海市残保金年度征缴通告执行" },
+  "440000": { name: "广东省", host: "znhd.guangdong.chinatax.gov.cn:8443", houseDeduct: "30%", waterFund: "按广东省最新地方税费公告核验", disability: "按广东省残保金分档减缴口径核验" },
+  "330000": { name: "浙江省", host: "znhd.zhejiang.chinatax.gov.cn:8443", houseDeduct: "30%", waterFund: "按浙江省地方水利建设基金现行减免公告核验", disability: "按浙江省残保金征缴口径核验" },
+  "000000": { name: "全国通用", host: "fgk.chinatax.gov.cn", houseDeduct: "10%–30%（省定）", waterFund: "各省差异极大，请切换具体省份核验", disability: "各省申报月份与减免口径不同" },
+};
+
+const INDUSTRIES = [
+  {
+    id: "trade",
+    name: "商贸批发零售",
+    tag: "钢材/建材/五金/电商",
+    summary: "核心关注 13%/9% 货物销项、进项认证抵扣、库存结存成本与混合销售/兼营分账。",
+    registeredMock: ["vat", "surcharge", "cit", "stamp", "iit"],
+    vatBands: [
+      { label: "一般货物（钢材/五金/日用品）", gen: "13%", small: "3% → 1%*", codeHint: "1* 货物大类", rule: "INV-B01 / B02", trigger: "销售有形动产货物（基准法定税率）" },
+      { label: "农产品 / 图书 / 农机等低税率货", gen: "9%", small: "3% → 1%*", codeHint: "101/106 等特定列举", rule: "INV-B06 混税率预警", trigger: "须逐项核对列举目录，不得凭感觉按 9% 开票" },
+      { label: "附带独立运费 / 物流服务（兼营）", gen: "9%", small: "3% → 1%*", codeHint: "301 交通运输服务", rule: "INV-B04 / B06", trigger: "与货物未分别核算时从高适用税率，须分账核算" },
+      { label: "技术咨询 / 推广返利服务", gen: "6%", small: "3% → 1%*", codeHint: "304 现代服务", rule: "INV-B06", trigger: "单列服务合同与开票，避免与 13% 货物混开不说明" }
+    ],
+    decision: {
+      title: "商贸公司一笔带配送/安装的订单到底开几个点？",
+      questions: [
+        { id: "q1", label: "1. 本单核心业务是「卖货顺带自己送货」，还是「分别签货物+服务两份独立业务」？", opts: [["mixed", "卖货为主、顺带送货（混合销售）"], ["concurrent", "各自独立定价与核算（兼营）"], ["install", "销售活动板房/钢结构等并附安装"]] },
+        { id: "q2", label: "2. 是否属于一般货物（如钢材/建材）还是列举 9% 货物（如初加工农产品/图书）？", opts: [["goods13", "一般货物（13%）"], ["goods9", "列举 9% 货物"]] }
+      ],
+      evaluate(ans, taxpayer) {
+        if (taxpayer === "small_scale") {
+          return {
+            rate: "征收率 3%（符合阶段优惠减按 1% · 须核验最新截止期）",
+            summary: "小规模纳税人销售货物与提供应税服务均按征收率计税，注意季销售额 30 万免征临界点（开具专票部分不能免税）。",
+            invoicing: "INV-B01：享受免税部分只能开普通发票；若客户要求开具 1% 专票，该部分放弃免税并按 1% 缴税。",
+            entrySmall: "借：银行存款 / 应收账款\n  贷：主营业务收入\n  贷：应交税费——应交增值税（按征收率）",
+            entryEnt: "借：银行存款 / 应收账款\n  贷：主营业务收入\n  贷：应交税费——应交增值税（小规模同样适用）",
+            nodeId: "vat"
+          };
+        }
+        if (ans.q1 === "install") {
+          return {
+            rate: "货物部分 13% + 安装服务 9%（须分别核算）",
+            summary: "销售自产机器设备/钢结构等同时提供安装服务的，按规定可分别核算货物销售额与建筑安装服务销售额；若未分别核算，可能面临从高适用税率风险。",
+            invoicing: "INV-B04 / B06：安装部分涉及建筑服务须核对是否登记建筑服务特定业务，并注意混税率分票或逐行确认。",
+            entrySmall: "借：银行存款 / 应收账款\n  贷：主营业务收入——货物销售（13%）\n  贷：主营业务收入——安装服务（9%）\n  贷：应交税费——应交增值税（销项税额）",
+            entryEnt: "按新收入准则区分两项单项履约义务分摊交易价格，分别按控制权转移时点/履约进度确认收入及销项税额。",
+            nodeId: "vat"
+          };
+        }
+        if (ans.q1 === "concurrent") {
+          return {
+            rate: (ans.q2 === "goods9" ? "货物 9%" : "货物 13%") + " + 独立服务按对应税率（9% 运输 / 6% 咨询）",
+            summary: "属于兼营行为，必须分别核算不同税率或征收率的销售额；未分别核算的，从高适用税率！",
+            invoicing: "INV-B06：同一张票混开不同税率会触发混税率预警，实务建议按业务大类分票或核实合同对应关系。",
+            entrySmall: "借：应收账款\n  贷：主营业务收入——货物\n  贷：其他业务收入——运输/服务\n  贷：应交税费——应交增值税（销项税额）",
+            entryEnt: "按不同履约义务分别确认主营/其他业务收入，并在账簿中严格设置二级明细实现分别核算备查。",
+            nodeId: "vat"
+          };
+        }
+        return {
+          rate: ans.q2 === "goods9" ? "9%（按主业货物从一适用）" : "13%（按主业货物从一适用）",
+          summary: "商贸企业销售货物同时顺带提供运输，属于「一项销售行为既涉及货物又涉及服务」的混合销售，按从事货物生产/批发/零售为主的规则，统一按货物税率计税。",
+          invoicing: "开票时运输费作为价外费用随货物一并按货物税率计税，避免误按 9% 运输服务拆分引起税局比对异常。",
+          entrySmall: "借：银行存款 / 应收账款\n  贷：主营业务收入（含价外运费除税额）\n  贷：应交税费——应交增值税（销项税额）",
+          entryEnt: "运费构成履行商品交付义务的履约活动，作为合同对价整体并入商品销售收入确认。",
+          nodeId: "vat"
+        };
+      }
+    },
+    sandboxTraps: [
+      "收到一张 6%「餐饮服务」增值税专用发票，检验能否识别不得抵扣并做进项转出提示",
+      "钢材 13% 与配套运费 9% 混在一张销项票中，检验 INV-B06 预警与兼营核算说明",
+      "月末收到一张跨期进项票（开票日期在次月 2 日），检验暂估入库与待认证进项税额分流",
+      "发生部分销货退回，演练 INV-R02 判定单方直冲 vs 72 小时双方红字确认单"
+    ]
+  },
+  {
+    id: "construction",
+    name: "建筑施工安装",
+    tag: "工程施工/清包工/跨地市",
+    summary: "重点区分一般计税 9% 与清包工/甲供/老项目简易 3%、跨地市预缴（2%/3%）及批量开票报验编号必填。",
+    registeredMock: ["vat", "surcharge", "cit", "stamp", "iit"],
+    vatBands: [
+      { label: "一般计税建筑服务（工程/安装/修缮）", gen: "9%", small: "3% → 1%*", codeHint: "305 建筑服务", rule: "INV-B04 建筑特定要素", trigger: "一般纳税人常规施工合同，允许抵扣进项" },
+      { label: "清包工 / 甲供工程 / 建筑老项目", gen: "可选简易 3%", small: "3% → 1%*", codeHint: "305 建筑服务", rule: "需备案/留存备查", trigger: "选择简易计税后 36 个月内不得变更，对应进项不得抵扣" },
+      { label: "工程设计 / 监理 / 造价咨询", gen: "6%", small: "3% → 1%*", codeHint: "304 现代服务", rule: "INV-B06", trigger: "纯智力设计/勘察/咨询服务，不走 9% 建筑服务" },
+      { label: "对外销售自产或外购建材", gen: "13%", small: "3% → 1%*", codeHint: "1* 货物大类", rule: "兼营分账", trigger: "独立销售材料须与施工服务分别核算" }
+    ],
+    decision: {
+      title: "建筑工程项目开票：一般 9% 还是简易 3%？要不要跨地市预缴？",
+      questions: [
+        { id: "q1", label: "1. 该工程是否属于「清包工」「甲供工程」或「老项目」并选择简易计税？", opts: [["general9", "否，走一般计税（9%）"], ["simple3", "是，选择简易计税（3%）"]] },
+        { id: "q2", label: "2. 建筑服务发生地与机构所在地是否跨地市？", opts: [["local", "同地市（不跨区）"], ["cross", "跨地市（需报验并预缴）"]] }
+      ],
+      evaluate(ans, taxpayer) {
+        const isSmall = taxpayer === "small_scale";
+        const cross = ans.q2 === "cross";
+        if (isSmall) {
+          return {
+            rate: "小规模征收率 3%（阶段减按 1%）" + (cross ? " · 跨区按扣除分包后余额预缴" : ""),
+            summary: "小规模建筑企业适用简易计税，以全部价款和价外费用扣除支付的分包款后的余额为销售额（须取得合法有效分包凭证）。",
+            invoicing: "INV-B04：跨地市施工须在批量开票 Sheet 3 填写「建筑服务发生地」「项目名称」「跨地市标志=是」及「跨区域涉税事项报验管理编号」；差额扣除不可直接走 pt:20260401 批量模板！",
+            entrySmall: "借：应收账款 / 合同结算\n  贷：工程结算 / 主营业务收入\n  贷：应交税费——应交增值税（扣减预缴后结转）",
+            entryEnt: "按《企业会计准则第 14 号——收入》履约进度确认合同资产/收入，并在预缴地入账「应交税费——预交增值税」。",
+            nodeId: "vat"
+          };
+        }
+        if (ans.q1 === "simple3") {
+          return {
+            rate: "简易计税 3%" + (cross ? " · 跨地市按扣除分包款后 3% 预缴" : ""),
+            summary: "清包工/甲供工程/老项目可选 3% 简易计税，扣除合规分包款后计税，但该简易项目对应的进项税额严禁抵扣（混用须进项转出）。",
+            invoicing: "INV-B04：建筑服务发生地+详细地址合计限 120 字符；" + (cross ? "跨地市标志=是，必填报验管理编号。" : "同地市跨地市标志=否，严禁填写报验管理编号！"),
+            entrySmall: "借：应收账款\n  贷：主营业务收入\n  贷：应交税费——简易计税（3%）",
+            entryEnt: "按项目维度辅助核算「合同履约成本」，简易计税项目进项直接计入成本，不进「进项税额」。",
+            nodeId: "vat"
+          };
+        }
+        return {
+          rate: "一般计税 9%" + (cross ? " · 跨地市按扣除分包款后 2% 预缴" : ""),
+          summary: "常规建筑施工按 9% 计算销项并抵扣合规进项；跨地市施工须先办理跨区域涉税事项报告并按 2% 预缴增值税及随征附加税费。",
+          invoicing: "INV-B04：使用 pt:20260401 批量开票时，Sheet 3「建筑服务」须填发生地、项目名称与跨地市标志（跨地市=是必填报验号，=否严禁填报验号）。",
+          entrySmall: "借：工程施工——合同成本（材料/人工）\n借：应交税费——应交增值税（进项税额）\n  贷：应付账款 / 银行存款",
+          entryEnt: "借：合同履约成本\n借：应交税费——应交增值税（进项税额）\n  贷：应付账款；跨区预缴记「应交税费——预交增值税」。",
+          nodeId: "vat"
+        };
+      }
+    },
+    sandboxTraps: [
+      "建筑服务跨地市标志填「否」却多填了报验管理编号，触发 INV-B04 互斥阻断",
+      "甲供工程简易计税项目取得水泥 13% 专票，演练不得抵扣与进项税额转出提醒",
+      "异地预缴 2% 完税凭证与机构所在地申报抵减对照"
+    ]
+  },
+  {
+    id: "modern_service",
+    name: "现代服务与软件",
+    tag: "软件/设计/咨询/人力",
+    summary: "主税多为 6%，但销售自行开发软件产品属 13% 货物且可关注超 3% 税负即征即退；人力成本高、进项少是核心痛点。",
+    registeredMock: ["vat", "surcharge", "cit", "stamp", "iit"],
+    vatBands: [
+      { label: "信息技术 / 设计 / 咨询 / 研发服务", gen: "6%", small: "3% → 1%*", codeHint: "304 现代服务", rule: "INV-B06 简称归并", trigger: "注意现行编码树部分服务类简称归并，按最新编码树核对" },
+      { label: "销售自行开发软件产品", gen: "13%（可查即征即退）", small: "3% → 1%*", codeHint: "106 计算机软件", rule: "pt:20260401 即征即退列", trigger: "须具双软/登记证明并备案，实际税负超 3% 部分即征即退" },
+      { label: "劳务派遣 / 人力资源外包", gen: "6% 或差额 5%", small: "3% 或差额 5%", codeHint: "30408 商务辅助", rule: "差额禁走批量模板", trigger: "选择差额纳税不得使用 pt:20260401 批量导入" }
+    ],
+    decision: {
+      title: "科技/咨询公司签了一笔软件开发或产品授权合同，税率选 6% 还是 13%？",
+      questions: [
+        { id: "q1", label: "1. 合同交付的是「受托定制开发/技术服务」，还是「标准化软件产品所有权/使用权销售」？", opts: [["dev", "定制开发 / 技术运维服务"], ["product", "标准化自行开发软件产品"], ["transfer", "符合条件的技术转让/技术开发备案"]] },
+        { id: "q2", label: "2. 是否已按规定办理软件产品即征即退或技术合同认定登记？", opts: [["yes", "已核实备案"], ["no", "尚未备案 / 待核实"]] }
+      ],
+      evaluate(ans, taxpayer) {
+        if (taxpayer === "small_scale") {
+          return {
+            rate: "小规模征收率 3%（阶段减按 1%）",
+            summary: "小规模纳税人不适用软件产品超 3% 即征即退（仅限一般纳税人）；但可核验是否符合技术转让/开发免征增值税备案条件。",
+            invoicing: "若申请免税须改开普通发票（INV-B01），并在明细选择优惠政策「免税」。",
+            entrySmall: "借：银行存款 / 应收账款\n  贷：主营业务收入\n  贷：应交税费——应交增值税",
+            entryEnt: "按合同履约义务时点或时段确认收入，不确认未核实备案的政府补助。",
+            nodeId: "vat"
+          };
+        }
+        if (ans.q1 === "transfer" && ans.q2 === "yes") {
+          return {
+            rate: "免征增值税（须开普票 · 严禁开专票）",
+            summary: "经省级科技部门认定并留存备查的技术转让、技术开发及与之相关的技术咨询/服务，按现行政策核验免征增值税。",
+            invoicing: "INV-B01 / B02 硬阻断：免税项目严禁开具增值税专用发票，且编码须为 1–5 开头并显式填写「免税」。",
+            entrySmall: "借：银行存款\n  贷：主营业务收入（全额免税，无销项）",
+            entryEnt: "同左；免税项目对应的进项税额不得抵扣，须单独核算或做进项转出。",
+            nodeId: "vat"
+          };
+        }
+        if (ans.q1 === "product") {
+          return {
+            rate: ans.q2 === "yes" ? "13%（符合备案可享超 3% 税负即征即退）" : "13%（未备案暂按常规 13% 计税）",
+            summary: "销售自行开发生产的软件产品按货物 13% 征税；一般纳税人具完备软件著作权/检测登记并完成备案后，对实际税负超过 3% 的部分实行即征即退。",
+            invoicing: "批量模板 `2-发票明细信息` 须准确填写「即征即退类型 = 增值税即征即退-软件产品」。",
+            entrySmall: "收到退税款：借：银行存款  贷：营业外收入——政府补助",
+            entryEnt: "收到退税款：借：银行存款  贷：其他收益——软件即征即退",
+            nodeId: "vat"
+          };
+        }
+        return {
+          rate: "6%（现代服务 · 信息技术/咨询服务）",
+          summary: "受托开发、运维、设计、管理咨询均按 6% 现代服务计算销项；可同步核验科技型中小企业研发费用加计扣除资格。",
+          invoicing: "关注涉税专业服务机构开票须在模板填写「是否开具涉税专业服务发票品目=是」与协议编号（INV-B10）。",
+          entrySmall: "借：应收账款\n  贷：主营业务收入——技术服务\n  贷：应交税费——应交增值税（销项税额）",
+          entryEnt: "研发人员薪酬与直接投入规范归集「研发支出——费用化/资本化支出」，留存备查台账。",
+          nodeId: "vat"
+        };
+      }
+    },
+    sandboxTraps: [
+      "尝试给免税技术开发开具增值税专用发票，触发 INV-B01 硬阻断",
+      "同时销售 13% 硬件与 6% 软件运维服务，演练分账核算与开票混税率提醒",
+      "研发工资与管理工资混记导致加计扣除线索不清"
+    ]
+  },
+  {
+    id: "manufacturing",
+    name: "生产制造加工",
+    tag: "一般制造/委托加工/机械",
+    summary: "核心在 13% 货物及加工修理修配劳务、料工费成本归集、研发加计扣除与设备固定资产一次性扣除税会差异。",
+    registeredMock: ["vat", "surcharge", "cit", "stamp", "iit"],
+    vatBands: [
+      { label: "工业产成品销售 / 加工修理修配", gen: "13%", small: "3% → 1%*", codeHint: "1* 货物 / 2* 劳务", rule: "INV-B02", trigger: "一般制造与受托加工主业均属 13%" },
+      { label: "农机 / 化肥 / 饲料等列举产品", gen: "9%", small: "3% → 1%*", codeHint: "特定农业生产资料", rule: "核验免税或 9% 目录", trigger: "部分农资享免税，免税不得开专票" },
+      { label: "下脚料 / 废旧物资处置", gen: "13%", small: "3% → 1%*", codeHint: "111 废旧物资", rule: "视同/正常销售", trigger: "切勿账外收现金不入账，须如实开票计税" }
+    ],
+    decision: {
+      title: "制造企业新购入一台 200 万生产设备，进项和企业所得税怎么处理？",
+      questions: [
+        { id: "q1", label: "1. 取得的是增值税专用发票还是普通发票？", opts: [["spec", "增值税专用发票（13%）"], ["ord", "普通发票"]] },
+        { id: "q2", label: "2. 是否打算在企业所得税上适用「单位价值不超过 500 万元设备器具一次性税前扣除」？", opts: [["once", "是，一次性税前扣除"], ["dep", "否，按折旧年限分期扣除"]] }
+      ],
+      evaluate(ans, taxpayer) {
+        const canDeductVat = taxpayer === "general" && ans.q1 === "spec";
+        return {
+          rate: canDeductVat ? "进项 13% 可一次性抵扣" : "进项不可抵扣（计入固定资产原值）",
+          summary: (ans.q2 === "once"
+            ? "会计上仍按月正常计提折旧，税务上可在投入使用次月所属年度一次性税前扣除，产生显著「税会差异」（当年纳税调减、以后年度折旧纳税调增）。"
+            : "会计折旧与税法最低折旧年限一致时，无时间性税会差异。"),
+          invoicing: "留存购销合同、付款回单、入库验收单与专票；注意核查长期资产用途避免专用于免税项目。",
+          entrySmall: "借：固定资产（200万" + (canDeductVat ? "" : "+税") + "）\n" + (canDeductVat ? "借：应交税费——应交增值税（进项税额）\n" : "") + "  贷：银行存款；小企业准则不确认递延所得税负债，在汇算清缴台账登记税会差异。",
+          entryEnt: "同左；企业会计准则下因计税基础为 0 而账面价值大于 0，须确认「递延所得税负债」并逐年转回。",
+          nodeId: "cit"
+        };
+      }
+    },
+    sandboxTraps: [
+      "单台 200 万设备一次性扣除引发的「小企业准则 vs 企业会计准则」递延所得税差异",
+      "下脚料现金变卖漏记收入与销项风险",
+      "车间电费与食堂福利电费共用一张专票，演练进项分摊/转出"
+    ]
+  },
+  {
+    id: "catering",
+    name: "餐饮住宿生活服务",
+    tag: "餐饮/酒店/居民生活",
+    summary: "销项一般 6%（小规模 3%→1%），实务高频痛点是「客户收到餐饮专票不得抵扣」与「无票农产品采购成本归集」。",
+    registeredMock: ["vat", "surcharge", "cit", "iit"],
+    vatBands: [
+      { label: "堂食餐饮 / 住宿 / 居民日常服务", gen: "6%", small: "3% → 1%*", codeHint: "307 生活服务", rule: "生活服务大类", trigger: "堂食餐饮按 6% 生活服务计税" },
+      { label: "外卖食品销售（按现行口径核验）", gen: "6%", small: "3% → 1%*", codeHint: "30704 餐饮服务", rule: "核验 12366 最新答复", trigger: "提供餐饮服务的纳税人销售外卖食品按「餐饮服务」缴纳增值税" },
+      { label: "小卖部独立零售烟酒饮料", gen: "13%", small: "3% → 1%*", codeHint: "103 食品饮料", rule: "INV-B06 / B10 卷烟单位", trigger: "非随餐消费的独立商品零售按货物 13% 分别核算" }
+    ],
+    decision: {
+      title: "客户吃完饭要求开增值税专用发票，我能开吗？对方能抵扣吗？",
+      questions: [
+        { id: "q1", label: "1. 开票主体（你方）的身份？", opts: [["gen", "一般纳税人（6%）"], ["small", "小规模纳税人"]] },
+        { id: "q2", label: "2. 客户要开的是「餐饮服务」还是「住宿服务 / 会议费」？", opts: [["food", "餐饮服务"], ["hotel", "出差住宿服务"]] }
+      ],
+      evaluate(ans) {
+        if (ans.q2 === "food") {
+          return {
+            rate: ans.q1 === "gen" ? "销方 6% 可开票，但购方严禁抵扣进项！" : "小规模可开，但购方严禁抵扣进项！",
+            summary: "按税法规定，纳税人购进的「餐饮服务、居民日常服务、娱乐服务」其进项税额不得从销项税额中抵扣。实务建议直接提醒客户开普通发票即可，避免客户误勾选触发电税风控预警。",
+            invoicing: "在用票端（INV-U06）取得餐饮专票会触发「不得抵扣增值税专用发票提醒」。",
+            entrySmall: "销方正常确认收入与销项；购方计入「管理费用——业务招待费」（价税合计，企税按 60% 与营收千分之五孰低扣除）。",
+            entryEnt: "同左；业务招待费属于永久性税会差异，汇算清缴须作纳税调增。",
+            nodeId: "vat"
+          };
+        }
+        return {
+          rate: ans.q1 === "gen" ? "6% 住宿服务专票（对方因公出差可抵扣）" : "小规模 1%/3% 专票（对方可按票面税额抵扣）",
+          summary: "企业员工因公出差取得的合规「住宿服务」增值税专用发票允许抵扣进项税额（但同张账单里的餐饮、迷你吧消费须剔除不得抵扣）。",
+          invoicing: "住宿与餐饮须分行开具，严禁把餐费混在住宿费品名下虚开。",
+          entrySmall: "购方：借：管理费用——差旅费  借：应交税费——应交增值税（进项税额）  贷：银行存款",
+          entryEnt: "同左；保留出差审批单与行程单构成四流证据链。",
+          nodeId: "vat"
+        };
+      }
+    },
+    sandboxTraps: [
+      "同一份酒店水单混含住宿与餐饮，演练分行校验与不得抵扣剔除",
+      "菜市场零星采购无票食材的风险边界与农产品收购凭证规范"
+    ]
+  },
+  {
+    id: "logistics",
+    name: "交通运输物流",
+    tag: "公路货运/客运/仓储",
+    summary: "货物与旅客运输一般计税 9%，仓储装卸 6%；重点在通行费/油费抵扣与 pt:20260401 Sheet 3 货运/旅运必填要素。",
+    registeredMock: ["vat", "surcharge", "cit", "stamp", "iit", "vehicle"],
+    vatBands: [
+      { label: "公路 / 铁路 / 水路 / 航空货运服务", gen: "9%", small: "3% → 1%*", codeHint: "301 交通运输", rule: "INV-B04 货运 5 要素", trigger: "起运地、到达地、工具种类、牌号、货物名称必填" },
+      { label: "仓储 / 装卸搬运 / 收派服务", gen: "6%", small: "3% → 1%*", codeHint: "30404 物流辅助", rule: "INV-B06 混税率", trigger: "属物流辅助服务 6%，与 9% 运输须分别核算" },
+      { label: "公共交通运输服务（特定列举）", gen: "9% 或可选简易 3%", small: "3% → 1%*", codeHint: "301 旅客运输", rule: "INV-B04 旅运 8 要素", trigger: "符合列举的公共交通可选简易计税" }
+    ],
+    decision: {
+      title: "物流公司帮客户「运输 + 装卸 + 仓储」，票面怎么开不踩坑？",
+      questions: [
+        { id: "q1", label: "1. 合同是否把运费（9%）和仓储装卸费（6%）分别约定并分账核算？", opts: [["sep", "已分别定价与核算"], ["one", "打包一口价，未拆分"]] },
+        { id: "q2", label: "2. 是否使用官方批量模板 pt:20260401 导入货物运输发票？", opts: [["batch", "是，走批量模板"], ["single", "否，单票在线开具"]] }
+      ],
+      evaluate(ans, taxpayer) {
+        return {
+          rate: taxpayer === "small_scale" ? "小规模 3%（阶段减按 1%）" : (ans.q1 === "sep" ? "运输 9% + 仓储装卸 6%" : "未分别核算面临从高按 9% 计税"),
+          summary: "运输服务（9%）与物流辅助服务（6%）属于不同税目，分开签价并分账核算可合规享受 6% 仓储装卸税率；同时注意货物运输合同印花税为万分之三（不含装卸搬运）。",
+          invoicing: "INV-B04：货物运输服务在 pt:20260401 Sheet 3 必须填齐起运地、到达地、6 项官方运输工具种类、车船牌号（无牌填「无」）与货物名称；超 2000 行预警、超 5000 行禁开。",
+          entrySmall: "借：应收账款  贷：主营业务收入——运输(9%) / 物流辅助(6%)  贷：应交税费——应交增值税（销项税额）",
+          entryEnt: "同左；高速通行费电子普通发票（左上角带「通行费」字样）可按票面注明税额抵扣。",
+          nodeId: "vat"
+        };
+      }
+    },
+    sandboxTraps: [
+      "货物运输批量模板漏填运输工具种类或误填非官方枚举，触发 INV-B04 阻断",
+      "高速通行费可抵扣电子票 vs 不可抵扣充值不征税票（6 开头编码）区分"
+    ]
+  },
+  {
+    id: "realestate",
+    name: "不动产销售与租赁",
+    tag: "房租/写字楼/不动产转让",
+    summary: "高频雷区集中：一般 9% vs 2016-04-30 前取得老项目简易 5%、房产税从租 12%（含优惠核验）、租赁期 12 位分钟格式。",
+    registeredMock: ["vat", "surcharge", "cit", "stamp", "property", "land"],
+    vatBands: [
+      { label: "不动产经营租赁 / 销售（2016-05-01 后取得）", gen: "9%", small: "5%", codeHint: "30405 / 501", rule: "INV-B04 不动产区块", trigger: "注意小规模纳税人出租/销售不动产法定征收率为 5%（不是 3%！）" },
+      { label: "2016-04-30 前取得老项目不动产", gen: "可选简易 5%", small: "5%", codeHint: "30405 / 501", rule: "须核验产权取得时间", trigger: "跨县（市、区）出租或销售不动产须向不动产所在地预缴" },
+      { label: "配套物业管理服务", gen: "6%", small: "3% → 1%*", codeHint: "30408 物业管理", rule: "兼营分账", trigger: "与租金分开核算，避免被并入房产税从租计税依据" }
+    ],
+    decision: {
+      title: "公司出租一套自有商铺或办公楼，增值税和房产税各是多少？",
+      questions: [
+        { id: "q1", label: "1. 该不动产取得时间？", opts: [["new", "2016年5月1日及以后取得"], ["old", "2016年4月30日及以前取得"]] },
+        { id: "q2", label: "2. 租期是否按小时/分钟计费（如使用车位/短租编码 3040502020200000000）？", opts: [["day", "按月/日正常租期"], ["min", "按分钟短租（特定编码）"]] }
+      ],
+      evaluate(ans, taxpayer) {
+        const vatRate = taxpayer === "small_scale" ? "5%（小规模不动产专属征收率，不适用 1%）" : (ans.q1 === "old" ? "可选简易计税 5%（或一般 9%）" : "一般计税 9%");
+        return {
+          rate: "增值税 " + vatRate + " · 房产税从租 12%（不含税租金，小微核验六税两费减半）",
+          summary: "极易踩坑点：① 小规模出租不动产征收率是 5% 而非 3%/1%；② 自用房产从价计征 1.2%（扣余值 10%–30%），出租转为从租按不含税租金 12% 计征；③ 租赁合同须缴千分之一（0.1%）印花税。",
+          invoicing: "INV-B04：不动产地址+详细地址合计限 120 字；" + (ans.q2 === "min" ? "编码 3040502020200000000 租赁期起止须精确到 12 位分钟 YYYYMMDDHHMM！" : "租赁期起止为 8 位 YYYYMMDD 且止≥起。"),
+          entrySmall: "借：银行存款  贷：其他业务收入——租金  贷：应交税费——应交增值税；房产税/印花税计入「税金及附加」。",
+          entryEnt: "出租自有房产可按投资性房地产核算，按直线法在租赁期内分摊租金收入（含免租期处理）。",
+          nodeId: "property"
+        };
+      }
+    },
+    sandboxTraps: [
+      "小规模出租商铺误按 1% 开票（应为 5% 专属征收率）",
+      "短租编码 3040502020200000000 仅填 8 位日期，触发 INV-B04 格式阻断",
+      "租金与物业费未分拆导致多缴 12% 从租房产税"
+    ]
+  },
+  {
+    id: "agriculture",
+    name: "农产品与农业经销",
+    tag: "农业合作社/生鲜/收购",
+    summary: "自产农产品免税、农产品收购发票填报规范（购方栏填实际卖方！）以及进项扣除率必须以最新签署 A 级原文为准。",
+    registeredMock: ["vat", "cit", "stamp", "iit"],
+    vatBands: [
+      { label: "农业生产者销售自产初级农产品", gen: "免税（税率填 0）", small: "免税（税率填 0）", codeHint: "101 农林牧渔", rule: "INV-B01 / B10", trigger: "严禁开专票；mx;20250501 税率填 0 且优惠政策选「免税」" },
+      { label: "外购再销售初级农产品（商贸流通）", gen: "9%（部分批发零售免税核验）", small: "3% → 1%*", codeHint: "101 农林牧渔", rule: "须核验蔬菜/鲜活肉蛋流通免税", trigger: "区分自产与外购、区分初级农产品与深加工食品（13%）" },
+      { label: "向农户开具「农产品收购」发票", gen: "收购方自开（税率 0 + 免税）", small: "收购方自开", codeHint: "特定业务：农产品收购", rule: "pt:20260401 填表第 11–12 条", trigger: "模板中「购买方」栏实际填写农户（卖方）姓名、身份证与国籍！" }
+    ],
+    decision: {
+      title: "农产品企业开具「农产品收购发票」或在批量模板导入有哪些硬红线？",
+      questions: [
+        { id: "q1", label: "1. 收购对象是谁？", opts: [["farmer", "农业生产者个人（销售其自产农产品）"], ["company", "商贸公司或贩卖中间商"]] },
+        { id: "q2", label: "2. 是否已核对当前最新进项扣除率政策（不套用旧手册举例数字）？", opts: [["checked", "已对照最新 A 级原文核验"], ["uncheck", "尚未核验"]] }
+      ],
+      evaluate(ans) {
+        if (ans.q1 === "company") {
+          return {
+            rate: "严禁开具农产品收购发票！",
+            summary: "农产品收购发票仅限向农业生产者个人收购其自产初级农产品时开具；向商贸公司或中间商采购必须由对方开具发票，否则构成违规开具与虚抵风险。",
+            invoicing: "INV-U03 / INV-B10：仅符合农产品深加工企业资格时才可核验加计扣除勾选，未取证不自动减免。",
+            entrySmall: "向商贸采购按对方合规发票入账「库存商品」，严禁自开收购票替代。",
+            entryEnt: "同左；留存过磅单、产地证明、银行转账流水形成四流闭环。",
+            nodeId: "vat"
+          };
+        }
+        return {
+          rate: "票面税率 0 + 优惠「免税」· 进项扣除率须取自最新签署 A 级原文",
+          summary: "向农户收购自产农产品可开具农产品收购发票，且红冲时属收购类可单方直冲（INV-R02）；本系统遵循 TAX_WORKBENCH.md 绝不硬编码旧版 9%/10% 扣除率，生产算税前须人工对照最新 A 级政策签署。",
+          invoicing: "pt:20260401 特别陷阱：批量模板的「购买方名称/税号/证件类型/证件号/国籍」5 栏在农产品收购模式下实际填写的是【真实销售方（农户）】信息！",
+          entrySmall: "借：原材料 / 库存商品（扣除可抵进项后的净成本）\n借：应交税费——应交增值税（进项税额，按签署扣除率）\n  贷：银行存款",
+          entryEnt: "同左；建立农户台账、身份证复印件、过磅入库单与非现金结算凭证备查。",
+          nodeId: "vat"
+        };
+      }
+    },
+    sandboxTraps: [
+      "农产品收购批量模板把自家公司填进购买方栏（应填农户四要素）",
+      "把非深加工商贸企业误勾「农产品加计扣除」，触发 INV-U03 资格红线"
+    ]
+  }
+];
+
+function buildTaxNodes(ind, state) {
+  const reg = REGIONS[state.region];
+  const isSmall = state.taxpayer === "small_scale";
+  const prefTag = state.micro ? "六税两费减半试看" : "按基准比例";
+  const vatMain = isSmall
+    ? (ind.id === "realestate" ? "5%（不动产专属）" : "3% → 1%（阶段优惠*）")
+    : (ind.id === "construction" ? "9% / 简易 3%" : ind.id === "modern_service" || ind.id === "catering" ? "6%" : ind.id === "logistics" ? "9% / 6%" : ind.id === "realestate" ? "9% / 老项目 5%" : ind.id === "agriculture" ? "免税 / 9%" : "13% / 9% / 6%");
+
+  return [
+    {
+      id: "stamp", stage: 1, layer: "reef", name: "印花税",
+      rate: ind.id === "realestate" ? "租赁 0.1% / 转让 0.05%" : "买卖/建筑/货运 0.03%",
+      ratePref: state.micro ? "（小微/小规模核验减半）" : "",
+      trigger: "书立应税合同（买卖、建筑、运输、租赁、借款等）或营业账簿实收资本/资本公积增加时触发。",
+      period: "按季 / 按次申报",
+      docNo: "中华人民共和国印花税法（主席令第八十九号）",
+      clauseRef: "附《印花税税目税率表》",
+      coverageThrough: "2026-12",
+      staleSensitive: false,
+      ruleRef: "INV-B09 / 合同归档",
+      active: true,
+      beginner: "签了正式合同（或有合同性质的订单/对账单）就要按合同不含税金额乘万分之三或千分之一算印花税；很多新手只盯着发票，忘了签完合同也要按季申报。",
+      mid: "买卖、承揽、建筑、运输合同税率万分之三（0.03%），财产租赁合同千分之一（0.1%）。计税依据不含增值税（前提是合同中单独列明增值税额，未列明按全额计税！）。",
+      cpa: "《印花税法》实行按季、按年或按次计征。小规模纳税人、小型微利企业和个体工商户可按最新公告核验「六税两费」减半优惠；实收资本与资本公积合计增加额按万分之二点五（0.025%）计税。",
+      entrySmall: "计提/缴纳：借：税金及附加——印花税  贷：应交税费——应交印花税 / 银行存款",
+      entryEnt: "同左；不通过「应交税费」核算时亦可于缴纳当期直接借记「税金及附加」。",
+      statuteClauses: [
+        { ref: "第五条", text: "第五条 印花税的计税依据如下：（一）应税合同的计税依据，为合同所列的金额，不包括列明的增值税税款……" },
+        { ref: "税目税率表", text: "买卖合同：价款的万分之三；建设工程合同：价款的万分之三；运输合同：运输费用的万分之三；租赁合同：租金的千分之一。" }
+      ],
+      localQa: [
+        { q: "合同里只写了含税总价，没有单独写明税额，印花税能自己倒算除税价吗？", a: "不能！根据印花税法第五条，合同中未分别列明增值税税款的，应按合同所列全部金额作为计税依据。建议签合同时一律列明「不含税价 + 税额 + 价税合计」。", source: reg.host }
+      ],
+      noteSnippet: "实务核对清单：每季末核对新签销售/采购/租赁/运输合同台账，核查合同是否单独列明增值税款，并复核是否符合六税两费减半资格。"
+    },
+    {
+      id: "vat_in", stage: 2, layer: "core", name: "进项增值税（抵扣/转出）",
+      rate: isSmall ? "不可抵扣（计入成本）" : "凭合规专票勾选抵扣",
+      ratePref: "",
+      trigger: isSmall ? "小规模实行简易计税，取得专票不抵扣，价税合计直接入成本。" : "取得合规专票须在电税「用途确认」勾选；餐饮/集体福利/异常凭证严禁抵扣。",
+      period: "按月认证勾选",
+      docNo: "财政部 税务总局关于全面推开营业税改征增值税试点的通知（财税〔2016〕36号）",
+      clauseRef: "附件1 第二十七条（不得抵扣项目）",
+      coverageThrough: "2026-12",
+      staleSensitive: false,
+      ruleRef: "INV-U01–U08 / 异常红灯",
+      active: true,
+      beginner: isSmall ? "小规模纳税人不用折腾勾选抵扣，收到普票或专票都是按价税合计入账。" : "一般纳税人买东西收到增值税专用发票，能用来抵减你要交的销项税；但注意不是所有专票都能抵，比如吃喝餐饮、发员工福利的专票绝对不能抵！",
+      mid: "实务四分流：① 已勾选抵扣 → 进项税额；② 未到勾选期或暂未勾选 → 待认证进项税额；③ 餐饮/福利/简易项目/免税项目 → 不得抵扣或做进项税额转出；④ 异常凭证（红灯）→ 严禁勾选，已抵的必须转出。",
+      cpa: "结合 InvoiceHub `INV-U02` 不可撤销红线：往期不抵扣勾选无法在线撤销，代办退税勾选一经勾选不可撤销；入账标识（`INV-U08`）一旦标为已入账将锁住销方单方红冲。",
+      entrySmall: isSmall ? "借：库存商品 / 管理费用（价税合计）  贷：银行存款" : "借：库存商品 / 费用  借：应交税费——应交增值税（进项税额）  贷：银行存款",
+      entryEnt: isSmall ? "同左（小规模无进项税额明细）。" : "未勾选跨期票先挂「应交税费——待认证进项税额」，勾选确认当期再转入「进项税额」。",
+      statuteClauses: [
+        { ref: "第二十七条", text: "第二十七条 下列项目的进项税额不得从销项税额中抵扣：（一）用于简易计税方法计税项目、免征增值税项目、集体福利或者个人消费的购进货物、加工修理修配劳务、服务、无形资产和不动产……（六）购进的贷款服务、餐饮服务、居民日常服务和娱乐服务。" }
+      ],
+      localQa: [
+        { q: "取得上游「异常凭证」提示红色不能勾选怎么办？", a: "异常凭证系统硬禁止勾选；若前期已申报抵扣，须按规定作进项税额转出，待税务机关核实解除异常后再按规定继续抵扣。", source: reg.host }
+      ],
+      noteSnippet: "每月申报前必做：把电税「用途确认清单」导出与 InvoiceHub 成本发票目录做一次勾稽（WS-04），防止漏勾专票或误勾餐饮/异常凭证。"
+    },
+    {
+      id: "iit", stage: 2, layer: "income", name: "工资个税 & 社保五险",
+      rate: "工资 3%–45% 累计预扣",
+      ratePref: "五险按省定基数比例",
+      trigger: "发工资当月须在自然人电子税务局全员全额扣缴申报（即使无人达 5000 起征点也需零申报）。",
+      period: "按月扣缴（次月 15 日前）",
+      docNo: "中华人民共和国个人所得税法",
+      clauseRef: "第六条 / 第十一条",
+      coverageThrough: "2026-12",
+      staleSensitive: false,
+      ruleRef: "WS-05 工资社保计提",
+      active: state.payroll,
+      beginner: "只要公司发了工资，不管员工工资有没有超过 5000 元，每月都要在个税端报「全员全额」；同时按社保应缴明细计提单位和个人五险。",
+      mid: "综合所得按年累计预扣法（扣除 5000/月基本减除 + 三险一金个人部分 + 专项附加扣除）；注意实发工资、个税申报基数与社保明细三方勾稽，避免工资表漏计提。",
+      cpa: "支付给非雇员的临时劳务报酬按 20%–40% 预扣（并需取得代开发票作税前扣除凭证）；股东向公司借款跨年度未还且未用于经营，存在视同股息红利按 20% 征个税风险。",
+      entrySmall: "计提：借：管理费用——工资/社保(单位)  贷：应付职工薪酬\n发放扣缴：借：应付职工薪酬  贷：应交税费——应交个税 / 其他应付款——社保(个人) / 银行存款",
+      entryEnt: "按部门/项目分别归集管理费用、销售费用、合同履约成本或研发支出，社保拆分严禁凭费率瞎猜，须以社保明细表为准。",
+      statuteClauses: [
+        { ref: "第六条", text: "第六条 居民个人的综合所得，以每一纳税年度的收入额减除费用六万元以及专项扣除、专项附加扣除和依法确定的其他扣除后的余额，为应纳税所得额。" }
+      ],
+      localQa: [
+        { q: "公司只有老板一人发 4000 元工资不用缴个税，还需要每月申报吗？", a: "需要！扣缴义务人向个人支付应税所得时，不论是否达到起征点，均须按月办理全员全额扣缴明细申报。", source: reg.host }
+      ],
+      noteSnippet: "社保截图或 PDF 应缴明细导入 InvoiceHub 工资社保页确认后再生成凭证，避免手算拆分出错。"
+    },
+    {
+      id: "property", stage: 2, layer: "reef", name: "房产税 & 城镇土地使用税",
+      rate: "从价 1.2% / 从租 12%",
+      ratePref: `余值扣除 ${reg.houseDeduct}（${reg.name}）`,
+      trigger: "公司名下拥有自有房产或土地使用权时触发；纯租别人办公室不交房产税（由房东交）。",
+      period: "按季 / 半年（各省不同）",
+      docNo: "中华人民共和国房产税暂行条例",
+      clauseRef: "第三条 / 第四条",
+      coverageThrough: "2026-12",
+      staleSensitive: false,
+      ruleRef: "地方省域口径差异",
+      active: state.property || ind.id === "realestate",
+      beginner: "自己买在公司名下的房子才交房产税：自己办公按原值扣掉 10%–30%（" + reg.name + "按 " + reg.houseDeduct + " 核验）乘 1.2%/年；租给别人按不含税租金乘 12%！租别人的场地不用交。",
+      mid: "易踩坑点：① 自用转出租当月起须及时在电税变更房源信息，计税方式从 1.2% 变 12%；② 城镇土地使用税按实际占用土地面积 × 当地地段每平米年税额计算。",
+      cpa: "关注" + reg.name + "地方六税两费减半适用范围与征期月份（各省按季或按半年申报差异大，须查本省 znhd 通告）；账面原值含与房屋不可分割的附属设施及地价。",
+      entrySmall: "借：税金及附加——房产税 / 土地使用税  贷：应交税费——应交房产税 / 土地使用税",
+      entryEnt: "同左；跨期或按年缴纳须按权责发生制合理归属各期损益。",
+      statuteClauses: [
+        { ref: "第三条", text: "第三条 房产税依照房产原值一次减除10%至30%后的余值计算缴纳。具体减除幅度，由省、自治区、直辖市人民政府规定。房产出租的，以房产租金收入为房产税的计税依据。" },
+        { ref: "第四条", text: "第四条 房产税的税率，依照房产余值计算缴纳的，税率为1.2%；依照房产租金收入计算缴纳的，税率为12%。" }
+      ],
+      localQa: [
+        { q: reg.name + "房产税从价计征的余值减除比例和申报期限是多少？", a: "原型演示：点击下方「查本省 znhd 最新口径」将向 " + reg.host + " 实时查询官方现行通告（本原型脱敏演示按 " + reg.houseDeduct + " 标注，实务以原文为准）。", source: reg.host }
+      ],
+      noteSnippet: "若公司既出租商铺又收物业费，合同务必把租金与物业费拆开，避免物业费并入 12% 从租计税依据。"
+    },
+    {
+      id: "vat", stage: 3, layer: "core", name: "增值税（核心流转主税）",
+      rate: vatMain,
+      ratePref: isSmall ? "季销≤30万普票免税（核验有效）" : (state.crossCity ? "含跨地市预缴关注" : "销项 − 合规进项"),
+      trigger: ind.summary,
+      period: isSmall ? "按季申报（次季首月 15 日前）" : "按月申报（次月 15 日前）",
+      docNo: isSmall ? "财政部 税务总局关于增值税小规模纳税人减免增值税政策的公告（2023年第19号）" : "中华人民共和国增值税法 / 现行税率公告",
+      clauseRef: isSmall ? "第一条、第二条" : "税率与计税方法条款",
+      coverageThrough: isSmall ? "2027-12-31（阶段优惠须持续复核）" : "2026-12",
+      staleSensitive: true,
+      ruleRef: "INV-B01–B10 / 批量模板",
+      active: true,
+      beginner: isSmall
+        ? "小规模纳税人按季申报，不开专票的情况下季度含税/不含税销售额（按政策口径）不超过 30 万免征增值税；超过 30 万或开具专票部分按 1%（阶段减按，基准 3%）缴税，不动产 5% 除外。"
+        : "一般纳税人用「开出去的销项税 − 收到并勾选的合规进项税」算应交增值税，不够抵的留到下月叫「留抵税额」。不同业务开票税率不同，切忌全按一个点乱开！",
+      mid: "开票前必须过 InvoiceHub `INV-B01`–`B10` 门禁：专票禁开免税/不征税/零税率、19 位税收分类编码首位 1–5 才可选免税、混税率预警、批量模板不支持差额/减按开具。申报前用 `AUTO-04` 对照电税预填数与本地票面数。",
+      cpa: "关注视同销售、混合销售与兼营分别核算、连续 12 个月应税销售额超过 500 万元强制登记一般纳税人红线（小规模临界预警），以及留抵退税/即征即退备案资格。",
+      entrySmall: isSmall
+        ? "借：应收账款 / 银行存款  贷：主营业务收入  贷：应交税费——应交增值税（免税转入营业外收入）"
+        : "月末结转：借：应交税费——应交增值税（转出未交增值税）  贷：应交税费——未交增值税",
+      entryEnt: isSmall
+        ? "免征增值税部分按《增值税会计处理规定》转入「其他收益」。"
+        : "完整设置进项/销项/进项转出/已交税金/预交增值税/转出未交等三级专栏，与申报表主表逐行勾稽。",
+      statuteClauses: [
+        { ref: "第一条、第二条", text: "对月销售额10万元以下（含本数，按季30万元以下）的增值税小规模纳税人，免征增值税。增值税小规模纳税人适用3%征收率的应税销售收入，减按1%征收率征收增值税（执行期以最新有效公告为准）。" },
+        { ref: "税率与计税方法条款", text: "一般纳税人销售货物、劳务、有形动产租赁一般适用 13%；销售交通运输、邮政、基础电信、建筑、不动产租赁、销售不动产、转让土地使用权及列举农产品等适用 9%；销售其他服务与无形资产一般适用 6%。" }
+      ],
+      localQa: [
+        { q: "小规模纳税人一个季度开了 25 万普票 + 3 万 1% 专票，合计 28 万没超 30 万怎么交税？", a: "合计未超 30 万，25 万普票部分享受免征增值税；但 3 万已开具增值税专用发票部分不能免税，须按 1% 缴纳增值税（如需免税须追回全部联次红冲重开普票）。", source: reg.host }
+      ],
+      noteSnippet: "与成本分析「库存与开票」联动：开票预估转批量模板前，先核查小规模连续 12 个月累计销售额是否接近 500 万红线。"
+    },
+    {
+      id: "surcharge", stage: 3, layer: "surcharge", name: "附加税费（城建+两费+水利）",
+      rate: "城建 7%/5%/1% + 教育 3% + 地方教育 2%",
+      ratePref: prefTag,
+      trigger: "以实际缴纳的增值税、消费税为计税依据；月销 ≤10 万 / 季销 ≤30 万免征两费（含一般纳税人！）。",
+      period: "随增值税同月 / 同季申报",
+      docNo: "财政部 税务总局关于进一步支持小微企业和个体工商户发展有关税费政策的公告（2023年第12号）",
+      clauseRef: "第二条（六税两费减半）",
+      coverageThrough: "2027-12-31（阶段优惠须复核）",
+      staleSensitive: true,
+      ruleRef: "TAX_WORKBENCH 资格逐项取证",
+      active: true,
+      beginner: "附加税是跟着实缴增值税走的“小跟班”：如果当期增值税一分没交（免税或留抵），附加税就是 0；如果交了 1 万增值税，市区通常附加 12%（1200 元），符合六税两费条件可减半！",
+      mid: "城建税按纳税人所在地分三档：市区 7%、县城/镇 5%、其他 1%。注意「月销 ≤10 万或季销 ≤30 万免征教育费附加与地方教育附加」同样适用于一般纳税人（城建税不免，但小微可减半）。地方水利建设基金各省差异极大（" + reg.name + "：" + reg.waterFund + "）。",
+      cpa: "出口退税、留抵退税退还的增值税额按规定可从城建税及附加计税依据中扣除；跨地区预缴增值税时，附加税费按预缴地城建税率就地预缴。",
+      entrySmall: "借：税金及附加——城建税 / 教育费附加 / 地方教育附加\n  贷：应交税费——应交城建税 / 教育费附加 / 地方教育附加",
+      entryEnt: "同左；留抵退税冲减计税依据时注意不得出现负数留抵附加税。",
+      statuteClauses: [
+        { ref: "第二条（六税两费减半）", text: "对增值税小规模纳税人、小型微利企业和个体工商户减半征收资源税（不含水资源税）、城市维护建设税、房产税、城镇土地使用税、印花税（不含证券交易印花税）、耕地占用税和教育费附加、地方教育附加。" }
+      ],
+      localQa: [
+        { q: reg.name + "地方水利建设基金目前怎么收？", a: reg.name + "：" + reg.waterFund + "。实务申报前建议点击知识库查 " + reg.host + " 当年有效文件。", source: reg.host }
+      ],
+      noteSnippet: "在 InvoiceHub B8.1 中，附加税候选规则须人工复核区划税率（7%/5%/1%）与小微资格后方可解锁自动计算。"
+    },
+    {
+      id: "cit", stage: 4, layer: "income", name: "企业所得税",
+      rate: state.micro ? "小微实际 5%（≤300 万）" : "法定基准 25%",
+      ratePref: "超 300 万全额 25% 临界断崖！",
+      trigger: "按季度预缴（盈利才交，亏损填 0 仍需申报），次年 1–5 月汇算清缴多退少补。",
+      period: "按季预缴 + 次年 5 月底前汇算",
+      docNo: "财政部 税务总局关于进一步支持小微企业和个体工商户发展有关税费政策的公告（2023年第12号）",
+      clauseRef: "第三条（小微企业所得税）",
+      coverageThrough: "2027-12-31（阶段优惠须复核）",
+      staleSensitive: true,
+      ruleRef: "AUTO-03 税会差异台账",
+      active: true,
+      beginner: "增值税看「卖了多少钱」，企业所得税看「赚了多少利润」。只要同时满足「利润≤300万、从业人数≤300人、资产总额≤5000万」，实际税率仅 5%；但哪怕利润多出 1 块钱到 300.01 万，整笔利润直接按 25% 算！",
+      mid: "账面利润 ≠ 应纳税所得额！平时做账要盯紧五大纳税调整项：业务招待费（60% 与营收 5‰ 孰低）、无合规凭证白条支出、行政罚款滞纳金、跨期费用、以及设备一次性扣除税会差异。",
+      cpa: "季度预缴时动态评估「从业人数季均值」与「资产总额季均值」，高新技术企业可核验 15% 优惠税率，科技/制造等行业核验研发费用加计扣除留存备查资料。",
+      entrySmall: "季末计提：借：所得税费用  贷：应交税费——应交企业所得税（小企业准则采用应付税款法，不确认递延所得税）",
+      entryEnt: "企业会计准则采用资产负债表债务法，需识别可抵扣/应纳税暂时性差异并确认递延所得税资产/负债。",
+      statuteClauses: [
+        { ref: "第三条（小微企业所得税）", text: "对小型微利企业减按 25% 计算应纳税所得额，按 20% 的税率缴纳企业所得税政策，延续执行至 2027 年 12 月 31 日（实际税负 5%）。" }
+      ],
+      localQa: [
+        { q: "季度亏损没有利润，企业所得税还需要申报吗？", a: "必须按期申报！亏损企业应如实填报营业收入、营业成本与利润总额，应纳所得税额为 0，且合规确认的亏损可依法向以后 5 个纳税年度结转弥补。", source: reg.host }
+      ],
+      noteSnippet: "在「分层积木卡」视图中可直观拖动试算 290 万 vs 305 万的 300 万临界断崖效应。"
+    },
+    {
+      id: "disability", stage: 4, layer: "reef", name: "残保金 & 工会经费",
+      rate: "30 人及以下暂免残保金*",
+      ratePref: `${reg.name}按年/季核验`,
+      trigger: "按在职职工人数与上年平均工资核定；30 人（含）以下小微企业按现行阶段优惠免征残保金（仍须按期申报！）。",
+      period: "按年申报（各省月份不同）",
+      docNo: "财政部关于延续实施残疾人就业保障金优惠政策的公告（2023年第8号）",
+      clauseRef: "第二条（30人以下免征）",
+      coverageThrough: "2027-12-31（须复核）",
+      staleSensitive: true,
+      ruleRef: "地方非税暗礁防漏报",
+      active: state.payroll,
+      beginner: "最容易被小公司忘掉的「非税暗礁」：虽然 30 人以下免交残保金，但到了申报月一样要在电税点一下免征申报，忘了点可能影响纳税信用分！",
+      mid: "超过 30 人且未按比例安置残疾人就业的，须按分档减缴比例计算缴纳残保金（" + reg.name + "：" + reg.disability + "）；工会经费（或筹备金）通常按工资总额 2% 并区分小微全额返还政策。",
+      cpa: "注意在职职工人数的口径（含劳务派遣归属约定）与上年工资总额上限（不超过当地社会平均工资 2 倍封顶）核验。",
+      entrySmall: "借：管理费用——残保金 / 工会经费  贷：应交税费 / 其他应付款",
+      entryEnt: "同左；收到小微工会经费全额返还时冲减管理费用或计入其他收益。",
+      statuteClauses: [
+        { ref: "第二条（30人以下免征）", text: "在职职工人数在 30 人（含）以下的企业，继续免征残疾人就业保障金（执行至 2027 年 12 月 31 日，仍须按规定期限完成申报）。" }
+      ],
+      localQa: [
+        { q: reg.name + "残保金每年几月申报？", a: reg.disability + "。请通过「12 个月节奏」或点击知识库检索 " + reg.host + " 确认当年具体征期。", source: reg.host }
+      ],
+      noteSnippet: "在 12 个月纳税节奏轴中已单独标出残保金年度提醒节点。"
+    },
+    {
+      id: "vehicle", stage: 2, layer: "reef", name: "车船税 / 环保税（特定资产）",
+      rate: "按排量/核定吨位定额",
+      ratePref: "通常由交强险保险机构代收",
+      trigger: "公司名下拥有登记车辆/船舶时触发车船税；涉及直接排放污染物触发环保税。",
+      period: "按年随交强险代收",
+      docNo: "中华人民共和国车船税法",
+      clauseRef: "第十条（保险机构代收）",
+      coverageThrough: "2026-12",
+      staleSensitive: false,
+      ruleRef: "INV-B04 代收车船税区块",
+      active: ind.id === "logistics",
+      beginner: "公司名下有货车/小汽车的，一般买交强险时保险公司已经帮着代收车船税了，留好保单发票别重复申报。",
+      mid: "物流企业车队规模大，核对每辆车交强险发票上的「代收车船税金额 + 滞纳金」与车架号是否准确入账「税金及附加」。",
+      cpa: "新能源汽车与符合标准的节能车可核验减免车船税目录；保险机构开具代收车船税批量发票对应 pt:20260401 Sheet 3 第 5 分区。",
+      entrySmall: "借：税金及附加——车船税  借：管理费用/主营业务成本——保险费  贷：银行存款",
+      entryEnt: "同左；注意区分跨年度交强险保费摊销与当期车船税。",
+      statuteClauses: [
+        { ref: "第十条（保险机构代收）", text: "从事机动车第三者责任强制保险业务的保险机构为机动车车船税的扣缴义务人，应当在收取保险费时依法代收车船税，并出具代收税款凭证。" }
+      ],
+      localQa: [
+        { q: "保险公司代收车船税后，还需要在电子税务局单独报车船税吗？", a: "已由保险机构在投保交强险时依法代收代缴车船税的，纳税人不再向税务机关重复申报缴纳。", source: reg.host }
+      ],
+      noteSnippet: "公司无名下车辆时此项默认灰显不干扰日常视角。"
+    }
+  ];
+}
+
+const MONTHS_INFO = [
+  { m: 1, tag: "季+年启", deadline: "1 月 15 日（遇节假日顺延，以 12366 当月日历为准）", events: ["上月增值税/附加/个税/社保", "上季小规模增值税 & 企业所得税 Q4 预缴", "上季印花税", "启动年度企业所得税汇算清缴准备（1–5 月）"] },
+  { m: 2, tag: "月报", deadline: "2 月 15 日（春节常顺延至 20 日后，以 12366 为准）", events: ["上月一般纳税人增值税/附加/个税/社保", "核对春节前跨期到票与年终奖个税口径"] },
+  { m: 3, tag: "月+个税汇算", deadline: "3 月 15 日", events: ["上月增值税/附加/个税/社保", "3 月 1 日起个人所得税年度综合所得汇算清缴开启"] },
+  { m: 4, tag: "大征期（季）", deadline: "4 月 15 日", events: ["上月增值税/附加/个税/社保", "Q1 小规模增值税 & 企业所得税 Q1 预缴", "Q1 印花税 / 部分省份房产税土地税"] },
+  { m: 5, tag: "汇算截止", deadline: "5 月 15 日 · 5 月 31 日企税汇算红线！", events: ["上月增值税/附加/个税/社保", "年度企业所得税汇算清缴 5 月 31 日截止（含税会差异调整与退补税）"] },
+  { m: 6, tag: "年报截止", deadline: "6 月 15 日 · 6 月 30 日工商年报/个税汇算截止", events: ["上月增值税/附加/个税/社保", "6 月 30 日前完成工商企业年报公示 & 个税汇算"] },
+  { m: 7, tag: "大征期（季）", deadline: "7 月 15 日", events: ["上月增值税/附加/个税/社保", "Q2 小规模增值税 & 企业所得税 Q2 预缴", "Q2 印花税 / 半年期房产税（视省份）"] },
+  { m: 8, tag: "月+残保金", deadline: "8 月 15 日", events: ["上月增值税/附加/个税/社保", "关注本省年度残保金审核与申报窗口（多在 8–10 月）"] },
+  { m: 9, tag: "月+残保金", deadline: "9 月 15 日", events: ["上月增值税/附加/个税/社保", "残保金申报复核（30 人以下小微亦须完成免征申报）"] },
+  { m: 10, tag: "大征期（季）", deadline: "10 月 15 日（国庆顺延，以 12366 为准）", events: ["上月增值税/附加/个税/社保", "Q3 小规模增值税 & 企业所得税 Q3 预缴", "Q3 印花税 / 房产税土地税"] },
+  { m: 11, tag: "月+年终排查", deadline: "11 月 15 日", events: ["上月增值税/附加/个税/社保", "提前排查全年利润是否逼近小微 300 万临界点、检查缺票与白条"] },
+  { m: 12, tag: "关账冲刺", deadline: "12 月 15 日", events: ["上月增值税/附加/个税/社保", "年末盘点库存、催收未到进项发票、复核跨期费用与阶段性优惠到期公告"] }
+];
+
+const MONTHLY_CLOSE_STEPS = [
+  "① 归集当月全部进销项发票（XML/PDF/OFD）与银行对账单",
+  "② 成本分析「开票预估」→ 过 INV-B01–B10 门禁导出官方模板并人工开具",
+  "③ 进项用途确认勾稽与四流证据核查（拦截餐饮/异常红灯凭证）",
+  "④ 结合三层教学卡逐张审核凭证草稿并核对小企业/企业准则差异",
+  "⑤ 申报前核对「电税预填 vs 本地账面」分差（人工调表与申报）",
+  "⑥ 回填申报回执、实缴税款与社保明细，登记税会差异备查"
+];
+
+const SYNTHETIC_COMPANIES = [
+  {
+    id: "comp_trade_complete",
+    name: "合成建材商贸有限公司（资料完备 5/5）",
+    complete: true,
+    industryId: "trade",
+    taxpayer: "general",
+    region: "320000",
+    std: "small_business",
+    payroll: true,
+    property: false,
+    crossCity: false,
+    micro: true,
+    registeredTaxes: ["vat", "vat_in", "surcharge", "cit", "stamp", "iit", "disability"],
+    missingFields: [],
+    projects: [
+      { id: "all", name: "全部项目（公司级视角）", crossCity: false, property: false },
+      { id: "p_supply", name: "合成住宅楼建材供应项目（同地市）", crossCity: false, property: false },
+      { id: "p_install", name: "合成外市钢构配套项目（含跨地市）", crossCity: true, property: false }
+    ]
+  },
+  {
+    id: "comp_build_complete",
+    name: "合成工程安装有限公司（资料完备 5/5）",
+    complete: true,
+    industryId: "construction",
+    taxpayer: "general",
+    region: "330000",
+    std: "enterprise",
+    payroll: true,
+    property: true,
+    crossCity: true,
+    micro: false,
+    registeredTaxes: ["vat", "vat_in", "surcharge", "cit", "stamp", "iit", "property", "disability"],
+    missingFields: [],
+    projects: [
+      { id: "all", name: "全部工程项目（公司级视角）", crossCity: true, property: true },
+      { id: "p_local", name: "合成厂房机电改造（同地市）", crossCity: false, property: true },
+      { id: "p_cross", name: "合成跨市管网施工工程（跨地市预缴）", crossCity: true, property: true }
+    ]
+  },
+  {
+    id: "comp_studio_incomplete",
+    name: "合成信息科技工作室（画像不完备 1/5）",
+    complete: false,
+    industryId: null,
+    taxpayer: "small_scale",
+    region: null,
+    std: null,
+    payroll: true,
+    property: false,
+    crossCity: false,
+    micro: true,
+    registeredTaxes: null,
+    missingFields: ["所属主行业", "所在地区码", "执行会计准则", "电税《税费种认定》清单"],
+    projects: [
+      { id: "all", name: "未登记项目目录", crossCity: false, property: false }
+    ]
+  }
+];
+
+const state = {
+  scopeMode: "global", // "global" (default) | "company"
+  companyId: "comp_trade_complete",
+  projectId: "all",
+  overrideCompanyLocks: false,
+  industryId: "trade",
+  taxpayer: "general",
+  region: "320000",
+  std: "small_business",
+  payroll: true,
+  property: false,
+  crossCity: false,
+  micro: true,
+  search: "",
+  view: "flow",
+  staleDemo: false,
+  dark: false,
+  selectedMonth: 5,
+  cliffProfit: 290,
+  decisionAns: {},
+  drawerNodeId: null,
+  drawerTab: "layers",
+  pinnedIds: new Set(["vat"]),
+  highlightClause: null
+};
+
+function activeCompany() {
+  if (state.scopeMode !== "company") return null;
+  return SYNTHETIC_COMPANIES.find(c => c.id === state.companyId) || SYNTHETIC_COMPANIES[0];
+}
+
+function hasPreciseRegistrationOverlay() {
+  const c = activeCompany();
+  return Boolean(c && c.complete && Array.isArray(c.registeredTaxes));
+}
+
+function applyCompanyContext() {
+  const c = activeCompany();
+  if (!c) return;
+  const proj = c.projects.find(p => p.id === state.projectId) || c.projects[0];
+  state.projectId = proj.id;
+  if (!state.overrideCompanyLocks) {
+    if (c.industryId) state.industryId = c.industryId;
+    if (c.taxpayer) state.taxpayer = c.taxpayer;
+    if (c.region) state.region = c.region;
+    if (c.std) state.std = c.std;
+    state.payroll = c.payroll;
+    state.property = proj.property;
+    state.crossCity = proj.crossCity;
+    state.micro = c.micro;
+  }
+}
+
+const PII_REGEX = /([0-9A-Z]{15,20}|\d{8,}|有限公司|股份有限公司|合伙企业)/i;
+
+function currentIndustry() {
+  return INDUSTRIES.find(i => i.id === state.industryId) || INDUSTRIES[0];
+}
+
+function showToast(msg) {
+  const el = document.getElementById("toast");
+  el.textContent = msg;
+  el.hidden = false;
+  clearTimeout(showToast._t);
+  showToast._t = setTimeout(() => { el.hidden = true; }, 2200);
+}
+
+function esc(s) {
+  return String(s ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function renderIndustryStrip() {
+  const strip = document.getElementById("industryStrip");
+  strip.innerHTML = INDUSTRIES.map(ind =>
+    `<button type="button" class="ind-pill" data-ind="${ind.id}" aria-pressed="${ind.id === state.industryId}">${esc(ind.name)}</button>`
+  ).join("");
+  strip.querySelectorAll("button").forEach(btn => {
+    btn.addEventListener("click", () => {
+      state.industryId = btn.dataset.ind;
+      state.decisionAns = {};
+      renderAll();
+    });
+  });
+}
+
+function filterNodes(nodes) {
+  const q = state.search.trim().toLowerCase();
+  if (!q) return nodes;
+  return nodes.filter(n =>
+    (n.name + n.rate + n.trigger + n.beginner + n.mid + n.docNo).toLowerCase().includes(q)
+  );
+}
+
+function renderKpis(ind, nodes) {
+  const activeNodes = nodes.filter(n => n.active);
+  const vatNode = nodes.find(n => n.id === "vat");
+  const prefCount = activeNodes.filter(n => n.staleSensitive).length;
+  const comp = activeCompany();
+  const precise = hasPreciseRegistrationOverlay();
+  const regCount = precise ? comp.registeredTaxes.length : 0;
+  const grid = document.getElementById("kpiGrid");
+  grid.innerHTML = `
+    <div class="kpi accent">
+      <div class="k-label">${precise ? "本公司精准认定税费" : "当前行业高频税费"}</div>
+      <div class="k-val num">${precise ? `已认定 ${regCount} 项 / 共 ${nodes.length} 项` : `${activeNodes.length} 项（全局参考）`}</div>
+      <div class="k-note">${esc(ind.name)} · ${esc(REGIONS[state.region].name)}</div>
+    </div>
+    <div class="kpi accent">
+      <div class="k-label">核心流转主税（增值税）</div>
+      <div class="k-val num">${esc(vatNode ? vatNode.rate : "—")}</div>
+      <div class="k-note">${state.taxpayer === "general" ? "按月申报 · 销项减合规进项" : "按季申报 · 关注 30 万免征与专票边界"}</div>
+    </div>
+    <div class="kpi">
+      <div class="k-label">含阶段性优惠 / 待核验项</div>
+      <div class="k-val num">${prefCount} 项${state.staleDemo ? " · 有变动告警" : ""}</div>
+      <div class="k-note">带截止期限政策均已与法定基准视觉隔离</div>
+    </div>
+    <div class="kpi">
+      <div class="k-label">已绑定知识库法条与笔记</div>
+      <div class="k-val num">${nodes.length} 篇 A 级 / ${state.pinnedIds.size} 篇已钉选</div>
+      <div class="k-note">点击任一节点在右侧同屏核验原文与本省问答</div>
+    </div>
+  `;
+}
+
+function nodeStatusBadges(node, ind) {
+  const tags = [];
+  const comp = activeCompany();
+  if (hasPreciseRegistrationOverlay()) {
+    const isReg = comp.registeredTaxes.includes(node.id);
+    tags.push(isReg ? `<span class="tag ok">✓ 本公司已认定</span>` : `<span class="tag">未认定·行业参考</span>`);
+  } else if (comp && !comp.complete) {
+    tags.push(`<span class="tag warn">待补《税费种认定》</span>`);
+  }
+  if (state.staleDemo && node.staleSensitive) {
+    tags.push(`<span class="tag warn">⚠ 政策可能已修订·待复核</span>`);
+  } else if (node.staleSensitive) {
+    tags.push(`<span class="tag warn">阶段优惠 · 核验至 ${esc(node.coverageThrough.slice(0, 7))}</span>`);
+  } else {
+    tags.push(`<span class="tag">法定基准</span>`);
+  }
+  if (state.pinnedIds.has(node.id)) {
+    tags.push(`<span class="tag lime">已钉选离线</span>`);
+  }
+  return tags.join("");
+}
+
+function renderFlowView(ind, nodes) {
+  const stages = [
+    { no: 1, title: "设立与签约", desc: "建账、注资与签合同" },
+    { no: 2, title: "采买 · 用工 · 持产", desc: "进项、工资社保与持有资产" },
+    { no: 3, title: "销售与开票收款", desc: "主税销项与联动附加税费" },
+    { no: 4, title: "季度与年度利润", desc: "所得税汇算与年度非税" }
+  ];
+  return `<div class="flow-grid" aria-label="4 阶段横向业务触发图（列内可纵向滚动）">${stages.map(st => {
+    const items = nodes.filter(n => n.stage === st.no);
+    const hasScroll = items.length > 2;
+    return `
+      <div class="stage-col">
+        <div class="stage-head">
+          <div style="display:flex;align-items:center;gap:8px">
+            <span class="stage-step">${st.no}</span>
+            <div>
+              <div class="stage-title">${st.title}</div>
+              <div class="stage-desc">${st.desc}</div>
+            </div>
+          </div>
+          <span class="tag">${items.length}</span>
+        </div>
+        <div class="stage-cards">
+          ${items.length ? items.map(n => `
+            <button type="button" class="tax-card ${n.active ? "" : "muted-card"} ${state.drawerNodeId === n.id ? "selected" : ""}" data-open-node="${n.id}">
+              <div class="tc-top">
+                <span class="tc-name">${esc(n.name)}</span>
+                <span class="tc-rate ${n.staleSensitive ? "pref" : ""} num">${esc(n.rate)}</span>
+              </div>
+              <div class="tc-trigger">${esc(n.trigger)}</div>
+              <div class="tc-tags">${nodeStatusBadges(n, ind)}</div>
+            </button>
+          `).join("") : `<div class="stage-desc" style="padding:12px 4px">当前筛选下该环节无匹配项</div>`}
+        </div>
+        ${hasScroll ? `<div class="stage-scroll-hint">↕ 本阶段共 ${items.length} 项，泳道内部可上下滚动</div>` : ""}
+      </div>
+    `;
+  }).join("")}</div>`;
+}
+
+function renderStackView(ind, nodes) {
+  const isSmall = state.taxpayer === "small_scale";
+  const sur = nodes.find(n => n.id === "surcharge");
+  const cit = nodes.find(n => n.id === "cit");
+  const iit = nodes.find(n => n.id === "iit");
+  const reefs = nodes.filter(n => n.layer === "reef");
+  const p = state.cliffProfit;
+  const tax = p <= 300 ? +(p * 0.05).toFixed(2) : +(p * 0.25).toFixed(2);
+  const pct = Math.min(100, Math.round((p / 350) * 100));
+
+  return `<div class="stack-wrap">
+    <div class="stack-block core">
+      <div class="stack-head">
+        <h3>① 核心流转主税 · ${esc(ind.name)}常见增值税多档分支</h3>
+        <span>点击任一税率色带查看法定依据、开票编码大类与双准则分录</span>
+      </div>
+      <div class="rate-bands">
+        ${ind.vatBands.map(b => `
+          <button type="button" class="band-card" data-open-node="vat">
+            <div class="tc-top">
+              <span class="tag lime">${esc(b.codeHint)}</span>
+              <span class="tag">${esc(b.rule)}</span>
+            </div>
+            <div class="band-rate num">${esc(isSmall ? b.small : b.gen)}</div>
+            <div style="font-weight:700;font-size:13.5px">${esc(b.label)}</div>
+            <div class="band-sub">${esc(b.trigger)}</div>
+          </button>
+        `).join("")}
+      </div>
+    </div>
+
+    ${sur ? `
+    <div class="stack-block surcharge">
+      <div class="stack-head">
+        <h3>② 联动附加税费（${esc(REGIONS[state.region].name)}）</h3>
+        <span>${esc(sur.ratePref)} · 月销 ≤10 万 / 季销 ≤30 万免征两费</span>
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+        <div>
+          <strong class="num">${esc(sur.rate)}</strong>
+          <div class="view-meta">${esc(sur.trigger)} 地方水利基金：${esc(REGIONS[state.region].waterFund)}</div>
+        </div>
+        <button type="button" class="sm" data-open-node="surcharge">看本省口径与原文</button>
+      </div>
+    </div>` : ""}
+
+    <div class="stack-block">
+      <div class="stack-head">
+        <h3>③ 收益与人资税费 · 小微企业所得税 300 万临界点直觉演示</h3>
+        <span>仅作阶梯断崖教学演示，非正式汇算结论</span>
+      </div>
+      <div class="cliff-box">
+        <div class="cliff-row">
+          <label for="cliffRange" style="font-weight:600">拖动假设年应纳税所得额：<span class="num" id="cliffLabel">${p} 万元</span></label>
+          <input id="cliffRange" type="range" min="50" max="350" step="5" value="${p}" style="flex:1;min-width:160px">
+          <span class="tag ${p <= 300 ? "ok" : "danger"} num">${p <= 300 ? "符合≤300万 · 约 " + tax + " 万元 (5%)" : "超 300 万断崖 · 约 " + tax + " 万元 (25%)"}</span>
+        </div>
+        <div class="cliff-bar-wrap">
+          <div class="cliff-track"><div class="cliff-fill ${p > 300 ? "over" : ""}" style="width:${pct}%"></div></div>
+          <div class="view-meta">对照：利润 300 万约缴 <strong>15 万</strong>；利润多赚 5 万到 305 万，若不再满足小微条件全额按 25% 跃升至 <strong>76.25 万</strong>（多缴 61.25 万）！</div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          ${cit ? `<button type="button" class="sm" data-open-node="cit">查看企业所得税三层卡</button>` : ""}
+          ${iit ? `<button type="button" class="sm" data-open-node="iit">查看工资个税与社保</button>` : ""}
+        </div>
+      </div>
+    </div>
+
+    <div class="stack-block">
+      <div class="stack-head">
+        <h3>④ 财产行为与非税“暗礁”墙（专防新手漏报）</h3>
+        <span>虚线卡片表示按当前勾选场景暂未触发，仍可点开预习触发条件</span>
+      </div>
+      <div class="reef-grid">
+        ${reefs.map(n => `
+          <button type="button" class="tax-card ${n.active ? "" : "muted-card"}" data-open-node="${n.id}">
+            <div class="tc-top">
+              <span class="tc-name">${esc(n.name)}</span>
+              <span class="tc-rate num">${esc(n.rate)}</span>
+            </div>
+            <div class="tc-trigger">${esc(n.trigger)}</div>
+            <div class="tc-tags">${nodeStatusBadges(n, ind)}</div>
+          </button>
+        `).join("")}
+      </div>
+    </div>
+  </div>`;
+}
+
+function renderTreeView(ind) {
+  const dec = ind.decision;
+  dec.questions.forEach(q => {
+    if (!state.decisionAns[q.id]) state.decisionAns[q.id] = q.opts[0][0];
+  });
+  const res = dec.evaluate(state.decisionAns, state.taxpayer);
+  const entryText = state.std === "small_business" ? res.entrySmall : res.entryEnt;
+  const stdName = state.std === "small_business" ? "《小企业会计准则》参考分录" : "《企业会计准则》参考分录";
+
+  return `<div class="tree-layout">
+    <div class="tree-card">
+      <h3 style="margin:0;font-size:15px">${esc(dec.title)}</h3>
+      ${dec.questions.map(q => `
+        <div class="q-step">
+          <div class="q-label">${esc(q.label)}</div>
+          <div class="q-opts">
+            ${q.opts.map(([val, text]) => `
+              <button type="button" data-q="${q.id}" data-val="${val}" aria-pressed="${state.decisionAns[q.id] === val}">${esc(text)}</button>
+            `).join("")}
+          </div>
+        </div>
+      `).join("")}
+      <div class="view-meta">当前上下文：${esc(ind.name)} · ${state.taxpayer === "general" ? "一般纳税人" : "小规模纳税人"} · ${esc(stdName)}</div>
+    </div>
+
+    <div class="tree-card">
+      <div class="verdict-box">
+        <div class="tc-tags">
+          <span class="tag lime">参考适用口径</span>
+          <span class="tag warn">以《税费种认定》与原文为准</span>
+        </div>
+        <div style="font-size:18px;font-weight:800" class="num">${esc(res.rate)}</div>
+        <div style="font-size:13px">${esc(res.summary)}</div>
+      </div>
+      <div>
+        <div style="font-weight:700;font-size:13px;margin-bottom:5px">开票与模板红线联动（AUTO-02 / AUTO-05）</div>
+        <div class="notice warn" style="margin:0">${esc(res.invoicing)}</div>
+      </div>
+      <div>
+        <div style="font-weight:700;font-size:13px;margin-bottom:5px">${esc(stdName)}</div>
+        <div class="entry-box mono">${esc(entryText)}</div>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button type="button" class="primary sm" data-open-node="${res.nodeId}">打开关联 A 级法条原文抽屉</button>
+      </div>
+    </div>
+  </div>`;
+}
+
+function renderRhythmView(ind) {
+  const cur = MONTHS_INFO.find(x => x.m === state.selectedMonth) || MONTHS_INFO[4];
+  return `<div class="rhythm-wrap">
+    <div class="view-meta" style="display:flex;gap:14px;flex-wrap:wrap">
+      <span><span class="dot m"></span> 月度必报（增值税一般户/个税/社保）</span>
+      <span><span class="dot q"></span> 季度大征期（小规模/企税预缴/印花税）</span>
+      <span><span class="dot y"></span> 年度关键红线（汇算清缴/年报/残保金）</span>
+    </div>
+    <div class="month-strip" role="group" aria-label="选择 1 到 12 月查看办税节奏">
+      ${MONTHS_INFO.map(mo => `
+        <button type="button" class="month-btn" data-month="${mo.m}" aria-pressed="${mo.m === state.selectedMonth}">
+          <span><strong>${mo.m} 月</strong></span>
+          <span style="font-size:11px;color:inherit;opacity:.8">${esc(mo.tag)}</span>
+          <span class="m-dots">
+            <span class="dot m"></span>
+            ${[1,4,7,10].includes(mo.m) ? '<span class="dot q"></span>' : ""}
+            ${[1,3,5,6,8,9,11,12].includes(mo.m) ? '<span class="dot y"></span>' : ""}
+          </span>
+        </button>
+      `).join("")}
+    </div>
+    <div class="rhythm-detail">
+      <div class="stack-block">
+        <div class="stack-head">
+          <h3>${cur.m} 月 · ${esc(ind.name)}申报与重点事项（联动 12366 办税日历）</h3>
+          <span class="tag ok">${esc(REGIONS[state.region].name)}</span>
+        </div>
+        <div class="notice" style="margin:0"><strong>法定征期参考（12366 日历源）：</strong>${esc(cur.deadline)}</div>
+        <ul style="margin:4px 0 0;padding-left:18px;display:grid;gap:6px;font-size:13px">
+          ${cur.events.map(e => `<li>${esc(e)}</li>`).join("")}
+        </ul>
+      </div>
+      <div class="stack-block">
+        <div class="stack-head">
+          <h3>AUTO-03 月度 6 步实战引导清单</h3>
+          <span class="tag">新手防遗漏</span>
+        </div>
+        <ol style="margin:0;padding-left:18px;display:grid;gap:6px;font-size:13px">
+          ${MONTHLY_CLOSE_STEPS.map(s => `<li>${esc(s)}</li>`).join("")}
+        </ol>
+      </div>
+    </div>
+  </div>`;
+}
+
+function renderTableView(ind, nodes) {
+  return `
+    <div style="margin-top:10px;display:flex;justify-content:flex-end">
+      <button type="button" class="sm" id="btnCopyTsv">复制速查表 TSV（可粘贴到 Excel/WPS）</button>
+    </div>
+    <div class="table-wrap">
+      <table class="grid">
+        <thead>
+          <tr>
+            <th>环节</th>
+            <th>税种 / 税费</th>
+            <th>参考税率 / 征收率</th>
+            <th>申报频率</th>
+            <th>触发条件与实务边界</th>
+            <th>状态与依据</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${nodes.map(n => `
+            <tr data-open-node="${n.id}">
+              <td style="white-space:nowrap">第 ${n.stage} 环节</td>
+              <td><strong>${esc(n.name)}</strong></td>
+              <td class="num"><strong>${esc(n.rate)}</strong>${n.ratePref ? `<div class="view-meta">${esc(n.ratePref)}</div>` : ""}</td>
+              <td style="white-space:nowrap">${esc(n.period)}</td>
+              <td>${esc(n.trigger)}</td>
+              <td><div class="tc-tags">${nodeStatusBadges(n, ind)}</div><div class="view-meta" style="margin-top:4px">${esc(n.docNo)}</div></td>
+            </tr>
+          `).join("")}
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+function bindStageEvents(ind, nodes) {
+  const stage = document.getElementById("viewStage");
+  stage.querySelectorAll("[data-open-node]").forEach(el => {
+    el.addEventListener("click", () => openDrawer(el.dataset.openNode));
+  });
+  stage.querySelectorAll("[data-q]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      state.decisionAns[btn.dataset.q] = btn.dataset.val;
+      renderAll();
+    });
+  });
+  stage.querySelectorAll("[data-month]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      state.selectedMonth = Number(btn.dataset.month);
+      renderAll();
+    });
+  });
+  const range = document.getElementById("cliffRange");
+  if (range) {
+    range.addEventListener("input", () => {
+      state.cliffProfit = Number(range.value);
+      renderAll();
+    });
+  }
+  const tsvBtn = document.getElementById("btnCopyTsv");
+  if (tsvBtn) {
+    tsvBtn.addEventListener("click", () => {
+      const header = ["环节", "税种", "参考税率", "优惠提示", "频率", "核心依据"].join("\t");
+      const lines = nodes.map(n => [`第${n.stage}环节`, n.name, n.rate, n.ratePref || "—", n.period, n.docNo].join("\t"));
+      const text = [header, ...lines].join("\n");
+      if (navigator.clipboard) navigator.clipboard.writeText(text).catch(() => {});
+      showToast("已复制当前行业税率速查表 TSV（共 " + nodes.length + " 行）");
+    });
+  }
+}
+
+function renderFallback(q, count) {
+  const box = document.getElementById("onlineFallback");
+  const warn = document.getElementById("piiWarning");
+  const trimmed = q.trim();
+  if (trimmed && PII_REGEX.test(trimmed)) {
+    warn.hidden = false;
+    warn.textContent = "出站防泄漏已阻断：检索词疑似包含公司名称、统一社会信用代码或长数字编号。按 TAX_WORKBENCH 规则禁止发送到公网官方站，请改用公开税种/行业关键词（如「环保税」「软件即征即退」）。";
+    box.hidden = true;
+    return;
+  }
+  warn.hidden = true;
+  if (trimmed && count === 0) {
+    const reg = REGIONS[state.region];
+    box.hidden = false;
+    box.innerHTML = `
+      <strong>L1 行业骨架未收录「${esc(trimmed)}」——自动接力 L2 免登录官方知识库 &amp; L3 Agent 带教</strong>
+      <div class="view-meta">冷门行业或地方细分税目不靠硬编码猜测：可直接用脱敏关键词查询 ${esc(reg.name)} 官方节点（<span class="mono">${esc(reg.host)}</span> + <span class="mono">fgk.chinatax.gov.cn</span>）并写穿 64 MiB 本地缓存。</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button type="button" class="primary sm" id="btnSimOnline">模拟联网检索「${esc(trimmed)}」（零 PII）</button>
+        <button type="button" class="sm" id="btnAskAgentFallback">复制给外部 Agent 经 MCP 查法条</button>
+      </div>
+    `;
+    document.getElementById("btnSimOnline").addEventListener("click", () => {
+      showToast("已模拟向 " + reg.host + " 发送脱敏检索词「" + trimmed + "」（原型不发真实网络请求）");
+    });
+    document.getElementById("btnAskAgentFallback").addEventListener("click", () => {
+      showToast("已复制脱敏 MCP 提问模板（含省份 " + reg.name + " 与检索词）");
+    });
+  } else {
+    box.hidden = true;
+  }
+}
+
+function openDrawer(nodeId) {
+  state.drawerNodeId = nodeId;
+  state.highlightClause = null;
+  document.getElementById("drawerScrim").hidden = false;
+  document.getElementById("taxDrawer").hidden = false;
+  document.documentElement.classList.add("modal-open");
+  renderDrawer();
+  renderAll();
+}
+
+function closeDrawer() {
+  state.drawerNodeId = null;
+  document.getElementById("drawerScrim").hidden = true;
+  document.getElementById("taxDrawer").hidden = true;
+  document.documentElement.classList.remove("modal-open");
+  renderAll();
+}
+
+function renderDrawer() {
+  if (!state.drawerNodeId) return;
+  const ind = currentIndustry();
+  const nodes = buildTaxNodes(ind, state);
+  const node = nodes.find(n => n.id === state.drawerNodeId);
+  if (!node) return;
+  const reg = REGIONS[state.region];
+  const stdLabel = state.std === "small_business" ? "小企业会计准则" : "企业会计准则";
+
+  document.getElementById("drawerBadges").innerHTML = nodeStatusBadges(node, ind) + `<span class="tag">A_STATUTE</span>`;
+  document.getElementById("drawerTitle").textContent = `${node.name} · ${node.rate}`;
+  document.getElementById("drawerMeta").textContent = `${ind.name} · ${state.taxpayer === "general" ? "一般纳税人" : "小规模纳税人"} · ${reg.name} · ${node.period}`;
+  document.getElementById("btnPinDoc").textContent = state.pinnedIds.has(node.id) ? "已钉选离线（点击取消）" : "钉选离线保留";
+  document.getElementById("drawerFootNote").textContent = `核验覆盖至：${node.coverageThrough} · 规则联动：${node.ruleRef}`;
+
+  document.querySelectorAll("[data-dtab]").forEach(btn => {
+    btn.setAttribute("aria-selected", String(btn.dataset.dtab === state.drawerTab));
+  });
+
+  const body = document.getElementById("drawerBody");
+  if (state.drawerTab === "layers") {
+    body.innerHTML = `
+      ${state.staleDemo && node.staleSensitive ? `<div class="notice warn" style="margin:0"><strong>修订/时效告警：</strong>知识库检测到关联法规可能存在更新或临近阶段性截止日，请切至「A 级法条原文」复核最新有效条款，勿直接照搬旧数字。</div>` : ""}
+      <div class="layer-card beginner">
+        <strong>① 入门白话层（先看懂是什么、什么时候交）</strong>
+        <div>${esc(node.beginner)}</div>
+      </div>
+      <div class="layer-card mid">
+        <strong>② 中级实务与避坑层（${esc(stdLabel)} + 开票/做账衔接）</strong>
+        <div>${esc(node.mid)}</div>
+        <div class="entry-box mono">${esc(state.std === "small_business" ? node.entrySmall : node.entryEnt)}</div>
+        <div class="view-meta">关联开票/风控规则：<strong>${esc(node.ruleRef)}</strong></div>
+      </div>
+      <div class="layer-card cpa">
+        <strong>③ CPA 溯源与升级红线层（税会差异 + 法条直达）</strong>
+        <div>${esc(node.cpa)}</div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:4px">
+          <span class="view-meta">法定依据：${esc(node.docNo)}</span>
+          <button type="button" class="clause-btn" id="btnJumpClause">[依据：${esc(node.clauseRef)}] 跳转高亮原文 →</button>
+        </div>
+      </div>
+    `;
+    const jump = document.getElementById("btnJumpClause");
+    if (jump) {
+      jump.addEventListener("click", () => {
+        state.drawerTab = "statute";
+        state.highlightClause = node.statuteClauses[0]?.ref || null;
+        renderDrawer();
+      });
+    }
+  } else if (state.drawerTab === "statute") {
+    body.innerHTML = `
+      <div class="notice ${state.staleDemo && node.staleSensitive ? "warn" : ""}" style="margin:0">
+        <strong>${esc(node.docNo)}</strong><br>
+        来源层级：<code>A_STATUTE</code>（仅 A 级原文可作为规则包复核依据） · 核验截至：${esc(node.coverageThrough)}
+        ${state.staleDemo && node.staleSensitive ? "<br><strong>⚠ 模拟修订关系（AMENDS）：关联补充公告已更新适用期限，请点击核验最新原文。</strong>" : ""}
+      </div>
+      ${node.statuteClauses.map(c => `
+        <div class="statute-block ${state.highlightClause === c.ref ? "highlight" : ""}">
+          <div style="margin-bottom:4px"><span class="tag lime">${esc(c.ref)}</span></div>
+          <div>${esc(c.text)}</div>
+        </div>
+      `).join("")}
+      <div class="view-meta">正式实现复用 <strong>TaxKbReader.vue</strong>（纯文本受控 AST 渲染、零 <span class="mono">v-html</span>、全文直塞 MCP 不切片）。</div>
+    `;
+  } else {
+    body.innerHTML = `
+      <div class="stack-block" style="padding:12px">
+        <div class="stack-head">
+          <h3>本省免登录 12366 / 统一知识库口径（${esc(reg.name)}）</h3>
+          <span class="tag">B_OFFICIAL_QA</span>
+        </div>
+        ${node.localQa.map(qa => `
+          <div style="display:grid;gap:4px">
+            <strong style="font-size:13px">问：${esc(qa.q)}</strong>
+            <div style="font-size:13px;color:var(--muted)">答：${esc(qa.a)}</div>
+            <div class="view-meta mono">来源节点：${esc(qa.source)}（辅助参考，不替代 A 级法规）</div>
+          </div>
+        `).join("")}
+      </div>
+      <div class="stack-block" style="padding:12px">
+        <div class="stack-head">
+          <h3>已关联全局外部 Agent 解读笔记（notes/*.md）</h3>
+          <span class="tag ok">human_reviewed</span>
+        </div>
+        <div style="font-size:13px">${esc(node.noteSnippet)}</div>
+        <div class="view-meta">独立存放于 <span class="mono">runtime/local_state/tax_kb/notes/</span>，清理缓存不丢失，写入前经零 PII 校验。</div>
+      </div>
+    `;
+  }
+}
+
+function renderScopeControls() {
+  const isComp = state.scopeMode === "company";
+  document.querySelectorAll("[data-scope]").forEach(b => {
+    b.setAttribute("aria-pressed", String(b.dataset.scope === state.scopeMode));
+  });
+  const bindBox = document.getElementById("companyBindBox");
+  const statusEl = document.getElementById("scopeStatus");
+  bindBox.hidden = !isComp;
+
+  if (!isComp) {
+    statusEl.innerHTML = `<span class="tag">全局学习态</span><span>不读取任何公司资料，自由组合行业/省份/身份学习</span>`;
+  } else {
+    const compSel = document.getElementById("companySelect");
+    compSel.innerHTML = SYNTHETIC_COMPANIES.map(c =>
+      `<option value="${c.id}" ${c.id === state.companyId ? "selected" : ""}>${esc(c.name)}</option>`
+    ).join("");
+    const comp = activeCompany();
+    const projSel = document.getElementById("projectSelect");
+    projSel.innerHTML = comp.projects.map(p =>
+      `<option value="${p.id}" ${p.id === state.projectId ? "selected" : ""}>${esc(p.name)}</option>`
+    ).join("");
+    const bar = document.getElementById("completenessBar");
+    if (comp.complete) {
+      statusEl.innerHTML = `<span class="tag ok">✓ 资料完备 · 已精准叠加本公司税费种认定</span>`;
+      bar.innerHTML = `<span class="tag ok">企业/项目画像 5/5 完备</span><span>已自动同步本公司行业、身份、省份、会计准则与电税《税费种认定》清单（共 ${comp.registeredTaxes.length} 项已认定税费）。</span>`;
+    } else {
+      statusEl.innerHTML = `<span class="tag warn">画像不完备 · 未伪造认定叠加</span>`;
+      bar.innerHTML = `<span class="tag warn">画像完备度 1/5</span><span>仅自动带入「纳税人身份」；缺少：<strong>${esc(comp.missingFields.join("、"))}</strong>。补齐公司资料与《税费种认定》后即可精准叠加。</span>`;
+    }
+  }
+
+  // Sync checkboxes & selects with current state (and indicate lock when company-bound & not overridden)
+  const comp = activeCompany();
+  const lockedByComplete = Boolean(comp && comp.complete && !state.overrideCompanyLocks);
+  document.getElementById("regionSelect").value = state.region;
+  document.getElementById("regionSelect").disabled = lockedByComplete;
+  document.getElementById("chkPayroll").checked = state.payroll;
+  document.getElementById("chkProperty").checked = state.property;
+  document.getElementById("chkCrossCity").checked = state.crossCity;
+  document.getElementById("chkMicro").checked = state.micro;
+  document.getElementById("chkOverrideDemo").checked = state.overrideCompanyLocks;
+  document.querySelectorAll("#industryStrip button").forEach(b => { b.disabled = lockedByComplete; });
+  document.querySelectorAll("[data-taxpayer]").forEach(b => { b.disabled = Boolean(comp && !state.overrideCompanyLocks); });
+  document.querySelectorAll("[data-std]").forEach(b => { b.disabled = lockedByComplete; });
+}
+
+function renderAll() {
+  applyCompanyContext();
+  const ind = currentIndustry();
+  const allNodes = buildTaxNodes(ind, state);
+  const nodes = filterNodes(allNodes);
+
+  renderIndustryStrip();
+  renderScopeControls();
+  renderKpis(ind, nodes);
+
+  document.querySelectorAll("[data-taxpayer]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.taxpayer === state.taxpayer)));
+  document.querySelectorAll("[data-std]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.std === state.std)));
+  document.querySelectorAll("[data-view]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.view === state.view)));
+
+  const headings = {
+    flow: ["生意全链路 · 涉税触发图", "4 阶段横向排列且每列泳道内部可纵向滚动（滚至边界顺滑交回页面）；点击卡片打开右侧知识库抽屉。"],
+    stack: ["分层税负积木卡（Tax Stack）", "视觉区分核心流转主税、联动附加税、收益人资（含 300 万临界演示）与财产行为“暗礁”。"],
+    tree: ["场景式税率决策树（这笔业务开几个点？）", "2 步点选即输出参考税率、双会计准则分录与开票模板红线提醒。"],
+    rhythm: ["全年 12 个月行业纳税节奏轴", "串联 12366 月度办税日历征期提示与 AUTO-03 月度 6 步实战引导清单。"],
+    table: ["紧凑税率速查表（支持 TSV 复制）", "面向熟练会计一屏扫全表；点击任意行仍可展开右侧知识库抽屉。"]
+  };
+  document.getElementById("viewHeading").textContent = headings[state.view][0];
+  document.getElementById("viewSub").textContent = headings[state.view][1];
+  document.getElementById("sandboxTitle").textContent = `学完图谱马上练手：一键进入「${ind.name}」零风险合成演练沙箱`;
+
+  const stage = document.getElementById("viewStage");
+  if (state.view === "flow") stage.innerHTML = renderFlowView(ind, nodes);
+  else if (state.view === "stack") stage.innerHTML = renderStackView(ind, nodes);
+  else if (state.view === "tree") stage.innerHTML = renderTreeView(ind);
+  else if (state.view === "rhythm") stage.innerHTML = renderRhythmView(ind);
+  else stage.innerHTML = renderTableView(ind, nodes);
+
+  bindStageEvents(ind, nodes);
+  renderFallback(state.search, nodes.length);
+}
+
+function openAckDisclaimerModal() {
+  document.getElementById("sandboxModalTitle").textContent = "公开税务数据来源与学习免责声明（与「设置 › 致谢」同源）";
+  document.getElementById("sandboxModalBody").innerHTML = `
+    <div class="notice warn" style="margin:0">
+      <strong>学习目的免责声明：</strong>InvoiceHub 的税务工作台、公开知识库、行业财税图谱与新手成长/演练沙箱均以<strong>财税学习、法规梳理与内部自查辅助</strong>为目的，仅供学习与实务参考，不构成执业 CPA/税务师/律师专业意见或主管税务机关正式裁定。
+    </div>
+    <div><strong>公开官方数据与规范来源（仅免登录公网白名单按需直查，严禁上传企业隐私）：</strong></div>
+    <ul style="margin:0;padding-left:20px;display:grid;gap:6px;font-size:13px">
+      <li><strong>A 级法定原文主源</strong>：国家税务总局税收政策法规库（<span class="mono">fgk.chinatax.gov.cn</span>）、财政部（<span class="mono">mof.gov.cn</span>）、中国政府网（<span class="mono">www.gov.cn</span>）、国家法律法规数据库（<span class="mono">flk.npc.gov.cn</span>）。</li>
+      <li><strong>B 级全景实务与办税日历</strong>：36 省市免登录统一税费知识库（<span class="mono">znhd.&lt;省&gt;.chinatax.gov.cn:8443</span>）与 12366 纳税服务平台月度办税日历（<span class="mono">12366.chinatax.gov.cn</span>）。</li>
+      <li><strong>开票模板与操作规范</strong>：国家税务总局公开操作指引（V1.0）及用户自行下载的空白官方导入模板契约（仓库不附带官方二进制副本）。</li>
+    </ul>
+    <div class="view-meta">企业实际应报税种、税率与优惠资格一律以电子税务局最新《税费种认定》及现行有效 A 级原文为准；软件不提供税收筹划，不自动执行正式开票或正式申报提交。</div>
+  `;
+  document.getElementById("btnConfirmSandbox").hidden = true;
+  document.getElementById("modalScrim").hidden = false;
+  document.getElementById("sandboxModal").hidden = false;
+  document.documentElement.classList.add("modal-open");
+}
+
+function openSandboxModal() {
+  const ind = currentIndustry();
+  document.getElementById("btnConfirmSandbox").hidden = false;
+  document.getElementById("sandboxModalTitle").textContent = `合成演练沙箱预览 · ${ind.name}（零风险脱敏练习公司）`;
+  document.getElementById("sandboxModalBody").innerHTML = `
+    <div class="notice" style="margin:0">演练沙箱与真实公司列表物理隔离，不含任何真实企业名称、税号或流水，预置完整季度进销项票与银行对账单。</div>
+    <div><strong>本行业内置典型实务陷阱题（${ind.sandboxTraps.length} 题）：</strong></div>
+    <ol style="margin:0;padding-left:20px;display:grid;gap:6px;font-size:13px">
+      ${ind.sandboxTraps.map(t => `<li>${esc(t)}</li>`).join("")}
+    </ol>
+    <div class="view-meta">当前练习预设：${state.taxpayer === "general" ? "一般纳税人" : "小规模纳税人"} · ${esc(REGIONS[state.region].name)} · ${state.std === "small_business" ? "《小企业会计准则》" : "《企业会计准则》"}。</div>
+  `;
+  document.getElementById("modalScrim").hidden = false;
+  document.getElementById("sandboxModal").hidden = false;
+  document.documentElement.classList.add("modal-open");
+}
+
+function closeSandboxModal() {
+  document.getElementById("modalScrim").hidden = true;
+  document.getElementById("sandboxModal").hidden = true;
+  if (!state.drawerNodeId) document.documentElement.classList.remove("modal-open");
+}
+
+// Event wiring
+document.querySelectorAll("[data-scope]").forEach(btn => {
+  btn.addEventListener("click", () => {
+    state.scopeMode = btn.dataset.scope;
+    state.overrideCompanyLocks = false;
+    state.decisionAns = {};
+    renderAll();
+    if (state.drawerNodeId) renderDrawer();
+    showToast(state.scopeMode === "company" ? "已切换至关联企业模式：资料完备时自动叠加《税费种认定》" : "已切回全局学习状态（不读取任何公司资料）");
+  });
+});
+document.getElementById("companySelect").addEventListener("change", e => {
+  state.companyId = e.target.value;
+  state.projectId = "all";
+  state.overrideCompanyLocks = false;
+  state.decisionAns = {};
+  renderAll();
+  if (state.drawerNodeId) renderDrawer();
+});
+document.getElementById("projectSelect").addEventListener("change", e => {
+  state.projectId = e.target.value;
+  renderAll();
+  if (state.drawerNodeId) renderDrawer();
+});
+document.getElementById("chkOverrideDemo").addEventListener("change", e => {
+  state.overrideCompanyLocks = e.target.checked;
+  renderAll();
+  if (state.drawerNodeId) renderDrawer();
+});
+document.querySelectorAll("[data-taxpayer]").forEach(btn => {
+  btn.addEventListener("click", () => { state.taxpayer = btn.dataset.taxpayer; renderAll(); if (state.drawerNodeId) renderDrawer(); });
+});
+document.querySelectorAll("[data-std]").forEach(btn => {
+  btn.addEventListener("click", () => { state.std = btn.dataset.std; renderAll(); if (state.drawerNodeId) renderDrawer(); });
+});
+document.querySelectorAll("[data-view]").forEach(btn => {
+  btn.addEventListener("click", () => { state.view = btn.dataset.view; renderAll(); });
+});
+document.getElementById("regionSelect").addEventListener("change", e => {
+  state.region = e.target.value;
+  renderAll();
+  if (state.drawerNodeId) renderDrawer();
+});
+document.getElementById("searchInput").addEventListener("input", e => {
+  state.search = e.target.value;
+  renderAll();
+});
+[["chkPayroll", "payroll"], ["chkProperty", "property"], ["chkCrossCity", "crossCity"], ["chkMicro", "micro"]].forEach(([id, key]) => {
+  document.getElementById(id).addEventListener("change", e => {
+    state[key] = e.target.checked;
+    renderAll();
+    if (state.drawerNodeId) renderDrawer();
+  });
+});
+
+document.getElementById("btnAckDisclaimer").addEventListener("click", openAckDisclaimerModal);
+document.getElementById("btnStaleDemo").addEventListener("click", e => {
+  state.staleDemo = !state.staleDemo;
+  e.currentTarget.setAttribute("aria-pressed", String(state.staleDemo));
+  renderAll();
+  if (state.drawerNodeId) renderDrawer();
+  showToast(state.staleDemo ? "已模拟法规修订告警：受影响优惠节点已自动标黄" : "已恢复正常核验状态");
+});
+document.getElementById("btnTheme").addEventListener("click", e => {
+  state.dark = !state.dark;
+  document.documentElement.setAttribute("data-theme", state.dark ? "dark" : "light");
+  e.currentTarget.setAttribute("aria-pressed", String(state.dark));
+  e.currentTarget.textContent = state.dark ? "浅色外观" : "深色外观";
+});
+
+document.querySelectorAll("[data-dtab]").forEach(btn => {
+  btn.addEventListener("click", () => { state.drawerTab = btn.dataset.dtab; renderDrawer(); });
+});
+document.getElementById("btnCloseDrawer").addEventListener("click", closeDrawer);
+document.getElementById("drawerScrim").addEventListener("click", closeDrawer);
+document.getElementById("btnPinDoc").addEventListener("click", () => {
+  if (!state.drawerNodeId) return;
+  if (state.pinnedIds.has(state.drawerNodeId)) {
+    state.pinnedIds.delete(state.drawerNodeId);
+    showToast("已取消离线钉选（将回归 64 MiB LRU 淘汰队列）");
+  } else {
+    state.pinnedIds.add(state.drawerNodeId);
+    showToast("已钉选离线保留（清理缓存时免淘汰）");
+  }
+  renderDrawer();
+  renderAll();
+});
+
+function copyMcpPrompt(node) {
+  const ind = currentIndustry();
+  const reg = REGIONS[state.region];
+  const prompt = [
+    `[InvoiceHub 脱敏带教提问 · 严禁口算税额或代做认定]`,
+    `主行业：${ind.name}｜身份：${state.taxpayer === "general" ? "一般纳税人" : "小规模纳税人"}｜地区：${reg.name}｜会计准则：${state.std === "small_business" ? "小企业会计准则" : "企业会计准则"}`,
+    node ? `聚焦税种：${node.name}（${node.rate}），请通过 InvoiceHub 税务 MCP 工具核对《${node.docNo}》原文全文与 ${reg.name} 最新 12366 口径，按「入门/中级/CPA」三层给出实务避坑与备查清单。` : `请结合本行业高频税种与 InvoiceHub 税务知识库，梳理日常开票、进项抵扣与汇算清缴核心风险点，并说明哪些结论须以电税《税费种认定》为准。`
+  ].join("\n");
+  if (navigator.clipboard) navigator.clipboard.writeText(prompt).catch(() => {});
+  showToast("已复制脱敏 MCP 带教提问（零公司名称/税号/金额）");
+}
+
+document.getElementById("btnCopyAgent").addEventListener("click", () => copyMcpPrompt(null));
+document.getElementById("btnDrawerAgent").addEventListener("click", () => {
+  const nodes = buildTaxNodes(currentIndustry(), state);
+  copyMcpPrompt(nodes.find(n => n.id === state.drawerNodeId));
+});
+
+document.getElementById("btnOpenSandbox").addEventListener("click", openSandboxModal);
+document.getElementById("btnOpenSandbox2").addEventListener("click", openSandboxModal);
+document.getElementById("btnCloseModal").addEventListener("click", closeSandboxModal);
+document.getElementById("btnCloseModal2").addEventListener("click", closeSandboxModal);
+document.getElementById("modalScrim").addEventListener("click", closeSandboxModal);
+document.getElementById("btnConfirmSandbox").addEventListener("click", () => {
+  closeSandboxModal();
+  showToast("原型演示：正式实现将在隔离目录生成全脱敏练习公司（不影响真实业务目录）");
+});
+
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape") {
+    if (!document.getElementById("sandboxModal").hidden) closeSandboxModal();
+    else if (state.drawerNodeId) closeDrawer();
+  }
+});
+
+renderAll();
+</script>
+</body>
+</html>

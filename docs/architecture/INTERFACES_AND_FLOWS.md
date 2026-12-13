@@ -137,7 +137,7 @@ SQLite 审计类型为 `agent.session_opened/closed`、`agent.tool_called`、`ag
   | `GET /api/v1/about` | 保持 `links.website == "/website/"` 与既有 `product`/`package`/`build`/`update` 字段不变，新增 `developer: {name, url}` 及 `links.{website_online, developer, privacy, notices}`。 |
   | `GET /api/v1/about/release-notes` | 返回随包离线 `title`/`subtitle`/`version`/`tag`/`highlights[]` 与关联外链键，零网络 I/O、不读取工程 `CHANGELOG.md`。 |
   | `GET /api/v1/about/privacy` | 返回离线中文隐私声明 `title`/`updated_at`/`summary`/`sections[]`，涵盖本地优先主权、零遥测、按需 OCR 授权与诊断脱敏边界。 |
-  | `GET /api/v1/about/acknowledgements` | 返回项目 `AGPL-3.0-or-later`、数据权 `data_sovereignty_notice`、核心栈摘要 `stack_summary` 及分组依赖清单 `groups[]`（含 Tauri 2 / Rust / Python / Vue / OFDRW）。 |
+  | `GET /api/v1/about/acknowledgements` | 返回项目 `AGPL-3.0-or-later`、数据权 `data_sovereignty_notice`、核心栈摘要 `stack_summary`、分组开源依赖清单 `groups[]`（含 Tauri 2 / Rust / Python / Vue / OFDRW），以及税务工作台/知识库/行业财税图谱/新手成长的公开官方数据源 `public_data_sources[]` 与学习免责声明 `learning_disclaimer`。 |
   | `POST /api/v1/about/links/{link_key}` | 固定外链白名单扩展为 `github`、`changelog`、`releases`、`developer`、`website_online`、`privacy`、`notices`；仍拒绝相对路径（如 `website` 继续返回 HTTP 400）及非空 JSON 体或跨源请求。 |
 - **支持包导出脱敏契约（`POST /api/v1/diagnostics/support-package`）**：
   - 导出支持包 `manifest.json` 新增 `redaction_applied: true`、`redaction_version: "1.0"`、`redacted_categories`（`paths`/`user_identity`/`company_names`/`tokens_and_secrets`/`contact_and_tax_ids`）与 `share_review_notice`（响应顶层同步返回 `share_review_notice`）；包内 `diagnostic_summary.{json,txt}`、`config_health.json`、`events_tail.json` 与 `logs/*.txt` 均经 `SupportPackageRedactor` 确定性遮盖。

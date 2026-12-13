@@ -180,6 +180,14 @@ def test_offline_about_endpoints_and_allowlisted_links_never_touch_network(tmp_p
     ack_json = ack.json()
     assert ack_json["project_license"] == "AGPL-3.0-or-later"
     assert any("Tauri" in item["name"] for group in ack_json["groups"] for item in group["items"])
+    sources = ack_json.get("public_data_sources") or []
+    assert any("fgk.chinatax.gov.cn" in item["source"] for item in sources)
+    assert any("znhd." in item["source"] for item in sources)
+    assert any("12366.chinatax.gov.cn" in item["source"] for item in sources)
+    disclaimer = ack_json.get("learning_disclaimer") or {}
+    assert "免责声明" in disclaimer.get("title", "")
+    assert "学习" in disclaimer.get("summary", "")
+    assert any("税费种认定" in point for point in disclaimer.get("points", []))
 
     opened: list[str] = []
     monkeypatch.setattr("invoice_hub.services.about.open_external_url", opened.append)
@@ -201,3 +209,6 @@ def test_root_privacy_and_third_party_notices_match_current_version_and_tauri_st
     assert f"`{PRODUCT_VERSION}`" in notices_text
     assert "0.3.0-alpha.2" not in notices_text
     assert "tauri" in notices_text.casefold()
+    assert "fgk.chinatax.gov.cn" in notices_text
+    assert "税费种认定" in notices_text
+    assert "educational" in notices_text.casefold()

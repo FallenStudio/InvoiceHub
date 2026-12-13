@@ -78,3 +78,32 @@ AGPL licensing option; OFDRW's Apache-2.0 license does not cover all its depende
 Generated components include their own CycloneDX SBOM, notices and Java legal directory.
 No fonts or invoice samples from customers are redistributed. Formal `1.0.0`
 desktop packages embed the verified platform-matched OFD preview component.
+
+
+## Public Tax Knowledge Sources & Educational Disclaimer
+
+InvoiceHub's Tax Workbench, Tax Knowledge Base (`TAX-01` / `TAX-02`), Industry Tax Atlas,
+Novice Growth guidance, and synthetic practice sandboxes reference or query the following
+public official sources on demand (never sending company names, tax IDs, or invoice amounts):
+
+| Public source | Official host / contract | Authority tier | Usage |
+|---|---|---|---|
+| State Taxation Administration Policy & Statute Repository | `fgk.chinatax.gov.cn` | A-level statute & regulations | Official tax laws, administrative regulations, and normative documents |
+| 36 Provincial Unified Tax Knowledge Bases (public login-free portal) | `znhd.<province>.chinatax.gov.cn:8443` | B-level Q&A & guides | Regional tax Q&A, policy guidance, and procedural references by selected province |
+| 12366 Taxpayer Service Platform & Monthly Tax Calendar | `12366.chinatax.gov.cn` | B-level service calendar & Q&A | Monthly filing deadline references and common taxpayer Q&A |
+| Ministry of Finance / Central Government / National Laws Database | `mof.gov.cn` / `www.gov.cn` / `flk.npc.gov.cn` | A-level laws & accounting standards | Accounting standards (CAS / Small Enterprise AS) and statutory references |
+| Public e-Tax Operation Guides & Blank Import Template Contracts | `pt:20260401` / `mx;20250501` (header schemas only) | Public format contracts | In-place filling of user-downloaded blank e-Tax templates; no official template binaries are bundled or redistributed |
+
+**Educational & Self-Check Disclaimer（财税学习与辅助自查免责声明）**:
+
+- All tax reference materials, tax rate matrices, accounting entry examples, three-tier novice
+  explanations, external Agent notes, and synthetic practice sandboxes are provided **solely for
+  learning, study, and internal pre-bookkeeping self-check assistance**.
+- They do **not** constitute professional accounting, tax-agent, CPA, or legal advice, nor do
+  they replace official rulings or individual guidance from the competent tax authority.
+- A company's actual tax filing obligations, taxpayer classification, applicable tax/levy rates,
+  and temporary tax incentives are governed exclusively by its active e-Tax **`税费种认定`**
+  (Tax & Fee Registration) and currently effective A-level statutes.
+- InvoiceHub does not provide tax-avoidance planning and never automatically executes formal
+  invoice issuance, tax filing, amended returns, or tax payment. Users are solely responsible
+  for verifying current official texts and for any filing or compliance decisions made in practice.

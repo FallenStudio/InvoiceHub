@@ -441,8 +441,8 @@ async function openOfflineModal(kind: "notes" | "privacy" | "ack"): Promise<void
 
       <div class="settings-inline-pref">
         <div>
-          <strong>致谢与开源许可</strong>
-          <small class="muted">Vue 3, FastAPI, Tauri 2, PyMuPDF, OFDRW 等开源软件声明</small>
+          <strong>致谢、数据来源与免责声明</strong>
+          <small class="muted">开源软件声明（Vue 3 / FastAPI / Tauri 2 等）、公开财税数据来源与学习免责声明</small>
         </div>
         <button
           type="button"
@@ -517,13 +517,47 @@ async function openOfflineModal(kind: "notes" | "privacy" | "ack"): Promise<void
     <!-- Offline Modal 3: Acknowledgements -->
     <WsModal
       v-if="activeModal === 'ack' && acknowledgements"
-      :title="`开源致谢与第三方声明（v${acknowledgements.product_version}）`"
+      :title="`开源致谢、公开数据来源与免责声明（v${acknowledgements.product_version}）`"
       :subtitle="`主项目协议：${acknowledgements.project_license}`"
       :wide="true"
       @close="activeModal = ''"
     >
       <div class="settings-about-doc">
         <p class="overview-notice">{{ acknowledgements.data_sovereignty_notice }}</p>
+
+        <!-- Educational disclaimer & public tax/accounting data sources for Tax Workbench, Tax KB, Atlas & Novice Growth. -->
+        <section v-if="acknowledgements.learning_disclaimer" class="settings-about-doc__section">
+          <h4>{{ acknowledgements.learning_disclaimer.title }}</h4>
+          <p class="overview-notice overview-notice--warn">{{ acknowledgements.learning_disclaimer.summary }}</p>
+          <ul>
+            <li v-for="point in acknowledgements.learning_disclaimer.points" :key="point">{{ point }}</li>
+          </ul>
+        </section>
+
+        <section v-if="acknowledgements.public_data_sources?.length" class="settings-about-doc__section">
+          <h4>公开财税数据来源（税务工作台 · 知识库 · 行业财税图谱与新手成长）</h4>
+          <div class="overview-table-wrap">
+            <table class="grid" aria-label="公开财税数据来源">
+              <thead>
+                <tr>
+                  <th>公开来源</th>
+                  <th>官方域名 / 规范标识</th>
+                  <th>效力层级</th>
+                  <th>对应模块与用途</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="src in acknowledgements.public_data_sources" :key="src.name">
+                  <td><strong>{{ src.name }}</strong></td>
+                  <td>{{ src.source }}</td>
+                  <td><span class="tag">{{ src.authority }}</span></td>
+                  <td>{{ src.role }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
         <section v-for="group in acknowledgements.groups" :key="group.category" class="settings-about-doc__section">
           <h4>{{ group.category }}</h4>
           <div class="overview-table-wrap">

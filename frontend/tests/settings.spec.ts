@@ -380,6 +380,19 @@ async function mountSettings(initialHash = "", customHandler?: (req: RecordedReq
           stack_summary: "Vue 3, FastAPI, Tauri 2",
           data_sovereignty_notice: "用户业务数据不受 AGPL 传染约束。",
           groups: [{ category: "桌面宿主", items: [{ name: "Tauri", version: "2.11.5", license: "Apache-2.0 OR MIT", role: "桌面宿主" }] }],
+          public_data_sources: [
+            {
+              name: "国家税务总局税收政策法规库",
+              source: "fgk.chinatax.gov.cn",
+              authority: "A 级法规公文",
+              role: "税务知识库与行业财税图谱引用的公开法规原文",
+            },
+          ],
+          learning_disclaimer: {
+            title: "财税学习与辅助自查免责声明",
+            summary: "税务工作台、知识库与行业财税图谱均以学习与内部自查辅助为目的。",
+            points: ["具体税费种与税率一律以电子税务局有效《税费种认定》及现行有效原文为准。"],
+          },
         }));
       }
       if (url === "/api/v1/temporary-recognition/settings" && method === "GET") return new Response(JSON.stringify(fixtures.temporary));
@@ -718,6 +731,11 @@ describe("native Vue WorkspaceSettings (WS-13)", () => {
     await aboutPanel.findAll("button").find((b) => b.text() === "致谢")!.trigger("click");
     await flushPromises();
     expect(aboutPanel.text()).toContain("用户业务数据不受 AGPL 传染约束");
+    expect(aboutPanel.text()).toContain("财税学习与辅助自查免责声明");
+    expect(aboutPanel.text()).toContain("国家税务总局税收政策法规库");
+    expect(aboutPanel.text()).toContain("fgk.chinatax.gov.cn");
+    expect(aboutPanel.text()).toContain("税费种认定");
+    expect(wrapper.findAll("code")).toHaveLength(0);
     await aboutPanel.findAll("button").find((b) => b.text() === "关闭")!.trigger("click");
 
     await aboutPanel.findAll("button").find((b) => b.text() === "检查更新")!.trigger("click");

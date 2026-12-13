@@ -213,6 +213,19 @@ export interface AboutPrivacyPayload {
   sections: Array<{ heading: string; body: string }>;
 }
 
+export interface AboutPublicDataSourceItem {
+  name: string;
+  source: string;
+  authority: string;
+  role: string;
+}
+
+export interface AboutLearningDisclaimer {
+  title: string;
+  summary: string;
+  points: string[];
+}
+
 export interface AboutAcknowledgementsPayload {
   ok: boolean;
   product_version: string;
@@ -224,6 +237,8 @@ export interface AboutAcknowledgementsPayload {
     category: string;
     items: Array<{ name: string; version: string; license: string; role: string }>;
   }>;
+  public_data_sources?: AboutPublicDataSourceItem[];
+  learning_disclaimer?: AboutLearningDisclaimer;
 }
 
 export interface RenameInvoiceFilesPayload {
