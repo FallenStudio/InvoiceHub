@@ -23,10 +23,11 @@ import {
   normalizeSettingsPreferences,
   parseSettingsSection,
   pathDisplayName,
-  SETTINGS_GROUPS,
   SETTINGS_SECTIONS,
   type SettingsSectionId,
 } from "../settingsHelpers";
+import { filterSettingsGroups } from "../settingsRegistry";
+import { agentGatewayStatusLabel, useAgentsStore } from "../stores/agents";
 import { useCompaniesStore } from "../stores/companies";
 import { useModulesStore } from "../stores/modules";
 import { useSourcesStore } from "../stores/sources";
@@ -35,6 +36,7 @@ import { TEMPORARY_API, type TemporarySettings } from "../temporary";
 import { toast } from "../toast";
 import InvoiceTagsEditor from "./InvoiceTagsEditor.vue";
 import SettingsAboutPanel from "./SettingsAboutPanel.vue";
+import SettingsAgentPanel from "./SettingsAgentPanel.vue";
 import SettingsAppearancePanel from "./SettingsAppearancePanel.vue";
 import SettingsCompaniesPanel from "./SettingsCompaniesPanel.vue";
 import SettingsDiagnosticsPanel from "./SettingsDiagnosticsPanel.vue";
@@ -64,9 +66,23 @@ const modules = useModulesStore();
 const system = useSystemStore();
 const companiesStore = useCompaniesStore();
 const sourcesStore = useSourcesStore();
+const agentsStore = useAgentsStore();
 
 const activeSection = ref<SettingsSectionId>(parseSettingsSection(route.hash));
+const filterQuery = ref("");
 const tabRefs = ref<Record<string, HTMLButtonElement>>({});
+
+const filteredGroups = computed(() => filterSettingsGroups(filterQuery.value));
+const visibleSections = computed(() => filteredGroups.value.flatMap((group) => group.items));
+const activeTargetId = computed(() => String(settings.value?.active_target_id || health.value?.target_id || "").trim());
+const agentGatewayStatus = computed(() => agentsStore.state?.status ?? "stopped");
+const agentGatewayTone = computed(() =>
+  agentGatewayStatus.value === "running"
+    ? "pill-ok"
+    : agentGatewayStatus.value === "unavailable"
+      ? "pill-danger"
+      : "pill-warn",
+);
 
 const health = ref<HealthPayload | null>(null);
 const settings = ref<SettingsPayload | null>(null);
@@ -114,15 +130,16 @@ function selectSection(id: SettingsSectionId, updateUrl = true): void {
 function onTabKeydown(event: KeyboardEvent, id: SettingsSectionId): void {
   if (!["ArrowDown", "ArrowRight", "ArrowUp", "ArrowLeft", "Home", "End"].includes(event.key)) return;
   event.preventDefault();
-  const index = SETTINGS_SECTIONS.findIndex((item) => item.id === id);
+  const list = visibleSections.value.length ? visibleSections.value : SETTINGS_SECTIONS;
+  const index = list.findIndex((item) => item.id === id);
   if (index < 0) return;
-  const total = SETTINGS_SECTIONS.length;
+  const total = list.length;
   let next = index;
   if (event.key === "Home") next = 0;
   else if (event.key === "End") next = total - 1;
   else if (event.key === "ArrowDown" || event.key === "ArrowRight") next = (index + 1) % total;
   else if (event.key === "ArrowUp" || event.key === "ArrowLeft") next = (index - 1 + total) % total;
-  const target = SETTINGS_SECTIONS[next];
+  const target = list[next];
   if (!target) return;
   selectSection(target.id, true);
   tabRefs.value[target.id]?.focus();
@@ -161,6 +178,8 @@ async function loadAll(reason: "initial" | "manual" | "sse" = "initial"): Promis
     void companiesStore.load();
   }
   void sourcesStore.load();
+  void agentsStore.loadState(true);
+  void agentsStore.loadAdapters(true);
 
   const settled = await Promise.allSettled(endpoints.map(([, loader]) => loader()));
   if (turn !== loadGeneration) return;
@@ -343,8 +362,26 @@ onBeforeUnmount(() => {
 
       <div class="settings-layout">
         <aside class="settings-nav" aria-label="设置分类">
-          <div class="settings-nav__list" role="tablist" aria-orientation="vertical">
-            <template v-for="group in SETTINGS_GROUPS" :key="group.id">
+          <div class="settings-nav__search">
+            <WorkspaceIcon name="search" />
+            <input
+              v-model="filterQuery"
+              type="search"
+              placeholder="筛选设置（如 MCP、缓存、滚动条）"
+              aria-label="筛选设置分类"
+            >
+            <button
+              v-if="filterQuery"
+              type="button"
+              class="settings-nav__clear"
+              aria-label="清空设置筛选"
+              @click="filterQuery = ''"
+            >
+              <WorkspaceIcon name="x" />
+            </button>
+          </div>
+          <div v-if="filteredGroups.length" class="settings-nav__list" role="tablist" aria-orientation="vertical">
+            <template v-for="group in filteredGroups" :key="group.id">
               <span class="settings-nav__group-label" role="presentation">{{ group.label }}</span>
               <button
                 v-for="item in group.items"
@@ -364,8 +401,17 @@ onBeforeUnmount(() => {
                 <span v-if="item.id === 'about' && updateAvailable" class="settings-nav__badge" role="img" aria-label="发现可升级版本">
                   <WorkspaceIcon name="up" />
                 </span>
+                <span
+                  v-else-if="item.id === 'agent' && agentsStore.pendingApprovalCount > 0"
+                  class="settings-nav__count"
+                  :aria-label="`${agentsStore.pendingApprovalCount} 条待审批 Agent 请求`"
+                >{{ agentsStore.pendingApprovalCount }}</span>
               </button>
             </template>
+          </div>
+          <div v-else class="settings-nav__empty" role="status">
+            <p class="muted">未找到匹配的设置分类</p>
+            <button type="button" class="link" @click="filterQuery = ''">清空筛选</button>
           </div>
         </aside>
 
@@ -426,6 +472,21 @@ onBeforeUnmount(() => {
                     <span v-if="updateAvailable" class="tag pill-ok">有新版本</span>
                   </div>
                   <small>{{ about?.update?.message || "可随时在「关于与更新」手动检查新版本" }}</small>
+                </article>
+                <article class="settings-summary-card">
+                  <div class="settings-summary-card__head">
+                    <span>Agent 与 MCP 接入</span>
+                    <div class="ws-row-actions">
+                      <button type="button" class="link" @click="agentsStore.openActivity()">活动审计</button>
+                      <button type="button" class="link" @click="selectSection('agent', true)">管理</button>
+                    </div>
+                  </div>
+                  <div class="settings-title-line">
+                    <span class="tag" :class="agentGatewayTone">网关：{{ agentGatewayStatusLabel(agentGatewayStatus) }}</span>
+                    <span class="tag">已配对 {{ agentsStore.activePairedCount }} 个</span>
+                    <span v-if="agentsStore.pendingApprovalCount > 0" class="tag pill-warn">待审批 {{ agentsStore.pendingApprovalCount }}</span>
+                  </div>
+                  <small>本机 L0 只读 MCP 通道；支持 WorkBuddy、ChatGPT/Codex 与 Claude Code 预演配置</small>
                 </article>
               </div>
             </section>
@@ -497,6 +558,14 @@ onBeforeUnmount(() => {
 
           <div id="ws-settings-panel-tax-kb" v-show="activeSection === 'tax-kb'" role="tabpanel" aria-labelledby="ws-settings-tab-tax-kb">
             <SettingsTaxKbPanel @open-reader="emit('navigate', '/tax-kb')" />
+          </div>
+
+          <div id="ws-settings-panel-agent" v-show="activeSection === 'agent'" role="tabpanel" aria-labelledby="ws-settings-tab-agent">
+            <SettingsAgentPanel
+              :active="active && activeSection === 'agent'"
+              :active-target-id="activeTargetId"
+              @open-activity="agentsStore.openActivity()"
+            />
           </div>
 
           <div id="ws-settings-panel-runtime" v-show="activeSection === 'runtime'" role="tabpanel" aria-labelledby="ws-settings-tab-runtime">

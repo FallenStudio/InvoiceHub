@@ -31,5 +31,8 @@ export const WORKSPACE_ICONS: Record<string, string> = {
   print:'<path d="M6 9V3h12v6M6 18H4a1 1 0 0 1-1-1v-6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v6a1 1 0 0 1-1 1h-2"/><rect x="6" y="14" width="12" height="7"/>',
   cal:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
   upload:'<path d="M12 16V4m0 0-4 4m4-4 4 4M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>',
-  server:'<rect x="4" y="3" width="16" height="13" rx="2"/><path d="M12 16v5M3.5 21h17"/><circle cx="12" cy="21" r="1.6" fill="currentColor" stroke="none"/>'
+  server:'<rect x="4" y="3" width="16" height="13" rx="2"/><path d="M12 16v5M3.5 21h17"/><circle cx="12" cy="21" r="1.6" fill="currentColor" stroke="none"/>',
+  auto:'<path d="M13 2 4 14h7l-1 8 10-12h-7z"/>',
+  agent:'<rect x="4" y="6" width="16" height="12" rx="3"/><path d="M9 11h.01M15 11h.01M9 15h6M12 2v4M2 12h2M20 12h2"/>',
+  activity:'<path d="M3 12h4l2.5-6 4 12 2.5-6H21"/>'
 };

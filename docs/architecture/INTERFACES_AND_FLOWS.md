@@ -1,5 +1,15 @@
 # InvoiceHub 接口与运行流程
 
+## 2026-12-09 自动化子栏目导航、15 项设置注册表与 Agent/MCP 管理前端（N1-1 / N1-2）
+
+- **「自动化」下拉分栏与路由契约（`AUTO-01`）**：
+  - 左侧模块栏保留 `ModuleId = "bookkeeping"` 与 `/bookkeeping` 路由不变，显示标签升级为「自动化」并提供 `Teleport` 至 `body` 的 5 项工作流下拉菜单（`bookkeeping` 凭证生成〔默认〕、`invoicing` 自动化开票、`etax-readonly` 电税只读取数与对账、`tax` 税务测算与政策知识库、`extensions` 可扩展自动化槽位），以 `/bookkeeping?workflow=<id>` 切换且保留 `?no_skin=1`；默认 `/bookkeeping` 保持 6 做账页签与公司级 `v-show` 缓存零回退。
+- **设置中心声明式注册表与 `#agent` 消费流程**：
+  - `frontend/src/settingsRegistry.ts` 将 4 组 15 项设置统一建模并驱动侧栏中英文同义词过滤与键盘上下/首尾导航；第 15 项 `#agent`（`SettingsAgentPanel.vue`）经 `stores/agents.ts` 完整消费 13 条 `/api/v1/agents/*` 路由（`preview → pairings → pairings/confirm` 两步配对、永不回显原始令牌；`preview → apply` 吊销与规则 CAS 409 重载；`adapters/preview → adapters/apply` 差异预演与重启提示并在 `recovery_required`/`pending` 禁写；`/{agent_id}/simulate` 权限预演）。
+- **SSE 实时全局询问卡片与分页活动审计**：
+  - 税务页与全局弹窗共用 Pinia 队列。提交前锁定请求，核对回执的 `request_id` 和 `choice`，回执异常只查询原请求。有效列表移除该请求后释放锁。
+  - `App.vue` 在单一 `/api/v1/events/stream` 上新增监听 `agent.prompt_requested`、`agent.prompt_resolved` 与 `agent.session_*/tool_called`：收到待审批事件时立即拉取 `GET /api/v1/agents/approvals` 唤醒 `AgentApprovalModal.vue`（普通 L0 授权提供 `once/session/hour/always/deny` 五选一与 10 分钟倒计时；税务提案提供纯文本预览与 `approve/deny`，零 `v-html`；未知网络失败锁定按钮并仅执行只读 `GET /api/v1/agents/approvals/{request_id}` 核验，绝不自动重发 POST）；`AgentActivityModal.vue` 消费 `GET /api/v1/agents/activity?limit=50&before_seq=...` 按游标加载更早审计记录。
+
 ## 2026-12-08 Wave 4：原生 Vue 模块、项目别名移除与经典首页标签/批量项目接口
 
 - **项目重命名历史与别名移除**（`api/routes/companies.py` → `services/company_views.py` → `services/company_projects.py`）：

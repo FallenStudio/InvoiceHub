@@ -42,11 +42,11 @@ await runBrowserScenario({
       assert(metrics.scrollWidth <= metrics.clientWidth + 1, `${label}: horizontal overflow ${metrics.scrollWidth} > ${metrics.clientWidth}`);
     };
 
-    // 1. Settings -> #sources (W0-2): 14 tabs, zero <code>, mounted + SFTP credential UI, preview/confirm save.
+    // 1. Settings -> #sources (W0-2): 15 tabs (incl. #agent), zero <code>, mounted + SFTP credential UI, preview/confirm save.
     await page.goto(`${base}/workspace/settings#sources`);
     const settingsRoot = page.locator('.workspace-settings');
     await settingsRoot.waitFor({ state: 'visible' });
-    assert.equal(await settingsRoot.locator('[role="tab"]').count(), 14);
+    assert.equal(await settingsRoot.locator('[role="tab"]').count(), 15);
     assert.equal(await settingsRoot.locator('code').count(), 0);
 
     const sourcesPanel = page.locator('#ws-settings-panel-sources');

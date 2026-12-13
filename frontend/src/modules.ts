@@ -3,12 +3,77 @@ import type { InjectionKey, Ref } from "vue";
 export const MODULES = [
   { id: "costs", path: "/costs", label: "成本分析", icon: "costs" },
   { id: "documents", path: "/documents", label: "单据", icon: "docs" },
-  { id: "bookkeeping", path: "/bookkeeping", label: "做账", icon: "book" },
+  { id: "bookkeeping", path: "/bookkeeping", label: "自动化", icon: "auto" },
   { id: "ocr", path: "/ocr", label: "OCR", icon: "ocr" },
   { id: "consistency", path: "/consistency", label: "一致性", icon: "check" },
   { id: "settings", path: "/settings", label: "设置", icon: "gear" },
 ] as const;
 export type ModuleId = typeof MODULES[number]["id"];
+
+export type AutomationWorkflowId = "bookkeeping" | "invoicing" | "etax-readonly" | "tax" | "extensions";
+
+export interface AutomationWorkflowMeta {
+  id: AutomationWorkflowId;
+  label: string;
+  shortDesc: string;
+  status: "ready" | "preview" | "planned";
+  statusLabel: string;
+  icon: string;
+}
+
+// Declarative Automation sub-workflow registry (AUTO-01).
+// Keeps /bookkeeping and ModuleId="bookkeeping" 100% backward-compatible while
+// exposing structured sub-columns under the upgraded "自动化" navigation entry.
+export const AUTOMATION_WORKFLOWS: ReadonlyArray<AutomationWorkflowMeta> = [
+  {
+    id: "bookkeeping",
+    label: "凭证生成",
+    shortDesc: "凭证草稿、库存核对、工资社保、映射规则与账套设置",
+    status: "ready",
+    statusLabel: "可用",
+    icon: "book",
+  },
+  {
+    id: "invoicing",
+    label: "自动化开票",
+    shortDesc: "成本开票预估转官方双模板与受控草稿（永不自动开具）",
+    status: "preview",
+    statusLabel: "模板已就绪",
+    icon: "docs",
+  },
+  {
+    id: "etax-readonly",
+    label: "电税只读取数与对账",
+    shortDesc: "本机已登录浏览器防御性只读巡检与申报前差异对照",
+    status: "planned",
+    statusLabel: "规则已冻结",
+    icon: "check",
+  },
+  {
+    id: "tax",
+    label: "税务测算与政策知识库",
+    shortDesc: "公司税费记录、公开税法原文、12366 问答与全局解读笔记",
+    status: "ready",
+    statusLabel: "可用",
+    icon: "cal",
+  },
+  {
+    id: "extensions",
+    label: "可扩展自动化槽位",
+    shortDesc: "银行流水辅助导入、进项勾选核对与月度结转引导预留位",
+    status: "planned",
+    statusLabel: "规划中",
+    icon: "plus",
+  },
+];
+
+export function parseAutomationWorkflow(raw: unknown): AutomationWorkflowId {
+  const text = Array.isArray(raw) ? String(raw[0] ?? "") : String(raw ?? "");
+  const normalized = text.trim().toLowerCase();
+  const match = AUTOMATION_WORKFLOWS.find((item) => item.id === normalized);
+  return match ? match.id : "bookkeeping";
+}
+
 export const VIEW_ACTIVE: InjectionKey<Readonly<Ref<boolean>>> = Symbol("workspace-view-active");
 export const MODULE_CHANNEL = "invoicehub.workspace.v1";
 

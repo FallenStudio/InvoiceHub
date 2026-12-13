@@ -1,5 +1,13 @@
 # InvoiceHub 注释与设计原因地图
 
+## 2026-12-09 自动化下拉导航与 Agent/MCP 管理前端护栏（N1-1 / N1-2）
+
+| 文件与符号 | 原因与不变量 | 守护 |
+|---|---|---|
+| `frontend/src/App.vue::autoAnchorRef` / `openAutoMenu` / `toggleAutoMenu` | `v-for` 内的字符串 `ref` 在 Vue 3 会收集为数组而非单个元素，且鼠标移到展开按钮时 `@mouseenter` 先打开菜单会导致随后的 `@click` 将其立刻关闭；因此必须使用函数 `ref` 并区分「悬停预览」与「点击固定（`autoMenuPinned`）」，同时将下拉菜单 `Teleport` 至 `body` 防 `.rail` 纵向滚动裁切。 | `frontend/tests/n1-automation-agent-ui.spec.ts`、`scripts/dev/n1_automation_agent_e2e.mjs` |
+| `frontend/src/stores/agents.ts::resolveApproval`、`AgentApprovalModal.vue`、`TaxProposalApprovals.vue` | 两处必须共享请求锁，避免换入口重复提交。`frontend/tests/tax-proposal-approvals.spec.ts` 覆盖异常回执与其他提案可用性。外部 Agent 授权或税务提案审批若在网络超时/5xx 时自动重发 POST，可能造成重复写入或重复授权；因此未知失败必须锁定该 `request_id` 按钮并仅发起只读 `GET /api/v1/agents/approvals/{id}` 核验真实状态，同时所有外部 Agent 提案均以纯文本渲染（零 `v-html`）。 | `frontend/tests/n1-automation-agent-ui.spec.ts`、`scripts/dev/n1_automation_agent_e2e.mjs` |
+| `frontend/src/components/SettingsAgentPanel.vue`、`settingsRegistry.ts` | 设置中心扩展至 15 项后切入声明式注册表与侧栏关键词筛选；`#agent` 严格保持零 `<code>`、零裸露 `<dl.settings-kv>` / `<pre>`，差异预演放 `WsModal` 纯文本区域、原始令牌绝不展示。 | `frontend/tests/{settings,n1-automation-agent-ui}.spec.ts` |
+
 ## 2026-12-07 监控无锁入队、应用内红点替代 Windows NotifyIcon 与回收站防覆盖还原
 
 | 文件与符号 | 原因与不变量 | 守护 |

@@ -2,6 +2,22 @@
 
 ## 未发布
 
+### 2026-12-13 整理 N1 前端并防止跨入口重复审批
+
+- 从 `codex/n1-automation-agent-ui@fdda079` 分离自动化、设置与 Agent 界面及构建产物。税务页和全局弹窗共用审批状态，异常回执只查询原请求，其他提案在核查结束后仍可操作。
+- 新增异常回执与多提案回归。经典首页浏览器测试对齐现有 Wave 4 资源版本，保留内容哈希与刷新行为检查。工作区前端类型检查和 237 项单测通过。合成测试不覆盖真实客户端、默认配置、正式 Windows BAT、浏览器前台拉起、原生选择器或打包成品。
+
+### 2026-12-09 N1-1 + N1-2：左栏「自动化」下拉分栏、15 项设置注册表筛选与 Agent/MCP 管理/全局审批/活动面板
+
+- **任务需求与起点**：基于统一集成基线 `codex/n0-unified-integration@fdda079` 切出功能分支 `codex/n1-automation-agent-ui`，同步推进 `N1-1`（按 `AUTO-01` 将左栏「做账」升级为「自动化」下拉分栏与 5 子工作流壳层，并按 `SETTINGS_ARCHITECTURE_DESIGN.md §6` 将扩展至 15 项的设置中心重构为声明式注册表与侧栏关键词筛选）与 `N1-2`（消费已就绪的 13 条 `/api/v1/agents/*` 管理路由，补齐设置中心 `#agent`、全局 SSE 实时询问卡片与分页 Agent 活动审计面板）。
+- **执行过程与采用方案**：
+  - **自动化下拉分栏与子工作流壳层（`N1-1 / AUTO-01`）**：在 `frontend/src/modules.ts` 将 `bookkeeping` 显示名升级为「自动化」并定义 5 项声明式 `AUTOMATION_WORKFLOWS`（凭证生成〔默认〕 / 自动化开票 / 电税只读取数与对账 / 税务测算与政策知识库 / 可扩展自动化槽位），完整保留 `/bookkeeping` 路由与原有 6 做账页签公司级 `v-show` 缓存；在 `App.vue` 实现 `Teleport` 至 `body` 且区分悬停预览与点击固定的下拉菜单（修复实测 Chrome 暴露的 `v-for` 模板 ref 数组及悬停后点击误关竞态）；新增 `AutomationInvoicingView.vue`（强调绝不自动开具红线并直连成本分析「库存与开票」与官方双模板能力）与 `AutomationEtaxReadonlyView.vue`（展示永久不做自动申报与三色只读安全矩阵）。
+  - **15 项声明式设置注册表与关键词筛选（`N1-1`）**：新增 `frontend/src/settingsRegistry.ts`（含作用域与中英文同义词关键词）并由 `settingsHelpers.ts` 重导出；升级 `WorkspaceSettings.vue` 增加侧栏实时关键词筛选、清空按钮、过滤后键盘上下/首尾导航、概览 Agent 状态卡片及第 15 分类 `#agent`，全程保持零裸露 `<code>` 与 `<dl.settings-kv>`/`<pre>` 收拢至折叠 `<details>`。
+  - **Agent & MCP 设置、全局 SSE 询问卡与分页活动审计（`N1-2`）**：新增 `frontend/src/stores/agents.ts`、`AgentClientIcon.vue`（WorkBuddy、ChatGPT/Codex、Claude Code 三款桌面客户端高清内联矢量图标）、`SettingsAgentPanel.vue`（网关运行态、两步一次性配对码向导且永不显示原始令牌、吊销确认、「一键配置外部客户端」dry-run 差异预演/应用/重启提示及 `recovery_required` 禁写、策略预设/规则 CRUD/409 CAS 重载、权限模拟器）、`AgentApprovalModal.vue`（在 `App.vue` 监听 SSE `agent.prompt_requested/resolved` 实时唤醒，支持 L0 五选一倒计时与税务提案纯文本审批、零 `v-html`，未知失败锁定按钮并只读重查 `GET /api/v1/agents/approvals/{id}` 绝不自动重发 POST）及 `AgentActivityModal.vue`（按事件过滤与 `before_seq` 游标分页）；同期优化左栏更新图标为默认隐藏、检出更新后仅显示绿色内圈图标，将左栏「自动化」展开箭头居中置于右侧并补齐 `.settings-actions` 按钮间距；联动 `TaxProposalApprovals.vue` 同步刷新并重建 `web/static/app/`。
+- **验证范围与未覆盖项**：
+  - 已验证：前端 `pnpm --dir frontend run typecheck`、全量 Vitest（**32 文件 236 项全通**，含新增 `n1-automation-agent-ui.spec.ts` 与升级后的 `settings.spec.ts`）、`pnpm --dir frontend run build` 通过；隔离临时目录与隔离 `HOME` 真实 Chrome 合成 E2E 跑通 **4 套脚本**（新增 `scripts/dev/n1_automation_agent_e2e.mjs`〔含真实网关配对、WorkBuddy 适配器 dry-run/应用、规则预设、权限模拟、活动日志、SSE 唤醒税务提案审批并验证笔记落盘及浅/深/`?no_skin=1`/390px 零报错零溢出〕、`wave0_sources_taxkb_e2e.mjs`、`cost_v2_e2e.mjs`、`wave4_native_skins_e2e.mjs`）；后端与文档门禁覆盖 `pytest`（`test_workspace_frontend`、`test_frontend_contract`、`test_browser_e2e`、`test_development_documentation`、`test_agent_gateway`、`test_agent_policy`、`test_agent_adapters`、`test_agent_activity`、`test_tax_mcp_tools`）、`ruff check src tests scripts`、`compileall -q src tests`、`git diff --check`。
+  - 未覆盖项：未执行真实 WorkBuddy / Codex / Claude Code 客户端实机端到端联调、Windows Named Pipe 与正式 Windows BAT、真实默认配置、系统原生目录/文件选择器弹窗或双平台打包成品验收；`BE-P4-05` 第 2 部分（开票草稿暂存与 MCP 工具）及 `BE-P4-06`（电税防御性只读取数后端）仍待后端落地；未执行 `git push` 或合并 `main`。
+
 ### 2026-12-09 N0-1：主工作树与 Codex 后端集成分支合流（W0-4 + AUTO-05 + COST-09 + BE-P4-01/02/04/05）
 
 - **任务需求与起点**：将主工作树（`codex/tax-kb-public-sources-and-notes-design@f242ebd`，含 `W0-4`、`AUTO-05` 双实表引擎与量化 Skill、`COST-09` 第一阶段与终版重设计蓝图）与 Codex CLI 隔离集成分支（`codex/post-v1-backend-integration@a6456ef`，含 `BE-P4-01/02` MCP 网关与事件审计、`BE-P4-04 / TAX-02` 税务 MCP 工具与审批卡片、`BE-P4-05` 读回精确校验原语）合流至统一分支 `codex/n0-unified-integration`，为 `N1-1 / N1-2` 扫清重叠文件冲突。

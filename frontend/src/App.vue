@@ -9,11 +9,22 @@ import HomeView from "./views/HomeView.vue";
 import TaxKnowledgeBase from "./components/TaxKnowledgeBase.vue";
 import TemporaryRecognitionView from "./views/TemporaryRecognitionView.vue";
 import { skinBypassRequested } from "./appearance";
-import { MODULES, moduleForPath, workspaceDestination, type ModuleId } from "./modules";
+import {
+  AUTOMATION_WORKFLOWS,
+  MODULES,
+  moduleForPath,
+  parseAutomationWorkflow,
+  workspaceDestination,
+  type AutomationWorkflowId,
+  type ModuleId,
+} from "./modules";
+import { useAgentsStore } from "./stores/agents";
 import { useModulesStore } from "./stores/modules";
 import { useCompaniesStore } from "./stores/companies";
 import { useSystemStore } from "./stores/system";
 import { useWorkspaceStore } from "./stores/workspace";
+import AgentActivityModal from "./components/AgentActivityModal.vue";
+import AgentApprovalModal from "./components/AgentApprovalModal.vue";
 import WsModal from "./components/WsModal.vue";
 import ShutdownDialog from "./components/ShutdownDialog.vue";
 import CompanyCreateForm from "./components/CompanyCreateForm.vue";
@@ -39,6 +50,7 @@ const workspace = useWorkspaceStore();
 const modules = useModulesStore();
 const sourcesStore = useSourcesStore();
 const notifications = useNotificationsStore();
+const agents = useAgentsStore();
 const route = useRoute();
 const router = useRouter();
 const recovery = computed(() => skinBypassRequested(route.query.no_skin));
@@ -48,6 +60,118 @@ const classicHref = (href: string) => recovery.value ? `${href}?no_skin=1` : hre
 const underlay = ref<{ name: string; path: string }>({ name: "home", path: "/" });
 watch(() => route.fullPath, () => { if (route.name !== "temporary") underlay.value = { name: String(route.name ?? "home"), path: route.fullPath }; }, { immediate: true });
 const shown = computed(() => route.name === "temporary" ? underlay.value.name : String(route.name ?? "home"));
+
+// Automation rail dropdown menu (AUTO-01): teleported to <body> so .rail scroll never clips it.
+// Distinguishes hover-open from click-pinned so moving the pointer onto the caret and clicking
+// pins the menu open instead of immediately toggling it shut.
+const autoMenuOpen = ref(false);
+const autoMenuPinned = ref(false);
+const autoMenuPos = ref<{ top: number; left: number }>({ top: 180, left: 76 });
+const autoAnchorRef = ref<HTMLElement | null>(null);
+const autoMenuRef = ref<HTMLElement | null>(null);
+let autoHoverTimer: ReturnType<typeof setTimeout> | undefined;
+const currentAutomationWorkflow = computed<AutomationWorkflowId>(() =>
+  shown.value === "bookkeeping" ? parseAutomationWorkflow(route.query.workflow) : "bookkeeping",
+);
+
+function positionAutoMenu(): void {
+  const rect = autoAnchorRef.value?.getBoundingClientRect();
+  if (!rect) return;
+  const menuWidth = 264;
+  const menuHeight = 310;
+  const vw = window.innerWidth || 1280;
+  const vh = window.innerHeight || 800;
+  const left = Math.min(Math.max(8, rect.right + 6), Math.max(8, vw - menuWidth - 8));
+  const top = Math.min(Math.max(8, rect.top), Math.max(8, vh - menuHeight - 8));
+  autoMenuPos.value = { top, left };
+}
+
+function closeAutoMenu(): void {
+  clearTimeout(autoHoverTimer);
+  autoMenuOpen.value = false;
+  autoMenuPinned.value = false;
+}
+
+function openAutoMenu(focusFirst = false, pinned = false): void {
+  clearTimeout(autoHoverTimer);
+  positionAutoMenu();
+  autoMenuOpen.value = true;
+  if (pinned) autoMenuPinned.value = true;
+  if (focusFirst) {
+    void nextTick(() => {
+      autoMenuRef.value?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus();
+    });
+  }
+}
+
+function scheduleCloseAutoMenu(): void {
+  if (autoMenuPinned.value) return;
+  clearTimeout(autoHoverTimer);
+  autoHoverTimer = setTimeout(() => {
+    if (!autoMenuPinned.value) autoMenuOpen.value = false;
+  }, 160);
+}
+
+function toggleAutoMenu(): void {
+  if (autoMenuOpen.value && autoMenuPinned.value) {
+    closeAutoMenu();
+  } else {
+    openAutoMenu(true, true);
+  }
+}
+
+function selectAutomationFromMenu(wfId: AutomationWorkflowId): void {
+  closeAutoMenu();
+  const query: Record<string, string> = {};
+  if (recovery.value) query.no_skin = "1";
+  if (wfId !== "bookkeeping") query.workflow = wfId;
+  const target = wfId === "bookkeeping"
+    ? `/bookkeeping${recovery.value ? "?no_skin=1" : ""}`
+    : `/bookkeeping?workflow=${wfId}${recovery.value ? "&no_skin=1" : ""}`;
+  modules.open("bookkeeping", target);
+  void router.push({ name: "bookkeeping", query });
+}
+
+function onAutoMenuKeydown(event: KeyboardEvent): void {
+  if (event.key === "Escape") {
+    event.preventDefault();
+    closeAutoMenu();
+    autoAnchorRef.value?.querySelector<HTMLElement>("a,button")?.focus();
+    return;
+  }
+  if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+  event.preventDefault();
+  const items = Array.from(autoMenuRef.value?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? []);
+  if (!items.length) return;
+  const current = items.indexOf(document.activeElement as HTMLButtonElement);
+  const next = event.key === "ArrowDown"
+    ? (current + 1 + items.length) % items.length
+    : (current - 1 + items.length) % items.length;
+  items[next]?.focus();
+}
+
+function onDocumentPointerDown(event: MouseEvent): void {
+  if (!autoMenuOpen.value) return;
+  const target = event.target as Node | null;
+  if (!target) return;
+  if (autoAnchorRef.value?.contains(target) || autoMenuRef.value?.contains(target)) return;
+  closeAutoMenu();
+}
+
+function onRailAgentClick(): void {
+  if (agents.pendingApprovalCount > 0) {
+    agents.showApprovalsModal();
+  } else {
+    agents.openActivity();
+  }
+}
+
+const agentRailTooltip = computed(() => {
+  if (agents.pendingApprovalCount > 0) {
+    return `${agents.pendingApprovalCount} 条待确认 Agent 请求 · 点击立即审批`;
+  }
+  return "Agent 活动审计与审批状态（设置 › Agent 与 MCP 管理配对与规则）";
+});
 function closeTemporary(): void { void router.push(underlay.value.path); }
 const classic = computed(() => MODULES.some((item) => item.id === shown.value));
 const moduleDimmed = computed(() => classic.value && modules.modals[shown.value as ModuleId] === true);
@@ -206,7 +330,7 @@ function syncFrames(): void { window.dispatchEvent(new Event("workspace:appearan
 function refreshData(): void {
   clearTimeout(eventTimer);
   eventTimer = setTimeout(() => {
-    void system.refresh(); void companies.load(); void notifications.load();
+    void system.refresh(); void companies.load(); void notifications.load(); void agents.loadApprovals(true);
     window.dispatchEvent(new Event("workspace:invoices-updated"));
   }, 180);
 }
@@ -219,8 +343,10 @@ function onGlobalKeydown(event: KeyboardEvent): void {
 onMounted(() => {
   void system.refresh();
   void notifications.load();
+  void agents.loadApprovals(true);
   window.addEventListener("workspace:navigate", handoff);
   window.addEventListener("keydown", onGlobalKeydown);
+  window.addEventListener("mousedown", onDocumentPointerDown);
   // One outer stream keeps the home cache and monitor identity current. Hidden
   // classic views pause their own transports, leaving at most two active SSEs.
   if (typeof EventSource === "function") {
@@ -235,6 +361,17 @@ onMounted(() => {
     stream.addEventListener("notifications.read", () => {
       void notifications.load();
     });
+    for (const type of ["agent.prompt_requested", "agent.prompt_resolved"]) {
+      stream.addEventListener(type, () => {
+        void agents.loadApprovals(true);
+        if (agents.activityOpen) void agents.loadActivity(true);
+      });
+    }
+    for (const type of ["agent.session_opened", "agent.session_closed", "agent.tool_called"]) {
+      stream.addEventListener(type, () => {
+        if (agents.activityOpen) void agents.loadActivity(true);
+      });
+    }
     stream.addEventListener("company.data_refreshed", (event) => {
       try {
         const parsed = JSON.parse((event as MessageEvent).data || "{}");
@@ -248,7 +385,15 @@ onMounted(() => {
     });
   }
 });
-onBeforeUnmount(() => { ++navigation; stream?.close(); clearTimeout(eventTimer); window.removeEventListener("workspace:navigate", handoff); window.removeEventListener("keydown", onGlobalKeydown); });
+onBeforeUnmount(() => {
+  ++navigation;
+  stream?.close();
+  clearTimeout(eventTimer);
+  clearTimeout(autoHoverTimer);
+  window.removeEventListener("workspace:navigate", handoff);
+  window.removeEventListener("keydown", onGlobalKeydown);
+  window.removeEventListener("mousedown", onDocumentPointerDown);
+});
 
 // Double click rebuilds only the active home tab or module context and rereads
 // its data. Other cached views and anything already saved remain untouched.
@@ -293,12 +438,59 @@ function showShutdown(): void { shutdownOpen.value = true; }
       <RouterLink :to="{ name: 'temporary', query: recovery ? { no_skin: '1' } : {} }" class="rail-link rail-link--tool" v-tooltip="'识别零散发票，不写入任何公司档案'" aria-haspopup="dialog"><WorkspaceIcon name="temp" />临时识别</RouterLink>
       <template v-for="item in MODULES" :key="item.id">
         <span v-if="item.id === 'costs' || item.id === 'settings'" class="rail-sep" aria-hidden="true" />
-        <RouterLink class="rail-link" :to="{ name: item.id, query: recovery ? { no_skin: '1' } : {} }">
+        <div
+          v-if="item.id === 'bookkeeping'"
+          :ref="(el) => { if (el) autoAnchorRef = el as HTMLElement; }"
+          class="rail-auto-wrap"
+          @mouseenter="openAutoMenu(false)"
+          @mouseleave="scheduleCloseAutoMenu"
+        >
+          <RouterLink
+            class="rail-link"
+            :class="{ 'router-link-exact-active': shown === 'bookkeeping' }"
+            :to="{ name: item.id, query: recovery ? { no_skin: '1' } : {} }"
+            @keydown.arrow-down.prevent="openAutoMenu(true, true)"
+            @click="closeAutoMenu()"
+          >
+            <WorkspaceIcon :name="item.icon" />{{ item.label }}
+          </RouterLink>
+          <button
+            type="button"
+            class="rail-auto-caret"
+            aria-label="展开自动化子栏目"
+            aria-haspopup="menu"
+            :aria-expanded="autoMenuOpen"
+            @click.stop="toggleAutoMenu"
+          >
+            <WorkspaceIcon name="chev" />
+          </button>
+        </div>
+        <RouterLink v-else class="rail-link" :to="{ name: item.id, query: recovery ? { no_skin: '1' } : {} }">
           <WorkspaceIcon :name="item.icon" />{{ item.label }}
         </RouterLink>
       </template>
+      <button
+        type="button"
+        class="rail-link rail-link--agent"
+        :class="{ 'rail-link--agent-pending': agents.pendingApprovalCount > 0 }"
+        v-tooltip="agentRailTooltip"
+        :aria-label="agentRailTooltip"
+        @click="onRailAgentClick"
+      >
+        <WorkspaceIcon name="agent" />Agent
+        <span v-if="agents.pendingApprovalCount > 0" class="ws-icon-badge" aria-hidden="true">
+          {{ agents.pendingApprovalCount > 99 ? "99+" : agents.pendingApprovalCount }}
+        </span>
+      </button>
       <AppearanceToggle ref="appearance" :recovery="recovery" @changed="syncFrames" />
-      <RouterLink class="rail-link rail-link--update" :class="{ 'rail-link--update-available': updateAvailable }" :to="{ name: 'settings', hash: '#about', query: recovery ? { no_skin: '1' } : {} }" v-tooltip="updateLinkTitle" :aria-label="updateAvailable ? '发现可升级版本，前往关于与更新' : '关于与检查更新'" @click="onUpdateLinkClick"><WorkspaceIcon name="up" /></RouterLink>
+      <RouterLink
+        v-if="updateAvailable"
+        class="rail-link rail-link--update rail-link--update-available"
+        :to="{ name: 'settings', hash: '#about', query: recovery ? { no_skin: '1' } : {} }"
+        v-tooltip="updateLinkTitle"
+        aria-label="发现可升级版本，前往关于与更新"
+        @click="onUpdateLinkClick"
+      ><WorkspaceIcon name="up" /></RouterLink>
       <a class="rail-link rail-link--classic" :href="classicHref('/')" v-tooltip="'返回经典界面'">经典界面</a>
       <button class="rail-power" type="button" aria-label="关闭系统" v-tooltip="'关闭系统'" @click="showShutdown"><WorkspaceIcon name="power" /></button>
     </nav>
@@ -343,6 +535,41 @@ function showShutdown(): void { shutdownOpen.value = true; }
       @close="workspace.globalSearchOpen = false"
       @navigate-home="route.name !== 'home' && navigate('/')"
     />
+    <Teleport to="body">
+      <div
+        v-if="autoMenuOpen"
+        ref="autoMenuRef"
+        class="rail-auto-menu"
+        role="menu"
+        aria-label="自动化子栏目菜单"
+        :style="{ top: `${autoMenuPos.top}px`, left: `${autoMenuPos.left}px` }"
+        @mouseenter="openAutoMenu(false)"
+        @mouseleave="scheduleCloseAutoMenu"
+        @keydown="onAutoMenuKeydown"
+      >
+        <div class="rail-auto-menu__head">自动化工作流</div>
+        <button
+          v-for="wf in AUTOMATION_WORKFLOWS"
+          :key="wf.id"
+          type="button"
+          role="menuitem"
+          class="rail-auto-menu__item"
+          :class="{ 'is-active': shown === 'bookkeeping' && currentAutomationWorkflow === wf.id }"
+          @click="selectAutomationFromMenu(wf.id)"
+        >
+          <WorkspaceIcon :name="wf.icon" />
+          <div class="rail-auto-menu__text">
+            <div class="rail-auto-menu__row">
+              <strong>{{ wf.label }}</strong>
+              <span v-if="wf.status !== 'ready'" class="tag">{{ wf.statusLabel }}</span>
+            </div>
+            <small>{{ wf.shortDesc }}</small>
+          </div>
+        </button>
+      </div>
+    </Teleport>
+    <AgentApprovalModal />
+    <AgentActivityModal @open-settings="agents.closeActivity(); navigate('/settings#agent')" />
     <div v-if="toastMessage" :key="toastMessage.id" class="ws-toast" :class="{ 'ws-toast--error': toastMessage.tone === 'error' }" role="status">{{ toastMessage.text }}</div>
     <div
       v-if="snackbarState"

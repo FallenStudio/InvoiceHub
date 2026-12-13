@@ -170,7 +170,7 @@ await runBrowserScenario({ name: 'classic-home', fixture: 'classic_home_fixture.
       const src = document.querySelector('script[src*="page-index.js"]').src;
       return { src, js: await (await fetch(src)).text() };
     });
-    assert.match(served.src, /\?v=20261122-invoice-row-refresh-2$/);
+    assert.match(served.src, /\?v=20261208-wave4-tags-projects-1$/);
     const sourceHash = createHash('sha256').update(await readFile(resolve(repo, 'web/static/js/page-index.js'))).digest('hex');
     assert.equal(createHash('sha256').update(served.js).digest('hex'), sourceHash);
     assert.equal(expectedFailures.length, 1);

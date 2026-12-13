@@ -67,7 +67,7 @@ await runBrowserScenario({ name: 'workspace-p3', fixture: 'workspace_p3_fixture.
   assert(await modal.getByRole('button', { name: '确认并保存为版式档案' }).isDisabled());
   await modal.getByRole('button', { name: '关闭', exact: true }).click();
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.getByRole('link', { name: '做账', exact: true }).click();
+  await page.locator('.rail a[href$="/bookkeeping"]').click();
   await company.click();
   const voucher = page.locator('article[aria-label="2026-06 第 001 号凭证"]');
   await voucher.waitFor();

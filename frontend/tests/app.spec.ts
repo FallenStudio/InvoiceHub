@@ -333,7 +333,7 @@ describe("workspace home", () => {
     expect(tabTitles(wrapper)).toEqual(["甲公司", "甲公司 · 开具发票"]);
   });
 
-  it("highlights the rail update button only when an update is available and re-activates #about on repeated clicks", async () => {
+  it("shows the green rail update circle only when an update is available and re-activates #about on repeated clicks", async () => {
     stubBackend();
     const previousFetch = fetch;
     let status = "up_to_date";
@@ -350,9 +350,7 @@ describe("workspace home", () => {
     const { wrapper, router } = await mountApp();
     await useSystemStore().refresh();
     await flushPromises();
-    const updateLink = wrapper.get(".rail-link--update");
-    expect(updateLink.classes()).not.toContain("rail-link--update-available");
-    expect(updateLink.attributes("data-tooltip")).toContain("当前已是最新版");
+    expect(wrapper.find(".rail-link--update").exists()).toBe(false);
 
     status = "available";
     await useSystemStore().refresh();

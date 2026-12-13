@@ -18,76 +18,21 @@ export function isBackendExternallyManaged(): boolean {
   return Boolean(bridge && (bridge.backendOwnership === "externalCompatible" || bridge.canManageBackend !== true));
 }
 
-export type SettingsSectionId =
-  | "overview"
-  | "appearance"
-  | "preferences"
-  | "paths"
-  | "tags"
-  | "documents"
-  | "temporary"
-  | "companies"
-  | "ocr"
-  | "sources"
-  | "tax-kb"
-  | "runtime"
-  | "diagnostics"
-  | "about";
+import {
+  SETTINGS_REGISTRY_GROUPS,
+  SETTINGS_REGISTRY_SECTIONS,
+  type SettingsGroupId,
+  type SettingsGroupMeta,
+  type SettingsScope,
+  type SettingsSectionId,
+  type SettingsSectionMeta,
+} from "./settingsRegistry";
 
-export interface SettingsSectionMeta {
-  id: SettingsSectionId;
-  label: string;
-  group: "general" | "business" | "connect" | "system";
-}
+export type { SettingsGroupId, SettingsGroupMeta, SettingsScope, SettingsSectionId, SettingsSectionMeta };
 
-export interface SettingsGroupMeta {
-  id: "general" | "business" | "connect" | "system";
-  label: string;
-  items: ReadonlyArray<SettingsSectionMeta>;
-}
+export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroupMeta> = SETTINGS_REGISTRY_GROUPS;
 
-export const SETTINGS_GROUPS: ReadonlyArray<SettingsGroupMeta> = [
-  {
-    id: "general",
-    label: "常规与界面",
-    items: [
-      { id: "overview", label: "概览", group: "general" },
-      { id: "appearance", label: "外观与图标", group: "general" },
-      { id: "preferences", label: "界面与偏好", group: "general" },
-    ],
-  },
-  {
-    id: "business",
-    label: "业务与数据",
-    items: [
-      { id: "paths", label: "发票目录", group: "business" },
-      { id: "tags", label: "标签管理", group: "business" },
-      { id: "documents", label: "单据设置", group: "business" },
-      { id: "temporary", label: "临时识别", group: "business" },
-      { id: "companies", label: "公司配置总览", group: "business" },
-    ],
-  },
-  {
-    id: "connect",
-    label: "连接与识别",
-    items: [
-      { id: "ocr", label: "OCR 识别", group: "connect" },
-      { id: "sources", label: "服务器与缓存", group: "connect" },
-      { id: "tax-kb", label: "税务知识库", group: "connect" },
-    ],
-  },
-  {
-    id: "system",
-    label: "系统与关于",
-    items: [
-      { id: "runtime", label: "运行与监控", group: "system" },
-      { id: "diagnostics", label: "诊断与支持", group: "system" },
-      { id: "about", label: "关于与更新", group: "system" },
-    ],
-  },
-];
-
-export const SETTINGS_SECTIONS: ReadonlyArray<SettingsSectionMeta> = SETTINGS_GROUPS.flatMap((group) => group.items);
+export const SETTINGS_SECTIONS: ReadonlyArray<SettingsSectionMeta> = SETTINGS_REGISTRY_SECTIONS;
 
 export const INVOICE_COLUMN_LABELS: Record<string, string> = {
   seller: "销售方",

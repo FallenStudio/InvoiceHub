@@ -253,6 +253,18 @@ function makeFixtures() {
         default_region_code: "000000",
       },
     },
+    agents: {
+      version: 1,
+      revision: 1,
+      status: "running",
+      agents: {},
+      rules: [],
+    },
+    agentAdapters: [
+      { source: "workbuddy", detected: true, transport: "stdio", state: "idle" },
+      { source: "codex", detected: true, transport: "stdio", state: "completed" },
+      { source: "claude", detected: false, transport: "stdio", state: "idle" },
+    ],
   };
 }
 
@@ -409,6 +421,10 @@ async function mountSettings(initialHash = "", customHandler?: (req: RecordedReq
         fixtures.taxKbStatus.cache.document_count += 1;
         return new Response(JSON.stringify({ imported: 1, ...fixtures.taxKbStatus.cache }));
       }
+      if (url === "/api/v1/agents" && method === "GET") return new Response(JSON.stringify(fixtures.agents));
+      if (url === "/api/v1/agents/adapters" && method === "GET") return new Response(JSON.stringify(fixtures.agentAdapters));
+      if (url === "/api/v1/agents/approvals" && method === "GET") return new Response(JSON.stringify([]));
+      if (url.startsWith("/api/v1/agents/activity") && method === "GET") return new Response(JSON.stringify({ items: [], next_before_seq: null }));
       return new Response(JSON.stringify({ ok: true }));
     }),
   );
@@ -437,11 +453,11 @@ afterEach(() => {
 });
 
 describe("native Vue WorkspaceSettings (WS-13)", () => {
-  it("renders all 14 grouped categories with zero iframes, no exposed code blocks, and keyboard navigation", async () => {
+  it("renders all 15 grouped categories with zero iframes, no exposed code blocks, keyword filter, and keyboard navigation", async () => {
     const { wrapper, requests } = await mountSettings();
     expect(wrapper.find("iframe").exists()).toBe(false);
     const tabs = wrapper.findAll('[role="tab"]');
-    expect(tabs).toHaveLength(14);
+    expect(tabs).toHaveLength(15);
     expect(tabs[0]!.attributes("aria-selected")).toBe("true");
     // Primary settings screens must never expose developer <code> blocks or top-level KV tables outside <details>.
     expect(wrapper.findAll("code")).toHaveLength(0);
@@ -462,6 +478,25 @@ describe("native Vue WorkspaceSettings (WS-13)", () => {
     await tabs[1]!.trigger("keydown", { key: "End" });
     await flushPromises();
     expect(wrapper.get("#ws-settings-tab-about").attributes("aria-selected")).toBe("true");
+
+    // Declarative registry keyword filter (N1-1): English/Chinese synonyms narrow sidebar cleanly.
+    const filterInput = wrapper.get('input[aria-label="筛选设置分类"]');
+    await filterInput.setValue("MCP");
+    await flushPromises();
+    const mcpTabs = wrapper.findAll('[role="tab"]');
+    expect(mcpTabs.map((t) => t.attributes("id"))).toEqual(["ws-settings-tab-agent"]);
+
+    await filterInput.setValue("滚动条");
+    await flushPromises();
+    expect(wrapper.findAll('[role="tab"]').map((t) => t.attributes("id"))).toEqual(["ws-settings-tab-preferences"]);
+
+    await filterInput.setValue("不存在的关键词xyz");
+    await flushPromises();
+    expect(wrapper.findAll('[role="tab"]')).toHaveLength(0);
+    expect(wrapper.text()).toContain("未找到匹配的设置分类");
+    await wrapper.findAll(".settings-nav__empty button").find((b) => b.text() === "清空筛选")!.trigger("click");
+    await flushPromises();
+    expect(wrapper.findAll('[role="tab"]')).toHaveLength(15);
   });
 
   it("protects unsaved watch_dir and document default drafts across SSE refreshes and formats rename reasons", async () => {

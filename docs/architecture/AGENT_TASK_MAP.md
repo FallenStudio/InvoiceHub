@@ -10,7 +10,7 @@
 
 | 问题/改动关键词 | 必须读取的功能规则 | 代码、联动与验收入口 |
 |---|---|---|
-| Agent MCP、CLI、配对/吊销、访问规则、授权等待、脱敏、客户端适配器、事件等待/订阅与审计（BE-P4-01/02） | [Agent 接入](rules/AGENT_ACCESS.md)、[做账](rules/BOOKKEEPING.md)、[页面/API](rules/WEB_UI.md)、[发行](rules/RELEASE.md) | [本机 Agent 网关](#task-agent-access) |
+| Agent MCP、CLI、配对/吊销、访问规则、授权等待、脱敏、客户端适配器、事件等待/订阅、审计与 Vue 管理/审批界面（BE-P4-01/02 + N1-2） | [Agent 接入](rules/AGENT_ACCESS.md)、[做账](rules/BOOKKEEPING.md)、[页面/API](rules/WEB_UI.md)、[发行](rules/RELEASE.md) | [本机 Agent 网关](#task-agent-access) |
 | 建议与反馈、Issue、中转、About 技术详情、关于页升级/隐私/致谢/诊断脱敏（`WS-14`） | [页面](rules/WEB_UI.md)、[反馈设计](../FEEDBACK_DESIGN.md)、[设置与关于架构设计](../SETTINGS_ARCHITECTURE_DESIGN.md#ws-14-about-design) | 本页“2026-11-19 应用内建议与反馈”、[8. 设置、偏好、诊断与 WebUI 关闭](#task-settings)、[13.1 About、更新 Feed 与平台安装](#task-release) |
 | 税务法规/笔记/画像 MCP 与人工确认提案（BE-P4-04 / TAX-02） | [税务](rules/TAX_WORKBENCH.md)、[Agent 接入](rules/AGENT_ACCESS.md)、[页面/API](rules/WEB_UI.md) | [TAX-02 MCP 工具组](#task-tax-mcp) |
 | 税务计算器、公司绑定、规则包、政策来源、征期与申报表映射、D0—D5、公开知识库、12366 问答、税务 MCP | [税务设计](rules/TAX_WORKBENCH.md) | [税务计算器与公司资料设计入口（2026-09-11）](#task-tax) |
@@ -44,11 +44,11 @@
 
 <a id="task-agent-access"></a>
 
-### 本机 Agent 网关（AGENT-01 / BE-P4-01）
+### 本机 Agent 网关（AGENT-01 / BE-P4-01 & N1-2）
 
-先读[Agent 接入规则](rules/AGENT_ACCESS.md)与[接入设计 §1–7、§9](../AGENT_ACCESS_DESIGN.md)。入口 `services/agent_gateway.py`（独立生命周期、L0 服务复用与授权等待）、`agent_store.py`（凭据与双锁 CAS）、`agent_policy.py` / `agent_redaction.py`（范围与返回过滤）、`mcp/` / `cli.py`（stdio 和单次调用）、`platform/agent_pipe.py`（Windows SID）、`agent_adapters.py` / `api/routes/agents.py`（管理）。最低专项为 `test_agent_gateway`、`test_agent_policy`、`test_agent_adapters`、`test_mcp_stdio`；相邻跑 `test_api_contract`、`test_api_bookkeeping`、`test_documents`、`test_selection_workflow`、`test_bank_workpaper`、`test_paths`、`test_release`、`test_build_manifest`、`test_source_snapshot`、`test_release_provenance`、`test_tauri_dev_app`、`test_tauri_windows_portable`，及装配/文档、ruff、compileall、diff 门禁。适配器入口白名单与共享 Build ID 必须联动；真实 Windows、客户端界面及成品另验。Vue 管理页待做。
+先读[Agent 接入规则](rules/AGENT_ACCESS.md)与[接入设计 §1–7、§9](../AGENT_ACCESS_DESIGN.md)。后端入口 `services/agent_gateway.py`（独立生命周期、L0 服务复用与授权等待）、`agent_store.py`（凭据与双锁 CAS）、`agent_policy.py` / `agent_redaction.py`（范围与返回过滤）、`mcp/` / `cli.py`（stdio 和单次调用）、`platform/agent_pipe.py`（Windows SID）、`agent_adapters.py` / `api/routes/agents.py`（管理）；前端入口 `frontend/src/stores/agents.ts`、`SettingsAgentPanel.vue`（`#agent`）、`AgentApprovalModal.vue`（全局 SSE 询问卡片）与 `AgentActivityModal.vue`（分页活动审计）。最低专项为 `test_agent_gateway`、`test_agent_policy`、`test_agent_adapters`、`test_agent_activity`、`test_mcp_stdio`、`frontend/tests/{settings,n1-automation-agent-ui,tax-proposal-approvals}.spec.ts` 及 `scripts/dev/n1_automation_agent_e2e.mjs`；相邻跑 `test_api_contract`、`test_workspace_frontend`、`test_frontend_contract`、`test_development_documentation` 及 ruff、compileall、diff、Vue typecheck/build 门禁。适配器入口白名单与共享 Build ID 必须联动；真实 Windows 管道、真实三客户端联调及双平台成品仍需另验。
 
-BE-P4-02 先读[接口与活动契约](INTERFACES_AND_FLOWS.md#agent-events-activity)及[监控规则](rules/MONITORING.md)。入口是 `AgentGateway._wait_events/_audit`、`SQLiteRepository.scoped_event_headers/list_agent_activity`、MCP 资源注册与 `GET /api/v1/agents/activity`。最低验收加入 `tests/test_agent_activity.py`，相邻跑现有 Agent、monitor、API/SSE 与支持包回归。
+BE-P4-02 先读[接口与活动契约](INTERFACES_AND_FLOWS.md#agent-events-activity)及[监控规则](rules/MONITORING.md)。入口是 `AgentGateway._wait_events/_audit`、`SQLiteRepository.scoped_event_headers/list_agent_activity`、MCP 资源注册、`GET /api/v1/agents/activity` 与 `AgentActivityModal.vue`。最低验收加入 `tests/test_agent_activity.py` 与 `frontend/tests/n1-automation-agent-ui.spec.ts`，相邻跑现有 Agent、monitor、API/SSE 与支持包回归。
 
 <a id="task-source-cache"></a>
 
@@ -70,7 +70,7 @@ BE-P3-03 的游标先读[服务器设计 §7、§11](../SERVER_CONNECTION_AND_CA
 
 ### 税务知识与画像 MCP（TAX-02 / BE-P4-04）
 
-入口为 `mcp/tools.py`、`services/agent_gateway.py`、`storage/tax_kb_notes.py`、`storage/tax_kb_cache.py` 与 `api/routes/agents.py`。法规正文不得静默截断；公司数据始终受 Agent L0 policy/redaction；提案在批准前不写入，审批时复核策略 revision、TargetProfile、PII、法规哈希/效力/修订关系与笔记 revision CAS。最低验收 `test_tax_mcp_tools.py`、`test_agent_gateway.py`、`test_mcp_stdio.py`、`test_tax_kb.py`、`test_tax_kb_notes.py` 及 Ruff/compileall。税务知识库已接入最小 Vue 审批卡片；需继续做真实浏览器验收，完整 Agent 管理页、真实官方站与客户端端到端仍未完成。
+入口为 `mcp/tools.py`、`services/agent_gateway.py`、`storage/tax_kb_notes.py`、`storage/tax_kb_cache.py` 与 `api/routes/agents.py`。法规正文不得静默截断；公司数据始终受 Agent L0 policy/redaction；提案在批准前不写入，审批时复核策略 revision、TargetProfile、PII、法规哈希/效力/修订关系与笔记 revision CAS。最低验收 `test_tax_mcp_tools.py`、`test_agent_gateway.py`、`test_mcp_stdio.py`、`test_tax_kb.py`、`test_tax_kb_notes.py` 及 Ruff/compileall。税务知识库内嵌审批卡片与全局 `AgentApprovalModal.vue` 及设置 `#agent` 管理页均已通过合成 Chrome E2E；真实官方站、三客户端实机端到端与发行验收仍未完成。
 
 <a id="task-invoicing"></a>
 

@@ -1,5 +1,21 @@
 # InvoiceHub 完整文件地图
 
+## 2026-12-09 自动化下拉导航与设置注册表（N1-1 / AUTO-01）及本机 Agent/MCP 管理界面（N1-2 / AGENT-01/02）
+
+| 文件 | 职责与联动 |
+|---|---|
+| `frontend/src/settingsRegistry.ts` | 声明式设置中心注册表（4 组 15 项，含 `#agent`、作用域标签与中英文同义关键词检索 `filterSettingsGroups`）；由 `frontend/src/settingsHelpers.ts` 重导出并被 `WorkspaceSettings.vue` 消费。 |
+| `frontend/src/stores/agents.ts` | 本机 Agent & MCP 共享 Pinia Store，封装全部 13 条 `/api/v1/agents/*` 管理接口（状态、配对两步流、吊销、三客户端适配器 dry-run 预演/应用、规则 CAS、权限模拟、审批查询/决断与活动游标分页），严禁在未知审批失败时自动重发 POST。 |
+| `frontend/src/components/SettingsAgentPanel.vue`、`frontend/src/components/AgentClientIcon.vue` | 设置中心第 15 分类 `#agent`（「连接与识别」组）与 3 款桌面客户端矢量图标（WorkBuddy、ChatGPT/Codex、Claude Code）：网关运行态、两步配对向导（300 秒一次性配对码、永不展示原始令牌）、吊销确认、一键配置外部客户端 dry-run diff 预演与重启提示、规则预设/CRUD/409 CAS 重载及权限模拟器；遵守零裸露 `<code>` 与 `<details>` 折叠约束。 |
+| `frontend/src/components/AgentApprovalModal.vue` | 挂载于 `App.vue` 的全局实时询问卡片（监听 SSE `agent.prompt_requested/resolved`）：承接 `agent_approval` 五选一 + 10 分钟倒计时与 `agent_tax_proposal` 纯文本预览（零 `v-html`），未知响应锁定按钮并只读重查 `GET /api/v1/agents/approvals/{id}`。 |
+| `frontend/src/components/AgentActivityModal.vue` | 挂载于 `App.vue` 的分页 Agent 活动审计弹窗（`GET /api/v1/agents/activity?limit=50&before_seq=...`），按事件分类筛选并只展示工具名、参数字段名、脱敏级别、耗时与审批结果。 |
+| `frontend/src/components/AutomationInvoicingView.vue` | 「自动化 › 自动化开票」子工作流视图：展示六步受控安全协议、绝不自动开具红线、直达成本分析「库存与开票」预估开票入口与 `pt:20260401`/`mx;20250501` 能力状态，诚实标注 `BE-P4-05` 第 2 部分待接入边界。 |
+| `frontend/src/components/AutomationEtaxReadonlyView.vue` | 「自动化 › 电税只读取数与对账」子工作流视图：展示永久不做自动申报边界与绿/黄/红三色防御性只读矩阵，诚实标注 `BE-P4-06` 规划中状态。 |
+| `frontend/tests/n1-automation-agent-ui.spec.ts` | N1-1 / N1-2 前端 Vitest 回归：覆盖「自动化」下拉与 5 子工作流、设置 15 分类关键词筛选、`SettingsAgentPanel` 两步配对/适配器 diff/`recovery_required`/409 CAS/权限模拟/吊销、全局 5 选 1 询问卡、税务提案防重发及活动游标分页。 |
+| `scripts/dev/n1_automation_agent_fixture.py`、`scripts/dev/n1_automation_agent_e2e.mjs` | 独立隔离真实 Chrome 合成 E2E 夹具与脚本（隔离临时 `HOME` 与短路径 `runtime_dir`）：端到端验收自动化下拉与子栏目、15 项设置筛选、`#agent` 真实网关配对/适配器 dry-run/权限模拟/活动日志及 SSE 唤醒税务提案审批落盘。 |
+
+联动修改：`frontend/src/modules.ts`（`bookkeeping` 标签升级为「自动化」并新增 `AUTOMATION_WORKFLOWS` 注册表，保留 `/bookkeeping` 路由与向后兼容）、`frontend/src/App.vue`（左栏「自动化」悬停/点击分离下拉菜单、SSE `agent.*` 监听、左栏 Agent 徽标入口与双全局弹窗挂载）、`frontend/src/components/WorkspaceModule.vue`（5 子栏目切换与保留做账 6 页签公司级缓存）、`frontend/src/components/WorkspaceSettings.vue`（侧栏关键词过滤、概览 Agent 状态卡与 `#agent` 挂载）、`frontend/src/components/TaxProposalApprovals.vue`（与全局弹窗共用 Pinia 队列、逐请求锁和回执核查）、`frontend/src/icons.ts`、`frontend/src/prototype.css`、`frontend/tests/settings.spec.ts`、`scripts/dev/{wave0_sources_taxkb_e2e,workspace_p3_e2e}.mjs` 与重建产物 `web/static/app/`。
+
 ## 2026-12-09 成本分析 V1/V2 统一收敛重构（COST-09）与开票预估→任务包/官方模板打通（AUTO-05）
 
 | 文件 | 职责与联动 |
