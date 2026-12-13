@@ -1,29 +1,19 @@
-# v1.0.0 后后端分阶段开发规格（交给 Codex 逐票实施）
+# v1.0.0 后端分阶段开发规格
 
-- 状态：**设计与任务开工规格，不代表已实现能力**（2026-12-03 基于仓库实时基线及已核查设计文档整理）。现行已实现能力仍以源码、测试、[实现状态](../IMPLEMENTATION_STATUS.md) 与对应[功能规则](architecture/AGENT_TASK_MAP.md#quick-lookup)为准。
-- 关联规划来源：[产品待办总览](PRODUCT_BACKLOG.md#next-delivery) · [工作区原型后端规格（前序已完成样本）](WORKSPACE_PROTOTYPE_BACKEND_SPEC.md) · [开发架构总入口](DEVELOPMENT_ARCHITECTURE.md) · [文件地图](architecture/FILE_MAP.md)。
+## 一、接续入口（2026-12-13）
 
----
+[产品顺序](PRODUCT_BACKLOG.md#next-delivery)决定先后，[分支状态](BRANCH_STATUS.md)记录提交归属，[实现状态](../IMPLEMENTATION_STATUS.md)界定现有能力。下文保留各票技术目标和最低验收。已有实现先核查差距，不能照旧规格重复建模块或从早期分支重新起步。
 
-## 一、实时基线与派单边界（Codex 开工前必核）
+**[BE-P4-05 第 2 部分](#draft-next) 接下来做计划与读回**。只读选行预览在独立工作区，尚未提交，先按[交接协议](AGENT_HANDOFF.md)确认持有人和现场。N0 已集成网关、事件、税务工具和读回函数。不要照旧记录重开 BE-P4-01。
 
-### 1.1 当前 Git 基线与在途分支脉络
+### 不重复派发的事项
 
-1. 公开主线 `main` / `origin/main` 位于 `b44f1f2`（`v1.0.0`）。
-2. 本地 `codex/ws-14-about-and-redaction` 分支（`HEAD = cce1855`）已在 `b44f1f2` 之上按顺序提交了 3 个功能阶段：
-   - `3c9d22a`（`Stage 0`）：`WS-13` 原生 Vue 设置中心、防套娃四层护栏、常驻吸底横向滚动条及后续路线/设计文档；
-   - `615233a`（`Phase 1`）：`COST-08` 成本 V2「库存与开票」四态核销引擎（`src/invoice_hub/services/cost_reconciliation.py`）与 `COST-05` 单行合同价偏差对照；
-   - `cce1855`（`Phase 2` 首项）：`WS-14` 支持包确定性脱敏管道（`diagnostics.py::SupportPackageRedactor`）与「关于与更新」离线只读弹窗文档（`src/invoice_hub/about_documents.py`）。
-3. **分支起点门禁**：上述 3 个本地分支提交尚未推送远端或合并 `main`。Codex 开新票前，须由仓库所有者确认是**先评审合并到 `main` 后从 `main` 切分支**，还是**显式基于 `cce1855` 切分支继续**；不得私自执行 `git push`、`git merge main` 或 `git rebase`。
-
-### 1.2 明确不列入本规格编码队列的事项
-
-- **已完成编码、待真机/真实副本验收的清单**：`BUG-01`、`BUG-03`、`BUG-04`、`BUG-05`（核心已修，仅剩余按销售方科目映射扩展项保留进 `BE-P2-03`）、`BUG-06`、`ENG-10` 以及[迁移缺口清单](MIGRATION_GAP_CHECKLIST.md#ws-real-acceptance)剩余 22/37 项真实业务核验，**不作为重复编码修复任务派发**。
-- **继续暂缓项**：`AGENT-03`（Agent L1/L2 写工具及应用内审批）与 `FEEDBACK-01`（公网反馈中转服务上线与实网验收）维持暂缓，待只读与核心流程稳定后再另行排期。
+- **已完成编码、待真机/真实副本验收的清单**：`BUG-01`、`BUG-03`、`BUG-04`、`BUG-05`（核心已修，销售方科目映射待取得授权样本）、`BUG-06`、`ENG-10` 以及[迁移缺口清单](MIGRATION_GAP_CHECKLIST.md#ws-real-acceptance)剩余 22/37 项真实业务核验，**不作为重复编码修复任务派发**。
+- **继续暂缓项**：`AGENT-03`（Agent L1/L2 写工具及应用内审批）、`BE-P2-02`（新版稳定后再评估）、`BUG-07/08`（仅登记）与 `FEEDBACK-01`（公网反馈中转服务上线与实网验收）维持暂缓，待只读与核心流程稳定后再另行排期。
 
 ---
 
-## 二、全局后端工程铁律（每票通用，违者退回）
+## 二、后端通用约束
 
 1. **`AppState` 薄组装根守护**：[test_appstate_service_wiring.py](../tests/test_appstate_service_wiring.py) 严格锁定 `AppState` 的公开方法集合，**禁止向 `AppState` 新增转发门面方法**。
    - 跨模块/常驻核心领域服务作为 `AppState` 实例属性装配，通过 `lambda` 动态读取 `self.active_profile` 与 `self.config`，并登记至 `test_appstate_service_wiring.py::SERVICES`；
@@ -43,75 +33,14 @@
 
 ---
 
-## 三、分波次依赖拓扑与工单总表（`Wave A → Wave D`）
+## 三、工单依赖与余项
 
-遵循 `v1.0.0` 上线后已确认顺序 `1 (COST-08，已完成) → 6 (Phase 2) → 3 (Phase 3) → 2 (Phase 4) → 4 || 5 (Phase 5 双轨)`；其中已于 2026-12-03 将税务公开知识库（`TAX-01` / `TAX-02`）由“全量离线 SQLite 整包”修订为**“联网优先按需访问 + 适量有界离线缓存”**。
-
-```mermaid
-flowchart LR
-    subgraph WA["Wave A · Phase 2 余项 (v1.0.x / v1.1.0)"]
-        P2_01["BE-P2-01\nmacOS 隔离 HOME 烟测修复"]
-        P2_02["BE-P2-02\nENG-11 Windows 安装器改造"]
-        P2_03["BE-P2-03 (可拆分)\nENG-06 / 成本去重 / BUG-05余项"]
-    end
-    subgraph WB["Wave B · Phase 3 (v1.1+)"]
-        P3_01["BE-P3-01\nWS-09 系统凭据库 + SFTP 认证"]
-        P3_02["BE-P3-02\nWS-09 跨模块只读代际绑定"]
-        P3_03["BE-P3-03\nWS-08 可靠变更游标与日志"]
-        P3_01 --> P3_02 --> P3_03
-    end
-    subgraph WC["Wave C · Phase 4 (v1.2)"]
-        P4_01["BE-P4-01\nAGENT-01 MCP网关/CLI/策略"]
-        P4_02["BE-P4-02\nAGENT-02 事件订阅与审计"]
-        P4_03["BE-P4-03 (可并行)\nTAX-01 K1 联网优先+有界缓存"]
-        P4_04["BE-P4-04\nTAX-02 K2 税务 L0 MCP 工具"]
-        P4_05["BE-P4-05 (纯规则可提前并行)\nAUTO-02 开票规则+模板+暂存"]
-        P4_06["BE-P4-06\nAUTO-04 电税只读对照与红灯"]
-        P4_01 --> P4_02
-        P4_01 --> P4_04
-        P4_03 --> P4_04
-        P4_01 --> P4_05 --> P4_06
-    end
-    subgraph WD["Wave D · Phase 5 双轨 (v1.2+)"]
-        P5A_01["BE-P5A-01\n税务确定性引擎 D0-D5"]
-        P5A_02["BE-P5A-02\nTAX-01 K3 轻量云端索引/预解读"]
-        P5B_01["BE-P5B-01\nBANK-01 通用版式/回单收口"]
-        P5B_02["BE-P5B-02\nBK-01 通用导出 + COST-07"]
-        P5B_03["BE-P5B-03\nOCR-01 社保截图与凭据衔接"]
-        P5B_04["BE-P5B-04\nAUTO-03 双准则/四方勾稽/沙箱"]
-        P5B_05["BE-P5B-05\nAGENT-04 辅助导入与纠错"]
-        P5B_01 --> P5B_05
-    end
-    WA --> WB --> WC
-    P4_03 --> P5A_01
-    P4_03 --> P5A_02
-    P4_02 --> P5B_05
-    P4_06 --> P5A_01
-```
-
-| 票号 | 阶段与待办 | 优先级 | 前置依赖 | 可否并行 | 建议分支名 |
-|---|---|---|---|---|---|
-| `BE-P2-01` | Phase 2 · macOS 预览包隔离 `HOME` 烟测 | P1 | 无 | 独立 | `codex/fix-macos-preview-smoke-home` |
-| `BE-P2-02` | Phase 2 · `ENG-11` Windows 单文件安装器 | P2 | 无 | 独立 | `codex/eng-11-windows-installer` |
-| `BE-P2-03` | Phase 2 · `ENG-06` / 成本去重 / `BUG-05` 余项 | P2/P3 | 无 | 独立（按子项拆分） | `codex/p2-backend-hygiene` |
-| `BE-P3-01` | Phase 3 · `WS-09` 系统凭据库与 SFTP 认证 | P1 | 无 | 可与 Wave A 并行 | `codex/ws-09-sftp-credentials` |
-| `BE-P3-02` | Phase 3 · `WS-09` 跨模块只读代际绑定 | P1 | `BE-P3-01` | 接 `P3-01` | `codex/ws-09-source-bindings` |
-| `BE-P3-03` | Phase 3 · `WS-08` 可靠变更游标与事件日志 | P2 | `BE-P3-02` | 接 `P3-02` | `codex/ws-08-change-cursor` |
-| `BE-P4-01` | Phase 4 · `AGENT-01` MCP 网关/CLI/策略/适配器 | P1 | 无 | 独立底座 | `codex/agent-01-mcp-gateway` |
-| `BE-P4-02` | Phase 4 · `AGENT-02` MCP 事件订阅与审计 | P1 | `BE-P4-01` | 接 `P4-01` | `codex/agent-02-events-audit` |
-| `BE-P4-03` | Phase 4 · `TAX-01` K1 联网优先+有界缓存底座 | P1 | 无 | **可与 `P4-01` 并行** | `codex/tax-01-kb-runtime` |
-| `BE-P4-04` | Phase 4 · `TAX-02` K2 税务知识与画像 MCP 工具 | P1 | `BE-P4-01` + `BE-P4-03` | 合流后做 | `codex/tax-02-mcp-tools` |
-| `BE-P4-05` | Phase 4 · `AUTO-02` 开票业务层/官方模板/暂存 | P1 | 纯规则无依赖；MCP 态接 `P4-01` | **纯规则可并行** | `codex/auto-02-invoicing-core` |
-| `BE-P4-06` | Phase 4 · `AUTO-04` 电税只读对照与异常红灯 | P1 | `BE-P4-01` + `BE-P4-05` | 接 `P4-05` | `codex/auto-04-etax-readonly` |
-| `BE-P5A-01` | Phase 5A · 税务确定性引擎 `D0–D5` | P1 | `BE-P4-03` + 规则人工签署 | 5A 主线 | `codex/tax-workbench-d0-d5` |
-| `BE-P5A-02` | Phase 5A · `TAX-01` K3 轻量云端索引/预解读生成 | P2 | `BE-P4-03` | 5A 支线 | `codex/tax-01-kb-index-builder` |
-| `BE-P5B-01` | Phase 5B · `BANK-01` 通用对账单与回单收口 | P1 | 无 | 5B 支线 | `codex/bank-01-layout-receipts` |
-| `BE-P5B-02` | Phase 5B · `BK-01` 通用导出收口 + `COST-07` | P1/P2 | 无 | 5B 支线 | `codex/bk-01-generic-export` |
-| `BE-P5B-03` | Phase 5B · `OCR-01` 社保截图与凭据衔接 | P2 | `BE-P3-01` | 5B 支线 | `codex/ocr-01-payroll-capture` |
-| `BE-P5B-04` | Phase 5B · `AUTO-03` 双准则/四方勾稽/演练沙箱 | P1 | `BE-P4-05` | 5B 主线 | `codex/auto-03-pro-accounting` |
-| `BE-P5B-05` | Phase 5B · `AGENT-04` 辅助导入与实例纠错 | P2 | `BE-P4-01/02` + `BE-P5B-01` | 5B 收口 | `codex/agent-04-assist-import` |
-
----
+| 阶段 | 已有依据 | 待接续 |
+|---|---|---|
+| A · 质量 | BE-P2-01 已补隔离启动诊断。BE-P2-03 已做首批 ruff 检查和等价成本函数提取 | 隔离 DMG 生命周期实测、ENG-06 后续检查。BE-P2-02 暂缓 |
+| B · 来源 | BE-P3-01 → 02 → 03 已进 N0 | 系统凭据库、公司绑定与实服复验。游标免枚举仅有合成证据 |
+| C · 只读与草稿 | BE-P4-01 → 02，01 + 03 → 04 均已集成 | 05 的服务端计划与暂存完成后接 06。前端已有提示页，不能据此跳过后端 |
+| D · 税务与实务 | BE-P5A-01 依赖政策签署，02 依赖 K1。BE-P5B-03 复用凭据库，04 接 P4-05，05 接银行版式及 P4-01/02 | 按已验证样本分票。辅助纠错先有银行版式与只读审计，不开放通用写工具 |
 
 ## 四、Wave A（Phase 2 收尾）详细开工规格
 
@@ -149,7 +78,7 @@ flowchart LR
 ### `BE-P3-01` 系统凭据库不透明句柄与 SFTP 密码/密钥认证（`WS-09`，P1）
 
 - **必读文档**：[SERVER_CONNECTION_AND_CACHE_DESIGN.md](SERVER_CONNECTION_AND_CACHE_DESIGN.md)（§0、§2、§5） · [TAURI_HOST.md](architecture/rules/TAURI_HOST.md) · [MONITORING.md](architecture/rules/MONITORING.md)。
-- **当前源码锚点**：`src/invoice_hub/services/sources.py` 中 `capabilities.password` 固定为 `False`；`src/invoice_hub/storage/source_adapters/sftp.py` 仅支持已解锁 `SSH Agent`；`src/invoice_hub/platform/host_rpc.py` 与 `src-tauri/src/host_rpc.rs` 尚无凭据命令。
+- **开发线现状**：已接入系统凭据库与 SFTP 密码、密钥支持。下列设计用于复核，实机与真实来源验收见 [WS-09](PRODUCT_BACKLOG.md#ws-09)。
 - **实现设计**：
   1. **Tauri 宿主凭据库**：新增 `src-tauri/src/credentials.rs`，并在 `src-tauri/src/host_rpc.rs` 扩展 `HostRpcCommand`（`credential_put` / `credential_get` / `credential_delete` / `credential_has`），按平台调用 macOS Keychain 与 Windows Credential Manager，以命名空间 `InvoiceHub.source.<credential_id>` 隔离。**仅向经 Bearer Token 鉴权的后端进程暴露，严禁向 WebView 暴露或写进日志**。
   2. **Python Host RPC 客户端**：扩展 `src/invoice_hub/platform/host_rpc.py` 封装上述 4 个固定 enum 命令；在非 Tauri 浏览器模式下返回结构化 `credential_store_unavailable` 错误，**严禁降级为明文落盘保存密码/私钥到 `config/` 或 `sources.json`**。
@@ -187,9 +116,9 @@ flowchart LR
 
 ### `BE-P4-01` Agent MCP 网关、CLI 入口、配对与灵活控制模型（`AGENT-01`，P1）
 
-> 2026-12-07 执行记录：所有者确认继续基于 `codex/tax-01-kb-runtime@26a6968`，以 `codex/agent-01-mcp-gateway` 实施本票。因原工作区有并行修改，使用隔离临时 worktree，保留原目录全部修改；未 push/合并。后端范围与未覆盖项见[实现状态](../IMPLEMENTATION_STATUS.md)、[接入规则](architecture/rules/AGENT_ACCESS.md)及当日 CHANGELOG，不把本规格其他票或设计中的 UI/审计视为完成。
+> 基础网关已进入 N0。按[接入规则](architecture/rules/AGENT_ACCESS.md)复核客户端、授权、审计和平台差异。
 
-- **必读文档**：[AGENT_ACCESS_DESIGN.md](AGENT_ACCESS_DESIGN.md)（§1–§7、§9） · [AGENTS.md](../AGENTS.md)（需在“项目边界”增补本机 Agent 授权例外）。
+- **必读文档**：[AGENT_ACCESS_DESIGN.md](AGENT_ACCESS_DESIGN.md)（§1–§7、§9） · [AGENTS.md](../AGENTS.md)（遵守“项目边界”的本机 L0 例外）。
 - **实现落点**：
   1. **CLI 与分发**：在 `pyproject.toml` 注册 `[project.scripts]` `invoicehub = "invoice_hub.cli:main"`，新建 `src/invoice_hub/cli.py` 支持 `invoicehub mcp --source <agent>` 与 `invoicehub agent call <tool> --json <payload>`，并纳入 `src/invoice_hub/release/build_core.py` 打包清单；
   2. **MCP 协议层（新建 `src/invoice_hub/mcp/`）**：`protocol.py`（stdio JSON-RPC 2.0 MCP 帧收发）、`client.py`（连接本机网关；InvoiceHub 未启动立即返回结构化 `HUB_NOT_RUNNING`，绝不阻塞或自动拉起后台）、`tools.py`（工具 Schema 与“业务字段是数据而非指令”边界声明）；
@@ -214,7 +143,7 @@ flowchart LR
   3. 在 `api/routes/agents.py` 暴露 `GET /api/v1/agents/activity`，并校验 `diagnostics.py::SupportPackageRedactor` 能正确遮盖新增审计事件中的任何路径或标识。
 - **最低验收**：新增发票触发一次同步后，`wait_for_events` 与资源订阅在一个同步周期内收到事件；审计表断言零票面正文泄漏。
 
-### `BE-P4-03` 税务公开知识库联网优先运行时与有界离线缓存（`TAX-01` K1，P1，**可与 `BE-P4-01` 并行**）
+### `BE-P4-03` 税务公开知识库联网优先运行时与有界离线缓存（`TAX-01` K1，P1）
 
 > **2026-12-03 架构修订**：用**“联网正常访问为主 + 适量有界离线缓存（64 MiB 默认，16–256 MiB 可调 LRU + 核心收藏钉选）”**取代原全量离线 SQLite 整包（原方案 A），降低本地磁盘占用与维护包体负担；同时保留可插拔 `TaxKnowledgeProvider` 抽象（默认官方站点白名单直连按需抓取，预留轻量公共索引 API 适配器）。
 
@@ -259,7 +188,7 @@ flowchart LR
 ### `BE-P4-05` 开票与用票确定性业务层 + 官方模板 + MCP 开票暂存（`AUTO-02`，P1）
 
 - **必读文档**：[INVOICE_BUSINESS_LAYER_DESIGN.md](INVOICE_BUSINESS_LAYER_DESIGN.md) · [AUTOMATION_WORKFLOWS_AND_SPECIALIZATION_DESIGN.md](AUTOMATION_WORKFLOWS_AND_SPECIALIZATION_DESIGN.md)（§2–§3） · [COST_ANALYSIS.md](architecture/rules/COST_ANALYSIS.md)。
-- **可并行切分**：第 1 部分（纯规则与模板导出）**无外部依赖**，可与 `BE-P4-01`/`BE-P4-03` 并行先做；第 2 部分仅在绑定 MCP 工具注册时依赖 `BE-P4-01`。
+- **接续范围**：第 1 部分及精确读回函数已进 N0。第 2 部分按[下列步骤](#draft-next)接续。
 - **实现落点**：
   1. **纯领域包 `src/invoice_hub/invoicing/`**（纯 `Decimal`，零浏览器依赖）：
      - `rules.py`：实现 `INV-B01`–`INV-B09` 蓝字前置门禁（专票禁免税/不征税/零税率；19 位编码首位 `1–5` 与优惠类型绑定、`6` 开头禁混免税；可用授信额度校验；特定业务资格与必填要素；含税口径锁定与折扣行误差 `<= 0.01`；混税率与重复行预警；附加要素被引用防删；原适用税率主体资格）；
@@ -267,12 +196,25 @@ flowchart LR
      - `usage_risk.py`：实现 `INV-U01`–`INV-U08` 用票三色分级与入账状态机（异常凭证红灯硬阻断抵扣；往期不抵扣/代办退税/注销勾选不可撤销警告；农产品扣除边界；属期逐期回退；入账标识与 `INV-R02` 红冲状态强耦合）；
      - `explanations.py`：为每条校验输出同源三层解释（入门白话 / 中级避坑 / 法规手册溯源）；
      - `templates.py`：实现设计 §5 列明的官方规范 Excel 导入模板导出与核对清单（含表头、高精度金额与校验规则）。
-  2. **服务、路由与暂存闭环（新建 `services/invoicing_automation.py`、`api/routes/invoicing.py`）**：
+  2. **服务、路由与暂存闭环（复用 `services/invoicing_automation.py`，新增 `api/routes/invoicing.py`）**：
      - 上游对接 `services/company_costs.py` 报价单与 `services/cost_reconciliation.py` 待开清单，输出通过前置门禁的开票草稿待办与 19 位编码历史参考；
      - 提供确定性读回验收函数 `verify_draft_exact_match()`：**严禁子串/包含匹配**，名称必须严格全等 `*{official_short_cat}*{item_name}`、规格/单位全等、单价/数量/行金额/价税合计误差 `<= 0.01`；
      - 提供人工开具后已开票预览回采暂存接口（`plan_hash` + `revision` CAS，写至公司根目录独立暂存文件，用户确认后触发 `COST-08` 销项核销衔接，绝不覆写外部正在打开占用的 Excel）；
      - **物理禁区**：后端与 MCP 均**不提供任何触发「发票开具」按钮的接口或工具声明**。
 - **最低验收**：`tests/test_invoicing_rules.py`、`tests/test_invoicing_templates.py`、`tests/test_invoicing_staging.py` 全量覆盖 `INV-B01~B09`、`INV-R01~R06`、`INV-U01~U08`、子串误匹配检出失败、官方模板结构断言与 `COST-08` 回写衔接回归。
+
+<a id="draft-next"></a>
+
+#### BE-P4-05 第 2 部分接续步骤
+
+| 顺序 | 输入与交付 | 最低验收 |
+|---|---|---|
+| 1. 选行已实现 | `codex/be-p4-05-part2` 已有 `prepare_cost_bound_selections`。按公司和日期重读 [COST-08](../src/invoice_hub/services/cost_reconciliation.py)，逐行只收 `key`、`quantity` | 不完整、异公司、旧版本、重复行、异常状态与超量均拒绝。仅预估行不能重复扣减预估量 |
+| 2. 预览已接 HTTP | 独立后端工作区提供 `POST /api/v1/companies/{company_id}/invoicing/draft/preview`。传入日期、双版本和选行。响应为 `selection_preview`，冲突返回 409，输入无效返回 422。与[单票桥接](../src/invoice_hub/services/cost_invoicing_bridge.py)分开 | 用服务端数据确定品目和可用量。购方和 19 位编码缺可信来源时明确待补，不从品名、税率推测。保留原预检和导出 |
+| 3. 计划与读回 | 先核准购方、税收编码与官方简称来源，再由服务端绑定公司、日期、`plan_hash`、预估 `revision` 和来源 `source_revision`，再用已保存的期望值执行 `verify_draft_exact_match` | 不接受调用方自报两套数值互证。版本变化返回 409，逐行错位、子串及超差必须检出。预览不得改动业务文件 |
+| 4. 暂存与确认 | 人工开具后的回采先独立暂存，确认时复核计划与来源，再衔接 COST-08。MCP 保持现有权限边界 | 拒绝越界路径、损坏文件、重复核销。超时只查回执。无开具、提交、作废接口或工具 |
+
+每步按[开票任务行](architecture/AGENT_TASK_MAP.md#task-invoicing)验证，补跑 `test_cost_invoicing_bridge` 和 `test_cost_reconciliation`。新增路由后补接口测试与[接口地图](architecture/INTERFACES_AND_FLOWS.md)。多票预填的 `package_hash` 用于批次防重，不能替代服务端草稿的 `plan_hash`。
 
 ### `BE-P4-06` 电税防御性只读取数暂存、申报前差异对照与异常红灯（`AUTO-04`，P1，依赖 `BE-P4-01` + `BE-P4-05`）
 
@@ -287,7 +229,7 @@ flowchart LR
 
 ---
 
-## 七、Wave D（Phase 5 双轨并行深化）详细开工规格
+## 七、Wave D（Phase 5 税务与实务）详细开工规格
 
 ### 轨道 5A：税务双核深化
 
@@ -323,21 +265,3 @@ flowchart LR
 - **核心落点**：新建 `src/invoice_hub/services/agent_assist.py`，在 MCP 网关新增 `list_import_tasks`、`get_import_task`、`run_import_checks`（零写入重跑 `bank/checks.py` / `bookkeeping/validator.py`，限次限时）与 `propose_import_fix`（优先版式档案草案；兜底逐格更正**强制校验原文页码 + 坐标 + 原值 + 新值，禁凭空增行**，未过机器校验绝不进暂存）；仅在用户界面确认后才原子落盘底稿（保留“来源：Agent 更正”）并将声明式版式档案入库。
 
 ---
-
-## 八、Codex 直接开工指令模板与推荐批次
-
-向 Codex 下发任一工单时，可直接按以下模板附带精确 Ticket 编号即可开工：
-
-```text
-请先完整读取 AGENTS.md、docs/POST_V1_BACKEND_CODEX_SPEC.md 及本票标明的必读规则与设计文档，
-执行 `git status --short --branch --ignored` 核实基线与起点确认要求后，
-按规格实施工单 <TICKET_ID>（例如 BE-P3-01 或 BE-P4-01）。
-要求：
-1. 严格遵守 AppState 薄组装根、写路径双锁+CAS、Decimal 口径与脱敏/零污染边界；
-2. 每完成一个子步骤先跑专项与相邻 pytest，收尾跑齐全部门禁、同步文档与 CHANGELOG.md；
-3. 显式文件清单 DCO 提交至本票对应分支，不默认 push 或合并 main，如实汇报已测与未覆盖项。
-```
-
-**推荐首批并行/串行排期**：
-- **若追求 `v1.1` 稳定收尾**：串行 `BE-P2-01` → `BE-P3-01` → `BE-P3-02`（其中 `BE-P2-01` 与 `BE-P3-01` 文件面正交，也可双线程并发）；
-- **若开启多条 Codex 并行加速研发**：可同时开 **`BE-P3-01`**（`src-tauri` + `sources`）、**`BE-P4-01`**（`mcp/` + `agent_*`）、**`BE-P4-03`**（`tax_kb*`）与 **`BE-P4-05` 纯规则模板部分**（`invoicing/`），四条线新增与修改文件几乎完全正交，合并冲突风险极低。

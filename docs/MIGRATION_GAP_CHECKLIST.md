@@ -1,21 +1,16 @@
 # 迁移与公开缺口清单
 
+## v1.0.0 后的验收缺口（2026-12-13）
 
-## 2026-12-09 TAX-02 / BE-P4-04 开发线补充
+[三轮清单](#ws-real-acceptance)只统计原有工作区真实验收。下列开发线记录不增加勾选。功能进度见[实现状态](../IMPLEMENTATION_STATUS.md)，测试批次与当时限制见[变更日志](../CHANGELOG.md)。
 
-后端已接入税务 MCP 工具组与待审批提案状态机，并补法规快照、PII、笔记 revision CAS、超时终结、审批收据幂等及重启恢复测试；笔记/导读数据与审批收据分别通过单文件原子替换/SQLite 事务绑定。此为合成后端开发结果，不改变真实验收清单：Vue 税务审批卡片已接入开发线但尚无真实浏览器验收，三款 Agent 客户端端到端、真实官方站、默认真实配置、Windows 正式入口与打包成品仍未验；API contract 中既有 `tests` 包导入失败仍待独立处理。
+| 范围 | 已有证据 | 仍需补验 |
+|---|---|---|
+| 本机 Agent 与税务提案 | N0 有 L0 网关、事件审计、税务 MCP 和页内审批，N1 管理、全局审批与活动面板有合成 Chrome 记录 | 三客户端重启、真实授权与订阅、Windows 管道、真实官方站、双平台成品 |
+| 库存、模板与草稿 | 四态核销与合同价偏差、单票预检、双模板、精确读回有合成记录。独立后端工作区已验证选行预览、双版本冲突与业务文件不变 | 真实业务副本金额及模板、桌面下载、人工回采与确认后核销。草稿暂存尚未接通，不自动开具 |
+| 来源与设置 | 凭据、绑定、完整代际、游标协议与设置已有开发线覆盖 | 真实 SMB/SFTP 与系统凭据库、权限变化、默认配置、BAT、浏览器前台及原生选择器。标准 SMB/SFTP 不具备可靠游标 |
 
-## 2026-12-09 AUTO-02 / BE-P4-05 开票读回验收开发线补充
-
-已有领域规则与空白官方模板填写基础；本轮增加纯校验 `verify_draft_exact_match()`，用合成测试覆盖子串误匹配拒绝、规格/单位/金额/行数/总额差异。仍未接入服务与路由、plan_hash/revision CAS 暂存、COST-08 回写或 MCP；未运行真实浏览器/官方模板验收，且绝不提供“发票开具”动作。
-
-## 2026-12-07 本机 Agent L0 后端（BE-P4-01）
-
-开发线新增私有网关、配对/规则、MCP/CLI 及合成客户端配置适配器。14 工具的同一 HTTP 服务字段回归、合成发票读取与脱敏零业务文件写入、真实 stdio 子进程不计入下方真实资料三轮勾选数。未触及真实默认配置或三款 Agent 的实际配置；正式 Windows BAT、Windows SID/管道、默认浏览器前台、原生选择器及双平台正式成品仍未覆盖。设置页与客户端实际接入体验待 [AGENT-01](PRODUCT_BACKLOG.md#agent-01) 后续完成。
-
-## 2026-12-02 成本 V2「库存与开票」四态核销与合同价偏差展示（COST-08 / COST-05）
-
-`codex/cost-08-stock-invoicing` 已接入成本分析 V2「库存与开票」视图（独立持久化 `<company_root>/成本开票预估.json`、四态严格一致核销、未阅异常弹窗与指纹确认标红不重弹、对齐恢复）及定价助手单行同口径合同价偏差百分比展示（`COST-05`）。合成单测、HTTP 并发/零污染回归与隔离本机 Chrome 端到端回归（含深浅色、390px 窄屏与 `?no_skin=1`）不计入下方真实资料与平台 15/37 已勾选数；真实默认配置业务金额对账、正式 Windows BAT、真实默认浏览器前台拉起、系统原生选择器弹窗、Tauri 附件下载与双平台正式成品仍待独立验收。
+2026-12-13 在仓库根用 `.venv/bin/python -m pytest` 复跑 `test_bridge_rebuild_reads_outbound_invoices_into_cost_reference` 通过，未复现 12 月 9 日的 `tests` 导入错误。该结果只覆盖本次检出和调用方式。
 
 ## 2026-11-23 草稿与成本品目一致性
 
@@ -387,9 +382,7 @@ WS-01—07 登记这份清单时仅有合成资料验证。验收后逐项勾选
 
 ## 发布缺口
 
-2026-12-03 BE-P2-01 补验 v1.0.0：带 quarantine 的 DMG 复制件收到系统 Gatekeeper 拒绝，启动命令返回 0，未获得隔离 health；以下历史缺口保持未勾选。
-
-本轮再次离线验证 v1.0.0 DMG 并执行隔离烟测，LaunchServices 返回 0 时未观察到隔离 health 或启动探针。monitor 与结构化退出继续待验。
+v1.0.0 的离线验包通过。2026-12-03 的带 quarantine 样本被 Gatekeeper 拒绝，LaunchServices 返回 0，未得到隔离 health 或启动探针。monitor 与结构化退出仍待验证，历史缺口保持未勾选。
 
 - [ ] 从包含 receipt finalization 门禁的最终干净 `v0.3.0-alpha.2` Tag 构建并挂载 macOS public-preview DMG，验证默认 finalized ad-hoc receipt、隔离 Application Support 状态、quarantine、LaunchServices 启动、monitor 与结构化退出；该包未公证。receipt gate 已合入 `main`，Tag 已按所有者确认绑定本轮同源制品；此项因隔离 HOME 自动烟测未通过仍不勾选，预览发布不改变这一结果。
 - [ ] 在 GitHub-hosted Windows runner 执行 WebView2 hash gate、两层 SignPath、NSIS 安装/卸载与 receipt 烟测；本 alpha 接受卸载器未签名。

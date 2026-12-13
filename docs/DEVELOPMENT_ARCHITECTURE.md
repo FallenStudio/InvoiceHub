@@ -2,7 +2,7 @@
 
 > **当前状态总览**（按日期的历史阶段演进已统一收拢至 [CHANGELOG.md](../CHANGELOG.md)，本页只描述当前架构与有效边界）
 >
-> - **版本与基线**：当前版本真值 [version.py](../src/invoice_hub/version.py) 为 `1.0.0`（`UPDATE_CHANNEL = "stable"`）；公开图以经过审计的单一脱敏根提交建立 `main`，PR #32 整合后统一开发实现与稳定源码基线切换至 `main`，`v1.0.0` 发布准备位于 `codex/release-v1.0.0`，精确分支与提交以实时 Git 与 [分支记录](BRANCH_STATUS.md) 为准。
+> - **版本与基线**　[版本源](../src/invoice_hub/version.py)为 `1.0.0 / stable`。公开 main 源自脱敏根提交。本地 N0 已集成后续开发，N1 界面已在本地分支提交。精确提交与未提交范围见[分支状态](BRANCH_STATUS.md)。
 > - **共享业务核心**：Python/FastAPI `/api/v1` + 独立 monitor daemon + Vue 3 工作区（`frontend/` → `web/static/app/`，桌面默认进入 `/workspace/`，与经典 `/` 互切）+ 经典页面（单据、成本 v1、做账、OCR、一致性、设置）+ 独立产品官网（`/website/`）。
 > - **已落地核心能力**：
 >   - **发票与提取底座**：PDF/OFD/XML 提取与成品油/电费等特定业务分类、同票家族纠偏、解析器版本感知自动重算、OFD 专用 Java 21 / OFDRW 渲染预览（[OFD 预览说明](OFD_PREVIEW.md)）、渐进分页读取（`storage/read_views.py`）、临时识别弹窗与勾选批量操作/原生回收站（[勾选工作流](architecture/AGENT_TASK_MAP.md#task-selection-workflow)）。
@@ -11,15 +11,17 @@
 >   - **成本分析 V2（COST-01—06）**：公司级品目台账、6 类定价规则（加价率/目标毛利/固定加价/固定价/阶梯/人工市场参照）、新旧对照迁移、报价归档与内存 XLSX 导出、账面库存月末核对、货物/服务项目毛利与价格监控（[V2 设计](COST_ANALYSIS_V2_DESIGN.md)）。
 >   - **OCR（OCR-01）与产品反馈（FEEDBACK-01）**：默认关闭本地重型 OCR，支持用户按需配置 PaddleOCR 官方 API（独立密钥文件 + 云端隐私确认 + 按公司授权）或自建 PaddleOCR 服务，覆盖单文件识别与社保截图解析；应用内建议与反馈代码已接入，中转服务待部署决策（[反馈设计](FEEDBACK_DESIGN.md)）。
 >   - **桌面宿主与自动化门禁（Tauri 2、ENG-05/10）**：固定 `127.0.0.1:8766` 宿主所有权握手、旧 InvoiceHub 端口冲突引导恢复、桌面窗口创建失败转默认浏览器兜底、Linux Playwright 合成浏览器回归（[浏览器回归说明](BROWSER_E2E.md) · [启动排障](STARTUP_TROUBLESHOOTING.md)）。
-> - **明确未包含边界**：完整税务政策引擎 D0–D5 仍为设计阶段（[税务工作台设计](TAX_WORKBENCH_DESIGN.md)，当前 B8 仅含手工记录与显式假设测算）；外置 Agent MCP 网关（`AGENT-01—04`）与服务器来源接入公司业务模块排期在 `v1.1+`。
+> - **开发增量**　[实现状态](../IMPLEMENTATION_STATUS.md)区分公开版本和开发线。下列来源绑定、Agent 网关、税务知识库和单票模板均属开发增量。完整税务政策引擎 D0–D5 仍为设计，B8 仅含手工记录与显式假设测算。
 
 BE-P3-02 在开发线接入服务器来源绑定。公司目录、账簿、项目、成本 V2 与勾稽从来源服务读取各角色的完整代际。远程投影与本机活动监控各自独立，公司人工定价及开票预估按绑定修订保存。接口和验收见[服务器设计](SERVER_CONNECTION_AND_CACHE_DESIGN.md#read-only-source-bindings)。
 
 BE-P3-03 在开发线接入[可选来源变更游标](SERVER_CONNECTION_AND_CACHE_DESIGN.md#source-change-cursor)：独立 worker 校验日志、暂存回执及候选，来源清单原子切换目录、汇总指针与游标；不改活动 monitor 或标准 SMB/SFTP 的能力。当前仅合成适配器行使该分支。
 
-BE-P4-01 在 `codex/agent-01-mcp-gateway` 开发线接入[本机 Agent L0 网关](architecture/rules/AGENT_ACCESS.md)：MCP/CLI 经私有 socket 或当前 SID Named Pipe、配对令牌与规则调用同一领域服务；生命周期挂 `app.state`，不扩展 AppState。管理 API 提供预演/CAS、一次性配对确认、授权等待、模拟及三客户端配置适配器，返回单独脱敏，不改业务投影。Vue 管理页、L1/L2、真实客户端界面和 Windows/正式成品仍未验收；不改变上方已发布 v1.0.0 边界。
+BE-P4-01 在 N0 接入[本机 Agent L0 网关](architecture/rules/AGENT_ACCESS.md)：MCP/CLI 经私有 socket 或当前 SID Named Pipe、配对令牌与规则调用同一领域服务；生命周期挂 `app.state`，不扩展 AppState。管理 API 提供预演/CAS、一次性配对确认、授权等待、模拟及三客户端配置适配器，返回单独脱敏，不改业务投影。N1 的 Vue 管理页有合成回归记录。L1/L2 未开放，真实客户端、Windows 管道与正式成品仍待验证。
 
 BE-P4-02 接续 Agent 开发线。网关从同一 SQLite 事件库读取活动目录的允许类型，提供有界等待与 MCP 资源通知。会话、调用及授权审计以最小元数据写入同库，活动查询由管理路由提供。详见[事件与活动接口](architecture/INTERFACES_AND_FLOWS.md#agent-events-activity)。
+
+BE-P4-03/04 的公开知识库、独立笔记和税务提案共享[人工审批与收据规则](architecture/rules/TAX_WORKBENCH.md)。成本单票预检与模板下载走 [成本路由](../src/invoice_hub/api/routes/costs.py)。BE-P4-05 的精确读回仅为校验函数，后续[服务端计划与暂存](POST_V1_BACKEND_CODEX_SPEC.md#draft-next)仍待接入。
 
 ## 开发工具接力入口
 
@@ -28,16 +30,6 @@ BE-P4-02 接续 Agent 开发线。网关从同一 SQLite 事件库读取活动�
 功能约束按需读取：[提取与分类](architecture/rules/INVOICE_EXTRACTION.md)、[成本](architecture/rules/COST_ANALYSIS.md)、[监控与关闭](architecture/rules/MONITORING.md)、[页面/单据/预览/皮肤](architecture/rules/WEB_UI.md)、[做账](architecture/rules/BOOKKEEPING.md)、[税务设计](architecture/rules/TAX_WORKBENCH.md)、[Windows](architecture/rules/WINDOWS.md)、[macOS 参考壳](architecture/rules/MACOS.md)、[Tauri 宿主](architecture/rules/TAURI_HOST.md)、[构建与发行](architecture/rules/RELEASE.md)。先按 [任务快速索引](architecture/AGENT_TASK_MAP.md#quick-lookup) 定位全部命中项，再读取规则全文及对应实现章节；AGENTS.md 保留全局必读规则。
 
 ## 1. 这套文档解决什么问题
-
-2026-09-07 当前跟进位于 `codex/startup-conflict-diagnostics`。BAT 的启动失败和 Desktop GUI subsystem 下的失败均需可见诊断；Windows Desktop 单实例标识按安装 EXE 与 runtime 派生，跨环境转为固定端口冲突。诊断仅读取监听与公开身份字段，不能参与 ownership 授权。Python CLI 在 AppState 构造前做端口预检查，最终绑定仍由 Uvicorn 完成。
-
-2026-09-07 后续源码 BAT 修复位于 `codex/fix-source-bat-handshake`，保留此前 Desktop 整合，稳定 main 不变。公共 Windows 模块分别核验 venv/base 的真实 executable 与命令行首项，继续精确绑定模块/root/config；实际占用端口的桌面实例不得被源码启动器接管。验证范围见当日源码握手变更日志。
-
-2026-09-07 当前工作区转入 `codex/desktop-current-package`，保留已有前端与业务改动，稳定 main 不变。Windows Tauri 支持 `desktop/browser`，owned backend 结束时 watcher 原子撤销授权并请求 host 退出，避免占据单实例。构建使用本工作区的干净快照，不能再使用不含最新 UI 的旧候选源码。Ink Pulse `1.4.0`、Animal Island `2.1.0` 只覆盖既有 CSS 选择器；前者按用户要求保留深色单据预览。接入已有 portable builder/verifier 和官网白名单，不提供新的 Feed。
-
-2026-09-06 的明暗外观继续位于 `codex/default-ui-polish`：`appearance_toggle.html` 与 `appearance.js` 复用 skin enable/reset，`website-dark` 为 CSS-only 内置外观；默认仍无皮肤，恢复入口强制浅色。第四款 desktop 图标以官网纸白底、墨黑 `hi.` 与荧光折角为准，由本地字体和 Pillow 确定性生成，Tauri 默认图标清单包含 PNG/ICO/ICNS。未构建新桌面成品，稳定发布基线不变。
-
-前端原来自 `codex/default-ui-polish`，现已合入上述 main。共享控件由 `system_controls.html` 和 `system-controls.js` 复用设置关闭协议；`common.js` 管理请求反馈、原生导航状态与顶栏高度，`app.css` 承载官网风格的默认工作界面与 `hi.`。首页到单据页的批量入库交接保留逐票身份复核与导出反馈；`projections/documents.py` 统一预览/导出的模板布局和无前缀大写金额。发票提取、成本产物生成与做账核心保持原业务边界。
 
 `website/` 是公开产品介绍站点，可直接打开 HTML，也由现有 localhost 在 `/website/` 提供随包资源，运行方式见 [官网维护说明](../website/README.md)。设置页「官方网站」同窗口进入该路径，并可返回「设置 → 关于」。发票、成本、单据和工具四视图只消费本地合成演示数据，打印仅为动画，税率换算仅为官网概念示例；它不进入下方业务数据链，也不替换 `web/` 的 localhost 应用。`src/invoice_hub/website.py` 的精确白名单联动 HTTP、共享 Build ID、源码快照与双平台组装；公网部署及更新 Feed 独立，源码和静态检查不构成平台成品或浏览器视觉验收。
 
@@ -75,20 +67,16 @@ InvoiceHub 不是只有一个 FastAPI 页面。它同时包含发票提取、文
 
 文中使用四种状态：
 
-- **当前实现**：已存在于上述统一 main 产品基线，并有源码或测试证据；旧开发分支只用于解释演进来源。
+- **当前实现**　有源码或测试证据。涉及开发线时按[分支状态](BRANCH_STATUS.md)区分本地集成、工作区改动与公开 main。
 - **历史原因**：用于解释设计形成过程，不表示旧实现仍然存在。
 - **未启用能力**：保留接口或页面，但当前正式产品明确禁用。
 - **架构债务**：当前可以运行，但结构、重复或测试覆盖仍有维护风险。
 
 公开历史采用新的根提交，不与旧私有版本、包、Tag 或收据建立可误解的来源关系。版本/依赖单一真值、平台 runtime、SBOM、源码快照和 CI 门禁仍必须闭合；公开二进制只能从新的 RC 输入、完整性、签名和嵌入身份生成。
 
-远端可达历史曾发现真实目录及私有标识。所有者已批准净化；在候选树、保留 Git 对象和托管面验证完成前，公开、Release、Feed 和 `v0.3` 分支创建均暂停。
-
-阻断解除后，`v0.3` 从公开后的 `main` 演进。Tauri 2 只提供窗口、托盘、单实例、原生面板、打印、后端生命周期、随机令牌 Host RPC 和 updater，继续复用 Python/FastAPI/Web/monitor 业务核心。它只能绑定 `127.0.0.1:8766`，未知端口占用必须失败；不能自动换端口或接入旧实例。
+Tauri 2 只提供窗口、托盘、单实例、原生面板、打印、后端生命周期、随机令牌 Host RPC 和 updater，继续复用 Python/FastAPI/Web/monitor 业务核心。它只能绑定 `127.0.0.1:8766`，未知端口占用必须失败；不能自动换端口或接入旧实例。
 
 当前代码边界已实现固定端口的 spawned-child ownership：Host 先读取 bundle manifest 的原始字节并要求 SHA-256 与编译期 `INVOICE_HUB_BUNDLE_MANIFEST_SHA256` 相等。裸源码 checkout 没有该输入，因此以状态 `78` 退出；development assembler 则从 allowlisted core、schema-3 manifest 和显式 venv launcher stage 资源后注入该哈希，release profile 仍需独立的正式发行输入。Host 以新 challenge 要求 backend 回传 HMAC-SHA256，随后复核 child PID、build/package identity、静态首页和 OpenAPI 的精确 HTTP 方法。读取严格的 `startup_surface` 偏好后，必须再次发起 fresh challenge/HMAC 与 identity 复核，才 arm 授权并选择 `desktop` 的无 IPC WebView 或 `browser` 的 host-only 固定 origin opener；托盘和单实例重开同一 surface，desktop 关闭只隐藏窗口且不停止 monitor。Tray Quit 与 macOS 自定义应用菜单/Cmd-Q 只请求同一个 `app.exit(0)`；应用菜单不使用会直接绑定原生 `terminate:` 的 predefined Quit。Host 收到普通 `ExitRequested` 后请求结构化 `keep_monitor` shutdown 并有界等待 owned child，错误或超时后显式 `kill + wait`，无法确认 child 已退出则阻止 host 退出；update commit 期间普通 Quit 同样被阻止，只有 macOS 已准备 update relaunch 可跳过重复关闭。外部 AppleScript quit、Force Quit 或信号可以绕过该事件，不属于有序退出承诺。Host 只把 Host RPC token 传给其直接启动的 Python backend，backend 启动时捕获并从 descendant 环境清除；token 不进入 Web、Tauri command/event、API 响应或日志，携带 token 的 private loopback 请求显式绕过环境代理。Rust dialog 最多 120 秒，Python 等待 125 秒并在四条 picker route 上把 private failure 固定映射为脱敏 503；release-host updater metadata 与下载对象另有 5 秒时限。development profile 的 updater 委托明确禁用；它必须显式给出已存在、canonicalize 后与 bundle/core 及完整 macOS `.app` 容器双向不包含的绝对 `INVOICE_HUB_DEV_STATE_ROOT`，`Contents` sibling 同样拒绝，并在启动 Python child 前清除它。enabled updater 只在 startup gate 释放、`BackendHost` manage 后激活；激活先从 expected runtime dir 恢复 marker，随后才接受检查或安装。L9/P1-Q 已使用隔离 state root 验证 `127.0.0.1:8766` owned backend、health/background ready、首页/静态资源、desktop 默认值，以及 clean-commit 样本上真实 Cmd-Q 的 shutdown POST、stopped state、host/backend/PID/端口清理；打开的 SSE 连接由显式 `kill + wait` 兜底收束，且未触碰真实 Application Support。外部终止仍不属于该结论。该样本没有覆盖原生面板、browser/tray、真实单实例、下载/安装、DMG、签名或任何平台 release smoke。
-
-2026-09-08 从当前 `main` 形成双平台 alpha.2 候选输入：macOS arm64 preview 候选目录与 core build ID 为 `c081eb0348cc3f1d8192b5e243b65877ca7650147dad86bd480468838716c2bf`，DMG SHA-256 为 `21715661a3bffa48e8afd0034a81eb975758280f3a6ed6d2356d982ec5607298`；同源 Windows x64 portable 候选由用户交付，ZIP SHA-256 为 `f7c03a502d06d19faa61ee5f9ed859c4da3f57c6789f52014dec3fd4005a6ff3`、大小 `58040173` bytes。两者均为 updater-disabled 的候选输入；Mac 为 ad-hoc/未公证，receipt finalized verifier 已通过，但保留 quarantine 的 App 经 Gatekeeper/`spctl` 拒绝，未在隔离 HOME 建立可归属的 health/backend；另一次实例使用真实 Application Support，不能计入 smoke/runtime；Windows 真机证据来自用户交付，本机仅做静态验包。
 
 Tauri `setup` 在 `BackendHost::launch` 后也不立即将 child 放入 app state：tray 或选定 surface 的任何初始化失败都会先通过同一 structured keep-monitor shutdown 及必要的 kill+wait 收束 owned child；若仍不能确认 child 已退出，setup 会保持阻塞并重试，child mutex 或 `try_wait` 错误也不能伪装成 graceful exit，绝不返回错误后交给 `Drop`。只有确认清理且全部初始化成功后才会释放 startup gate 并 `app.manage`；updater activation 必须再晚于 manage。setup failure 不经过正常 `ExitRequested`，且 Drop 不构成可靠收尾。
 
@@ -305,10 +293,10 @@ BAT/页面/monitor 触发
 | 架构债务 | `cost_analysis.py` 与 `costs.py` 有参考键、加价和锁定快照的对应实现 | 修改公式必须双向核对并跑成本全链测试 |
 | 架构债务 | 路径规范化在 `targets`、`monitoring`、成本和选择合计中有不同语境实现 | 不能仅凭函数同名就机械合并 |
 | 架构债务 | `base_head.html` 存在，但页面仍各自维护 head 和资源版本 | 静态资源变更必须逐模板核对版本参数 |
-| 架构债务 | 工作区 P3 和成本 V2 已有合成资料、真实 FastAPI 与 Chromium 的本机回归。经典首页关键流程仍主要靠静态契约与 Node 交互测试 | 待补 Linux CI 和经典首页局部刷新回归，见 [ENG-05](PRODUCT_BACKLOG.md#eng-05) |
-| 架构债务 | Windows 首版没有内置桌面 WebView 壳 | macOS development `.app` 的单次 L9 smoke 不改变这一事实；`startup_surface=desktop` 仍须在当前 Windows source/portable 路径 fail closed，不能让设置项暗示已实现 |
+| 当前实现 | 工作区、成本 V2 和经典首页有合成浏览器回归及 Linux CI 作业 | 覆盖范围和复跑方式见 [ENG-05](PRODUCT_BACKLOG.md#eng-05) |
+| 当前实现 | Windows 与 macOS 均有 Tauri 桌面宿主 | 桌面、浏览器回退与 BAT 分开验收，见[平台架构](architecture/PLATFORM_ARCHITECTURE.md) |
 | 发布阻断 | Windows 与 macOS 正式脚本已实现但真机/签名证据未齐 | 自动化通过不等于 ZIP/DMG 已放行，必须分别执行平台手册 |
-| 未启用能力 | OCR 页面和 API 保留候选文件入口 | core 包未内置正式本地 OCR，提取接口返回禁用状态 |
+| 当前实现 | 支持按需 PaddleOCR 官方 API 或自建服务 | 正式包不内置本地 OCR 运行时，实网及真实样本另验 |
 | 当前实现 | SQLite 建有 `settings` 和 `cache` 表 | 当前主要业务消费者集中在 `tasks/events`，不能误称已有数据库主存储 |
 
 ## 11. 文档维护规则
