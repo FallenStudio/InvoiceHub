@@ -330,7 +330,7 @@ class CompanyCostService:
                 manual[output] = (decimal_text(value) if output == "quantity" else money(value)) if value is not None else None
             actual = self._actual_issued(issued[key]) if issued[key] else None
             quantities = [_number(row.get("数量")) for row in groups[key]]
-            quantity = (None if "input" in context["snapshots"] and None in quantities
+            quantity = (None if None in quantities
                         else decimal_text(sum((value or Decimal(0) for value in quantities), Decimal(0))))
             items.append({"key": key, "name": name, "spec": reference["规格型号"], "unit": unit,
                           "quantity": quantity, "category_key": category_key, "cost_scope": "category",
@@ -355,7 +355,8 @@ class CompanyCostService:
         reconciliation = reconcile_inventory(inventory, book, on, complete=complete)
         # Keep the same cutoff and canonical grouping for COST-08 receipt checks.
         # Per-invoice rows stay internal, outside the public cost snapshot.
-        context.update(cost_inputs=cost, purchases=purchases, sale_rows=sale_rows, issued_by_key=issued, book=book)
+        context.update(cost_inputs=cost, purchases=purchases, sale_rows=sale_rows, issued_by_key=issued,
+                       last_sale=max((_date(r.get("开票日期")) for r in sales["detail_rows"]), default=""), book=book)
         payload = {"ok": True, "schema_version": 2, "company_id": company_id, "pricing_date": on,
                    "revision": before, "rules_revision": rules["revision"], "rules": section["rules"],
                    "legacy_migrated": sorted(migrated),

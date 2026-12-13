@@ -12,6 +12,7 @@
 | 界面与设计 | `codex/n1-automation-agent-ui@6c929e5` | 自 N0 分为三次本地提交：自动化与 Agent 界面 `a5de715`、行业图谱原型与离线致谢 `0834610`、进度整理 `6c929e5`。未推送或合入 main |
 | 开票后端 | `codex/be-p4-05-part2@1ecd170` | 自 N0 本地提交 BE-P4-05 第 2 部分：本地核准档案、服务端计划、读回、暂存、确认回执、四态计划列表与同品目分批核销。未推送或合入 main |
 | 本地 N2 | `codex/n2-unified-integration` | 由 `codex/n1-automation-agent-ui@6c929e5` 非快进合流 `codex/be-p4-05-part2@1ecd170`，逐条融合文档并保留两父分支作为回退点。未推送或合入 main |
+| 成本后端波次 1 | `codex/cost-09-wave1-backend` 起点 `codex/n2-unified-integration@3eb7b87` | 复用原后端工作区，四台账与多票桥接待独立复核。未合入 N2 或 main |
 
 ## 已进入 N0 的提交
 

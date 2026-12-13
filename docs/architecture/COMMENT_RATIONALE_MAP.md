@@ -1,5 +1,10 @@
 # InvoiceHub 注释与设计原因地图
 
+## 2026-12-13 成本台账与多票清单
+
+- `cost_ledgers._references` 只对本公司活动目录签发可重新解析的原票标识，防止位置跨目录复用。`invoicing_suggestions.suggestions` 对外公司仅返回编码四字段，禁止把档案或检索别名带入推荐。
+- `cost_batches._groups/_commit` 绑定折扣和商品，整批复算后复用 COST-08 锁内原子替换。`cost_pending.batch_views` 按购方与实销量双重封顶，避免补录、其他客户或红冲误核销。守护见 `tests/test_cost_workbench.py`、`tests/test_source_bindings.py`。
+
 ## 2026-12-09 自动化下拉导航与 Agent/MCP 管理前端护栏（N1-1 / N1-2）
 
 | 文件与符号 | 原因与不变量 | 守护 |

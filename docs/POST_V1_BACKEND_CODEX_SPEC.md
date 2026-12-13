@@ -4,7 +4,7 @@
 
 [产品顺序](PRODUCT_BACKLOG.md#next-delivery)决定先后，[分支状态](BRANCH_STATUS.md)记录提交归属，[实现状态](../IMPLEMENTATION_STATUS.md)界定现有能力。下文保留各票技术目标和最低验收。已有实现先核查差距，不能照旧规格重复建模块或从早期分支重新起步。
 
-**[BE-P4-05 第 2 部分](#draft-next) 本地公司 HTTP 工作流已提交 `1ecd170` 并合流至 `codex/n2-unified-integration`**。下一步后端线从 `codex/n2-unified-integration` 接续 **第 4 项 `COST-09 / AUTO-05` 波次 1 后端**（见 [统一成本分析重设计 §四](COST_ANALYSIS_UNIFIED_REDESIGN.md) 与 [开发顺序](PRODUCT_BACKLOG.md#next-delivery)），前端与真实验收并行排期。不要照旧记录重开 BE-P4-01。
+**[BE-P4-05 第 2 部分](#draft-next) 本地公司 HTTP 工作流已提交 `1ecd170` 并合流至 `codex/n2-unified-integration`**。**第 4 项 `COST-09 / AUTO-05` 波次 1 后端**已在 `codex/cost-09-wave1-backend` 形成[待复核接口](architecture/INTERFACES_AND_FLOWS.md#cost-wave1)（见 [统一成本分析重设计 §四](COST_ANALYSIS_UNIFIED_REDESIGN.md) 与 [开发顺序](PRODUCT_BACKLOG.md#next-delivery)），前端与真实验收并行排期。不要照旧记录重开 BE-P4-01。
 
 ### 不重复派发的事项
 

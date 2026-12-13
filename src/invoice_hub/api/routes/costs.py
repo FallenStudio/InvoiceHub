@@ -102,17 +102,28 @@ def router() -> APIRouter:
     @routes.post("/api/v1/companies/{company_id}/cost-analysis/v2/invoicing-package/preview")
     async def preview_invoicing_package(request: Request, company_id: str):
         body = await _v2_body(request)
-        return await _v2_call(
+        if "invoices" in body:
+            from invoice_hub.api.routes.invoicing import require_json
+            require_json(request)
+        response = await _v2_call(
             lambda: CostInvoicingBridgeService(
                 CostStockInvoicingService(CompanyCostService(_state(request).company_views))
             ).preview(company_id, body)
         )
+        result = response if isinstance(response, Response) else JSONResponse(response)
+        result.headers["Cache-Control"] = "private, no-store"
+        return result
 
     @routes.post("/api/v1/companies/{company_id}/cost-analysis/v2/invoicing-package/export-template")
     async def export_invoicing_template(request: Request, company_id: str):
         # Allow up to 15 MiB JSON to accommodate base64 of a <=10 MiB official .xlsx blank template.
         body = await _v2_body(request, max_bytes=15 * 1024 * 1024)
+        if "request" in body:
+            from invoice_hub.api.routes.invoicing import require_json
+            require_json(request)
+
         def export():
+            _state(request).company_views.require_local_source(company_id)
             content, checklist = CostInvoicingBridgeService(
                 CostStockInvoicingService(CompanyCostService(_state(request).company_views))
             ).export_template(company_id, body)
