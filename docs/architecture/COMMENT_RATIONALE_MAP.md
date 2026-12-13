@@ -63,7 +63,12 @@
 
 | 文件与符号 | 原因与不变量 | 守护 |
 |---|---|---|
+| `invoicing_plans.py::build_plan` | 单票补缺或显式改码须展示并复核。只有档案确认能更新长期值，避免一次选择污染后续开票。 | `tests/test_invoicing_workflow.py` |
+| `cost_reconciliation.py::_check_receipts`、`draft_estimate_targets` | 只看历史回执会永久锁行，只看销项总数会被其他票抵消。按票号与品目逐笔对平，后续确认只将本票增量加到已核销实票量。 | `tests/test_invoicing_workflow.py` 两次核销、缺票及同总量错票 |
+| `invoicing_staging.py::_compare`、`list_plans` | 逐行税额精确比较防止分差相抵。列表与详情均先用 COST-08 回执判定确认状态，避免断线后误报暂存。 | `tests/test_invoicing_workflow.py` 税额抵消、重启及状态过滤 |
+| `invoicing_staging.py::advance`、`cost_reconciliation.py::confirm_draft` | 分开写数量和确认结果会在断线时留下半笔业务。暂存只读回，最终以 COST-08 同次原子写入的回执认定成功。遇未知先查，不生成新票。 | `tests/test_invoicing_workflow.py` 并发、丢回执、重启及实票接管 |
 | `services/invoicing_automation.py::verify_draft_exact_match` | 浏览器读回验收必须逐行核对组合品名、规格、单位与金额；子串包含会把附加材料/不同分类误当成匹配。字段身份全等，数值按 `Decimal` 允许最多一分钱误差；任一差异都不得放行。该 helper 只验证，不发起电税动作。 | `tests/test_invoicing_staging.py` 子串、字段差异、容差、非有限值用例 |
+| `services/invoicing_automation.py::InvoicingAutomationService.prepare_cost_bound_selections` | COST-08 的行键和剩余数量会随成本/销项来源改变；因此准备草稿时必须在服务端重读并要求两套 revision 同时匹配，只接收 key/数量并回填身份字段，阻断调用方伪造身份或旧数量；失败时要求刷新，不能沿用旧选择。来源指纹不含截止日，`api/routes/invoicing.py` 因此要求显式日期。选行预览只读，`tests/test_cost_reconciliation.py` 检查文件不变与双版本失效。 | `tests/test_invoicing_staging.py` 来源重读、revision 冲突、危险行、超量与附加字段拒绝 |
 
 ## 2026-12-04 开票业务层的保守判定与模板列位（AUTO-02 / BE-P4-05）
 

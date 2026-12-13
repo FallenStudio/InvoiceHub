@@ -50,7 +50,12 @@
 
 ## 2026-12-09 开票草稿读回验收（AUTO-02 / BE-P4-05 第 2 部分）
 
-`services/invoicing_automation.py::verify_draft_exact_match` 是纯校验，不触碰浏览器、公司目录或电税接口。预期名称仅由调用方提供的 `official_short_cat` 与 `item_name` 组成 `*简称*品名`，按原行序与实际读回名称全等比较；规格、单位也必须全等。单价、数量、行金额和价税合计均用有限 `Decimal` 比较，绝对误差最多 `0.01`；明细上限 500 行。行数不一致、任一身份字段不等或超差均返回差异，调用方必须停止而不能开具。本批尚未接入 HTTP/MCP，也未创建暂存文件。
+`services/invoicing_automation.py::verify_draft_exact_match` 是纯校验，不触碰浏览器、公司目录或电税接口。预期名称仅由调用方提供的 `official_short_cat` 与 `item_name` 组成 `*简称*品名`，按原行序与实际读回名称全等比较；规格、单位也必须全等。单价、数量、行金额和价税合计均用有限 `Decimal` 比较，绝对误差最多 `0.01`；明细上限 500 行。行数不一致、任一身份字段不等或超差均返回差异，调用方必须停止而不能开具。`InvoicingAutomationService.prepare_cost_bound_selections` 每次重读 COST-08 后校验 `company_id`、状态完整性以及整数 `revision`/字符串 `source_revision`；调用方选择只允许包含 `key` 与 `quantity`，行名/规格/单位/剩余量从新读视图复制。仅 `unissued`、`estimate_only`、`auto_reconciled` 且无危险标记和未核销回执的行可选。`unissued` 与 `auto_reconciled` 以 `remaining_quantity` 为上限，`estimate_only` 以 `purchase_quantity` 为上限（手填预估不是已开数量，避免 COST-08 的展示剩余量重复扣减）。数量须为有限 `Decimal` 且大于 0、不超过对应上限。HTTP 预览要求显式日期，拒绝重复来源键和 JSON 浮点数量，防止不同截止日混用或浮点舍入掩盖超量。`actual_only` 必须先核对预估。
+
+本地公司根目录使用三份独立、有界（各 2 MiB）的 JSON 状态。均绑定公司，使用成本锁、公司写锁、目录身份检查、原子替换与写后读回。预览不写。损坏或超限保留原文件。
+- `开票核准档案.json` 保存购方和品目映射及版本。变更已有编码时重新核对简称、税率。单票补充和临时改码只进本票计划。
+- `开票草稿暂存.json` 按计划内容 SHA-256 保存计划、请求摘要、验收摘要和回采。计划绑定公司、截止日、双版本、档案版本、购方、额度和行明细。复用 AUTO-05 计算金额。验收比对购方、口径、逐行全名、规格、单位、编码、税率和税额。实开数量必须相等，逐行含税额合计守恒，含税单价以 50 位 Decimal 精度反算。
+- `成本开票预估.json` 的本地 `stock_invoicing.draft_receipts` 按计划保存票号、暂存摘要、数量、确认版本与校验值。回执只存本票增量。未开行写本次量，手填行须等量且不累加，已对平行写实票累计量加本次量。按截止日内同一品目、同一票号合计数量逐笔核对，全部吻合且行状态为 `auto_reconciled` 才解除 `draft_confirmed`。回采不生成销项实票及凭证。
 
 ## 2026-12-04 开票前置门禁、红字/入账状态机与模板填写（AUTO-02 / BE-P4-05 第 1 部分）
 
@@ -80,6 +85,7 @@
   4. `auto_reconciled`（销项已核对）：同时存在手填与销项且满足 **$Q_{\text{est}} == Q_{\text{out}}$ 且 $0 \le Q_{\text{out}} \le Q_{\text{in}}$**，由销项实票自动接管生效已开 $= Q_{\text{out}}$，剩余 $= Q_{\text{in}} - Q_{\text{out}}$，不标红、不弹窗。
   5. `actual_only`（销项实票）：未手填且存在销项、$Q_{\text{out}} \le Q_{\text{in}}$，直接采用销项实票扣减剩余，不弹窗。
   6. `mismatch` / `oversold`（数量不符或卖超）：凡同时存在手填与销项但 $Q_{\text{est}} \ne Q_{\text{out}}$（细分为 `manual_more` / `sales_more`），或任一情形下 $Q_{\text{out}} > Q_{\text{in}}$（`oversold` / `oversold_and_mismatch`），一律置 `highlight_danger = true`，生效已开与剩余以真实销项为准计算，并对 `{key, reason, in, est, out}` 计算 SHA-256 `diff_fingerprint`；未匹配 `acknowledged_diffs[key]` 时列入 `unacknowledged_alerts`。
+  - 分批确认的例外仅限 `manual_more` 且已入库回执逐笔匹配、缺票回执之和恰等于预估超出实票的数量。此时生效量取预估，余量为购入减预估，保留实票量、差异指纹与告警。
 - **合同价同口径偏差公式（`COST-05`）**（`services/cost_pricing.py::calculate_price`）：
   - 当请求行携带正数 `contract_reference={unit_price: P_c, price_basis: b}` 时，选取同口径报价单价 $P_q$（`b="net"` 取 `net_unit_price`，`b="gross"` 取 `gross_unit_price`）；若当前行已出价（$P_q \ne \text{null}$），计算 $\Delta P = P_q - P_c$ 与 $\text{deviation\_percent} = \text{ROUND\_HALF\_UP}((\Delta P / P_c) \times 100, 0.01)$；若成本未知导致未出价，比较值与偏差返回 `null` 绝不猜零。
 

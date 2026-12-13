@@ -16,6 +16,7 @@
 | 税务计算器、公司绑定、规则包、政策来源、征期与申报表映射、D0—D5、公开知识库、12366 问答、税务 MCP | [税务设计](rules/TAX_WORKBENCH.md) | [税务计算器与公司资料设计入口（2026-09-11）](#task-tax) |
 | PDF/OFD/XML/OCR、金额异常、购销方错位 | [提取与分类](rules/INVOICE_EXTRACTION.md) | [3. 发票提取与金额准确性](#task-extraction) |
 | 票种、大类、业务样式、同票格式冲突 | [提取与分类](rules/INVOICE_EXTRACTION.md) | [4. 发票分类与同票家族](#task-classification) |
+| 购方档案、税收编码改码、草稿计划、已开票回采 | [成本](rules/COST_ANALYSIS.md)、[税务](rules/TAX_WORKBENCH.md) | [开票业务层](#task-invoicing) |
 | 成本明细、均价、税额校验、加价与已开数量 | [成本](rules/COST_ANALYSIS.md)、[页面/单据/预览/皮肤](rules/WEB_UI.md) | [5. 成本明细、均价和开票参考](#task-costs) |
 | watch_dir、workspace、目录切换与路径归属 | [监控与关闭](rules/MONITORING.md)、[页面/单据/预览/皮肤](rules/WEB_UI.md) | [6. 目录、配置与 TargetProfile](#task-paths) |
 | 漏同步、ready、手改、启动慢、停止监控 | [监控与关闭](rules/MONITORING.md) | [7. Monitor、文件事件和后台同步](#task-monitor) |
@@ -76,7 +77,7 @@ BE-P3-03 的游标先读[服务器设计 §7、§11](../SERVER_CONNECTION_AND_CA
 
 ### 开票与用票确定性业务层（AUTO-02 / BE-P4-05）
 
-先读[开票业务层设计](../INVOICE_BUSINESS_LAYER_DESIGN.md)、[模板化批量开票 Skill](../skills/etax-batch-invoice-template/SKILL.md)与[成本规则](rules/COST_ANALYSIS.md)。入口 `src/invoice_hub/invoicing/` 与 `services/invoicing_automation.py::verify_draft_exact_match`：草稿读回按行严格全等且金额用 `Decimal` 容差校验（仅验收原语，未接 API/写入）；规则改 `rules.py` / `red_letter.py` / `usage_risk.py`（含 `INV-B01`–`B10` 与 7 类特定业务），新增或改写规则码须同步 `explanations.py::EXPLANATIONS`；模板改 `templates.py`（支持用户提供的空白 `pt:20260401` / `mx;20250501` 官方多表与单表动态定位，不内置官方二进制模板）。最低验收 `test_invoicing_rules`、`test_invoicing_templates`、`test_invoicing_staging`、`test_development_documentation`。税率、扣除率、编码简称等政策值须经[税务规则](rules/TAX_WORKBENCH.md)签署后由调用方传入。第 2 部分接入服务/路由/暂存时追加接口契约、`test_invoicing_staging` 与 `COST-08` 回归。
+先读[开票业务层设计](../INVOICE_BUSINESS_LAYER_DESIGN.md)、[模板化批量开票 Skill](../skills/etax-batch-invoice-template/SKILL.md)与[成本规则](rules/COST_ANALYSIS.md)。入口 `src/invoice_hub/invoicing/`、`services/invoicing_automation.py::verify_draft_exact_match` 与 `InvoicingAutomationService.prepare_cost_bound_selections`：草稿读回逐行严格全等；草稿选择从 COST-08 服务端重读并校验公司/来源 revision，身份和剩余量只从服务端视图回填（HTTP 入口 `api/routes/invoicing.py`，核准档案与计划见 `services/invoicing_plans.py`，读回、暂存和确认见 `services/invoicing_staging.py` 与 `services/cost_reconciliation.py`）；规则改 `rules.py` / `red_letter.py` / `usage_risk.py`（含 `INV-B01`–`B10` 与 7 类特定业务），新增或改写规则码须同步 `explanations.py::EXPLANATIONS`；模板改 `templates.py`（支持用户提供的空白 `pt:20260401` / `mx;20250501` 官方多表与单表动态定位，不内置官方二进制模板）。最低验收 `test_invoicing_rules`、`test_invoicing_templates`、`test_invoicing_staging`、`test_development_documentation`。税率、扣除率、编码简称等政策值须经[税务规则](rules/TAX_WORKBENCH.md)签署后由调用方传入。第 2 部分另跑 `test_invoicing_workflow`、`test_api_contract`、`test_cost_reconciliation`、`test_source_bindings` 和 `test_cost_invoicing_bridge`，覆盖分批核销、断线列表、税额逐行相等与 JSON 媒体类型。见[接口契约](INTERFACES_AND_FLOWS.md#invoice-draft-flow)。
 
 <a id="task-browser-e2e"></a>
 

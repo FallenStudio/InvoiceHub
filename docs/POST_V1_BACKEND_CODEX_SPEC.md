@@ -258,6 +258,8 @@ flowchart LR
 
 ### `BE-P4-05` 开票与用票确定性业务层 + 官方模板 + MCP 开票暂存（`AUTO-02`，P1）
 
+本地 HTTP 进度见[接口契约与请求示例](architecture/INTERFACES_AND_FLOWS.md#invoice-draft-flow)。读回与回采由调用方提供实际字段，预期值来自服务端已确认计划。后续联调不开放 MCP 写入。
+
 - **必读文档**：[INVOICE_BUSINESS_LAYER_DESIGN.md](INVOICE_BUSINESS_LAYER_DESIGN.md) · [AUTOMATION_WORKFLOWS_AND_SPECIALIZATION_DESIGN.md](AUTOMATION_WORKFLOWS_AND_SPECIALIZATION_DESIGN.md)（§2–§3） · [COST_ANALYSIS.md](architecture/rules/COST_ANALYSIS.md)。
 - **可并行切分**：第 1 部分（纯规则与模板导出）**无外部依赖**，可与 `BE-P4-01`/`BE-P4-03` 并行先做；第 2 部分仅在绑定 MCP 工具注册时依赖 `BE-P4-01`。
 - **实现落点**：

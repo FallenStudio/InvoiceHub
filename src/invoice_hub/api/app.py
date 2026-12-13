@@ -51,6 +51,7 @@ from invoice_hub.api.common import _resolve_event_stream_cursor as _resolve_even
 from invoice_hub.api.routes import settings as settings_routes
 from invoice_hub.api.routes import invoices as invoices_routes
 from invoice_hub.api.routes import costs as costs_routes
+from invoice_hub.api.routes import invoicing as invoicing_routes
 from invoice_hub.api.routes import documents as documents_routes
 from invoice_hub.api.routes import dossier as dossier_routes
 from invoice_hub.api.routes import companies as companies_routes
@@ -373,6 +374,7 @@ def create_app(
     app.include_router(settings_routes.router())
     app.include_router(invoices_routes.router())
     app.include_router(costs_routes.router())
+    app.include_router(invoicing_routes.router())
     app.include_router(documents_routes.router())
     app.include_router(dossier_routes.router())
     app.include_router(companies_routes.router())

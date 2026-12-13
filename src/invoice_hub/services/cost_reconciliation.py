@@ -10,10 +10,11 @@ accounting or realized profit figures.
 """
 from __future__ import annotations
 
+import re
 from decimal import Decimal
 
 from invoice_hub.services.company_costs import (
-    ITEM_KEY, PRICING_LOCK, _body, _conflict, _hash, binding_sections, update_bound_state,
+    ITEM_KEY, PRICING_LOCK, _body, _conflict, _hash, _number, binding_sections, update_bound_state,
 )
 from invoice_hub.services.company_files import write_state
 from invoice_hub.services.cost_pricing import decimal_text, decimal_value, pricing_date
@@ -59,10 +60,33 @@ def normalize_acknowledged(raw: object) -> dict[str, str]:
     return dict(sorted(result.items()))
 
 
+def draft_receipts(section: dict) -> dict:
+    """The local COST-08 commit point. Receipts are not evidence of a sales projection."""
+    receipts = section.get("draft_receipts", {})
+    if not isinstance(receipts, dict):
+        raise ValueError("草稿确认回执损坏，已保留原文件。")
+    numbers = set()
+    for digest, entry in receipts.items():
+        if (not isinstance(digest, str) or not HASH.fullmatch(digest) or not isinstance(entry, dict)
+                or set(entry) != {"stage_hash", "invoice_number", "revision", "quantities", "checksum"}
+                or not isinstance(entry["stage_hash"], str) or not HASH.fullmatch(entry["stage_hash"])
+                or type(entry["revision"]) is not int or entry["revision"] < 1
+                or not isinstance(entry["invoice_number"], str)
+                or not re.fullmatch(r"[0-9]{20}", entry["invoice_number"])
+                or entry["invoice_number"] in numbers
+                or not entry["quantities"] or normalize_estimates(entry["quantities"]) != entry["quantities"]
+                or any(Decimal(v) <= 0 for v in entry["quantities"].values())
+                or entry["checksum"] != _hash([digest, {k: v for k, v in entry.items() if k != "checksum"}])):
+            raise ValueError("草稿确认回执校验失败，已保留原文件。")
+        numbers.add(entry["invoice_number"])
+    return receipts
+
+
 def _normalize_saved_section(section: dict) -> dict:
-    if not isinstance(section, dict) or set(section) - {"estimates", "acknowledged_diffs"}:
+    if not isinstance(section, dict) or set(section) - {"estimates", "acknowledged_diffs", "draft_receipts"}:
         raise ValueError(f"{STOCK_INVOICING_FILE} 含未知字段，已保留原文件。")
     return {
+        "draft_receipts": draft_receipts(section),
         "estimates": normalize_estimates(section.get("estimates", {})),
         "acknowledged_diffs": normalize_acknowledged(section.get("acknowledged_diffs", {})),
     }
@@ -234,11 +258,66 @@ def _reconcile_row(item: dict, estimated_text: str | None, acknowledged_diffs: d
     return row, alert
 
 
-def build_stock_invoicing_view(snapshot: dict, state_doc: dict) -> dict:
+def _check_receipts(row: dict, expected: dict[str, Decimal], sales: list[dict]) -> None:
+    # An unrelated invoice can balance the aggregate. Match each receipt to
+    # the same canonical item and invoice, summing split lines on that ticket.
+    actual = {}
+    for sale in sales:
+        number = sale.get("发票号码")
+        if number in expected:
+            qty = _number(sale.get("数量"))
+            prior = actual.get(number, Decimal(0))
+            actual[number] = None if qty is None or prior is None else prior + qty
+
+    if row["state"] == "auto_reconciled" and actual == expected:
+        return
+    row["draft_confirmed"] = True
+    # Only a missing ticket can explain a reservation. Keep the mismatch
+    # alert and actual quantity visible, and never add the same receipt twice.
+    if (row["mismatch_reason"] == "manual_more"
+            and all(qty == expected[number] for number, qty in actual.items())):
+        missing = sum(expected[n] for n in expected.keys() - actual.keys())
+        if missing == -Decimal(row["quantity_difference"]):
+            row["effective_issued_quantity"] = row["estimated_quantity"]
+            row["effective_source"] = "manual_estimate"
+            row["remaining_quantity"] = _signed_text(Decimal(row["purchase_quantity"]) - Decimal(row["estimated_quantity"]))
+
+
+def draft_estimate_targets(view: dict, quantities: dict[str, str]) -> dict[str, str]:
+    """Validate the same cumulative targets during planning and locked confirmation."""
+    rows = {row["key"]: row for row in view["items"]}
+    targets = {}
+    for key, text in quantities.items():
+        row = rows.get(key)
+        if not row or row.get("draft_confirmed") or row["highlight_danger"]:
+            raise _conflict("品目或回执状态已变化，请重新核对。")
+        qty = decimal_value(text, "拟开数量")
+        if qty <= 0:
+            raise ValueError("拟开数量须大于零。")
+        if row["state"] == "estimate_only":
+            if qty != Decimal(row["estimated_quantity"]):
+                raise _conflict("拟开数量与手填预估不一致，请先核对预估。")
+        elif row["state"] == "auto_reconciled":
+            # Receipts store this invoice's delta. The estimate is instead
+            # the total that the next sales projection must reconcile.
+            qty += Decimal(row["actual_issued_quantity"])
+        elif row["state"] != "unissued":
+            raise _conflict("请先核对已开数量。")
+        if qty > Decimal(row["purchase_quantity"]):
+            raise _conflict("拟开数量超过剩余可开数量。")
+        targets[key] = decimal_text(qty)
+    return targets
+
+
+def build_stock_invoicing_view(snapshot: dict, state_doc: dict, *, issued_by_key: dict) -> dict:
     section = _normalize_saved_section(state_doc["stock_invoicing"])
     estimates = section["estimates"]
     acknowledged = section["acknowledged_diffs"]
 
+    expected = {}
+    for receipt in section["draft_receipts"].values():
+        for key, qty in receipt["quantities"].items():
+            expected.setdefault(key, {})[receipt["invoice_number"]] = Decimal(qty)
     rows, alerts = [], []
     counts = {
         "total": 0, "unissued": 0, "estimate_only": 0, "auto_reconciled": 0,
@@ -247,6 +326,8 @@ def build_stock_invoicing_view(snapshot: dict, state_doc: dict) -> dict:
     }
     for item in snapshot["items"]:
         row, alert = _reconcile_row(item, estimates.get(item["key"]), acknowledged)
+        if item["key"] in expected:
+            _check_receipts(row, expected[item["key"]], issued_by_key.get(item["key"], []))
         rows.append(row)
         counts["total"] += 1
         counts[row["state"]] += 1
@@ -295,7 +376,8 @@ class CostStockInvoicingService:
     def _view(snapshot, state, context):
         key = context["binding_key"]
         section = binding_sections(state).get(key, {}) if key else state["stock_invoicing"]
-        return build_stock_invoicing_view(snapshot, {**state, "stock_invoicing": section})
+        return build_stock_invoicing_view(snapshot, {**state, "stock_invoicing": section},
+                                          issued_by_key=context["issued_by_key"])
 
     def _write(self, context, snapshot, section):
         root = context["root"]
@@ -303,12 +385,36 @@ class CostStockInvoicingService:
             current = self._state(context)
             if current != context["stock_state"]:
                 raise _conflict("手填预估版本已变化，请重新读取。")
+            # Ordinary estimate edits and alert acknowledgements must retain the
+            # receipt that makes lost-response reconciliation idempotent.
+            if not context["binding_key"] and "draft_receipts" in current["stock_invoicing"]:
+                section = {"draft_receipts": current["stock_invoicing"]["draft_receipts"], **section}
             data = update_bound_state(current, "stock_invoicing", section, context)
             write_state(root, STOCK_INVOICING_FILE, data, expected_identity=identity)
             verified = self._state(context)
             if verified != data:
                 raise _conflict("手填预估保存结果未知，请重新读取核对，不要重复提交。")
             return {**self._view(snapshot, verified, context), "changed": True}
+
+    def confirm_draft(self, context, snapshot, view, plan_hash, stage_hash, invoice_number, quantities):
+        """Called under the local draft and pricing locks after full read-back verification."""
+        if context["binding_key"]:
+            raise _conflict("服务器绑定来源不支持草稿确认。")
+        receipts = draft_receipts(context["stock_state"]["stock_invoicing"])
+        if plan_hash in receipts or any(r["invoice_number"] == invoice_number for r in receipts.values()):
+            raise _conflict("计划或票号已确认，请查询原回执。")
+        estimates = {**view["estimates"], **draft_estimate_targets(view, quantities)}
+        receipt = {"invoice_number": invoice_number, "stage_hash": stage_hash,
+                   "revision": view["revision"] + 1, "quantities": quantities}
+        receipt["checksum"] = _hash([plan_hash, receipt])
+        # One atomic replacement publishes both the reconciliation target and
+        # its receipt. There is no second file write after the commit point.
+        self._write(context, snapshot, {
+            "estimates": normalize_estimates(estimates),
+            "acknowledged_diffs": view["acknowledged_diffs"],
+            "draft_receipts": {**receipts, plan_hash: receipt},
+        })
+        return receipt
 
     def _load(self, company_id: str, on: str) -> tuple[dict, dict, dict]:
         snapshot, context = self.pricing._snapshot(company_id, pricing_date(on, default=True))
@@ -347,10 +453,13 @@ class CostStockInvoicingService:
                 "acknowledged_diffs": current["acknowledged_diffs"],
             },
         }
-        candidate_view = build_stock_invoicing_view(snapshot, candidate_doc)
+        # Preview the same pending receipts that _write preserves on save.
+        if not context["binding_key"]:
+            candidate_doc["stock_invoicing"]["draft_receipts"] = draft_receipts(context["stock_state"]["stock_invoicing"])
+        after_view = build_stock_invoicing_view(snapshot, candidate_doc, issued_by_key=context["issued_by_key"])
         active_fps = {
             row["key"]: row["diff_fingerprint"]
-            for row in candidate_view["items"]
+            for row in after_view["items"]
             if row["diff_fingerprint"] is not None
         }
         # Prune stale acknowledgments for visible rows that reconciled or changed fingerprint.
@@ -360,7 +469,6 @@ class CostStockInvoicingService:
         }
         next_section = {"estimates": merged_estimates, "acknowledged_diffs": dict(sorted(cleaned_ack.items()))}
         after_doc = {**candidate_doc, "stock_invoicing": next_section}
-        after_view = build_stock_invoicing_view(snapshot, after_doc)
 
         before_map = {row["key"]: row for row in current["items"]}
         changes = []

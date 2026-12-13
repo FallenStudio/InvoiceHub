@@ -176,10 +176,20 @@ def test_binding_preview_rechecks_role_scope_and_local_writes(bound_env):
                        (directories + "/files/trash/preview", {}),
                        (base + "/folders/cost_invoice_dir/trash/preview", {}),
                        (base + "/voucher-drafts", {"confirm": True}),
+                       (base + "/invoicing/profile/preview", {}),
+                       (base + "/invoicing/draft/plan/preview", {}),
                        (url + "/migration/export", {})]:
         response = client.post(path, json=data)
         assert response.status_code == 409, response.text
         assert response.json()["error"]["code"] == "read_only_remote_unsupported"
+    response = client.post(base + "/invoicing/draft/preview", json={
+        "revision": 0, "source_revision": "sample", "pricing_date": "2026-07-31", "selections": [],
+    })
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "read_only_remote_unsupported"
+    response = client.get(base + "/invoicing/draft/plans")
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "read_only_remote_unsupported"
     before = _tree(share)
     costs = snapshot(client, url)
     rules = confirm(client, url, proposal(costs))
