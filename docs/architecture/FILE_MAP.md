@@ -1,5 +1,12 @@
 # InvoiceHub 完整文件地图
 
+## 2026-12-13 COST-09 / AUTO-05 波次 1
+
+- `src/invoice_hub/api/routes/cost_workbench.py` 注册公司台账、预览、购方、推荐与批次。`src/invoice_hub/api/routes/costs.py` 保留单票并分派多票。
+- `src/invoice_hub/services/cost_ledgers.py` 负责四视图、历史统计与原票引用，`src/invoice_hub/services/invoicing_suggestions.py` 查本公司历史与脱敏推荐。
+- `src/invoice_hub/services/cost_batches.py` 做多票守恒预检、实表导出和占位命令，`src/invoice_hub/services/cost_pending.py` 校验记录并按销项计算未核销量。
+- `tests/test_cost_workbench.py` 覆盖[接口与存储边界](INTERFACES_AND_FLOWS.md#cost-wave1)，`tests/test_source_bindings.py` 守护远程隔离。
+
 ## 2026-12-10 财税专业化行业税负图谱深化设计与交互原型（AUTO-03 × TAX-01/02，纯文档与原型）
 
 | 文件 | 职责与联动 |

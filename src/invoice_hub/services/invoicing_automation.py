@@ -149,6 +149,8 @@ def bind_draft_selections_to_cost_view(
             raise ValueError(f"第 {index} 行品目标识无效、重复或已不在当前成本视图中。")
         seen.add(key)
         item = by_key[key]
+        if item.get("batch_pending"):
+            raise ValueError("该品目有待核销批次，请先核销或撤销占位。")
         if item.get("draft_confirmed"):
             raise ValueError("该品目有未核销的确认回执，请先核对销项实票。")
         if item.get("state") not in {"unissued", "estimate_only", "auto_reconciled"} or item.get("highlight_danger"):

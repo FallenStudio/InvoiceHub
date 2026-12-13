@@ -1,6 +1,6 @@
 # 新一代统一「成本分析」重构设计（COST-09 + AUTO-05 终版蓝图）
 
-- 状态：**已确认设计蓝图（2026-12-09 经 5 轮 `/grill-me` 决策锁定），待分波次实施；不代表已实现产品能力**。
+- 状态：**已确认设计蓝图（2026-12-09 经 5 轮 `/grill-me` 决策锁定），[波次 1 后端](architecture/INTERFACES_AND_FLOWS.md#cost-wave1)于 2026-12-13 在独立工作区实现，待复核与波次 2 界面验收**。
 - 关联条目：[COST-09](PRODUCT_BACKLOG.md#cost-09) · [AUTO-05](PRODUCT_BACKLOG.md#auto-05) · [COST-08](PRODUCT_BACKLOG.md#cost-08) · [成本分析规则](architecture/rules/COST_ANALYSIS.md) · [模板化批量开票 Skill](skills/etax-batch-invoice-template/SKILL.md)。
 - 历史演进基线：2026-12-09 第一阶段已在开发分支完成 3 级工作流初步收敛与单票预检弹窗（`CostInvoicingModal.vue`、`cost_invoicing_bridge.py`）；经实机预览反馈后，本蓝图彻底跳出旧 V2 原型，确立“**以 v1 台账视觉与操作手感为骨架、以多公司互通引擎为底座、直通批量开票**”的最终收敛方案。
 
@@ -108,6 +108,7 @@
 ## 四、分波次实施范围与验收标准
 
 ### 波次 1：后端公司级数据互通与多票桥接扩展
+- 已锁定存储与版本。检索别名和商编复用 `开票核准档案.json`，占位复用 `成本开票预估.json` 的 `stock_invoicing.pending_batches`。单票保留 /1，多票用 /2，流水号与法定票号分开。
 - **范围**：
   - 扩展公司级成本接口提供原生 4 台账视图（`details` / `project` / `reference` / `checks`，支持 `30/60/100` 分页、来源发票原始引用与排除，不切活动监控目录）；
   - 扩展 `cost_reconciliation` / `company_costs`：输出逐品目**数量加权历史开票均价（含税/除税）、实际加价率、历史单价最小/最大/最近值与逐张历史明细（含可预览原票标识）**、最近进价对比信号，以及三态口径汇总金额；

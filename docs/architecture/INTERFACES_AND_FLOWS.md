@@ -1,5 +1,27 @@
 # InvoiceHub 接口与运行流程
 
+<a id="cost-wave1"></a>
+
+## 2026-12-13 公司成本台账与多票清单（COST-09 / AUTO-05 波次 1）
+
+[工作台路由](../../src/invoice_hub/api/routes/cost_workbench.py)与[成本路由](../../src/invoice_hub/api/routes/costs.py)使用同源请求。新接口禁缓存，POST 用 JSON，通常上限 2 MiB，模板导出 15 MiB。绑定服务器只读台账，不提供推荐、原票文件、批次或多票预检导出。409 重新读取，422 展示阻断原因，结果未知先查批次。
+
+| 方法及路径 | 波次 2 消费契约 |
+|---|---|
+| `GET /api/v1/companies/{company_id}/cost-analysis/v2/ledger` | `view` 取 details、project、reference（默认）、checks。`basis` 取 smart（默认）、actual_only、manual_only。`pricing_date` 默认今天，`q` 空格分词全部命中，`page` 从 1 开始，`page_size` 取 30、60、100。续页带原 `revision`，切换条件重取。`total/items` 为筛选结果数与本页，完整 reference 另有跨页 `summary` |
+| `POST /api/v1/companies/{company_id}/cost-analysis/v2/ledger/preview-jobs` | 传台账 `pricing_date, preview_ref`。来源 `sources[]`、历史 `history.invoices[]` 只返回本公司对应活动目录的不透明引用，缺失时禁用。重验目录、票号、来源版本与日期，沿用原票预览任务响应 |
+| `GET /api/v1/companies/{company_id}/invoicing/buyers` | 可选 `pricing_date`，按历史票数降序返回 `buyers[]`，税号缺失或冲突时为 null |
+| `GET /api/v1/companies/{company_id}/invoicing/tax-code-recommendations` | 必传 `key`，可选 `pricing_date`。`recommendations[]` 按 `source_tier` 1/2/3 去重，仅含层级、`tax_code, official_short_cat, tax_rate`。点选仅填草稿 |
+| `POST /api/v1/companies/{company_id}/cost-analysis/v2/invoicing-package/preview` | 原单票 /1 不变。多票传 `{pricing_date, revision, source_revision, invoices, limit?, limit_basis?}`，revision 取台账 `stock_revision`。返回 `invoicehub.invoicing_task_package/2`、`invoices[], totals, blocks, warnings, blocked, can_reserve, reservation_preview, package_hash` |
+| `POST /api/v1/companies/{company_id}/cost-analysis/v2/invoicing-package/export-template` | 多票传 `{request, package_hash, confirm:true, template_base64}`，request 是原预览请求。重算一致且通过门禁才填 `pt:20260401` 空表并读回，响应 XLSX。导出不占位 |
+| `POST /api/v1/companies/{company_id}/cost-analysis/v2/pending-batches` | 独立确认 `{request, package_hash, confirm:true}`，同包重放 `changed=false`。先展示预览中的逐品目 `base/increment/target` |
+| `GET /api/v1/companies/{company_id}/cost-analysis/v2/pending-batches` | `batches[]` 含流水号、日期、购方、逐品目数量和 pending / partial / reconciled / cancelled / needs_review。取响应顶层 `revision, source_revision` 用于撤销 |
+| `POST /api/v1/companies/{company_id}/cost-analysis/v2/pending-batches/cancel` | 传 `{package_hash, revision, source_revision, confirm:true}`，仅撤销 pending 或 partial 中未核销部分，保留记录 |
+
+每个 `invoices[]` 元素沿用单票字段，日期只放顶层。明确 `buyer_name, invoice_type, price_mode, available_credit, credit_basis, lines`，全批共用可用额度。每行传 `key, tax_code, quantity, unit_price` 和应税 `tax_rate`。数量、单价等用十进制字符串，最多 8 位小数。可按 `total_with_tax`（默认）或 `amount_without_tax` 的 `limit` 拆分。最多 500 条商品行、拆后 100 张票。未提供流水号时按日期与顺序生成。`below_cost/below_latest` 是折后除税价提醒，跨单位只提示人工折算，全包不可占位。
+
+别名复用下方档案 preview/PUT，`items[key].search_alias` 最长 80 字，空串清除，省略保留。明细保留已排除行并标 `excluded`，参考与汇总遵守既有品目和来源票排除。详见[计算口径](DATA_AND_ALGORITHMS.md#cost-wave1-data)。
+
 <a id="invoice-draft-flow"></a>
 
 ## 2026-12-13 本地公司开票计划与确认回采

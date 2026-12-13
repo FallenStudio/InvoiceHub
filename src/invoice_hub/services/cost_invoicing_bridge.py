@@ -116,13 +116,14 @@ class CostInvoicingBridgeService:
     def __init__(self, stock_service):
         self.stock = stock_service
 
-    def _build_objects(self, company_id: str, body: dict) -> tuple[dict, BlueDraft, BatchInvoice, list[dict], dict]:
+    def _build_objects(self, company_id: str, body: dict, *, loaded=None) -> tuple[dict, BlueDraft, BatchInvoice, list[dict], dict]:
         if not isinstance(body, dict) or set(body) - _ALLOWED_PAYLOAD_FIELDS:
             unknown = sorted(set(body) - _ALLOWED_PAYLOAD_FIELDS) if isinstance(body, dict) else []
             raise ValueError("待开票请求含未知字段：" + "、".join(unknown) if unknown else "待开票请求格式无效。")
 
         on = pricing_date(body.get("pricing_date"), default=True)
-        stock_view, snapshot, context = self.stock._load(company_id, on)
+        # Every split invoice must be priced against the same immutable company view.
+        stock_view, snapshot, context = loaded or self.stock._load(company_id, on)
         company = context["company"]
         stock_by_key = {row["key"]: row for row in stock_view["items"]}
         item_by_key = {row["key"]: row for row in snapshot["items"]}
@@ -387,12 +388,19 @@ class CostInvoicingBridgeService:
         return package, draft, batch_invoice, stock_warnings, snapshot
 
     def preview(self, company_id: str, body: dict) -> dict:
+        if isinstance(body, dict) and "invoices" in body:
+            from invoice_hub.services.cost_batches import CostBatchService
+            return CostBatchService(self.stock).preview(company_id, body)
         package, _, _, _, _ = self._build_objects(company_id, body)
         return package
 
     def export_template(self, company_id: str, body: dict) -> tuple[bytes, dict]:
         if not isinstance(body, dict):
             raise ValueError("导出请求须为 JSON 对象。")
+        if "request" in body:
+            from invoice_hub.services.cost_batches import CostBatchService
+            result = CostBatchService(self.stock).export(company_id, body)
+            return result.content, result.checklist
         template_b64 = body.get("template_base64")
         template_mode = _clean_str(body.get("template_mode") or "auto")
         if template_mode not in TEMPLATE_MODES:

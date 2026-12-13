@@ -57,7 +57,11 @@ def validate_profile(profile):
     for key, entry in items.items():
         if not isinstance(key, str) or not ITEM_KEY.fullmatch(key):
             raise ValueError("品目标识无效。")
-        _mapping(entry)
+        fields(entry, set(), MAPPING | {"search_alias"})
+        if "search_alias" in entry and entry["search_alias"] != "":
+            text(entry["search_alias"], 80)
+        if "search_alias" not in entry or entry.keys() & MAPPING:
+            _mapping({k: entry[k] for k in entry.keys() & MAPPING})
 
 
 def read_profile(root, company_id):
@@ -88,10 +92,15 @@ def profile_candidate(body, current, view):
         previous = current["items"].get(key, {})
         # A new code cannot silently inherit a previous category or rate.
         if "tax_code" in updates and previous.get("tax_code") not in (None, updates["tax_code"]):
-            if updates.keys() != MAPPING:
+            if not MAPPING <= updates.keys():
                 raise ValueError("变更编码时须重新核对官方简称和税率。")
-            previous = {}
-        content["items"][key] = {**previous, **updates}
+        merged = {**previous, **updates}
+        if merged.get("search_alias") == "":
+            del merged["search_alias"]
+        if merged:
+            content["items"][key] = merged
+        else:
+            content["items"].pop(key, None)
     validate_profile(content)
     cid = view["company_id"]
     revision = current["revision"] + 1
@@ -124,7 +133,8 @@ def build_plan(stock, context, view, profile, body):
     for row in body["lines"]:
         fields(row, {"key", "quantity", "unit_price"}, MAPPING | {"override_tax_code"})
         key = text(row["key"])
-        approved = profile["items"].get(key, {})
+        # Search aliases never enter legal names, mapping checks or per-ticket overrides.
+        approved = {k: v for k, v in profile["items"].get(key, {}).items() if k in MAPPING}
         supplied = {k: row[k] for k in MAPPING if k in row}
         # A deliberate one-invoice correction has a separate review step and
         # does not edit the durable mapping. Never inherit the old code's rate.

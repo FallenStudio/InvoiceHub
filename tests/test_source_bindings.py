@@ -111,6 +111,27 @@ def test_scoped_generation_matches_local_ledger_cost_inventory_and_projects(boun
         assert remote["sources"]["input"]["source_id"] == one
         assert remote["sources"]["output"]["source_id"] == two
 
+    for view in ("details", "reference", "checks", "project"):
+        response = client.get(url + "/ledger", params={"view": view, "pricing_date": "2026-07-31"})
+        assert response.status_code == 200 and response.json()["remote"]
+        assert str(share) not in response.text and str(company) not in response.text
+        for row in response.json()["items"]:
+            assert not row.get("preview_ref") and not row.get("preview_refs")
+            assert not any(i["preview_ref"] for i in row.get("history", {}).get("invoices", []))
+    for endpoint in (url + "/pending-batches", base + "/invoicing/buyers",
+                     base + "/invoicing/tax-code-recommendations?key=test"):
+        assert client.get(endpoint).status_code == 409
+    req = {"pricing_date": "2026-07-31", "invoices": []}
+    confirmation = {"package_hash": "0" * 64, "confirm": True}
+    for endpoint, body in (
+        ("/invoicing-package/preview", req),
+        ("/invoicing-package/export-template", {"request": req}),
+        ("/pending-batches", {**confirmation, "request": req}),
+        ("/pending-batches/cancel", {**confirmation, "revision": 0, "source_revision": "stale"}),
+    ):
+        assert client.post(url + endpoint, json=body).status_code == 409
+    assert _tree(share) == source_files and _tree(company) == company_files
+    assert app.state.invoice_hub.active_profile.id == active
     remote_costs = snapshot(client, url)
     assert {k: v for k, v in remote_costs.items() if k not in {"sources", "revision"}} == (
         {k: v for k, v in costs.items() if k not in {"sources", "revision"}}

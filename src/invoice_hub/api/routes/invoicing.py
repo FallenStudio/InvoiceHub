@@ -17,10 +17,14 @@ def _origin(request: Request) -> None:
         raise HTTPException(403, "跨来源开票请求已拒绝。")
 
 
-async def payload(request: Request) -> dict:
+def require_json(request: Request) -> None:
     _origin(request)
     if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
         raise HTTPException(415, "请使用 JSON 请求。")
+
+
+async def payload(request: Request) -> dict:
+    require_json(request)
     return await _v2_body(request)
 
 
