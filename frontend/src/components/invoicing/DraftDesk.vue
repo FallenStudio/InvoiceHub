@@ -1,0 +1,109 @@
+<script setup lang="ts">
+import { provide, ref } from "vue";
+import { today } from "../../api/costV2";
+import { mappingText, states, type Stock } from "../../api/invoicingDrafts";
+import { createDraft, draftKey } from "./useDraft";
+import DraftProfile from "./DraftProfile.vue";
+import DraftPlan from "./DraftPlan.vue";
+import DraftProgress from "./DraftProgress.vue";
+
+const props = defineProps<{id:string}>();
+defineEmits<{costs:[]}>();
+const controller = createDraft(props.id);
+provide(draftKey,controller);
+const {state:s,api,run,start,acknowledge,list,loadProfile,reset,recover} = controller;
+const date = ref(today());
+const stock = ref<Stock>();
+async function refresh() {
+  reset();
+  stock.value = undefined;
+  await loadProfile();
+  await list();
+  await readStock();
+}
+async function readStock() {
+  stock.value = undefined;
+  if (!s.profile) await loadProfile();
+  const data = await api.stock(date.value);
+  if (data.company_id !== props.id || data.pricing_date !== date.value) throw Error("公司或日期不符，请重新读取");
+  stock.value = data;
+}
+void run(()=>start(refresh));
+</script>
+
+<template>
+  <section class="draft-desk" :aria-busy="s.busy">
+    <p v-if="s.remote" class="overview-notice">服务器来源只读，请选择本地公司管理档案和单票草稿。</p>
+    <template v-else>
+      <div v-if="s.busy" role="status">处理中…</div>
+      <div v-if="s.error" role="alert" class="overview-notice overview-notice--warn">{{ s.error }}</div>
+      <div v-if="s.locked" class="overview-notice overview-notice--warn">
+        写入冲突或结果未知，已锁定写入。只查询原记录，不自动重发。
+        <p v-if="s.checked">{{ s.locked === "profile" ? "当前档案版本 "+s.profile?.revision :
+          s.detail ? "当前状态 · "+states[s.detail.status] : "未查到原计划，请核对列表" }}</p>
+        <template v-if="s.checked && s.patch && s.profile">
+          <p v-for="(_,id) in s.patch.buyers" :key="id">读回购方 {{ id }} · {{ s.profile.buyers[id] || '未登记' }}</p>
+          <p v-for="(_,key) in s.patch.items" :key="key">读回品目 {{ key }} · {{ mappingText(s.profile.items[key]) }}</p>
+        </template>
+        <button :disabled="s.busy" @click="run(recover)">重新查询结果</button>
+        <button v-if="s.checked" :disabled="s.busy" @click="acknowledge(); stock=undefined">已核对，返回工作台</button>
+      </div>
+      <fieldset :disabled="s.busy || !!s.locked">
+        <div class="draft-actions">
+          <label>计划状态
+            <select v-model="s.filter" @change="run(list)">
+              <option value="">全部</option>
+              <option v-for="(label,key) in states" :key="key" :value="key">{{ label }}</option>
+            </select>
+          </label>
+          <button @click="run(list)">刷新列表</button>
+          <button @click="run(refresh)">新建单票 / 重读数据</button>
+        </div>
+        <div v-if="s.plans.length" class="overview-table-wrap draft-list">
+          <table class="grid" aria-label="单票计划列表">
+            <thead><tr><th>日期</th><th>购方</th><th class="num">价税合计</th><th>状态</th><th>票号 / 计划标识</th><th>操作</th></tr></thead>
+            <tbody><tr v-for="p in s.plans" :key="p.plan_hash">
+              <td>{{ p.pricing_date }}</td><td>{{ p.buyer_name }}</td><td class="num">{{ p.totals.total_with_tax }}</td>
+              <td>{{ states[p.status] }}</td><td>{{ p.invoice_number || p.plan_hash.slice(0,12) }}</td>
+              <td><button @click="run(async()=>reset(await api.read(p.plan_hash)))">查看计划</button></td>
+            </tr></tbody>
+          </table>
+        </div>
+        <p v-else-if="!s.busy && !s.error" class="muted">当前筛选下暂无计划</p>
+        <DraftProgress v-if="s.detail" :key="s.generation" :detail="s.detail" @costs="$emit('costs')" />
+        <template v-else-if="!s.locked">
+          <div class="draft-actions">
+            <label>计划开票日<input v-model="date" type="date" @change="stock=undefined; date && run(readStock)" /></label>
+            <button :disabled="!date" @click="run(readStock)">读取可开品目</button>
+          </div>
+          <template v-if="stock && stock.pricing_date===date && s.profile">
+            <p v-if="!stock.complete" role="alert">成本来源尚未完整核验，请先核对来源。</p>
+            <template v-else>
+              <DraftProfile :key="'profile'+s.generation" :profile="s.profile" :stock="stock" />
+              <DraftPlan :key="s.generation" :profile="s.profile" :stock="stock" />
+            </template>
+          </template>
+        </template>
+      </fieldset>
+    </template>
+  </section>
+</template>
+
+<style>
+.draft-desk, .draft-desk fieldset, .draft-block { display:grid; gap:14px; min-width:0; grid-template-columns:minmax(0,1fr); overflow-wrap:anywhere }
+.draft-desk fieldset { border:0; padding:0; margin:0 }
+.draft-desk summary { cursor:pointer; font-weight:600 }
+.draft-block { border-top:1px solid var(--line); padding:16px 0 }
+.draft-actions { display:flex; flex-wrap:wrap; gap:10px; align-items:end }
+.draft-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(175px,100%),1fr)); gap:10px; align-items:end }
+.draft-fields label, .draft-actions label { display:grid; gap:4px; font-size:13px; color:var(--muted); min-width:0 }
+.draft-desk :is(input:not([type=checkbox]),select,textarea) { width:100%; min-width:0; min-height:36px; padding:6px 8px; color:var(--text); background:var(--surface); border:1px solid var(--line-strong); border-radius:4px }
+.draft-desk .num { text-align:right; font-variant-numeric:tabular-nums }
+.draft-desk .overview-table-wrap { overflow:auto; position:relative }
+.draft-desk .grid { white-space:nowrap; width:100% }
+.draft-desk .grid input:not([type=checkbox]) { min-width:104px }
+.draft-list { max-height:230px }
+.draft-id { font:12.5px Consolas,"SFMono-Regular",monospace; overflow-wrap:anywhere }
+.draft-desk .blocked { color:var(--red) }
+.draft-desk .draft-row { background:var(--surface-2); padding:12px; border-radius:4px; display:grid; gap:10px; min-width:0 }
+</style>
