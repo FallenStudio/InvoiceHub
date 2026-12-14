@@ -1,5 +1,22 @@
 # InvoiceHub 数据结构与算法
 
+## 2026-12-14 电税暂存与逐栏核对
+
+`做账草稿/电税只读暂存.json` 保存 version 1、revision、subject_fingerprint（小写 SHA-256）与 snapshots。每类保留最近快照。月份 YYYY-MM，金额最多两位小数，数量为整数字符串，费率为 0–1 十进制字符串。未知填 null。确切样例见 `tests/test_etax_readonly.py::examples`。
+
+| 快照 | 内容 |
+|---|---|
+| taxpayer_profile | period、taxpayer_type、tax_types、qualifications、credit_grade、filing_window、todos（item、period、deadline） |
+| issued_overview / deduction_overview | period、blue/red 或 selectable/confirmed（amount、tax、count），exports 仅 format、sha256、rows |
+| abnormal_invoices | 数组，逐票 period、invoice_number、invoice_date、seller_hash、amount、tax、reason、resolved。未解除项跨期阻断 |
+| prefiling_form | period、tax_type、output_tax、input_tax、deductible_tax、transfer_out、opening_credit、closing_credit、payable，可选 output_sales、input_amount（旧快照缺省为 null） |
+| postfiling_receipts | period、taxes 按 B8 税种保存 receipt_id 与 declared、paid、refunded，social 按险种保存 unit/personal 应缴明细，另存 financial_receipts、income_certificates |
+| credit_quota | period、available、total |
+
+差额为预填减账面。VAT 票面取月度非空有效投影，已勾选取当期用途清单，已申报应纳额仅取申报数据明确记录。VAT 且对应侧 count 非零、excluded_count 为零时，`output_sales` / `input_amount` 分别取 `totals.output.pretax` / `totals.input.pretax`。草稿仅显示月份状态。没有证据时 diff、matched 为 null，status 为 needs_review。退款不抵已缴，未知应缴不汇总。`warnings` 合并 `ledger.warnings` 与 `check.warnings`，并补出 `undated_invoices`；source_stale、source_never_built 等目录新鲜度状态随警告明示，不静默用过期投影对平。预览哈希包含公司、目录身份、暂存、税费原字节哈希、双版本、变更与回执键。缺申报文件用空字节 SHA-256。申报数据的电税回写回执按主体与回采内容摘要索引预览哈希。
+
+回写记录固定 `declared`、`paid`、`assessment`、`source` 四键（新记录把 `assessment` 补为 null）。`tax_changed = any(c["path"][0] == TAX for c in changes)`：仅社保变更时不递增税费 revision、不创建也不改写税费记录，只原子写 `申报数据.json`（含社保明细与电税回写回执）。税种变更时先将税费原字节原子备份到根目录 `.电税原税费记录.bak`（O_EXCL 临时文件 + fsync + 目录身份校验 + os.replace，写入后读回比对），再替换税费与申报文件；第二步失败时用 `os.replace(backup, TAX)` 回滚。该备份不依赖硬链接文件系统。
+
 ## 2026-12-14 图标合成与皮肤偏好
 
 `skin_state.json` 和 `app_icon_state.json` 格式不变。皮肤清单先排除隐藏项再匹配旧选择。宿主缓存最近成功的图标 ID、未读数与合成帧。以 256×256 RGBA 绘制角标，按源像素覆盖面积和 alpha 加权缩放，避免透明边缘串色。Windows 按系统大、小尺寸生成 PNG 资源与独占句柄。网页用独立的请求序号与绘制序号丢弃迟到读回和图片回调。

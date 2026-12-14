@@ -4,6 +4,12 @@
 
 > **按当前状态导航**（历史开发日志已统一收拢至 [CHANGELOG.md](../../CHANGELOG.md)，本页按问题直接定位修改入口与最低验收）
 
+<a id="task-etax"></a>
+
+## 电税只读后端
+
+从 [etax 接口](INTERFACES_AND_FLOWS.md#etax-flow) 进入 `EtaxReadonlyService`。联动公司账簿、抵扣、凭证、B8、工资社保与 TAX-01 cache.search。最低执行 test_etax_readonly、test_workspace_p2、test_company_salary、test_tax_kb、test_appstate_service_wiring、test_api_contract、test_development_documentation 和 Ruff、compileall、差异检查。
+
 <a id="quick-lookup"></a>
 
 ## 按问题快速定位
@@ -12,6 +18,7 @@
 
 | 问题/改动关键词 | 必须读取的功能规则 | 代码、联动与验收入口 |
 |---|---|---|
+| 电税只读、预填分差、异常凭证与回写（AUTO-04） | [税务](rules/TAX_WORKBENCH.md)、[做账](rules/BOOKKEEPING.md) | [电税后端](#task-etax) |
 | Agent MCP、CLI、配对/吊销、访问规则、授权等待、脱敏、客户端适配器、事件等待/订阅、审计与 Vue 管理/审批界面（BE-P4-01/02 + N1-2） | [Agent 接入](rules/AGENT_ACCESS.md)、[做账](rules/BOOKKEEPING.md)、[页面/API](rules/WEB_UI.md)、[发行](rules/RELEASE.md) | [本机 Agent 网关](#task-agent-access) |
 | 建议与反馈、Issue、中转、About 技术详情、关于页升级/隐私/致谢/诊断脱敏（`WS-14`） | [页面](rules/WEB_UI.md)、[反馈设计](../FEEDBACK_DESIGN.md)、[设置与关于架构设计](../SETTINGS_ARCHITECTURE_DESIGN.md#ws-14-about-design) | 本页“2026-11-19 应用内建议与反馈”、[8. 设置、偏好、诊断与 WebUI 关闭](#task-settings)、[13.1 About、更新 Feed 与平台安装](#task-release) |
 | 税务法规/笔记/画像 MCP 与人工确认提案（BE-P4-04 / TAX-02） | [税务](rules/TAX_WORKBENCH.md)、[Agent 接入](rules/AGENT_ACCESS.md)、[页面/API](rules/WEB_UI.md) | [TAX-02 MCP 工具组](#task-tax-mcp) |
