@@ -942,20 +942,12 @@ fn handle_request(
             HostRpcResponse::Credential(action.execute()),
         )),
         HostRpcCommand::SetAppIcon(icon) => {
-            let backend = app_handle
-                .try_state::<BackendHost>()
-                .ok_or(HostRpcAuthorizationError::CommandRejected)?;
-            let previous_icon = app_icon::load_selected(backend.runtime_dir());
-            app_icon::apply(app_handle, icon, previous_icon)
+            app_icon::apply(app_handle, app_icon::Change::Select(icon))
                 .map(|_| HostRpcReply::immediate(HostRpcResponse::AppIconUpdated))
                 .map_err(|_| HostRpcAuthorizationError::CommandRejected)
         }
         HostRpcCommand::SetNotificationBadge(count) => {
-            let backend = app_handle
-                .try_state::<BackendHost>()
-                .ok_or(HostRpcAuthorizationError::CommandRejected)?;
-            let current_icon = app_icon::load_selected(backend.runtime_dir());
-            app_icon::apply_badge(app_handle, current_icon, count)
+            app_icon::apply(app_handle, app_icon::Change::Badge(count))
                 .map(|_| HostRpcReply::immediate(HostRpcResponse::NotificationBadgeUpdated))
                 .map_err(|_| HostRpcAuthorizationError::CommandRejected)
         }

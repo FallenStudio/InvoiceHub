@@ -56,6 +56,9 @@
 
 ## 皮肤系统
 
+- 2026-12-14 起以本条覆盖下方历史开放范围。[BUG-09](../../PRODUCT_BACKLOG.md#bug-09) 修复前，经典页、嵌入页和 Vue 共用 `HIDDEN_BUILTIN_SKINS`，隐藏 Ink Pulse、Animal Island。保留静态资产、清单及 ZIP 名称占用。旧偏好只在读出时回落浅色，不写回。验收外观矩阵用默认浅色、website-dark、`?no_skin=1`，另测导入与隐藏状态。
+- `#appIconLink` 独立于皮肤与恢复参数。工作区切换成功及 `app_icon.updated` 读回均通过通知 store 更新基础图片，清零和换图必须作废旧图片回调。不得把带角标的 data URL 当作下一次合成底图。
+
 - 皮肤系统默认必须是“无皮肤”且可恢复；普通页面可加载当前皮肤，`/backend` 不加载皮肤，必须保留 `?no_skin=1` 作为皮肤损坏时的恢复入口。
 - 默认浅色与官网 `website-dark` 共用现有皮肤状态；明暗切换必须先加载样式、再保存并切换，保留页内草稿和勾选，失败可重试。首屏皮肤身份必须早于 body 绘制；`?no_skin=1` 固定浅色且不改写保存状态。单据和源票面不得因深色外观反色。
 - 皮肤 ZIP 只允许 `skin.json`、CSS 和静态资源；`skin.json` 必须声明 `id/name/version/entry`，`id` 只允许小写字母、数字和短横线。不得导入或执行任意 JS、HTML、脚本、可执行文件或远程资源。

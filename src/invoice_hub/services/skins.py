@@ -99,6 +99,8 @@ class SkinPackage:
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
+# BUG-09: keep manifests reserved for ZIP collision checks and preserve saved preferences.
+HIDDEN_BUILTIN_SKINS = frozenset({"animal-island", "ink-pulse"})
 BUILTIN_SKINS: dict[str, dict[str, Any]] = {
     "website-dark": {
         "id": "website-dark",
@@ -323,7 +325,10 @@ class SkinService:
 
     def list_skins(self) -> dict[str, Any]:
         self.ensure_storage()
-        skins = [self._skin_payload(manifest, builtin=True) for manifest in BUILTIN_SKINS.values()]
+        skins = [
+            self._skin_payload(manifest, builtin=True)
+            for key, manifest in BUILTIN_SKINS.items() if key not in HIDDEN_BUILTIN_SKINS
+        ]
         skins.extend(self._skin_payload(manifest, builtin=False) for manifest in self._imported_manifests())
         enabled_skin_id = self._enabled_skin_id()
         if enabled_skin_id and not any(item["id"] == enabled_skin_id for item in skins):
@@ -436,6 +441,8 @@ class SkinService:
             raise SkinServiceError("Skin path escapes the storage directory.")
 
     def _find_manifest(self, skin_id: str) -> dict[str, Any] | None:
+        if skin_id in HIDDEN_BUILTIN_SKINS:
+            raise SkinServiceError("该内置皮肤暂未开放。", status_code=404)
         if skin_id in BUILTIN_SKINS:
             return dict(BUILTIN_SKINS[skin_id])
         path = self._imported_dir(skin_id) / MANIFEST_FILE_NAME
@@ -454,10 +461,10 @@ class SkinService:
         self.ensure_storage()
         manifests: list[dict[str, Any]] = []
         for child in sorted(self.imported_root.iterdir(), key=lambda item: item.name.casefold()):
-            if not child.is_dir():
+            if child.name in BUILTIN_SKINS or not child.is_dir():
                 continue
             manifest = self._find_manifest(child.name)
-            if manifest:
+            if manifest and manifest["id"] not in BUILTIN_SKINS:
                 manifests.append(manifest)
         return manifests
 

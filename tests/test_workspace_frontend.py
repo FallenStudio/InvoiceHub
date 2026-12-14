@@ -32,14 +32,19 @@ def test_company_cost_workspace_is_native_and_classic_page_remains_standalone() 
 
 def test_workspace_shell_serves_every_client_route_uncached(tmp_path: Path, monkeypatch) -> None:
     from invoice_hub.api.workspace import workspace_appearance_policy
+    from invoice_hub.services.app_icons import AppIconService, DEFAULT_APP_ICON_ID
     client = _client(tmp_path, monkeypatch)
     shell = (BUILD / "index.html").read_text(encoding="utf-8")
+
+    href = AppIconService.favicon_url(DEFAULT_APP_ICON_ID)
+    link = f'  <link id="appIconLink" rel="icon" type="image/png" href="{href}">\n'
+    expected = workspace_appearance_policy(shell).replace("</head>", link + "</head>")
 
     for url in ("/workspace", "/workspace/", "/workspace/directory", "/workspace/a/b", "/workspace/temporary", "/workspace/costs", "/workspace/settings"):
         response = client.get(url)
         assert response.status_code == 200, url
         assert response.headers["cache-control"] == "no-store"
-        assert response.text == workspace_appearance_policy(shell)
+        assert response.text == expected
 
 
 def test_workspace_shell_stays_out_of_the_openapi_handshake(tmp_path: Path, monkeypatch) -> None:
@@ -99,30 +104,38 @@ def test_workspace_uses_the_shared_skin_before_body_paint(tmp_path: Path, monkey
 @pytest.mark.parametrize("bypass", ["1", "true", "YES", "on"])
 def test_workspace_recovery_bypasses_skin_without_resetting_it(tmp_path: Path, monkeypatch, bypass: str) -> None:
     client = _client(tmp_path, monkeypatch)
-    client.post("/api/v1/skins/ink-pulse/enable")
+    client.post("/api/v1/skins/website-dark/enable")
     page = client.get(f"/workspace/directory?no_skin={bypass}")
     assert page.status_code == 200
     assert 'id="activeSkinStylesheet"' not in page.text
     assert 'dataset.activeSkin' not in page.text
-    assert client.get("/api/v1/skins").json()["enabled_skin_id"] == "ink-pulse"
-    assert 'data-skin-id="ink-pulse"' in client.get("/workspace/").text
+    assert client.get("/api/v1/skins").json()["enabled_skin_id"] == "website-dark"
+    assert 'data-skin-id="website-dark"' in client.get("/workspace/").text
 
 
 @pytest.mark.parametrize("skin_id", ["ink-pulse", "animal-island"])
-def test_workspace_loads_decorative_skins_and_keeps_isolation_hook(tmp_path: Path, monkeypatch, skin_id: str) -> None:
+def test_hidden_skin_preference_survives_light_fallback(tmp_path: Path, monkeypatch, skin_id: str) -> None:
+    client = _client(tmp_path, monkeypatch)
+    state = Path(client.get("/api/v1/skins").json()["storage"]["state"])
+    saved = f'{{"enabled_skin_id":"{skin_id}"}}'
+    state.write_text(saved, encoding="utf-8")
+    payload = client.get("/api/v1/skins").json()
+    assert payload["enabled_skin_id"] is payload["active_skin"] is None
+    for path in ("/", "/workspace/", "/workspace/settings", "/costs?workspace_embed=1", "/skins"):
+        page = client.get(path)
+        assert page.status_code == 200
+        assert 'id="activeSkinStylesheet"' not in page.text
+        assert f"/skins/{skin_id}/" not in page.text
+        assert 'id="appIconLink"' in page.text
+    assert state.read_text(encoding="utf-8") == saved
+
+
+def test_workspace_keeps_isolation_hook(tmp_path: Path, monkeypatch) -> None:
     import invoice_hub.api.workspace as workspace_mod
 
     client = _client(tmp_path, monkeypatch)
-    active = client.post(f"/api/v1/skins/{skin_id}/enable").json()["active_skin"]
-    # Wave 4: decorative skins are enabled for workspace with harmonization overrides by default.
-    for path in ("/workspace/", "/workspace/settings", "/costs?workspace_embed=1"):
-        page = client.get(path)
-        assert page.status_code == 200
-        assert 'id="activeSkinStylesheet"' in page.text
-        assert f'data-skin-id="{skin_id}"' in page.text
-        assert 'dataset.workspaceIsolatedSkins = ""' in page.text
-    assert client.get(active["stylesheet_url"]).status_code == 200
-
+    skin_id = "website-dark"
+    assert client.post(f"/api/v1/skins/{skin_id}/enable").status_code == 200
     # Isolation mechanism stays reversible via WORKSPACE_ISOLATED_SKINS.
     monkeypatch.setattr(workspace_mod, "WORKSPACE_ISOLATED_SKINS", frozenset({skin_id}))
     for path in ("/workspace/", "/workspace/settings", "/costs?workspace_embed=1", "/skins?workspace_embed=1"):
@@ -138,7 +151,7 @@ def test_workspace_loads_decorative_skins_and_keeps_isolation_hook(tmp_path: Pat
     assert 'id="embeddedSkinsBackLink"' in client.get("/skins?workspace_embed=1").text
     assert 'id="embeddedSkinsBackLink"' not in client.get("/skins").text
     assert client.get("/api/v1/skins").json()["enabled_skin_id"] == skin_id
-    client.post("/api/v1/skins/website-dark/enable")
+    monkeypatch.setattr(workspace_mod, "WORKSPACE_ISOLATED_SKINS", frozenset())
     assert 'data-skin-id="website-dark"' in client.get("/workspace/").text
     assert 'data-skin-id="website-dark"' in client.get("/costs?workspace_embed=1").text
 

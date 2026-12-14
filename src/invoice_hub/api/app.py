@@ -359,9 +359,8 @@ def create_app(
         text = workspace_appearance_policy(shell.read_text(encoding="utf-8"))
         # Reuse the classic pages' validated skin and recovery gate before body paint;
         # client-only hydration would flash light surfaces on every dark workspace entry.
-        skin_link = active_skin_link(request)
-        if skin_link:
-            text = text.replace("</head>", f"  {skin_link}\n</head>", 1)
+        links = "\n".join(filter(None, (app_icon_favicon_link(request), active_skin_link(request))))
+        text = text.replace("</head>", f"  {links}\n</head>", 1)
         return HTMLResponse(text, headers={"Cache-Control": "no-store"})
 
     @app.get("/api/v1/health")

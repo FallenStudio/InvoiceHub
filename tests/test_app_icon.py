@@ -139,6 +139,8 @@ def test_all_page_heads_keep_the_selected_app_icon_when_skin_is_bypassed(
     favicon = f'/static/app-icon/violet/icon_32.png?v={APP_ICON_ASSET_VERSION}'
 
     for path in (
+        "/workspace",
+        "/workspace/settings?no_skin=1",
         "/",
         "/costs",
         "/ocr",

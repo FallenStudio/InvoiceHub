@@ -239,7 +239,7 @@ w.close()`, output], { cwd: repo });
   await tab("开票参考");
   await checkWidth();
   await capture("stock-no-skin-mobile");
-  for (const skin of ["ink-pulse","animal-island","website-dark","light","no-skin"]) {
+  for (const skin of ["light","website-dark","no-skin"]) {
     if (skin !== "no-skin") await page.evaluate(id => fetch(id === 'light' ? '/api/v1/skins/reset' : '/api/v1/skins/'+id+'/enable', {method:'POST'}), skin);
     await page.setViewportSize({width:1440,height:900});
     await page.goto(base+"/workspace/"+(skin === "no-skin" ? "?no_skin=1" : ""));

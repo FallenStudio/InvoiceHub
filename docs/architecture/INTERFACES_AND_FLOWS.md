@@ -1,5 +1,11 @@
 # InvoiceHub 接口与运行流程
 
+## 2026-12-14 皮肤可见性与应用图标
+
+- `GET /api/v1/skins` 仅列出 website-dark 与用户导入项。隐藏内置 ID 的启用和文件 API 返回 404，同名导入仍返回 409。旧选择的 enabled_skin_id、active_skin 均返回 null。
+- 经典页与 `/workspace` 深链接首屏注入 `#appIconLink`，`/favicon.ico` 仍为 204。设置 PUT 成功后立即重绘，其他工作区收到 `app_icon.updated` 或 SSE 建连、重连时 GET 读回。通知列表读取时补同步启动期间未送达的角标，成功的相同计数去重。
+- 宿主在主线程串行提交，失败回滚并拒绝 RPC。Windows 主窗与打印窗共享当前大小两种句柄，macOS Dock 与菜单栏使用同一合成结果。详见[宿主规则](rules/TAURI_HOST.md)。
+
 <a id="cost-wave2"></a>
 ## 2026-12-14 成本工作台（COST-09 / AUTO-05 波次 2）
 

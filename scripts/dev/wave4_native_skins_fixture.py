@@ -72,6 +72,7 @@ def create_fixture(root: Path) -> tuple[object, str]:
 
     app = create_app(root, config_path=str(config))
     state = app.state.invoice_hub
+    state.repo.create_notification(title="图标同步", message="跨标签页未读测试")
     created = state.companies.create_company(
         {
             "revision": 0,

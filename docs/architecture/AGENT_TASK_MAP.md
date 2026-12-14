@@ -413,6 +413,8 @@ WS-01—07 核对先看[当前实现与开发余项](../../IMPLEMENTATION_STATUS
 
 ## 11. 皮肤系统
 
+2026-12-14 起按 [BUG-09](../PRODUCT_BACKLOG.md#bug-09) 暂停两款装饰皮肤的运行验收，保留资产契约。默认浅色、website-dark、恢复入口跑 `cost_v2_e2e.mjs` 和 `wave4_native_skins_e2e.mjs`。图标另读[宿主规则](rules/TAURI_HOST.md)，联动 `AppIconState`、通知 store、SSE 和工作区首屏，增加 `test_notifications_and_badge.py`、Rust 回滚与缩放、双标签页未读换图回归。
+
 必读功能规则：[页面/单据/预览/皮肤](rules/WEB_UI.md)。
 
 新共享控件适配需检查原有两款皮肤的 `.appearance-toggle/.system-power` 稳定尺寸、全页关闭弹窗、批量单据和窄屏布局；Ink Pulse 保留深色单据预览，实际 PDF/图片源票面不反色。更新 `skin.json`、`BUILTIN_SKINS` 与前端/API 契约；实际 HTML 动态 CSS `?v=` 和字节必须匹配。

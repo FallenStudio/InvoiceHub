@@ -1,71 +1,12 @@
 import { defineStore } from "pinia";
 import { computed, ref } from "vue";
 import { request } from "../api/client";
-import type { NotificationItem, NotificationsPayload } from "../api/types";
+import type { AppIconsPayload, NotificationItem, NotificationsPayload } from "../api/types";
 import { toast } from "../toast";
-
-let baseFaviconHref = "";
-let faviconGeneration = 0;
 
 export function formatNotificationBadge(count: number): string {
   if (!Number.isFinite(count) || count <= 0) return "";
   return count > 99 ? "99+" : String(Math.floor(count));
-}
-
-function drawFaviconWithBadge(count: number): void {
-  if (typeof document === "undefined") return;
-  const link = document.querySelector<HTMLLinkElement>("#appIconLink");
-  if (!link) return;
-  if (!baseFaviconHref) {
-    baseFaviconHref = link.getAttribute("href") || link.href || "";
-  }
-  const label = formatNotificationBadge(count);
-  if (!label) {
-    if (baseFaviconHref) link.href = baseFaviconHref;
-    return;
-  }
-  if (typeof HTMLCanvasElement === "undefined" || typeof Image === "undefined") return;
-  const turn = ++faviconGeneration;
-  const img = new Image();
-  img.crossOrigin = "anonymous";
-  img.onload = () => {
-    if (turn !== faviconGeneration) return;
-    try {
-      const size = 64;
-      const canvas = document.createElement("canvas");
-      canvas.width = size;
-      canvas.height = size;
-      const ctx = canvas.getContext("2d");
-      if (!ctx) return;
-      ctx.drawImage(img, 0, 0, size, size);
-      const radius = label.length >= 3 ? 17 : 15;
-      const extraSpan = label.length >= 3 ? 6 : 0;
-      const cxRight = size - radius - 1;
-      const cxLeft = cxRight - extraSpan * 2;
-      const cy = radius + 1;
-      ctx.fillStyle = "#ffffff";
-      ctx.beginPath();
-      ctx.arc(cxLeft, cy, radius + 2, Math.PI * 0.5, Math.PI * 1.5);
-      ctx.arc(cxRight, cy, radius + 2, -Math.PI * 0.5, Math.PI * 0.5);
-      ctx.closePath();
-      ctx.fill();
-      ctx.fillStyle = "#e53935";
-      ctx.beginPath();
-      ctx.arc(cxLeft, cy, radius, Math.PI * 0.5, Math.PI * 1.5);
-      ctx.arc(cxRight, cy, radius, -Math.PI * 0.5, Math.PI * 0.5);
-      ctx.closePath();
-      ctx.fill();
-      ctx.fillStyle = "#ffffff";
-      ctx.font = `700 ${label.length >= 3 ? 16 : label.length === 2 ? 19 : 21}px sans-serif`;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText(label, (cxLeft + cxRight) * 0.5, cy + 1);
-      link.href = canvas.toDataURL("image/png");
-    } catch {
-      // Ignore canvas failures in constrained headless/test DOM environments.
-    }
-  };
-  if (baseFaviconHref) img.src = baseFaviconHref;
 }
 
 export const useNotificationsStore = defineStore("notifications", () => {
@@ -73,6 +14,97 @@ export const useNotificationsStore = defineStore("notifications", () => {
   const unreadCount = ref(0);
   const loading = ref(false);
   const badgeText = computed(() => formatNotificationBadge(unreadCount.value));
+
+  let baseFaviconHref = "";
+  let faviconGeneration = 0;
+  let iconRequest = 0;
+  const selectedIcon = ref("");
+
+  function setBaseFavicon(href: string): void {
+    if (!href || typeof document === "undefined") return;
+    ++iconRequest;
+    baseFaviconHref = href;
+    // Publish the new base even if canvas decoding fails. A zero count also
+    // invalidates pending onload callbacks from the previous notification.
+    const link = document.createElement("link");
+    link.id = "appIconLink";
+    link.rel = "icon";
+    link.type = "image/png";
+    link.href = href;
+    const old = document.getElementById(link.id);
+    if (old) old.replaceWith(link);
+    else document.head.appendChild(link);
+    drawFaviconWithBadge(unreadCount.value);
+  }
+
+  async function refreshAppIcon(): Promise<void> {
+    const turn = ++iconRequest;
+    try {
+      const data = await request<AppIconsPayload>("/api/v1/app-icon");
+      const applied = data.icons?.find((item) => item.id === data.icon);
+      if (turn !== iconRequest || !applied?.favicon_url) return;
+      selectedIcon.value = applied.id;
+      if (baseFaviconHref !== applied.favicon_url) setBaseFavicon(applied.favicon_url);
+    } catch {
+      // Keep the last confirmed icon until the next event or reconnect.
+    }
+  }
+
+  function drawFaviconWithBadge(count: number): void {
+    if (typeof document === "undefined") return;
+    const turn = ++faviconGeneration;
+    const link = document.querySelector<HTMLLinkElement>("#appIconLink");
+    if (!link) return;
+    if (!baseFaviconHref) {
+      baseFaviconHref = link.getAttribute("href") || link.href || "";
+    }
+    const label = formatNotificationBadge(count);
+    if (!label) {
+      if (baseFaviconHref) link.href = baseFaviconHref;
+      return;
+    }
+    if (typeof HTMLCanvasElement === "undefined" || typeof Image === "undefined") return;
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => {
+      if (turn !== faviconGeneration) return;
+      try {
+        const size = 64;
+        const canvas = document.createElement("canvas");
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return;
+        ctx.drawImage(img, 0, 0, size, size);
+        const radius = label.length >= 3 ? 17 : 15;
+        const extraSpan = label.length >= 3 ? 6 : 0;
+        const cxRight = size - radius - 1;
+        const cxLeft = cxRight - extraSpan * 2;
+        const cy = radius + 1;
+        ctx.fillStyle = "#ffffff";
+        ctx.beginPath();
+        ctx.arc(cxLeft, cy, radius + 2, Math.PI * 0.5, Math.PI * 1.5);
+        ctx.arc(cxRight, cy, radius + 2, -Math.PI * 0.5, Math.PI * 0.5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = "#e53935";
+        ctx.beginPath();
+        ctx.arc(cxLeft, cy, radius, Math.PI * 0.5, Math.PI * 1.5);
+        ctx.arc(cxRight, cy, radius, -Math.PI * 0.5, Math.PI * 0.5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = "#ffffff";
+        ctx.font = `700 ${label.length >= 3 ? 16 : label.length === 2 ? 19 : 21}px sans-serif`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(label, (cxLeft + cxRight) * 0.5, cy + 1);
+        link.href = canvas.toDataURL("image/png");
+      } catch {
+        // Ignore canvas failures in constrained headless/test DOM environments.
+      }
+    };
+    if (baseFaviconHref) img.src = baseFaviconHref;
+  }
 
   function setUnread(next: number): void {
     const clean = Number.isFinite(next) ? Math.max(0, Math.floor(next)) : 0;
@@ -176,5 +208,8 @@ export const useNotificationsStore = defineStore("notifications", () => {
     markRead,
     clearAll,
     setUnread,
+    selectedIcon,
+    setBaseFavicon,
+    refreshAppIcon,
   };
 });
