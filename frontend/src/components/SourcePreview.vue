@@ -18,7 +18,7 @@ interface PreviewFile {
 }
 interface PreviewJob { job_id: string; keep_alive_url: string; idle_timeout_seconds: number; files: PreviewFile[] }
 
-const props = defineProps<{ label: string; preview: PreviewRef }>();
+const props = defineProps<{ label: string; preview: PreviewRef | { kind: "cost"; company_id: string; pricing_date: string; preview_ref: string } }>();
 const emit = defineEmits<{ close: [] }>();
 const viewActive = inject(VIEW_ACTIVE, ref(true));
 watch(viewActive, (active) => { if (!active) emit("close"); });
@@ -70,7 +70,12 @@ async function createJob(): Promise<void> {
   loading.value = true;
   error.value = "";
   try {
-    const created = await createPreviewJob<PreviewJob>(props.preview);
+    const ref = props.preview;
+    // Re-resolve the opaque capability on recovery too. The client never derives a file path.
+    const created = "kind" in ref && ref.kind === "cost"
+      ? await request<PreviewJob>(`/api/v1/companies/${encodeURIComponent(ref.company_id)}/cost-analysis/v2/ledger/preview-jobs`,
+        { method: "POST", body: { pricing_date: ref.pricing_date, preview_ref: ref.preview_ref }, timeoutMs: 60000 })
+      : await createPreviewJob<PreviewJob>(ref);
     if (mine !== generation) return;
     job.value = created;
     fileIndex.value = Math.max(0, Math.min(fileIndex.value, created.files.length - 1));
@@ -183,7 +188,7 @@ async function onImageError(): Promise<void> {
 
 watch(() => JSON.stringify(props.preview), () => {
   fileIndex.value = 0;
-  page.value = "kind" in props.preview ? props.preview.page : 1;
+  page.value = "page" in props.preview ? props.preview.page : 1;
   imageRebuilds = 0;
   textRebuilds = 0;
   job.value = null;

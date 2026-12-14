@@ -179,12 +179,15 @@ describe("company cost workbench", () => {
       items: [{ key: KEY, name: "合成七月品目", spec: "", unit: "吨" }], complete: true, warnings: [{ code: "x", message: "对象警告" }], basis_label: "", sources: {},
       book_reconciliation: { state: "needs_review", message: "", missing_months: [], items: [] } };
     vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url.includes("/analysis?")) return response({dimensions:{month:[]},excluded:[],service_costs:[],complete:true});
       if (url.includes("2026-05-31")) return response({ detail: "所选日期早于已确认库存期初。" }, 422);
       if (url.includes("/stock-invoicing")) return response(emptyStock);
+      if (url.includes("/ledger?")) return response({company_id:"co_cost", pricing_date:new URL(url,"http://test").searchParams.get("pricing_date"),items:[],view:"reference",total:0,remote:false});
       return response(good);
     }));
     const wrapper = mount(CompanyCostsV2, { props: { company }, ...stubs });
     await flushPromises();
+    await button(wrapper, "经营分析与规则").trigger("click");
     await button(wrapper, "定价助手").trigger("click");
     const date = wrapper.get('[aria-label="计划开票日"]');
     await date.setValue("2026-07-31"); await date.trigger("change"); await flushPromises();
@@ -203,6 +206,8 @@ describe("company cost workbench", () => {
     const snapshotUrls: string[] = [];
     vi.stubGlobal("fetch", vi.fn(async (url: string) => {
       if (url.includes("/stock-invoicing")) return response({ ...emptyStock, company_id: url.includes("co_other") ? "co_other" : "co_cost" });
+      if (url.includes("/ledger?")) return response({ company_id: url.includes("co_other") ? "co_other" : "co_cost",
+        pricing_date: new URL(url,"http://test").searchParams.get("pricing_date"), items: [], view:"reference", total:0, remote:false });
       snapshotUrls.push(url);
       if (snapshotUrls.length === 1) return late;
       return response({ company_id: "co_other", pricing_date: "2026-07-31", revision: "r", rules_revision: 0, rules: {}, legacy_migrated: [], customers: [], default_markup_percent: "8",

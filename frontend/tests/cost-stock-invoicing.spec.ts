@@ -315,7 +315,7 @@ describe("CostStockInvoicing (COST-08)", () => {
     expect(wrapper.text()).not.toContain("不会自动重发");
   });
 
-  it("lands directly on 库存与开票 main table under unified 3-workflow CompanyCostsV2 and launches AUTO-05 invoicing modal", async () => {
+  it("launches the compatible single-ticket bridge from the native cart", async () => {
     const urls: string[] = [];
     const calls: Call[] = [];
     const mockPackage = {
@@ -342,6 +342,12 @@ describe("CostStockInvoicing (COST-08)", () => {
       const body = init.body ? JSON.parse(String(init.body)) : undefined;
       calls.push({ url, method: init.method ?? "GET", body });
       if (url.includes("/invoicing-package/preview")) return response(mockPackage);
+      if (url.includes("/ledger?")) return response({
+        company_id:"co_cost", pricing_date:new URL(url, "http://test").searchParams.get("pricing_date"), view:"reference", remote:false,
+        stock_revision:2, source_revision:"src_rev_1", total:1, complete:true, page:1, items:[{...makeRow(), sources:[],
+          history:{invoices:[]}, reference_gross_price:"183.06"}] });
+      if (url.includes("/buyers")) return response({buyers:[]});
+      if (url.includes("/pending-batches")) return response({company_id:"co_cost",batches:[]});
       if (url.includes("/stock-invoicing")) return response(makeView({ unacknowledged_alerts: [] }));
       return response({
         company_id: "co_cost", pricing_date: "2026-07-31", revision: "r1", rules_revision: 0,
@@ -361,21 +367,20 @@ describe("CostStockInvoicing (COST-08)", () => {
     }));
 
     const wrapper = mount(CompanyCostsV2, {
-      props: { company, showClassicEntry: true },
+      props: { company },
       global: { plugins: [createPinia()], stubs: { teleport: true } },
     });
     await flushPromises();
-    // Default landing view is the unified 库存与开票 main table (no empty quote form on first screen).
-    expect(urls.some(u => u.includes("/stock-invoicing"))).toBe(true);
-    expect(wrapper.find('[aria-label="库存与开票核对表"]').exists()).toBe(true);
-    expect(wrapper.text()).toContain("含税参考 183.06");
+    expect(wrapper.find('[aria-label="开票参考"]').exists()).toBe(true);
+    expect(wrapper.text()).toContain("含税 183.06");
     // Secondary workflow groups remain lazy until opened.
     expect(wrapper.find('[aria-label="定价规则"]').exists()).toBe(false);
     expect(wrapper.find('[aria-label="毛利分析"]').exists()).toBe(false);
 
     // Select row A and launch AUTO-05 pre-issuance modal directly from main table.
     await wrapper.get('[aria-label="勾选开票 螺纹钢 12E"]').setValue(true);
-    await button(wrapper, "发起开票 / 导出官方模板").trigger("click");
+    await button(wrapper, "待开票清单").trigger("click");
+    await button(wrapper, "单票高级预检").trigger("click");
     await flushPromises();
     expect(wrapper.text()).toContain("开票合规预检、任务包与官方模板填充");
     await wrapper.get('[aria-label="购买方名称"]').setValue("合成买方甲");
@@ -390,10 +395,7 @@ describe("CostStockInvoicing (COST-08)", () => {
     expect(wrapper.text()).toContain("复制 Agent 任务包 JSON");
     expect(wrapper.text()).toContain("选择空白官方模板并填充下载");
 
-    // Switching to classic v1 emits openClassic cleanly.
-    await button(wrapper, "关闭").trigger("click");
-    await button(wrapper, "历史兼容：经典表（v1）").trigger("click");
-    expect(wrapper.emitted("openClassic")).toHaveLength(1);
+    expect(wrapper.find("iframe").exists()).toBe(false);
   });
 });
 

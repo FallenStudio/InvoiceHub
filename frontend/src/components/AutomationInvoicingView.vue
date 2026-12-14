@@ -35,7 +35,7 @@ function openCostInvoicing(): void {
       <article class="settings-card">
         <div class="settings-card__head">
           <div>
-            <h4>通道 A：从成本分析「库存与开票」一键组装任务包并填充官方模板</h4>
+            <h4>通道 A：从成本分析「开票参考」一键组装任务包并填充官方模板</h4>
             <p>已打通确定性开票引擎与双官方多表模板；在成本分析勾选待开品目后可直接预检并导出导入文件。</p>
           </div>
           <span class="tag pill-ok">已就绪</span>
@@ -48,7 +48,7 @@ function openCostInvoicing(): void {
         </ul>
         <div class="settings-actions">
           <button type="button" class="primary" @click="openCostInvoicing">
-            <WorkspaceIcon name="costs" />前往成本分析「库存与开票」发起预估开票
+            <WorkspaceIcon name="costs" />前往成本分析「开票参考」发起预估开票
           </button>
           <button type="button" class="ghost" @click="emit('navigate', '/settings#agent')">
             配置本机 Agent 与 MCP

@@ -1,5 +1,12 @@
 # InvoiceHub 完整文件地图
 
+## 2026-12-14 COST-09 / AUTO-05 波次 2
+
+- `frontend/src/components/WorkspaceModule.vue` 按公司保留 `frontend/src/components/CompanyCostsV2.vue`，四台账与经营工具共用计划日。独立经典页保留。
+- `frontend/src/api/costWorkbench.ts` 定义台账、来源、选行和多票契约。`frontend/src/components/CostLedgers.vue` 处理口径、分页和版本，`frontend/src/components/CostEvidence.vue` 复用 `frontend/src/components/SourcePreview.vue` 展示原票。
+- `frontend/src/components/CostEdit.vue` 预览并确认别名、商编、预填和行级规则。`frontend/src/components/CostRules.vue` 提供五类模板。`frontend/src/components/CostCart.vue` 编排多票预检、模板与批次，保留单票高级入口。
+- `frontend/src/costWorkbench.css` 使用主题令牌，`frontend/src/components/WsModal.vue` 支持右侧抽屉。`frontend/tests/cost-workbench.spec.ts` 与 `scripts/dev/cost_v2_e2e.mjs` 覆盖组件和合成公司实跑。
+
 ## 2026-12-13 COST-09 / AUTO-05 波次 1
 
 - `src/invoice_hub/api/routes/cost_workbench.py` 注册公司台账、预览、购方、推荐与批次。`src/invoice_hub/api/routes/costs.py` 保留单票并分派多票。
@@ -288,7 +295,7 @@
 | 文件 | 职责与联动 |
 |---|---|
 | `frontend/src/api/costV2.ts` | V2 类型、规则标签、十进制校验与内存附件下载；所有成本 V2 组件共用。 |
-| `frontend/src/components/CompanyCostsV2.vue` | 公司成本 V2 容器：计划开票日、快照读取（迟到响应丢弃）、八个标签与 `saved` 重读信号；由 `WorkspaceModule` 成本模块挂载。 |
+| `frontend/src/components/CompanyCostsV2.vue` | 公司成本 V2 容器：计划开票日、快照读取（迟到响应丢弃）、五入口、八个经营工具与 `saved` 重读信号；由 `WorkspaceModule` 成本模块挂载。 |
 | `frontend/src/components/CostQuote.vue` | 定价助手：客户/品目/数量/税率/阶梯金额/市场依据→报价、代入式与分位合计，报价归档预览确认及未知结果查询。 |
 | `frontend/src/components/CostItems.vue` | 品目总览与新旧对照：v1/V2 差额、旧加价率转规则或不沿用的预览确认、V2 开票参考对照导出。 |
 | `frontend/src/components/CostRules.vue` | 规则草稿编辑（六类、取整、阶梯、税率/毛利/特殊计税）、全量试算对照与确认保存；不发送迁移清单。 |
@@ -456,7 +463,7 @@
 | `frontend/src/icons.ts`、`frontend/src/components/WorkspaceIcon.vue` | 原型 SVG 路径表与只渲染打包内路径的图标组件，供模块列、侧栏、标签与总览使用 |
 | `frontend/src/components/CompanyOverview.vue` | 公司连续总览：账簿 / 项目汇总只显示服务端合计，期间切换共用一个范围；税费测算与申报显示未接入 |
 | `frontend/src/components/OverviewDocuments.vue` | 总览原始凭证墙：进入视口后才读取发票 / 银行流水比较结果，沿用其预览凭据与明细抽屉 |
-| `frontend/src/components/WorkspaceModule.vue` | 模块独立选择与公司上下文；设置全量挂载原生 `WorkspaceSettings.vue`（零 `iframe`），做账复用 Vue 凭证 / 工资 / 库存，成本默认 V2，其余经典模块仅在选中对象等于监控目录时显示 |
+| `frontend/src/components/WorkspaceModule.vue` | 模块独立选择与公司上下文；设置全量挂载原生 `WorkspaceSettings.vue`（零 `iframe`），做账复用 Vue 凭证 / 工资 / 库存，成本按公司挂载五入口工作台，独立经典成本页仍限活动目录 |
 | `frontend/src/components/WsModal.vue` | 原型对话框（640 / 宽 1100px、标题栏 + ×、Esc、html+body 滚动锁计数、焦点归还、`open` 允许内容常驻）；临时识别、添加公司、导出凭证与关机确认共用 |
 | `frontend/src/components/ShutdownDialog.vue` | 外壳关机确认：读取关闭偏好、二选一与“记住”、单次 `POST /api/v1/server/shutdown`，失败只提示由用户重试；桌面宿主托管后端时禁用 |
 | `frontend/src/toast.ts` | 原型底部提示条（2.4 秒自动消失），只用于成功 / 中性反馈；App 渲染 |
@@ -1193,7 +1200,7 @@
 | `frontend/src/router.ts` | 客户端路由与 `/workspace/` history 基址：`/` 首页、`/temporary` 临时识别与六个固定模块路由；旧的 `/companies`、`/directory` 与未知路径重定向到首页并保留查询。 | 深链接由 FastAPI 回落到同一外壳。 |
 | `frontend/src/modules.ts` | 六模块元数据、固定同源页面允许列表、工作区导航转换及视图可见性注入键。 | `App.vue`、`ClassicModuleView.vue`、首页 / 预览可见性。 |
 | `frontend/src/stores/modules.ts` | 已访问模块、显式输入目的地和局部刷新计数，只存在内存；普通切换不重建，批量入库等新输入显式刷新对应模块。 | 不持久化 URL 或业务数据。 |
-| `frontend/src/components/ClassicModuleView.vue` | 每模块独立 iframe，保持浏览上下文 / 草稿 / 筛选 / 滚动，当前刷新生成新上下文与 token；校验 origin + source + token，隐藏拒绝导航，加载超时 / 错误可显式重试。 | `api/workspace.py` 与 `workspace-embed.js`；原控制器继续处理全部业务确认与 CAS。 |
+| `frontend/src/components/ClassicModuleView.vue` | 独立 iframe 兼容适配器（成本工作区不再挂载），保持浏览上下文 / 草稿 / 筛选 / 滚动，当前刷新生成新上下文与 token；校验 origin + source + token，隐藏拒绝导航，加载超时 / 错误可显式重试。 | `api/workspace.py` 与 `workspace-embed.js`；原控制器继续处理全部业务确认与 CAS。 |
 | `frontend/src/temporary.ts` | 临时队列、设置草稿、历史 / 结果、后台进度与展示历史双重复核、复制前来源校验，代际丢弃迟到结果。 | 复用既有 temporary-recognition API；不写正式投影。 |
 | `frontend/src/views/TemporaryRecognitionView.vue` | 独立临时识别工作区：选择 / 原生拖入 / 浏览器选择回退、指针 / 键盘排序、队列、进度、历史改名 / 删除、设置、TSV 与预览入口。 | 仅当前可见页处理 Esc / 原生拖入；返回保留队列。 |
 | `frontend/src/components/TemporaryPreview.vue` | 不透明选择 / 历史身份的 XML 纯文本、PDF/OFD PNG 翻页与缩放；可见时定期来源复核，隐藏 / 卸载释放 blob、取消读取并拒绝迟到结果。 | 复用 `/temporary-recognition/files/{id}/preview*`。 |

@@ -29,6 +29,9 @@ function moduleView() {
 }
 
 describe("cached classic module bridge", () => {
+  it("keeps the standalone cost destination for compatibility", () => {
+    expect(frameLocation("/costs", false)).toMatch(/workspace_embed=1/);
+  });
   it("accepts only a matching origin, frame window and live view token", async () => {
     const { wrapper, post } = moduleView();
     post("ready", {}, "https://example.org"); post("ready", {}, location.origin, window); post("ready", { token: "expired" });

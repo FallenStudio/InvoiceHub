@@ -7,7 +7,7 @@
 | 模块 | 已集成到本地 N2（含 N0/N1/BE-P4-05），未进 main | 尚未集成或待验收 |
 |---|---|---|
 | 工作区与设置 | 原生业务模块与皮肤适配、预览与通知、监控同步修正、15 项设置中心与筛选、关于页离线文档及致谢免责、支持包脱敏、自动化下拉导航 | 待桌面外链、下载与原生交互验收 |
-| 成本与模板 | COST-08 四态核销、合同价偏差、COST-09 三级工作流。AUTO-05 可在成本页预检单票、复制任务包、填充并下载两种空白模板 | [波次 1 后端](docs/architecture/INTERFACES_AND_FLOWS.md#cost-wave1)已在独立工作区实现四台账、三态汇总、历史推荐、多票预检导出与占位撤销。待复核、波次 2 界面及业务副本对账 |
+| 成本与模板 | [波次 1 后端](docs/architecture/INTERFACES_AND_FLOWS.md#cost-wave1)与[波次 2 工作台](docs/architecture/INTERFACES_AND_FLOWS.md#cost-wave2)均已合流 N2：四台账、三种口径、五类规则模板、多票拆分、三层脱敏推荐与批次核销，单票高级预检与独立 `/costs` 保留 | 已通过独立复核与合成 Chrome E2E（装饰皮肤样式权重与窄屏视觉微调登记为 [BUG-09](docs/PRODUCT_BACKLOG.md#bug-09)）；待真实业务副本、官方空表上传电税与双平台验收。无自动开具 |
 | 开票草稿 | AUTO-02 规则与双模板、[逐行读回校验](src/invoice_hub/services/invoicing_automation.py)及本地公司[核准档案/计划/读回/暂存/确认/四态列表/同品目分批核销 HTTP 工作流](docs/architecture/INTERFACES_AND_FLOWS.md#invoice-draft-flow)；单票桥接独立保留 | 仅限本地公司企业购方应税蓝字单票；待前端联调、官方编码树、真实业务副本、真实门户验收。不开放 MCP 写入，无自动开具 |
 | 服务器来源 | SFTP 系统凭据、来源绑定和只读消费已接入。可靠游标协议有合成适配器 | 标准 SMB/SFTP 仍核对目录。待实服、凭据库、权限变化及真实性能复验 |
 | 本机 Agent | 配对、授权规则、14 个基础只读工具、事件等待与订阅、审计分页、三客户端配置适配器、N1 `#agent` 管理与全局审批/活动面板 | 待 WorkBuddy、Codex、Claude Code 实机及 Windows SID / 管道验收。L1/L2 未开放 |

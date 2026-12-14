@@ -22,6 +22,14 @@ def _client(tmp_path: Path, monkeypatch) -> TestClient:
     return TestClient(create_app(tmp_path))
 
 
+def test_company_cost_workspace_is_native_and_classic_page_remains_standalone() -> None:
+    components = FRONTEND / "src" / "components"
+    shell = (components / "WorkspaceModule.vue").read_text(encoding="utf-8")
+    assert "<CompanyCostsV2" in shell
+    assert "ClassicModuleView" not in shell and "costSection" not in shell
+    assert (components / "ClassicModuleView.vue").is_file()
+
+
 def test_workspace_shell_serves_every_client_route_uncached(tmp_path: Path, monkeypatch) -> None:
     from invoice_hub.api.workspace import workspace_appearance_policy
     client = _client(tmp_path, monkeypatch)
