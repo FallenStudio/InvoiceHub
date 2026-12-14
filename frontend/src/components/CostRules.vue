@@ -21,6 +21,7 @@ const props = defineProps<{ company: Company; snapshot: CostSnapshot | null; bus
 const emit = defineEmits<{ changed: []; reload: [] }>();
 const draft = ref<Record<string, PricingRule>>({});
 const dirty = ref(false);
+const staleRules = ref(false);
 const form = ref<Form | null>(null);
 const formError = ref("");
 const previewCustomer = ref("");
@@ -48,7 +49,22 @@ function blank(): Form {
     valid_from: "", valid_to: "", rate: "", minimum: "", special: false, rounding: false, increment: "1", ending: "0", mode: "ceil", round_basis: "net",
     tier_basis: "quantity", tiers: [{ from: "0", kind: "markup", value: "" }] };
 }
+const presets = ["标准加价模板", "目标毛利率模板", "老客户固定含税价模板", "大单阶梯折扣模板", "合同价对照模板"];
+const contract = ref<{ key:string; price:string }>();
+const contractPrice = ref<string | null>(null);
+function preset(index: number) {
+  const f = blank();
+  contractPrice.value = null;
+  f.value = props.snapshot?.default_markup_percent ?? "8";
+  if (index === 1) { f.kind = "gross_margin"; f.value = "15"; }
+  if (index === 2) { f.scope = "customer"; f.kind = "fixed_price"; f.price_basis = "gross"; f.value = ""; f.valid_from = props.snapshot?.pricing_date ?? ""; }
+  if (index === 3) { f.kind = "tiered"; f.tiers = [{ from:"0", kind:"markup", value:"10" }, { from:"100", kind:"markup", value:"8" }]; }
+  if (index === 4) { f.scope = "item"; contractPrice.value = ""; }
+  formError.value = "";
+  form.value = f;
+}
 function edit(id: string): void {
+  contractPrice.value = null;
   const rule = draft.value[id]!;
   form.value = { ...blank(), id, scope: rule.scope, customer: rule.customer, item_key: rule.item_key, kind: rule.kind, value: rule.value ?? "",
     price_basis: rule.price_basis, valid_from: rule.valid_from, valid_to: rule.valid_to, rate: rule.output_tax_rate_percent ?? "",
@@ -123,6 +139,11 @@ function saveForm(): void {
   if (!form.value) return;
   const rule = build(form.value);
   if (typeof rule === "string") { formError.value = rule; return; }
+  // Contract evidence is a quote input only. Persist the chosen pricing rule without that evidence.
+  if (contractPrice.value !== null) {
+    if (rule.scope !== "item" || !decimalText(contractPrice.value)) { formError.value = "请选择品目并填写合同含税单价。"; return; }
+    contract.value = { key: rule.item_key, price: contractPrice.value.trim() };
+  } else contract.value = undefined;
   draft.value = { ...draft.value, [form.value.id]: rule };
   form.value = null;
   touch();
@@ -130,13 +151,14 @@ function saveForm(): void {
 
 async function runPreview(): Promise<void> {
   const snapshot = props.snapshot;
-  if (!snapshot || unknown.value) return;
+  if (!snapshot || unknown.value || staleRules.value) return;
   const mine = generation;
   // legacy_migrated is deliberately omitted: the backend then keeps the saved migration
   // list, so editing rules here cannot re-enable or drop v1 manual markups by accident.
   const body: Record<string, unknown> = { revision: snapshot.revision, pricing_date: snapshot.pricing_date, customer: previewCustomer.value.trim(),
     rules_revision: snapshot.rules_revision, rules: draft.value };
-  if (snapshot.items.length > 500) body.lines = snapshot.items.slice(0, 500).map(item => ({ key: item.key, quantity: "1" }));
+  if (contract.value) body.lines = [{ key: contract.value.key, quantity:"1", contract_reference: { unit_price:contract.value.price, price_basis:"gross" } }];
+  else if (snapshot.items.length > 500) body.lines = snapshot.items.slice(0, 500).map(item => ({ key: item.key, quantity: "1" }));
   saving.value = true;
   error.value = "";
   try {
@@ -160,6 +182,7 @@ async function save(): Promise<void> {
     confirming.value = false;
     preview.value = null;
     dirty.value = false;
+    contract.value = undefined;
     toast(result.changed ? "定价规则已保存；旧成本表与已开快照未改。" : "规则没有变化，未写入。");
     emit("changed");
   } catch (cause) {
@@ -176,9 +199,9 @@ async function save(): Promise<void> {
   } finally { if (mine === generation) saving.value = false; }
 }
 
-function discard(): void { draft.value = { ...(props.snapshot?.rules ?? {}) }; dirty.value = false; preview.value = null; note.value = ""; }
+function discard(): void { staleRules.value = false; contract.value = undefined; draft.value = { ...(props.snapshot?.rules ?? {}) }; dirty.value = false; preview.value = null; note.value = ""; }
 
-watch(() => props.snapshot, snapshot => {
+watch(() => props.snapshot, (snapshot, previous) => {
   generation += 1;
   saving.value = false;
   confirming.value = false;
@@ -186,7 +209,11 @@ watch(() => props.snapshot, snapshot => {
   // revision can mean the unknown PUT never wrote; it must also unlock a fresh preview.
   if (snapshot && unknown.value) { unknown.value = false; error.value = ""; }
   preview.value = null;
-  if (!dirty.value) { draft.value = { ...(props.snapshot?.rules ?? {}) }; note.value = ""; }
+  // Inline markup replaces the same rules file. Never rebase an older full
+  // draft on a new rules revision without incorporating the user's line edit.
+  if (dirty.value && previous && snapshot && previous.rules_revision !== snapshot.rules_revision) staleRules.value = true;
+  if (staleRules.value) note.value = "定价规则已由其他入口更新，请记录未保存的改动，放弃修改后再按最新规则编辑。";
+  else if (!dirty.value) { draft.value = { ...(props.snapshot?.rules ?? {}) }; note.value = ""; }
   else note.value = "成本或规则来源已变化：未保存的修改仍保留，请重新试算后再保存。";
 }, { immediate: true });
 watch(() => props.company.id, () => { generation += 1; saving.value = false; confirming.value = false; dirty.value = false; form.value = null; unknown.value = false; error.value = ""; discard(); });
@@ -200,7 +227,8 @@ onBeforeUnmount(() => { generation += 1; });
     <p v-if="note" class="banner banner--note" role="status">{{ note }}</p>
     <p v-if="error" class="banner banner--error" role="alert">{{ error }} <button v-if="unknown" type="button" @click="emit('reload')">重新读取</button></p>
     <div class="toolbar">
-      <button type="button" :disabled="busy || saving || unknown || !snapshot" @click="form = blank(); formError = ''">新增规则</button>
+      <button type="button" :disabled="busy || saving || unknown || !snapshot" @click="form = blank(); formError = ''; contractPrice = null">新增规则</button>
+      <button v-for="(label,i) in presets" :key="label" :disabled="busy || saving || unknown || !snapshot" @click="preset(i)">{{ label }}</button>
       <button v-if="dirty" type="button" class="ghost" :disabled="saving" @click="discard">放弃修改</button>
       <span v-if="dirty" class="muted">有未保存的修改</span>
     </div>
@@ -221,7 +249,7 @@ onBeforeUnmount(() => { generation += 1; });
     </table></div>
     <div class="toolbar">
       <label class="field">试算客户<input v-model="previewCustomer" list="cost-rule-customers" aria-label="试算客户" placeholder="不选则按无客户试算" @input="preview = null"></label>
-      <button type="button" class="primary" :disabled="busy || saving || unknown || !snapshot" :aria-busy="saving" @click="runPreview">试算</button>
+      <button type="button" class="primary" :disabled="busy || saving || unknown || staleRules || !snapshot" :aria-busy="saving" @click="runPreview">试算</button>
       <button type="button" :disabled="!preview || saving || unknown" @click="confirming = true">确认保存…</button>
     </div>
     <template v-if="preview">
@@ -232,13 +260,14 @@ onBeforeUnmount(() => { generation += 1; });
           <td>{{ after.name }} · {{ after.spec || "无规格" }}</td>
           <td>{{ RULE_SOURCE_LABELS[preview.result.before[index]!.rule.source] }} · {{ ruleSummary(preview.result.before[index]!.rule) }}</td>
           <td>{{ RULE_SOURCE_LABELS[after.rule.source] }} · {{ ruleSummary(after.rule) }}</td>
-          <td class="num">{{ money(preview.result.before[index]!.net_unit_price) }}</td><td class="num">{{ money(after.net_unit_price) }}</td><td class="num">{{ money(after.gross_unit_price) }}</td>
+          <td class="num">{{ money(preview.result.before[index]!.net_unit_price) }}</td><td class="num">{{ money(after.net_unit_price) }}</td><td class="num">{{ money(after.gross_unit_price) }}<small v-if="after.contract_reference"> · 合同偏差 {{ after.contract_reference.deviation_percent ?? "待核对" }}%</small></td>
           <td><details><summary>{{ after.state === "priced" ? "已出价" : "待核对" }}</summary><ol><li v-for="step in after.steps" :key="step">{{ step }}</li></ol><p v-if="after.warnings.length">{{ after.warnings.join("；") }}</p></details></td>
         </tr></tbody>
       </table></div>
     </template>
     <datalist id="cost-rule-customers"><option v-for="name in snapshot?.customers ?? []" :key="name" :value="name" /></datalist>
     <WsModal v-if="form" title="定价规则" :wide="true" @close="form = null">
+      <label v-if="contractPrice !== null" class="field">合同含税单价（仅本次试算对照，不写入定价规则）<input v-model="contractPrice" aria-label="合同含税单价"></label>
       <p v-if="formError" class="banner banner--error" role="alert">{{ formError }}</p>
       <div class="cost-rules__form">
         <label class="field">范围<select v-model="form.scope" aria-label="规则范围"><option v-for="(label, scope) in RULE_SCOPE_LABELS" :key="scope" :value="scope">{{ label }}</option></select></label>

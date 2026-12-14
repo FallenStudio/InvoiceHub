@@ -1,5 +1,7 @@
 # 工作区前端设计标准（硬性要求）
 
+[统一成本工作台](../architecture/INTERFACES_AND_FLOWS.md#cost-wave2)采用六张统计卡与八列参考表。窄屏按两列排卡，表格容器独立滚动。多票清单用 `WsModal` 右侧抽屉，确认框分层，原票沿用 `SourcePreview`，不对票面应用主题滤镜。
+
 2026-11-16 用户确认：工作区前端的设计、风格以 [工作区原型](workspace-sidebar-prototype.html) 为唯一视觉真值；**此后所有新增 / 修改的前端（`frontend/` Vue 与嵌入经典页的 `workspace-embed.css`）必须按本标准开发**。本标准是 [页面规则](../architecture/rules/WEB_UI.md) 的强制附件；与原型冲突时以原型为准并同步修订本文，与业务规则冲突时先停下请用户确认，不得自行取舍。
 
 实现基线：`frontend/src/prototype.css`（工作区组件与变量）、`frontend/src/styles.css`（基础层）、`web/static/css/workspace-embed.css`（嵌入经典页）、`frontend/src/components/WsModal.vue`（对话框）、`frontend/src/toast.ts`（提示条）。新组件优先复用这些类与组件，不另起一套。

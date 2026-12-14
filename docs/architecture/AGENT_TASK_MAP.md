@@ -1,5 +1,7 @@
 # InvoiceHub Agent 工程任务导航
 
+2026-12-14 [统一成本工作台](INTERFACES_AND_FLOWS.md#cost-wave2)先读[页面](rules/WEB_UI.md)、[成本](rules/COST_ANALYSIS.md)及[设计标准](../design/WORKSPACE_UI_STANDARD.md)。从 `CompanyCostsV2` 定位 `CostLedgers/CostEvidence/CostEdit/CostCart/CostRules`。核对版本、公司隔离、只读来源、双模板与未知写入回读。最低执行前端类型检查、全量 Vitest、构建、`test_workspace_frontend.py`、`test_frontend_contract.py`、`test_browser_e2e.py`、文档契约及 `scripts/dev/cost_v2_e2e.mjs` 五外观双尺寸。
+
 > **按当前状态导航**（历史开发日志已统一收拢至 [CHANGELOG.md](../../CHANGELOG.md)，本页按问题直接定位修改入口与最低验收）
 
 <a id="quick-lookup"></a>

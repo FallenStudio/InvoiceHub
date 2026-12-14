@@ -34,25 +34,79 @@ await runBrowserScenario({ name: 'cost-v2', fixture: 'cost_v2_fixture.py', prefi
   const bench = page.locator('section.cost-v2:visible');
   await bench.getByLabel('计划开票日', { exact: true }).fill('2026-07-31');
   await bench.getByLabel('计划开票日', { exact: true }).press('Tab');
-  // COST-09: default landing view is immediately the Stock & Invoicing main table.
-  const stock = bench.locator('section[aria-label="库存与开票"]');
-  await stock.locator('table[aria-label="库存与开票核对表"]').waitFor();
-  // AUTO-05: launch invoicing pre-check modal directly from main table row selection.
-  await stock.getByLabel('勾选开票 螺纹钢 12E', { exact: true }).check();
-  await stock.getByRole('button', { name: '发起开票 / 导出官方模板…', exact: true }).click();
-  const invModal = page.getByRole('dialog', { name: '开票合规预检、任务包与官方模板填充', exact: true });
-  await invModal.getByLabel('购买方名称', { exact: true }).fill('合成买方甲');
-  await invModal.getByLabel('购买方纳税人识别号', { exact: true }).fill('91320000000000001X');
-  await invModal.getByLabel('当月可用发票额度', { exact: true }).fill('50000');
-  await invModal.getByLabel('税收分类编码 1', { exact: true }).fill('1060201070000000000');
-  await invModal.getByRole('button', { name: '运行合规预检 & 生成任务包', exact: true }).click();
-  await invModal.getByText('通过（可导出/交付）', { exact: true }).waitFor();
-  await invModal.getByRole('button', { name: '复制 Agent 任务包 JSON', exact: true }).waitFor();
-  await invModal.locator('.actions').getByRole('button', { name: '关闭', exact: true }).click();
-  await invModal.waitFor({ state: 'hidden' });
-  await stock.getByRole('button', { name: '清空勾选', exact: true }).click();
+  const stock = bench.locator('table[aria-label="开票参考"]');
+  const tab = name => bench.getByRole('tab', { name, exact:true }).click();
+  const row = name => stock.locator("tbody tr").filter({has:page.getByText(name,{exact:true})}).first();
+  const button = (root,name) => root.getByRole("button",{name,exact:true});
+  const dialog = name => page.getByRole("dialog",{name,exact:true});
+  async function checkWidth() {
+    await stock.waitFor();
+    assert.equal(await bench.locator('iframe').count(), 0);
+    assert.equal(await stock.locator("thead th").count(), 8);
+    if (page.viewportSize().width === 1440) {
+      assert(await stock.evaluate(t => t.parentElement.scrollWidth <= t.parentElement.clientWidth + 1), "Reference table exceeds desktop width");
+    }
+  }
+  await checkWidth();
+  await capture("reference-light");
+  for (const mode of ["仅看人工预填","仅看已开实票","智能核销"]) {
+    await button(bench, mode).click();
+    await stock.waitFor();
+  }
+  for (const name of ["成本发票明细","项目规格汇总","发票校验"]) {
+    await tab(name);
+    await bench.locator('table[aria-label="'+name+'"]').waitFor();
+  }
+  await tab("开票参考");
+  const confirmEdit = async () => {
+    await button(stock,"预览变更").click();
+    await button(dialog("核对变更"),"确认保存").click();
+    await dialog("核对变更").waitFor({ state:"hidden" });
+    await stock.waitFor();
+  };
+  await button(row("螺纹钢"),"编辑别名").click();
+  await stock.getByLabel("检索别名").fill("建材主筋");
+  await confirmEdit();
+  await bench.getByLabel("检索台账").fill("主筋 12E");
+  await bench.getByLabel("检索台账").press("Enter");
+  await stock.getByText("建材主筋").waitFor();
+  await stock.getByLabel("勾选开票 螺纹钢 12E",{exact:true}).check();
+  await bench.getByLabel("检索台账").fill("");
+  await bench.getByLabel("检索台账").press("Enter");
+  await stock.getByLabel("勾选开票 抗震螺纹钢 12E",{exact:true}).check();
+  await bench.locator(".cost-cart-open").click();
+  const cart = dialog("待开票清单");
+  const fill = (label,value) => cart.getByLabel(label,{exact:true}).fill(value);
+  await fill("购买方名称 1","合成买方甲");
+  await fill("购方税号 1","91320000000000001X");
+  await fill("当月可用发票额度","50000");
+  await fill("单张上限","120");
+  for (const n of [1,2]) {
+    await fill("数量 "+n,"1");
+    await fill("单价 "+n,"100");
+    await fill("税收分类编码 "+n,"1060201070000000000");
+  }
+  await cart.getByText('低于最近进价',{exact:true}).first().waitFor();
+  await button(cart,"预检并预览拆票").click();
+  await cart.getByText(/预检通过 · 2 张/).waitFor();
+  await cart.locator('[aria-label="拆票结果"]').scrollIntoViewIfNeeded();
+  assert(await cart.evaluate(el=>Math.abs(el.getBoundingClientRect().right - window.innerWidth) <= 1), "Cart must dock to the right");
+  await capture("cart-split");
+  const template = execFileSync(python, ["-c", "import sys;sys.path[:0]=['tests','src'];from test_invoicing_templates import synthetic_official_batch_template;sys.stdout.buffer.write(synthetic_official_batch_template())"], {cwd:repo});
+  await cart.locator('input[type=file]').setInputFiles({name:'synthetic.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer:template});
+  const [downloaded] = await Promise.all([page.waitForEvent('download'),button(cart,"确认导出模板").click()]);
+  assert.match(downloaded.suggestedFilename(),/20260401/);
+  await button(cart,"同步写入人工预填占位").click();
+  await button(dialog("确认同步预填"),"确认占位").click();
+  await cart.waitFor({state:"hidden"});
+  await button(dialog("销项核对差异"),"稍后处理").click();
+  await bench.locator(".cost-cart-open").click();
+  await button(cart,"撤销占位").click();
+  await button(dialog("确认撤销占位"),"确认撤销").click();
+  await cart.waitFor({state:"hidden"});
+  await stock.waitFor();
 
-  await bench.getByRole('tab', { name: '规则与台账设置', exact: true }).click();
+  await bench.getByRole('tab', { name: '经营分析与规则', exact: true }).click();
   await bench.getByRole('tab', { name: '服务成本', exact: true }).click();
   const service = bench.locator('section[aria-label="服务成本"]');
   await service.getByRole('button', { name: '品目类型与服务收入…', exact: true }).click();
@@ -70,7 +124,7 @@ await runBrowserScenario({ name: 'cost-v2', fixture: 'cost_v2_fixture.py', prefi
   await service.getByRole('button', { name: '确认保存…', exact: true }).click();
   await page.getByRole('dialog', { name: '确认保存服务成本' }).getByRole('button', { name: '确认保存服务成本', exact: true }).click();
   await page.getByRole('dialog', { name: '确认保存服务成本' }).waitFor({ state: 'hidden' });
-  await bench.getByRole('tab', { name: '毛利与风控', exact: true }).click();
+  await bench.getByRole('tab', { name: '经营分析与规则', exact: true }).click();
   await bench.getByRole('tab', { name: '毛利分析', exact: true }).click();
   const analysis = bench.locator('section[aria-label="毛利分析"]');
   await analysis.getByLabel('起始月', { exact: true }).fill('2026-06');
@@ -104,30 +158,28 @@ await runBrowserScenario({ name: 'cost-v2', fixture: 'cost_v2_fixture.py', prefi
   await monitor.getByRole('button', { name: '查询', exact: true }).click();
   await monitor.locator('table[aria-label="同物异名候选"] tbody').getByText(/抗震螺纹钢/).first().waitFor();
   await capture('monitor-dark');
-  await bench.getByRole('tab', { name: '库存与开票参考', exact: true }).click();
-  await bench.getByRole('tab', { name: '库存与开票', exact: true }).click();
-  await stock.locator('table[aria-label="库存与开票核对表"]').waitFor();
-  await stock.getByLabel('手填预估 抗震螺纹钢 12E', { exact: true }).fill('0.5');
-  await stock.getByLabel('手填预估 螺纹钢 12E', { exact: true }).fill('8');
-  await stock.getByRole('button', { name: '预览并保存…', exact: true }).click();
-  await page.getByRole('dialog', { name: '确认保存手填开票预估', exact: true }).getByRole('button', { name: '确认保存手填预估', exact: true }).click();
-  const alertDialog = page.getByRole('dialog', { name: '库存与开票数量核对异常提醒', exact: true });
+  await tab("开票参考");
+  async function estimate(name, value) {
+    await button(row(name),"编辑预填").click();
+    if (value) await stock.getByLabel("预填数量").fill(value);
+    else await button(stock,"按销项对齐").click();
+    await confirmEdit();
+  }
+  await estimate("抗震螺纹钢","0.5");
+  await estimate("螺纹钢","8");
+  const alertDialog = dialog("销项核对差异");
   await alertDialog.getByText(/销项实票 10 吨 多于手填预估 8 吨/).waitFor();
-  await alertDialog.getByRole('button', { name: '已知晓，标红保留（不再重复弹窗）', exact: true }).click();
-  await alertDialog.waitFor({ state: 'hidden' });
-  await stock.getByText('已阅标红', { exact: true }).waitFor();
-  assert.equal(await stock.locator('tr.cost-stock__row--danger').count(), 1);
+  await button(alertDialog,"已知晓，标红保留").click();
+  await stock.getByText(/已阅标红/).waitFor();
+  assert.equal(await stock.locator("tr.cost-alert").count(),1);
+  await checkWidth();
   await capture('stock-dark');
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width:390, height:844 });
   await capture('stock-mobile');
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await stock.getByLabel('按销项对齐 螺纹钢 12E', { exact: true }).click();
-  await stock.getByRole('button', { name: '预览并保存…', exact: true }).click();
-  await page.getByRole('dialog', { name: '确认保存手填开票预估', exact: true }).getByRole('button', { name: '确认保存手填预估', exact: true }).click();
-  await page.getByRole('dialog', { name: '确认保存手填开票预估', exact: true }).waitFor({ state: 'hidden' });
-  assert.equal(await stock.locator('tr.cost-stock__row--danger').count(), 0);
-  await stock.locator('table[aria-label="库存与开票核对表"]').getByText('销项已核对', { exact: true }).waitFor();
-  await stock.locator('table[aria-label="库存与开票核对表"] .tag.pill-warn', { hasText: '手填预估' }).waitFor();
+  await page.setViewportSize({ width:1440, height:900 });
+  await estimate("螺纹钢");
+  assert.equal(await stock.locator("tr.cost-alert").count(),0);
+  await tab("经营分析与规则");
   await bench.getByRole('tab', { name: '定价助手', exact: true }).click();
   const quote = bench.locator('section[aria-label="定价助手"]');
   await quote.getByLabel('搜索品目', { exact: true }).fill('螺纹钢');
@@ -144,7 +196,7 @@ await runBrowserScenario({ name: 'cost-v2', fixture: 'cost_v2_fixture.py', prefi
   assert(await quote.getByRole('button', { name: '归档此报价…', exact: true }).isDisabled());
   await quote.getByRole('button', { name: '查询归档结果', exact: true }).click();
   await quote.getByRole('button', { name: '查询归档结果', exact: true }).waitFor({ state: 'hidden' });
-  await bench.getByRole('tab', { name: '毛利与风控', exact: true }).click();
+  await bench.getByRole('tab', { name: '经营分析与规则', exact: true }).click();
   await bench.getByRole('tab', { name: '报价记录', exact: true }).click();
   const records = bench.locator('section[aria-label="报价记录"]');
   const listing = await get(`${api}/records`);
@@ -175,7 +227,7 @@ w.close()`, output], { cwd: repo });
   await page.goto(`${base}/workspace/?no_skin=1`);
   await page.getByRole('link', { name: '成本分析', exact: true }).click();
   await page.getByRole('button', { name: /成本V2合成公司（/ }).click();
-  await bench.getByRole('tab', { name: '规则与台账设置', exact: true }).click();
+  await bench.getByRole('tab', { name: '经营分析与规则', exact: true }).click();
   await bench.getByRole('tab', { name: '服务成本', exact: true }).click();
   await service.getByRole('button', { name: '品目类型与服务收入…', exact: true }).click();
   await modal.getByLabel('类型 合成施工服务', { exact: true }).waitFor();
@@ -184,10 +236,35 @@ w.close()`, output], { cwd: repo });
   await page.setViewportSize({ width: 390, height: 844 });
   await capture('classification-no-skin-mobile');
   await modal.getByRole('button', { name: '关闭', exact: true }).click();
-  await bench.getByRole('tab', { name: '库存与开票参考', exact: true }).click();
-  await bench.getByRole('tab', { name: '库存与开票', exact: true }).click();
-  await stock.locator('table[aria-label="库存与开票核对表"]').waitFor();
-  await capture('stock-no-skin-mobile');
+  await tab("开票参考");
+  await checkWidth();
+  await capture("stock-no-skin-mobile");
+  for (const skin of ["ink-pulse","animal-island","website-dark","light","no-skin"]) {
+    if (skin !== "no-skin") await page.evaluate(id => fetch(id === 'light' ? '/api/v1/skins/reset' : '/api/v1/skins/'+id+'/enable', {method:'POST'}), skin);
+    await page.setViewportSize({width:1440,height:900});
+    await page.goto(base+"/workspace/"+(skin === "no-skin" ? "?no_skin=1" : ""));
+    await page.getByRole("link",{name:"成本分析",exact:true}).click();
+    await page.getByRole("button",{name:/成本V2合成公司（/}).click();
+    if (!["no-skin","light"].includes(skin)) await page.waitForFunction(id => document.documentElement.dataset.activeSkin === id,skin);
+    await checkWidth();
+    await capture("reference-"+skin+"-desktop");
+    await page.setViewportSize({width:390,height:844});
+    await capture("reference-"+skin+"-mobile");
+    if (skin === "no-skin") {
+      await stock.locator("tbody tr").first().getByRole("button",{name:/^加价率/}).click();
+      await stock.getByLabel("加价率",{exact:true}).fill("12");
+      await confirmEdit();
+      await stock.getByRole("button",{name:/^加价率 12(\.0+)?%/}).first().waitFor();
+      await stock.getByRole("button",{name:/^加价率 12(\.0+)?%/}).first().click();
+      assert.match(await stock.getByLabel("加价率",{exact:true}).inputValue(), /^12(\.0+)?$/);
+      await button(stock,"取消").click();
+      await bench.locator(".cost-cart-open").click();
+      await cart.waitFor();
+      assert(await cart.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+      await capture("cart-mobile");
+      await button(cart,"关闭").click();
+    }
+  }
   assert.deepEqual(issues, []);
   const result = { status: 'passed', counts, sourceHash, screenshots, expectedFailures: expectedFailures.length, consoleErrors: issues };
   await writeFile(resolve(output, 'result.json'), JSON.stringify(result, null, 2));

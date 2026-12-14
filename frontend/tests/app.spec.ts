@@ -180,15 +180,15 @@ describe("workspace shell", () => {
     const { wrapper, router } = await mountApp("/", false);
     await wrapper.get("#company-tab-settings").trigger("click");
     const input = wrapper.get('[aria-label="公司设置"] input'); await input.setValue("未保存公司草稿");
-    await router.push("/costs"); await flushPromises(); const cost = wrapper.get('iframe[title="成本分析"]').element;
+    await router.push("/costs"); await flushPromises(); const cost = wrapper.get('[aria-label="成本分析工作区"]').element;
     expect((wrapper.get(".ws-home").element as HTMLElement).style.display).toBe("none");
-    // OCR, Documents, and Consistency are native Vue (zero iframes); Costs classic tab keeps its iframe.
+    expect(wrapper.find('iframe[title="成本分析"]').exists()).toBe(false);
     await router.push("/ocr"); await flushPromises();
     expect(wrapper.find('iframe[title="OCR"]').exists()).toBe(false);
     expect(wrapper.get('[aria-label="OCR工作区"]').text()).toContain("单文件识别");
-    expect(wrapper.get('iframe[title="成本分析"]').element).toBe(cost);
+    expect(wrapper.get('[aria-label="成本分析工作区"]').element).toBe(cost);
     await wrapper.get(".rail .brand").trigger("dblclick"); await flushPromises();
-    expect(wrapper.get('iframe[title="成本分析"]').element).toBe(cost);
+    expect(wrapper.get('[aria-label="成本分析工作区"]').element).toBe(cost);
     window.dispatchEvent(new CustomEvent("workspace:navigate", { detail: { path: "/documents?batch=inbound&batch_token=synthetic", refresh: true } }));
     await flushPromises(); expect(router.currentRoute.value.name).toBe("documents");
     expect(wrapper.find('iframe[title="单据"]').exists()).toBe(false);

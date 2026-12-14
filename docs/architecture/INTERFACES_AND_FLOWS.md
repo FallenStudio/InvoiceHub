@@ -1,5 +1,14 @@
 # InvoiceHub 接口与运行流程
 
+<a id="cost-wave2"></a>
+## 2026-12-14 成本工作台（COST-09 / AUTO-05 波次 2）
+
+- 公司级 `CompanyCostsV2` 默认打开开票参考。其余入口为成本发票明细、项目规格汇总、发票校验、经营分析与规则。后者懒加载八种工具。工作区不挂载经典成本页，独立 `/costs` 仍可用。
+- `CostLedgers` 按[波次 1](#cost-wave1)传计划日、视图、口径、关键词和页大小。仅续页带台账版本，409 提示并回读第一页一次。来源和历史弹窗只将有效 `preview_ref` 与计划日交给公司预览接口，`SourcePreview` 接管作业。服务器来源不开放写入、预检或导出。
+- `CostEdit` 用完整同版本预填表合并单行，别名、商编走核准档案，行级加价率与五类模板走规则文件。各自先预览再显式确认。合同价仅传本次试算。编辑行级加价率时优先回填同版本的规则原值，避免反复保存舍入后的有效加价率。规则版本变化时阻止旧的整份草稿覆盖行内修改。
+- `CostCart` 按购买方票组、可选税率组织 `invoices[]`。必要字段齐备后延迟请求后端价格提示，显式预检才展示可执行操作。含税与除税单价分别保留，编辑使旧结果失效。复制 `/2`、上传空白模板并导出、同步预填各自独立。单票明细模板与高级预检保留 `/1`，不自动开具。
+- 占位只提交本次请求及包哈希。撤销仅限待核销或部分核销记录，携带列表双版本，二次确认。409 或结果不明只回读列表并提示用户，禁止自动重发。
+
 <a id="cost-wave1"></a>
 
 ## 2026-12-13 公司成本台账与多票清单（COST-09 / AUTO-05 波次 1）
@@ -102,7 +111,7 @@
   - 返回载荷在活动公司可用时附加 `tag_definitions` 与 `active_company`（`{id, name, assignments_revision, tags_revision, project_names}`），供经典首页（`/`）复用既有的 `PUT /api/v1/companies/{company_id}/invoice-tags`（`{revision, changes}`）与 `PUT /api/v1/companies/{company_id}/projects/assignments` 写入受保护人工字段。
 
 - **原生 Vue 模块迁移与工作区装饰皮肤恢复**：
-  - `WorkspaceModule.vue` 将 `ocr`（`WorkspaceOcr.vue`）、`consistency`（`WorkspaceConsistency.vue`）、`documents`（`WorkspaceDocuments.vue`，保留 `sessionStorage` 批量入库草稿交接与校验/跳过/覆盖副本/导出流）及 `bookkeeping` 的 `mapping`（`BookkeepingMapping.vue`）/ `setup`（`BookkeepingSetup.vue`）切换为原生 Vue 3 组件直接消费对应 `/api/v1/*` 接口，仅 `costs` 的「经典成本表（v1）」过渡回退页签保留 `ClassicModuleView` iframe。
+  - `WorkspaceModule.vue` 将 `ocr`（`WorkspaceOcr.vue`）、`consistency`（`WorkspaceConsistency.vue`）、`documents`（`WorkspaceDocuments.vue`，保留 `sessionStorage` 批量入库草稿交接与校验/跳过/覆盖副本/导出流）及 `bookkeeping` 的 `mapping`（`BookkeepingMapping.vue`）/ `setup`（`BookkeepingSetup.vue`）切换为原生 Vue 3 组件直接消费对应 `/api/v1/*` 接口，成本模块亦已移除工作区 iframe。
   - `api/workspace.py` 将 `WORKSPACE_ISOLATED_SKINS` 置为 `frozenset()`（保留集中配置开关与 `?no_skin=1` 恢复能力），恢复 `ink-pulse` 与 `animal-island` 在 `/workspace` 下的完整接入与 `/skins?workspace_embed=1` 入口。
 
 ## 2026-12-07 应用内通知红点、回收站安全撤销与全目录刷新/监控自动启动接口
@@ -342,7 +351,7 @@ GET `…/price-monitor` 增加 `uniform_markup`（state/sample_count/unknown_cou
 
 GET V2 增加 `legacy_migrated`、`customers` 与每品目 `legacy_state`、`v1_reference`。rules/preview 与 PUT rules 接受可选 `legacy_migrated`（品目 key 列表，完整替换）；省略时沿用已保存列表，非法 key 422；列表进入 preview_hash 与“无变化”判断。
 
-前端：工作区“成本分析”模块选中公司默认显示 `CompanyCostsV2`，经典 `/costs` 在“经典成本表（v1）”标签且仍要求活动监控目录。页面 → `costV2.ts` → 上述接口；所有写入先 preview 再以 preview_hash+confirm 提交，409 重读不重放，网络/5xx 标未知并锁定直到成功读回。导出走 POST 附件 → blob 下载；Tauri 宿主的附件下载未验。
+前端：工作区“成本分析”模块选中公司默认显示 `CompanyCostsV2`，经典 `/costs` 独立访问且仍要求活动监控目录。页面 → `costV2.ts` → 上述接口；所有写入先 preview 再以 preview_hash+confirm 提交，409 重读不重放，网络/5xx 标未知并锁定直到成功读回。导出走 POST 附件 → blob 下载；Tauri 宿主的附件下载未验。
 
 接手复核：归档未知时只查询原记录 ID，禁止生成新预览/ID，重新试算仍保留查询入口；查询失败保持锁定。规则/迁移的读回以父组件成功 GET 后替换的快照为准，相同 revision 也能解锁，缺失快照不放行；解锁只允许重新预览，不重发旧 PUT。快照刷新使规则/迁移旧预览失效，迟到预览/保存响应不得恢复旧确认；归档预览的两次读取之间亦核对当前公司和报价。
 
@@ -644,7 +653,7 @@ flowchart LR
 | `GET /backend` | `backend.html` 内联脚本 | health、settings、bridge/status | 不注入皮肤，不进入普通首要导航 | API/前端契约 |
 | `GET /invoices/{invoice_key}` | `detail.html` + `page-detail.js` | invoice detail、manual-fields、open-file、open-location | `invoice_key` 是当前汇总位置键，不是长期主键 | 详情与成本拆分 API 测试 |
 | `GET /invoices/print/{job_id}` | `invoice_print.html` 内联打印脚本 | print job、逐页 PNG | 不注入活动皮肤；全部图片完成 `load + decode` 和两次渲染帧后调用 `window.print()`；票面跟随实际页框；私有 no-store；macOS 子窗口只允许该同端口受控路径 | 打印服务/前端契约、真实浏览器分页与 macOS 策略测试 |
-| `GET /workspace`、`GET /workspace/{client_path:path}` | `web/static/app/index.html`（`frontend/` 的提交构建，Vue 3） | health、settings；首页（`/workspace/`，WS-01 侧栏 + 标签；旧 `/workspace/companies`、`/workspace/directory` 重定向到首页）另消费 `/api/v1/companies*`（§3.5.1；项目名称在侧栏展开公司时才读取 `projects`），写操作只有公司清单增删改、子目录补建确认、项目归属、发票标签与凭证草稿保存 / 导出（同号检查 `same-number` 只读，可跨两家公司；属期文件夹移动须在页面确认；工资社保确认写 申报数据.json），以及经确认的 `PUT /api/v1/settings` 切换监控目录；全局「设置」（`/workspace/settings`，WS-13）已全量原生 Vue 化并完成去代码块化与全模块汇集（零 `iframe`，单滚动 4 组 13 项，直接消费 `/api/v1/settings*`、`/api/v1/bridge/*`、`/api/v1/documents/state?selection_only=true`、`/api/v1/documents/*`、`/api/v1/skins*`、`/api/v1/app-icon`、`/api/v1/preferences`、`/api/v1/temporary-recognition/settings`、`/api/v1/ocr/settings|service-status|pick-folder|open-log-dir`、`/api/v1/sources*`、`/api/v1/companies`、`/api/v1/diagnostics/*`、`/api/v1/about*`、`/api/v1/update/*`、`/api/v1/server/shutdown` 与 `stores/workspace.ts` 浏览器端界面偏好）；比较与同号检查的“原票”消费 `preview-jobs`（创建、页面、文本、续租）；监控目录的目录标签另消费经典首页同一组勾选接口（`selection-summary`、`preview-jobs` 完整源文件队列、`print-jobs`、`trash-jobs` 预备与确认、单据页入库会话交接）；侧栏置顶、展开与宽度只存浏览器 `localStorage` | 所有客户端路由返回同一外壳，`Cache-Control: no-store`；资源带 `?v=` 内容哈希走 immutable；`include_in_schema=false`，不改变桌面 OpenAPI 握手；构建缺失时 404；复用经典页面活动皮肤首屏注入，`no_skin` 跳过且不重置保存状态；外壳单一 SSE 与其余 5 个经典嵌入模块（成本 v1/单据/做账映射/OCR/一致性）SSE，隐藏模块暂停 transport；临时识别共用既有 API | `test_workspace_frontend.py`、`frontend/tests/*.spec.ts` |
+| `GET /workspace`、`GET /workspace/{client_path:path}` | `web/static/app/index.html`（`frontend/` 的提交构建，Vue 3） | health、settings；首页（`/workspace/`，WS-01 侧栏 + 标签；旧 `/workspace/companies`、`/workspace/directory` 重定向到首页）另消费 `/api/v1/companies*`（§3.5.1；项目名称在侧栏展开公司时才读取 `projects`），写操作只有公司清单增删改、子目录补建确认、项目归属、发票标签与凭证草稿保存 / 导出（同号检查 `same-number` 只读，可跨两家公司；属期文件夹移动须在页面确认；工资社保确认写 申报数据.json），以及经确认的 `PUT /api/v1/settings` 切换监控目录；全局「设置」（`/workspace/settings`，WS-13）已全量原生 Vue 化并完成去代码块化与全模块汇集（零 `iframe`，单滚动 4 组 13 项，直接消费 `/api/v1/settings*`、`/api/v1/bridge/*`、`/api/v1/documents/state?selection_only=true`、`/api/v1/documents/*`、`/api/v1/skins*`、`/api/v1/app-icon`、`/api/v1/preferences`、`/api/v1/temporary-recognition/settings`、`/api/v1/ocr/settings|service-status|pick-folder|open-log-dir`、`/api/v1/sources*`、`/api/v1/companies`、`/api/v1/diagnostics/*`、`/api/v1/about*`、`/api/v1/update/*`、`/api/v1/server/shutdown` 与 `stores/workspace.ts` 浏览器端界面偏好）；比较与同号检查的“原票”消费 `preview-jobs`（创建、页面、文本、续租）；监控目录的目录标签另消费经典首页同一组勾选接口（`selection-summary`、`preview-jobs` 完整源文件队列、`print-jobs`、`trash-jobs` 预备与确认、单据页入库会话交接）；侧栏置顶、展开与宽度只存浏览器 `localStorage` | 所有客户端路由返回同一外壳，`Cache-Control: no-store`；资源带 `?v=` 内容哈希走 immutable；`include_in_schema=false`，不改变桌面 OpenAPI 握手；构建缺失时 404；复用经典页面活动皮肤首屏注入，`no_skin` 跳过且不重置保存状态；外壳单一 SSE，原生成本台账按版本重读；临时识别共用既有 API | `test_workspace_frontend.py`、`frontend/tests/*.spec.ts` |
 | `GET /favicon.ico` | 静态响应 | 无业务数据 | `include_in_schema=false`，但仍属于 FastAPI 路由契约 | API 静态契约 |
 
 API 路由分布：页面、官网、打印页、`/workspace`、health 与桌面握手在 `api/app.py`；其余 `/api/v1` 路由按领域在 `api/routes/*.py`，由 `create_app` 按原注册顺序 `include_router`，因此路径匹配顺序与拆分前一致；共享的来源校验、认证 transcript 与错误映射在 `api/common.py`。

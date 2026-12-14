@@ -18,7 +18,7 @@
 | [v1.0.0 之后的后端规格](POST_V1_BACKEND_CODEX_SPEC.md) | Wave A–D 后端分票、契约与最低验收 | 按[当前接续顺序](#next-delivery)选票 | [近期交付与开发顺序](#next-delivery) |
 | [服务器链接与增量缓存设计](SERVER_CONNECTION_AND_CACHE_DESIGN.md) | SMB / SFTP、只读来源绑定、缓存、完整代际与游标恢复 | v1.0.0 上线只读试验版。N0 已含凭据、公司绑定与可选游标协议 | [WS-08](#ws-08)、[WS-09](#ws-09)、[ENG-09](#eng-09) |
 | [成本分析 v2 设计](COST_ANALYSIS_V2_DESIGN.md) | 公司级品目台账、成本口径、灵活定价规则、页面结构与迁移 | `v1.0.0` 已上线核心 V2；`COST-08`「库存与开票」与 `COST-05` 合同价偏差已在开发分支实现并通过合成/浏览器回归，待真实/双平台验收 | [COST-06](#cost-06)、[COST-08](#cost-08)，[成本规则](architecture/rules/COST_ANALYSIS.md) |
-| [新一代统一「成本分析」重构设计](COST_ANALYSIS_UNIFIED_REDESIGN.md) | 统一台账、三态口径、历史均价、库存别名与多票清单 | N0 已有三级工作流与单票桥接，波次 1 后端待复核，波次 2 待做 | [COST-09](#cost-09)、[AUTO-05](#auto-05)，[成本规则](architecture/rules/COST_ANALYSIS.md) |
+| [新一代统一「成本分析」重构设计](COST_ANALYSIS_UNIFIED_REDESIGN.md) | 统一台账、三态口径、历史均价、库存别名与多票清单 | N0 已有三级工作流与单票桥接，波次 1 与波次 2 均已独立复核并合流 N2（装饰皮肤样式权重与窄屏视觉微调记入 [BUG-09](#bug-09)），待真实验收 | [COST-09](#cost-09)、[AUTO-05](#auto-05)、[BUG-09](#bug-09)，[成本规则](architecture/rules/COST_ANALYSIS.md) |
 | [税务工作台设计](TAX_WORKBENCH_DESIGN.md)、[算法与政策](TAX_ALGORITHMS_AND_POLICY.md)、[政策来源与核验](TAX_POLICY_SOURCES_AND_REVIEW.md)、[价值与就绪度](TAX_WORKBENCH_VALUE_AND_READINESS.md) | 税费测算、政策中心与分阶段计划 | 设计阶段（B8 手工基础已随 `v1.0.0` 上线；自动政策引擎排在第 5 优先，并与 Agent 接入后联动深化） | [税务规则](architecture/rules/TAX_WORKBENCH.md) |
 | [税务公开知识库、12366 问答与 Agent MCP 设计](TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md) | 免登录官方三源、64 MiB 有界缓存、独立笔记、双栏阅读与人工审批 | K1、K1.5 和 K2 工具已进 N0，待实站和客户端联调 | [TAX-01](#tax-01)、[TAX-02](#tax-02)，[税务规则](architecture/rules/TAX_WORKBENCH.md) |
 | [税费计算器原型](design/tax-calculator-prototype.html) | 计算器入口与交互 | 合成数据交互原型 | 同上 |
@@ -41,7 +41,7 @@
 | 1 · v1.1 候选已整理 | 已分批提交 [N1 自动化](#auto-01)、[设置](#ws-13)与 [Agent 面板](#agent-01)的源码、测试和构建产物。图谱原型与致谢单列 | 干净检出能重建资源。类型检查、Vitest、N1 合成浏览器回归通过，原凭证入口、审批超时恢复和活动分页可用 |
 | 2 · v1.1 稳定性 | 集成线复验 [COST-08](#cost-08)、[只读来源](#ws-09)、[本机网关](#agent-02)和[税务审批](#tax-02)，按[三轮清单](MIGRATION_GAP_CHECKLIST.md#ws-real-acceptance)补证 | 分开记录金额对账、真实服务器与凭据、三客户端、macOS 隔离启动、Windows 管道与 BAT、原生弹窗和同源双端成品。未覆盖项保留，依证据决定候选范围 |
 | 3 · v1.2 草稿（后端已合流 N2） | [BE-P4-05 第 2 部分](POST_V1_BACKEND_CODEX_SPEC.md#draft-next) 本地公司 HTTP 工作流（核准档案、逐票/永久改码、服务端计划、读回、暂存、确认回执、四态列表与同品目分批核销）已提交 `1ecd170` 并合流至 `codex/n2-unified-integration` | 合成回归通过，已覆写保护、无开具/提交/作废工具；待前端联调与真实业务副本验收 |
-| 4 · v1.2 成本与界面（下一步） | 按[两波设计](COST_ANALYSIS_UNIFIED_REDESIGN.md)及 2026-12-13 已锁定的 6 项波次 1 契约（复用 `开票核准档案.json` + `成本开票预估.json` `pending_batches`、`/2` 多票包与零尾差拆票、互斥占位与撤销、脱敏三层商编推荐与原票预览），[波次 1 后端](architecture/INTERFACES_AND_FLOWS.md#cost-wave1)已在独立工作区待复核，随后接 [COST-09](#cost-09) 三态界面与 [AUTO-05](#auto-05) 多票清单 | 同一批数据三种口径可解释，保留单票预检与两种模板下载，多票分组不串购方、不重复扣量 |
+| 4 · v1.2 成本与界面（波次 1/2 已合流 N2） | 按[两波设计](COST_ANALYSIS_UNIFIED_REDESIGN.md)及 2026-12-13 已锁定的 6 项波次 1 契约（复用 `开票核准档案.json` + `成本开票预估.json` `pending_batches`、`/2` 多票包与零尾差拆票、互斥占位与撤销、脱敏三层商编推荐与原票预览），[波次 1 后端](architecture/INTERFACES_AND_FLOWS.md#cost-wave1)与[波次 2 工作台](architecture/INTERFACES_AND_FLOWS.md#cost-wave2)均已通过独立复核与合成 Chrome E2E 并合流 N2（装饰皮肤样式权重与窄屏微调记入 [BUG-09](#bug-09)） | 同一批数据三种口径可解释，保留单票预检与两种模板下载，多票分组不串购方、不重复扣量；剩余真实业务副本、官方空表与 `BUG-09` 修复待补证 |
 | 5 · v1.2+ 对照与深化 | 草稿链路稳定后接 [BE-P4-06](#auto-04)。再按样本和规则就绪度分开安排税务 D0–D5、K3 与银行、做账、OCR、[辅助纠错](#agent-04) | 电税对照先验跨公司拒绝、凭据拒收、逐分差异和异常阻断。税务引擎需规则签署，银行与导出需样本，行业图谱仍为[原型](#auto-03) |
 
 **协作方式**　建议 agy 从第 2 项的 N1 客户端与桌面验收接手，随后负责第 4 项界面。Codex 接续第 3 项及第 4 项后端。第 2、5 项由集成负责人汇总证据。按任务串行交接。等待真机或样本时可接续独立开发，不把缺失证据算作通过。两处工作区分别保留变更，先交付接口样例和错误场景，再由界面消费。共同文档按条目合并，禁止整份覆盖。
@@ -86,7 +86,7 @@
 | 编号 | 标题 | 优先级 | 状态 | 目标版本 |
 |---|---|---|---|---|
 | [COST-08](#cost-08) | 成本分析 V2「库存与开票」视图：手填开票预估与销项自动核销/差异标红 | P1 | 进行中（2026-12-02 前后端与浏览器回归已实现，待真实业务/双平台验收） | v1.1.0 |
-| [COST-09](#cost-09) | 成本分析 V1 / V2 体验统一收敛与信息架构重构（以 v1 台账骨架重做多公司互通统一工作台） | P1 | 进行中（第一阶段 3 级工作流收敛已实现；2026-12-09 `/grill-me` 已锁定[终版重构蓝图](COST_ANALYSIS_UNIFIED_REDESIGN.md)，波次 1 后端待复核，波次 2 待做） | v1.1+ / v1.2 |
+| [COST-09](#cost-09) | 成本分析 V1 / V2 体验统一收敛与信息架构重构（以 v1 台账骨架重做多公司互通统一工作台） | P1 | 进行中（第一阶段 3 级工作流收敛已实现；2026-12-09 `/grill-me` 已锁定[终版重构蓝图](COST_ANALYSIS_UNIFIED_REDESIGN.md)，波次 1 与波次 2 均已独立复核并合流 N2；装饰皮肤样式权重与窄屏视觉微调记入 [BUG-09](#bug-09)，待真实业务与双平台验收） | v1.1+ / v1.2 |
 | [FEEDBACK-01](#feedback-01) | 应用内反馈（v1.0 降级为复制脱敏信息跳转 GitHub Issue；中转上线延后） | P1 | `v1.0.0` 已发布（方案 A）；公网中转归入第 5 优先 | v1.0.0（方案 A）/ v1.2+（公网中转） |
 | [COST-01](#cost-01) | 开票参考成本基数改为“未开部分的剩余库存” | P1 | `v1.0.0` 已发布（核心上线，剩余真实业务复核归入第 2 优先） | v1.0.0 |
 | [COST-02](#cost-02) | 品名别名归一，同规格不同叫法合并分组 | P1 | `v1.0.0` 已发布（核心上线，剩余实机复验归入第 2 优先） | v1.0.0 |
@@ -120,7 +120,7 @@
 | [AUTO-02](#auto-02) | MCP 首个自动化流程：电子税务局（数电票）蓝字自动化开票、精确验收与回写闭环 | P1 | 进行中（本地公司档案/计划/读回/暂存/确认/列表与分批核销后端已合流 N2，前端联调与真实验收待做） | v1.2 |
 | [AUTO-04](#auto-04) | 电税防御性只读取数、申报前差异对照与申报后回写（不做自动申报；本机 Chrome 低频只读边界） | P1 | 已排期（N1 仅有界面说明，后端依赖 BE-P4-05 稳定后接续） | v1.2+ |
 | [AUTO-03](#auto-03) | 凭证生成、税务政策、会计专业化多维框架与面向小白/学生的渐进式成长体系 | P1 | 已排期（设计已登记，贯通第 5 优先凭证与税务深化） | v1.2+ |
-| [AUTO-05](#auto-05) | 税务系统开票与「模板化-批量开票」官方教程量化 Skill 提炼，并衔接成本分析「开票预估」交付 Agent 自动化开票 | P1 | 进行中（双官方模板引擎、量化 Skill 与单票预检导出已落地；2026-12-09 锁定购物车式多票清单、历史购方/19 位商编沉淀与同步预填蓝图） | v1.2 |
+| [AUTO-05](#auto-05) | 税务系统开票与「模板化-批量开票」官方教程量化 Skill 提炼，并衔接成本分析「开票预估」交付 Agent 自动化开票 | P1 | 进行中（波次 1/2 多票清单、限额拆票、三层脱敏推荐与批次撤销已独立复核并合流 N2，保留单票高级入口；装饰皮肤与窄屏视觉微调记入 [BUG-09](#bug-09)，待真实空表与业务副本验收） | v1.2 |
 | [TAX-01](#tax-01) | 税务公开知识库与 12366 问答免登录联网按需访问、适量有界离线缓存（64 MiB LRU + 钉选）、全局外部 Agent 解读留存与 Vue 3 双栏对照阅读器 | P1 | 进行中（**2026-12-08 W0-4 已在开发线完成免登录三源 `znhd:8443` / `fgk` / `12366` 日历适配器、K1.5 全局 `.md` 解读笔记与双栏双标签阅读器及合成/Chrome E2E 回归**；剩余公司地区码/准则/税费种匹配扩展、MCP 工具 `TAX-02`、种子包与真实公网/双平台验收） | v1.2+ |
 | [TAX-02](#tax-02) | 税务知识库、全局解读笔记与脱敏企业画像 MCP 工具组（模式 1：全文直塞 + 修订置顶 + 人工确认回写提案 + 确定性算税外包） | P1 | 进行中（N0 已有 8 个工具和审批卡，待实站及三客户端联调） | v1.2 |
 | [ENG-01](#eng-01) | Windows Rust clippy 清零后改为阻断 | P2 | 已完成（已随 `v1.0.0` 发布） | v1.0.0 |
@@ -243,7 +243,7 @@
 
 ### COST-09 成本分析 V1 / V2 体验统一收敛与信息架构重构（消除 9 页签碎片化与双轨割裂）
 
-- 优先级 / 状态 / 目标版本：P1 / 进行中（2026-12-09 第一阶段已在开发分支完成 3 级工作流收敛与单票预检弹窗；同日实机预览后经 `/grill-me` 锁定[终版重构蓝图](COST_ANALYSIS_UNIFIED_REDESIGN.md)，波次 1 后端待复核，波次 2 待做） / v1.1+ / v1.2。
+- 优先级 / 状态 / 目标版本：P1 / 进行中（2026-12-09 第一阶段已在开发分支完成 3 级工作流收敛与单票预检弹窗；同日实机预览后经 `/grill-me` 锁定[终版重构蓝图](COST_ANALYSIS_UNIFIED_REDESIGN.md)，波次 1 与波次 2 均已通过独立代码复核、构建比对与合成 Chrome E2E 并合流 N2；装饰皮肤样式权重与窄屏视觉微调记入 [BUG-09](#bug-09)，待真实业务与双平台验收） / v1.1+ / v1.2。
 - 问题与证据：2026-12-08 用户反馈成本分析 V2 与经典 v1 割裂严重、V2 难以直觉理解；2026-12-09 实机预览确认第一阶段初步收敛后仍有四处体验摩擦：（1）V2 裸表视觉、字体与按钮质感不如 v1 `/costs` 会计台账顺手，且 10 列主表在 `1440px` 下需横向滚动；（2）「读已开销项实票」与「读人工预填」缺乏全局显式口径开关与醒目色标，看不清顶部汇总金额来源；（3）配置定价规则缺模板易一头雾水，已开票行缺数量加权历史开票均价、自动实际加价率与单价波动区间；（4）缺多词模糊搜索与自定义库存检索别名（如 `螺纹钢` / `抗震螺纹钢` 速查），且 v1 绑定单监控目录无法与公司级开票数据互通。
 - 已锁定终版方案（2026-12-09 `/grill-me` 五项决策，详见[新一代统一「成本分析」重构设计](COST_ANALYSIS_UNIFIED_REDESIGN.md)）：
   1. **以 v1 视觉与台账交互为骨架，原生重做为多公司互通统一工作台**：彻底淘汰 V1/V2 外层割裂与旧 `iframe`，还原 v1 5 主入口（`开票参考〔默认首屏〕` | `成本发票明细` | `项目规格汇总` | `发票校验` | `经营分析与规则`）、6 张顶部金额统计卡、`app.css` 精致排版与 `30/60/100` 翻页节奏，保留旧 v1 兼容工作簿导出。
@@ -569,6 +569,8 @@
 
 ### AUTO-05 税务系统开票与「模板化-批量开票」官方教程量化 Skill 提炼，并衔接成本分析「开票预估」交付 Agent 自动化开票
 
+- 2026-12-14 [波次 2](architecture/INTERFACES_AND_FLOWS.md#cost-wave2)已通过独立复核与合成 Chrome E2E 并合流 N2，保留单票高级入口；装饰皮肤样式权重与窄屏视觉微调记入 [BUG-09](#bug-09)，待真实业务副本、真实官方空表与跨公司真机验收。
+
 - 优先级 / 状态 / 目标版本：P1 / 进行中（2026-12-08 已完成双官方模板引擎与量化 Skill [etax-batch-invoice-template](skills/etax-batch-invoice-template/SKILL.md)；2026-12-09 已打通单票预检/任务包复制/官方双模板导出，并经 `/grill-me` 在[统一成本分析重构设计](COST_ANALYSIS_UNIFIED_REDESIGN.md)锁定下一阶段升级：购物车式多票「待开票清单」支持按购方/税率/单张金额上限辅助拆票导 `pt:20260401`、混税率与跨单位开票防护、公司历史购方下拉与三层只读 19 位商编推荐沉淀、以及基于 `package_hash` 幂等防重与可撤销的「人工预填」占位及待开批次留痕；MCP 网关直连与自动暂存回流待 `AGENT-01` Wave 2 接通） / v1.2。
 - 问题与证据：2026-12-08 用户明确提出：应依据电子税务局官方开票操作教程文档（特别是「模板化-批量开票」及标准导入流程），系统量化并提炼出面向外部 Agent 的标准化 **Skill**；同时把成本分析模块的**开票预估**板块（[COST-08](#cost-08) / [COST-09](#cost-09)）直接打通为上游待开数据源，交付给 Agent 执行受控自动化开票。当前 `invoicing/` 仅落地了 `BE-P4-05` 第 1 部分的离线纯规则与空白表头映射填写，尚缺：① 基于最新官方教程量化整理的「模板化-批量开票」与开票作业标准 Skill（含字段规范、校验清单、导入报错排查树与安全红线）；② 从成本分析「开票预估」选中品目一键组装脱敏「待开票任务包」并经 MCP 交付 Agent 的端到端闭环。
 - 方案：
@@ -735,6 +737,7 @@
 
 | 编号 | 现象 | 状态 | 记录位置 |
 |---|---|---|---|
+| [BUG-09](#bug-09) | 装饰皮肤（`ink-pulse` / `animal-island`）工作区通用规则权重过高，导致左侧激活导航隐形，并击穿成本台账 `.cost-link`、三态切换器激活色与待开票统计卡样式；附带成本工具栏/分页对齐与 390px 满载拆票抽屉截图盲区 | 待修复（P1，2026-12-14 真机 Chrome 8 图视觉 QA 复现） | 本页下方 |
 | [BUG-08](#bug-08) | 成本工作簿把只差内部空格的品名拆成两行，两行共用一条已开快照，已开参考金额重复计入 | 待修复（P3，2026-12-03 合成复现） | 本页下方 |
 | [BUG-07](#bug-07) | 开票参考页面沿用保存时的开票状态，新增同键发票后仍显示“已开具”，与未开数量和工作簿矛盾 | 待修复（P2，2026-12-03 合成复现） | 本页下方 |
 | [BUG-06](#bug-06) | 同票的服务费被凭证草稿合并到货物库存，和进销存相差服务金额 | `v1.0.0` 已发布修复；真实业务复验另列（P1） | 本页下方 |
@@ -744,6 +747,28 @@
 | [BUG-02](#bug-02) | 凭证导出 Profile 注解缺少模块作用域名称，ruff F821 未通过 | 已完成（2026-11-17 复核，已随 `v1.0.0` 发布） | 本页下方 |
 | [BUG-01](#bug-01) | 开票参考销项税率固定 13%、成本固定不含税，小规模 / 简易计税公司参考价算错 | `v1.0.0` 已发布修复；待真实小规模业务复验关闭（P0） | 本页下方 |
 | — | macOS 预览包隔离 HOME 自动烟测未通过 | BE-P2-01 已增加启动预检，v1.0.0 实测受 Gatekeeper 阻断 | 已在[迁移缺口清单](MIGRATION_GAP_CHECKLIST.md)中作为未勾选项跟踪，不在此重复登记 |
+
+<a id="bug-09"></a>
+
+### BUG-09 装饰皮肤工作区通用规则权重过高导致激活导航隐形与成本台账控件样式穿帮
+
+- 优先级 / 状态 / 目标版本：P1 / 待修复（2026-12-14 `COST-09 / AUTO-05` 波次 2 独立复核与真机 Chrome 8 图视觉 QA 确认，按用户决策先合流功能线并登记后续修复） / v1.2。
+- 问题与证据：在 `ink-pulse` 与 `animal-island` 两款装饰皮肤下打开 `/workspace/costs`（1440×900 实机 Chrome 截图复现）：
+  1. **左侧激活导航隐形（既有皮肤规则问题）**：`web/static/skins/ink-pulse/skin.css`（L1759–L1764）与 `web/static/skins/animal-island/skin.css`（L1401–L1406）使用 `(0,3,2)` 权重将 `body[data-page="workspace"] :is(.rail-link, ...)` 的 `background` 覆写为 `transparent`，压过了 `frontend/src/styles.css`（L41）中 `.rail-link.router-link-exact-active { background: var(--accent); color: var(--ws-accent-ink); }`（`(0,2,0)`），导致选中项保留 `--ws-accent-ink` 却失去 `--accent` 底色（`ink-pulse` 黑字配深蓝底、`animal-island` 浅米字配米黄底，近乎不可见）。
+  2. **成本台账 3 类控件样式穿帮**：两款皮肤末尾的 `:is(body[data-page="workspace"], .ws-modal) :is(button, .btn)`（权重 `(0,3,2)`，强设 `background: var(--surface); border: 1px solid var(--line-strong); min-height: 36px;`）覆盖了：
+     - `frontend/src/costWorkbench.css` `.cost-link` → 主表内联文本按钮（`历史均价`、`加价率`、`编辑别名`、`N 张来源`、`编辑预填`）被套上 36px 高矩形方框；
+     - `frontend/src/prototype.css` `.period-segment button[aria-pressed='true']` → 三态切换器「智能核销」激活态高亮底色消失；
+     - `frontend/src/costWorkbench.css` `.cost-metrics .cost-cart-open` → 第 6 张「待开票清单」卡的 `--ws-selected` 背景与 `--ws-active-line` 边框被覆写（同规则亦波及 `.ws-modal__x` 关闭按钮）。
+  3. **附带轻微视觉与覆盖微调**：`.cost-tools` 中「计划开票日」标签位于日期框上方导致工具栏基线略参差；`animal-island` 下 `每页 30 条` 选择框高度略高于分页按钮；`CostCart.vue` 导出模板选项 `多票 pt:20260401` 可优化为更易读的中文全称；`scripts/dev/cost_v2_e2e.mjs` 在 390×844 下仅截取了空购物车（`cart-mobile.png`），尚未覆盖有商品且展开 6 列拆票表的移动端抽屉截图（另注：`?no_skin=1` 左下角 `深色` 切换对比度偏低与 390px 下 N1 `>` 箭头紧贴 `OCR` 可一并评估）。
+- 方案：
+  1. 降低两款装饰皮肤工作区兜底规则权重（例如在 `ink-pulse/skin.css` 与 `animal-island/skin.css` 的工作区规则改用 `:where(...)` 或显式排除 `.rail-link.router-link-exact-active`、`.period-segment button`、`.cost-link`、`.cost-cart-open`、`.ws-modal__x`），让 `styles.css` / `prototype.css` / `costWorkbench.css` 语义态规则自然生效；
+  2. 同步微调 `costWorkbench.css` 工具栏内联日期标签、分页下拉高度与 `CostCart.vue` 导出模板选项文案，并在 `scripts/dev/cost_v2_e2e.mjs` 增加 390×844 满载拆票抽屉截图；
+  3. 重建 `web/static/app/` 并复跑多皮肤 Chrome E2E 与截图人工/视觉复核。
+- 验收标准：
+  - `ink-pulse` 与 `animal-island` 下左侧激活导航清晰可见且符合 `--accent` / `--ws-accent-ink` 对比度；主表 `.cost-link` 无矩形方框穿帮，三态切换器激活项与第 6 张待开票卡高亮正常；
+  - `1440×900` 工具栏单行齐平、分页控件等高；`390×844` 满载拆票抽屉无横向溢出与裁切；
+  - `vue-tsc`、全量 Vitest、`cost_v2_e2e.mjs`、`wave4_native_skins_e2e.mjs` 全通，且重新抽检 5 外观桌面与移动端截图无视觉回归。
+- 影响范围：`web/static/skins/{ink-pulse,animal-island}/skin.css`、`frontend/src/costWorkbench.css`、`frontend/src/components/{CostLedgers,CostCart}.vue`、`web/static/app/`、`scripts/dev/cost_v2_e2e.mjs`、[页面规则](architecture/rules/WEB_UI.md)、[成本规则](architecture/rules/COST_ANALYSIS.md)。
 
 <a id="bug-08"></a>
 

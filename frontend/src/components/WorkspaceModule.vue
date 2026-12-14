@@ -11,7 +11,6 @@ import { useCompaniesStore } from "../stores/companies";
 import { useModulesStore } from "../stores/modules";
 import AutomationEtaxReadonlyView from "./AutomationEtaxReadonlyView.vue";
 import AutomationInvoicingView from "./AutomationInvoicingView.vue";
-import ClassicModuleView from "./ClassicModuleView.vue";
 import CompanyVouchers from "./CompanyVouchers.vue";
 import CompanyTax from "./CompanyTax.vue";
 import CompanyPayroll from "./CompanyPayroll.vue";
@@ -130,11 +129,6 @@ watch(() => company.value?.id, () => { taxSubSection.value = "records"; });
 const activeSource = computed(() => !!company.value?.monitored && (!subdir.value || company.value.monitored_subdir_key === subdir.value.key));
 // Settings, Documents, Consistency, OCR and all Bookkeeping tabs are now native Vue (Wave 4).
 const isGlobalModule = computed(() => props.module === "settings" || props.module === "ocr");
-// Costs: the company-aware V2 workbench is the default view for any registered company;
-// the classic /costs frame (v1 workbook, issued snapshots) stays one tab away and still
-// requires the company to be the active monitor target.
-const costSection = ref<"v2" | "classic">("v2");
-const classicVisible = computed(() => props.module === "costs" && costSection.value === "classic" && activeSource.value);
 const book = computed(() => company.value ? modules.book[company.value.id] : undefined);
 const visibleDirs = computed(() => company.value?.subdirs.filter(item => !item.hidden) ?? []);
 const presentDirs = computed(() => visibleDirs.value.filter(item => item.status === "present").length);
@@ -146,7 +140,7 @@ const switchPath = computed(() => subdir.value?.path ?? company.value?.subdirs.f
     class="workspace-module"
     :class="{
       'workspace-module--settings': module === 'settings',
-      'workspace-module--native': !classicVisible,
+      'workspace-module--native': true,
     }"
     :aria-label="`${label}工作区`"
   >
@@ -287,7 +281,7 @@ const switchPath = computed(() => subdir.value?.path ?? company.value?.subdirs.f
         </div>
       </section>
     </div>
-    <div v-if="module === 'bookkeeping' && automationWorkflow === 'bookkeeping' && company" class="module-company-content bookkeeping-workspace" :class="{ 'bookkeeping-workspace--classic': classicVisible }">
+    <div v-if="module === 'bookkeeping' && automationWorkflow === 'bookkeeping' && company" class="module-company-content bookkeeping-workspace">
       <!-- Only step 1 has a company-level fact here (subdir presence); later steps stay neutral
            rather than guessing draft state that CompanyVouchers owns. -->
       <div class="bookkeeping-flow" aria-label="做账流程">
@@ -346,26 +340,19 @@ const switchPath = computed(() => subdir.value?.path ?? company.value?.subdirs.f
       <WorkspaceConsistency :active="active" :recovery="recovery" />
     </div>
     <div v-if="module === 'costs' && company" class="module-company-content cost-workspace">
-      <div v-if="costSection === 'classic'" class="banner banner--note cost-workspace__classic-bar" role="status">
-        <span>当前处于「经典成本表（v1）」历史兼容视图（仅读取活动监控目录）。</span>
-        <button type="button" @click="costSection = 'v2'">← 返回成本分析</button>
-      </div>
       <template v-for="item in companies.companies" :key="`${item.id}:${modules.refresh.costs ?? 0}`">
         <CompanyCostsV2
           v-if="visitedCompanies.has(item.id)"
-          v-show="item.id === company.id && costSection === 'v2'"
+          v-show="item.id === company.id"
           :company="item"
-          :active="active && item.id === company.id && costSection === 'v2'"
-          :show-classic-entry="true"
-          @open-classic="costSection = 'classic'"
+          :active="active && item.id === company.id"
         />
       </template>
     </div>
-    <div v-if="company && !isGlobalModule && module !== 'bookkeeping' && !activeSource && (module !== 'costs' || costSection === 'classic')" class="module-empty">
+    <div v-if="company && !isGlobalModule && module !== 'bookkeeping' && !activeSource && module !== 'costs'" class="module-empty">
       <WorkspaceIcon name="folder" /><h2>{{ company.name }} · {{ label }}</h2><p>当前模块仍读取监控目录。所选公司或目录尚未接入此模块，不能展示其它目录的结果。</p>
       <button v-if="switchPath" type="button" @click="switching = true">设为监控目录后使用</button>
       <WatchSwitchConfirm v-if="switching" :path="switchPath" @done="switching = false" @cancel="switching = false" />
     </div>
-    <ClassicModuleView v-if="module === 'costs'" v-show="classicVisible" :module="module" :path="path" :label="label" :active="active && classicVisible" :recovery="recovery" @navigate="emit('navigate', $event)" @appearance="emit('appearance')" @state-changed="emit('stateChanged')" />
   </section>
 </template>
