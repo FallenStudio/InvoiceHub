@@ -39,7 +39,7 @@
 |---|---|---|
 | A · 质量 | BE-P2-01 已补隔离启动诊断。BE-P2-03 已做首批 ruff 检查和等价成本函数提取 | 隔离 DMG 生命周期实测、ENG-06 后续检查。BE-P2-02 暂缓 |
 | B · 来源 | BE-P3-01 → 02 → 03 已进 N0 | 系统凭据库、公司绑定与实服复验。游标免枚举仅有合成证据 |
-| C · 只读与草稿 | BE-P4-01 → 02，01 + 03 → 04 均已集成 | 05 的服务端计划与暂存完成后接 06。前端已有提示页，不能据此跳过后端 |
+| C · 只读与草稿 | BE-P4-01 → 02，01 + 03 → 04 均已集成 | 05 前后端与 06 本地后端均已入 N2，06 前端视图另票 |
 | D · 税务与实务 | BE-P5A-01 依赖政策签署，02 依赖 K1。BE-P5B-03 复用凭据库，04 接 P4-05，05 接银行版式及 P4-01/02 | 按已验证样本分票。辅助纠错先有银行版式与只读审计，不开放通用写工具 |
 
 ## 四、Wave A（Phase 2 收尾）详细开工规格
@@ -219,6 +219,10 @@
 每步按[开票任务行](architecture/AGENT_TASK_MAP.md#task-invoicing)验证，补跑 `test_cost_invoicing_bridge` 和 `test_cost_reconciliation`。新增路由后补接口测试与[接口地图](architecture/INTERFACES_AND_FLOWS.md)。多票预填的 `package_hash` 用于批次防重，不能替代服务端草稿的 `plan_hash`。
 
 ### `BE-P4-06` 电税防御性只读取数暂存、申报前差异对照与异常红灯（`AUTO-04`，P1，依赖 `BE-P4-01` + `BE-P4-05`）
+
+2026-12-14 已通过独立复核并合流本地 N2：[本地 JSON 接口](architecture/INTERFACES_AND_FLOWS.md#etax-flow)。采集端、前端及 AUTO-02 额度消费另验。只接收导出元数据，退款、财报与企税凭证留作备查。
+
+复核修复：`guard()` 分层并按顶层 `snapshots` 精确只读路径（含合法 `TAX_TYPES`）放行，短动作词不再误拒只读证据中的正常业务描述且拒绝控制字段后缀伪装；税费以普通文件原字节原子备份，不依赖硬链接；预填表新增可选 `output_sales` / `input_amount` 并透出 `warnings`；纯社保回写不改税费记录与 revision。
 
 - **必读文档**：[AUTOMATION_WORKFLOWS_AND_SPECIALIZATION_DESIGN.md](AUTOMATION_WORKFLOWS_AND_SPECIALIZATION_DESIGN.md)（§3.4） · [TAX_WORKBENCH.md](architecture/rules/TAX_WORKBENCH.md)。
 - **实现落点（新建 `services/etax_readonly.py`、`api/routes/etax.py`）**：

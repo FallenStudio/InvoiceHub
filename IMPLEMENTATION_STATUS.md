@@ -4,6 +4,8 @@
 
 ## v1.0.0 之后的开发增量
 
+2026-12-14 已合流本地 N2：[BE-P4-06 后端](docs/architecture/INTERFACES_AND_FLOWS.md#etax-flow)支持七类本地快照、申报前逐栏分差、异常凭证红灯与回执预演确认（前端另票）。无浏览器采集、自动申报、真实账套写入或 MCP 写工具。
+
 2026-12-14 已合流本地 N2：在经典页与工作区暂时隐藏 Ink Pulse 和 Animal Island（保留资产与旧偏好，回落浅色）；工作区首屏与跨标签通知联动更新 `#appIconLink`；Tauri 桌面宿主改为主线程串行单次合成，同步更新窗口、任务栏、托盘与 macOS Dock。[图标与皮肤验收缺口](docs/MIGRATION_GAP_CHECKLIST.md)仍保留双平台实测。
 
 | 模块 | 已集成到本地 N2（含 N0/N1/BE-P4-05），未进 main | 尚未集成或待验收 |

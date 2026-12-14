@@ -1,5 +1,22 @@
 # InvoiceHub 接口与运行流程
 
+<a id="etax-flow"></a>
+
+## 2026-12-14 AUTO-04 本地电税证据
+
+`GET /api/v1/etax/guardrails` 返回三色边界、禁读区与动作词。公司接口均为私有、禁止缓存。POST 限同源 application/json 对象、2 MiB、无重复键。请求不传操作控件、路径、凭据或主体明文。错误只读 `error.code`，不回显载荷。`guard()` 分层校验：`CREDENTIALS`、凭据禁读区与红区完整业务模块名在全部键名和字符串值中递归硬拒；短动作词在全部键名、非证据字段及归一化后与动作词完全相等的独立值中硬拒，仅顶层 `snapshots` 下的精确只读证据字段（`todos[].item`、`filing_window`、`qualifications`、`tax_types`、`abnormal_invoices[].reason`、`financial_receipts`、`income_certificates`、合法税种的 `receipt_id`、`social[].insurance`）允许“申报期”“已申报回执”等正常业务描述。拒绝载荷不在响应、日志或审计中回显。
+
+| 方法与路径 | 输入与效果 |
+|---|---|
+| GET `/api/v1/companies/{company_id}/etax/state` | 取 revision、绑定、snapshots 与 applied_previews。超时查已应用哈希，禁止盲重试 |
+| POST `/api/v1/companies/{company_id}/etax/subject/bind` | subject_fingerprint、revision（首次 0）、confirm 为 true。换主体清空旧暂存 |
+| POST `/api/v1/companies/{company_id}/etax/snapshots` | 指纹、revision、非空 snapshots。按种类更新，异常清单不能靠省略解除 |
+| POST `/api/v1/companies/{company_id}/etax/reconcile/prefiling` | 指纹、period。返回 fields、warnings、draft_status、deduction_blocked、flags、blockers 和本地 references |
+| POST `/api/v1/companies/{company_id}/etax/writeback/preview` | 仅指纹。服务端从 postfiling_receipts 形成 changes、preview_hash、tax_revision、declaration_revision 与 receipt。仅社保变更时 tax_revision 不变 |
+| POST `/api/v1/companies/{company_id}/etax/writeback/confirm` | 指纹、confirm 为 true、预览哈希与双版本。锁内重算后写税费（仅税种变更）、社保与回执；纯社保确认不创建或改写税费记录，只写申报数据，重复应用返回 409 |
+
+所有 POST 可携带 identity_switched。为真时返回 409 ETAX_IDENTITY_SWITCHED，除绑定外未绑定或指纹不同返回 409 ETAX_SUBJECT_FINGERPRINT_MISMATCH。仅读本地公司。`prefiling_form` 可选 `output_sales` 与 `input_amount` 核对销售额和进项额；`warnings` 合并账簿与抵扣清单警告，并明示 source_stale、source_never_built、undated_invoices 等状态，不把过期缓存当作最新对平。ETAX_RECOVERY_REQUIRED 时停止写入，人工核对草稿目录的 `.电税回写中.json` 中前后哈希、两份目标、回执及根目录可能留存的 `.电税原税费记录.bak`（写入前原字节的原子备份，不依赖硬链接），确认一致后再处理残留。禁止自动申报或付款。
+
 ## 2026-12-14 皮肤可见性与应用图标
 
 - `GET /api/v1/skins` 仅列出 website-dark 与用户导入项。隐藏内置 ID 的启用和文件 API 返回 404，同名导入仍返回 409。旧选择的 enabled_skin_id、active_skin 均返回 null。

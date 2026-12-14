@@ -1,5 +1,11 @@
 # InvoiceHub 完整文件地图
 
+## 2026-12-14 AUTO-04 电税后端
+
+- `src/invoice_hub/api/routes/etax.py` 在 `src/invoice_hub/api/app.py` 注册，每请求组装服务。
+- `src/invoice_hub/services/etax_readonly.py` 负责载荷边界、暂存、账面差异和回写。`src/invoice_hub/storage/tax_kb_cache.py` 提供不初始化库的只读检索。
+- `tests/test_etax_readonly.py` 覆盖离线流程、相邻文件兼容与失败保护。
+
 ## 2026-12-14 本地单票工作台
 
 - `frontend/src/api/invoicingDrafts.ts` 定义请求、版本和读回校验。`frontend/src/components/invoicing/useDraft.ts` 管理公司内的写入锁与恢复。

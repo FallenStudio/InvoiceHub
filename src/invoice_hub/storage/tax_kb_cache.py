@@ -12,7 +12,7 @@ import re
 import sqlite3
 import threading
 from collections.abc import Callable
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -562,7 +562,7 @@ class TaxKnowledgeCache:
         return view | {"doc_id": item.get("to_doc_key"), "title": item.get("to_title"), "doc_no": item["to_doc_no_raw"],
                        "raw_url": item["to_raw_url"], "cached": item.get("to_doc_key") is not None}
 
-    def search(self, query: str, *, filters: dict, limit: int) -> list[dict]:
+    def search(self, query: str, *, filters: dict, limit: int, readonly: bool = False) -> list[dict]:
         """Search only the cached subset. Trigram FTS needs three characters; shorter terms use LIKE."""
         where, params = ["1=1"], []
         for key in ("authority_level", "source_type", "effective_status"):
@@ -590,6 +590,20 @@ class TaxKnowledgeCache:
                 params.extend([f"%{escaped}%"] * 3)
             sql = "SELECT d.* FROM tax_kb_documents d WHERE " + " AND ".join(where) + " ORDER BY d.publish_date DESC, d.id DESC LIMIT ?"
             params.append(limit)
+        if readonly:
+            # AUTO-04 must not run _db's schema migrations or create a missing
+            # cache. Avoid SQLite sidecars for a checkpointed, inactive database.
+            with self._lock:
+                if not self.path.is_file() or self.path.is_symlink():
+                    return []
+                uri = self.path.absolute().as_uri() + "?mode=ro"
+                if not Path(str(self.path) + "-wal").exists():
+                    uri += "&immutable=1"
+                elif not Path(str(self.path) + "-shm").is_file():
+                    return []
+                with closing(sqlite3.connect(uri, uri=True)) as db:
+                    db.row_factory = sqlite3.Row
+                    return [dict(row) for row in db.execute(sql, params)]
         with self._lock, self._db() as db:
             return [dict(row) for row in db.execute(sql, params)]
 
