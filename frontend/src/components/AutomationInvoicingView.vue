@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import type { Company } from "../api/types";
 import { useModulesStore } from "../stores/modules";
+import { companySourceKey } from "../stores/companies";
+import DraftDesk from "./invoicing/DraftDesk.vue";
 import WorkspaceIcon from "./WorkspaceIcon.vue";
 
 const props = defineProps<{ company?: Company }>();
@@ -31,7 +33,7 @@ function openCostInvoicing(): void {
       <span>系统与外部 Agent 仅完成前置合规校验、官方导入模板就地填充与草稿读回核对；正式核发权永久保留给人工。</span>
     </div>
 
-    <div class="ws-native-grid">
+    <div class="draft-block">
       <article class="settings-card">
         <div class="settings-card__head">
           <div>
@@ -57,18 +59,11 @@ function openCostInvoicing(): void {
       </article>
 
       <article class="settings-card">
-        <div class="settings-card__head">
-          <div>
-            <h4>通道 B：受控 Chrome 蓝字草稿录票与 MCP 暂存编排（AUTO-02 / BE-P4-05）</h4>
-            <p>按需增强通道：服务端已落地逐行精确读回校验（verify_draft_exact_match），受控暂存与 MCP 执行路由待后端下一阶段接入。</p>
-          </div>
-          <span class="tag pill-warn">后端推进中</span>
-        </div>
-        <ul class="auto-bullet-list">
-          <li>已完成：纯 Decimal 逐行精确读回校验（误差 ≤ 0.01，严格等值比对，不连接浏览器或税局）。</li>
-          <li>待后端接入：服务端绑定草稿计划（plan_hash / revision CAS）、公司根目录暂存与 MCP 工具注册。</li>
-          <li>适用场景：需要在电税编码抽屉检索 19 位叶子编码，或对已存蓝字草稿执行删行合并与批量改价。</li>
-        </ul>
+        <div class="settings-card__head"><h4>通道 B · 本地公司单票开票草稿</h4></div>
+        <p class="muted">选行预演 → 核对草稿 → 人工开具后回采 → 确认回写。仅处理企业购方的应税蓝字单票。</p>
+        <p v-if="!company" class="overview-notice">请从左侧选择一家本地公司。</p>
+        <p v-else-if="company.bound_source_roles?.length || company.subdirs?.some(d=>d.source_kind==='server_source')" class="overview-notice">服务器来源只读，请选择本地公司管理档案和单票草稿。</p>
+        <DraftDesk v-else :key="companySourceKey(company, ['cost_invoice_dir','issued_invoice_dir'])" :id="company.id" @costs="openCostInvoicing" />
         <div class="settings-actions">
           <button type="button" class="ghost" @click="emit('navigate', '/bookkeeping?workflow=etax-readonly')">
             查看电税防御性只读安全边界

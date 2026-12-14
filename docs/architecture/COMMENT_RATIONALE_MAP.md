@@ -82,6 +82,7 @@
 
 | 文件与符号 | 原因与不变量 | 守护 |
 |---|---|---|
+| `invoicing/useDraft.ts`、`DraftProgress.vue` | 公司切换不解除未决写锁。服务端仅保存核对摘要，重开后禁止用计划冒充读回值。只有原计划详情及成本回执能证明已回写。 | `frontend/tests/invoicing-drafts.spec.ts`、`scripts/dev/invoicing_drafts_e2e.mjs` |
 | `invoicing_plans.py::build_plan` | 单票补缺或显式改码须展示并复核。只有档案确认能更新长期值，避免一次选择污染后续开票。 | `tests/test_invoicing_workflow.py` |
 | `cost_reconciliation.py::_check_receipts`、`draft_estimate_targets` | 只看历史回执会永久锁行，只看销项总数会被其他票抵消。按票号与品目逐笔对平，后续确认只将本票增量加到已核销实票量。 | `tests/test_invoicing_workflow.py` 两次核销、缺票及同总量错票 |
 | `invoicing_staging.py::_compare`、`list_plans` | 逐行税额精确比较防止分差相抵。列表与详情均先用 COST-08 回执判定确认状态，避免断线后误报暂存。 | `tests/test_invoicing_workflow.py` 税额抵消、重启及状态过滤 |

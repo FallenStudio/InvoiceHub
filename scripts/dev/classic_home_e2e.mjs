@@ -152,13 +152,12 @@ await runBrowserScenario({ name: 'classic-home', fixture: 'classic_home_fixture.
     await page.waitForFunction(() => document.documentElement.dataset.activeSkin === 'website-dark');
     await capture('classic-dark');
     for (const skin of ['ink-pulse', 'animal-island']) {
-      await page.evaluate(async skin => {
-        const response = await fetch(`/api/v1/skins/${skin}/enable`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
-        if (!response.ok) throw Error(`Skin failed: ${response.status}`);
-      }, skin);
+      // Hidden built-ins must reject activation without changing saved appearance.
+      const response = await page.request.post(`${base}/api/v1/skins/${skin}/enable`, { data: {} });
+      assert.equal(response.status(), 404);
       await page.reload();
       await waitCount(100);
-      await capture(`classic-${skin}`);
+      assert.equal(await page.evaluate(() => document.documentElement.dataset.activeSkin), 'website-dark');
     }
     await page.setViewportSize({ width: 390, height: 844 });
     await capture('classic-mobile');

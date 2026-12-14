@@ -90,6 +90,8 @@
 
 ## P2 组件接入（2026-11-17）
 
+2026-12-14 单票工作台复用 `settings-card`、`grid`、`overview-table-wrap` 和 `WsModal`。计划与实开分开标识，宽表局部滚动，暂存标识和票号允许换行，档案与成本回写分别确认。
+
 成本V2（2026-11-21 后续）：`CostItemTypes.vue` 复用宽 WsModal/field/grid/actions 展示类型变更预览；`CostAnalysis.vue` 的服务项目毛利和价格证据复用现有 grid、details 与警告/待核对状态。没有新增视觉令牌；390px只在表格容器内横向滚动，数据来源与未知值完全由后端给出。
 
 税务公开知识库（2026-12-07 `TAX-01` K1 前端）：`TaxKnowledgeBase.vue`、`TaxKbReader.vue`、`TaxKbInlineRuns.vue` 与 `SettingsTaxKbPanel.vue` 复用现有 `--surface`/`--surface-2`/`--line`/`--text`/`--muted`/`--green`/`--amber`/`--red`/`--ws-lime-deep`/`--ws-selected` 变量新增 `.pill-danger` 与 `.tax-kb-*` 样式（未新增颜色令牌）；桌面采用 65%/35% 可折叠双栏，`@media (max-width:960px)`（覆盖 390px）切换为「A 级原文 / 解读与问答」分段切换按钮并禁用横向溢出；已在 `wave0_sources_taxkb_e2e.mjs` 实跑 Chrome 验证 1440px 浅色、`website-dark`、`?no_skin=1` 及 390px 窄屏。
