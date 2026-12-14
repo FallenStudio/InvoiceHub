@@ -70,6 +70,22 @@ def test_notification_lifecycle_and_host_badge_sync(notif_env):
     assert client.get("/api/v1/notifications").json()["items"] == []
 
 
+def test_workspace_load_reconciles_unread_after_startup_rpc_failure(notif_env, monkeypatch):
+    from invoice_hub.platform import host_rpc
+
+    app, client, calls = notif_env
+    app.state.invoice_hub.repo.create_notification(title="测试", message="启动后恢复")
+    with monkeypatch.context() as patch:
+        def unavailable(count):
+            raise host_rpc.HostRpcError("not ready")
+
+        patch.setattr(host_rpc, "set_notification_badge", unavailable)
+        app.state.notifications.sync_host_badge(force=True)
+    for _ in range(2):
+        assert client.get("/api/v1/notifications").json()["unread_count"] == 1
+    assert calls == [0, 1]
+
+
 def test_notifications_keep_bounded_200_item_cap(tmp_path):
     from invoice_hub.storage import SQLiteRepository
 

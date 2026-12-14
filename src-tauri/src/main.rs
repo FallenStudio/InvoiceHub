@@ -46,6 +46,9 @@ fn open_backend_in_browser(
 
 fn reveal_desktop_window(app: &tauri::AppHandle<tauri::Wry>) {
     if let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) {
+        if let Err(error) = app_icon::restore_window(&window) {
+            eprintln!("InvoiceHub could not refresh the window icon: {error}");
+        }
         let _ = window.show();
         let _ = window.set_focus();
     }
@@ -125,7 +128,7 @@ fn complete_setup_failure_cleanup(backend: &BackendHost) {
     }
 }
 
-fn install_tray(app: &tauri::App<tauri::Wry>, icon_id: AppIconId) -> Result<(), Box<dyn Error>> {
+fn install_tray(app: &tauri::App<tauri::Wry>) -> Result<(), Box<dyn Error>> {
     let open_item = MenuItem::with_id(app, TRAY_OPEN_ID, "Open InvoiceHub", true, None::<&str>)?;
     let quit_item = MenuItem::with_id(app, TRAY_QUIT_ID, "Quit InvoiceHub", true, None::<&str>)?;
     let diagnose_item = MenuItem::with_id(
@@ -153,8 +156,10 @@ fn install_tray(app: &tauri::App<tauri::Wry>, icon_id: AppIconId) -> Result<(), 
                 });
             }
         });
-    tray = tray.icon(app_icon::image_for(icon_id)?);
+    tray = tray.icon(app.state::<app_icon::AppIconState>().tray_image()?);
     let tray = tray.build(app)?;
+    #[cfg(target_os = "macos")]
+    tray.set_icon_as_template(false)?;
     app.manage(tray);
     Ok(())
 }
@@ -264,9 +269,9 @@ fn main() -> ExitCode {
             let backend = BackendHost::launch(manifest, app.handle().clone())?;
             let mut startup_surface = surface_override.unwrap_or(backend.startup_surface());
             let app_icon_id = app_icon::load_selected(backend.runtime_dir());
-            app.manage(app_icon::NotificationBadgeState::new());
             let setup_result = (|| -> Result<(), Box<dyn Error>> {
-                install_tray(app, app_icon_id)?;
+                app.manage(app_icon::AppIconState::new(app_icon_id)?);
+                install_tray(app)?;
                 startup_surface = start_surface(
                     startup_surface,
                     || create_desktop_window(
@@ -283,6 +288,7 @@ fn main() -> ExitCode {
                     || backend.verify_surface_ownership().map_err(Into::into),
                     || { open_backend_in_browser(app.handle())?; Ok(()) },
                 )?;
+                app_icon::apply(app.handle(), app_icon::Change::Restore)?;
                 Ok(())
             })();
             if let Err(error) = setup_result {
@@ -330,6 +336,12 @@ fn main() -> ExitCode {
         }
     };
     let exit_code = app.run_return(|app_handle, event| {
+        #[cfg(windows)]
+        if let RunEvent::Exit = event {
+            if let Some(state) = app_handle.try_state::<app_icon::AppIconState>() {
+                state.release_handles();
+            }
+        }
         if let RunEvent::ExitRequested { api, .. } = event {
             if !prepare_backend_exit(app_handle) {
                 api.prevent_exit();
@@ -420,7 +432,12 @@ fn create_desktop_window(
                 .window_features(features)
                 .on_navigation(|destination| is_print_popup_navigation_url(destination.as_str()));
         match builder.build() {
-            Ok(window) => tauri::webview::NewWindowResponse::Create { window },
+            Ok(window) => {
+                if let Err(error) = app_icon::restore_window(&window) {
+                    eprintln!("InvoiceHub could not refresh the print icon: {error}");
+                }
+                tauri::webview::NewWindowResponse::Create { window }
+            }
             Err(error) => {
                 eprintln!("InvoiceHub could not create its print popup: {error}");
                 tauri::webview::NewWindowResponse::Deny

@@ -1281,9 +1281,8 @@ def test_skin_api_defaults_to_no_skin_and_enables_builtin(tmp_path: Path, monkey
     assert skins["skins"]
     assert all(item["read_only"] is True for item in skins["skins"] if item["builtin"])
     builtins = {item["id"]: item for item in skins["skins"] if item["builtin"]}
-    assert set(builtins) == {"animal-island", "ink-pulse", "website-dark"}
-    assert builtins["ink-pulse"]["version"] == "1.4.0"
-    builtin = builtins["animal-island"]
+    assert set(builtins) == {"website-dark"}
+    builtin = builtins["website-dark"]
 
     css = client.get(builtin["stylesheet_url"])
     assert css.status_code == 200
@@ -1291,10 +1290,11 @@ def test_skin_api_defaults_to_no_skin_and_enables_builtin(tmp_path: Path, monkey
     assert css.headers.get("cache-control") == "public, max-age=31536000, immutable"
     assert b"@import" not in css.content
 
-    ink_css = client.get(builtins["ink-pulse"]["stylesheet_url"])
-    assert ink_css.status_code == 200
-    assert b"--ink-lime" in ink_css.content
-    assert b"@import" not in ink_css.content
+    for hidden in ("ink-pulse", "animal-island"):
+        for response in (client.post(f"/api/v1/skins/{hidden}/enable"),
+                         client.get(f"/api/v1/skins/{hidden}/files/skin.css")):
+            assert response.status_code == 404
+            assert "暂未开放" in response.text
 
     versioned_static = client.get("/static/css/app.css?v=contract")
     assert versioned_static.status_code == 200
@@ -1404,8 +1404,9 @@ def test_skin_import_rejects_unsafe_zip_content(tmp_path: Path, monkeypatch) -> 
     too_large = {"skin.css": ".x {}", "assets/large.png": b"0" * (MAX_SKIN_FILE_BYTES + 1)}
     assert client.post("/api/v1/skins/import", content=_make_skin_zip("too-large", too_large), headers={"content-type": "application/zip"}).status_code == 400
 
-    builtin_collision = client.post("/api/v1/skins/import", content=_make_skin_zip("animal-island"), headers={"content-type": "application/zip"})
-    assert builtin_collision.status_code == 409
+    for hidden in ("ink-pulse", "animal-island"):
+        builtin_collision = client.post("/api/v1/skins/import", content=_make_skin_zip(hidden), headers={"content-type": "application/zip"})
+        assert builtin_collision.status_code == 409
 
     multipart = client.post(
         "/api/v1/skins/import",
@@ -1448,11 +1449,11 @@ def test_skin_replace_overwrites_imported_skin(tmp_path: Path, monkeypatch) -> N
 def test_skin_page_injects_active_skin_and_no_skin_bypasses(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr("invoice_hub.services.background_sync.BackgroundSyncService.run_background_diagnostics", lambda self, trigger="startup_sync": None)
     client = TestClient(create_app(tmp_path))
-    assert client.post("/api/v1/skins/animal-island/enable").status_code == 200
+    assert client.post("/api/v1/skins/website-dark/enable").status_code == 200
 
     page = client.get("/").text
     assert 'id="activeSkinStylesheet"' in page
-    assert "/api/v1/skins/animal-island/files/skin.css" in page
+    assert "/api/v1/skins/website-dark/files/skin.css" in page
 
     bypass = client.get("/?no_skin=1").text
     assert 'id="activeSkinStylesheet"' not in bypass

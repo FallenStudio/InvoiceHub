@@ -5,7 +5,8 @@ use std::fmt;
 use std::fs;
 use std::io::Cursor;
 use std::path::Path;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{mpsc, Mutex};
+use std::time::{Duration, Instant};
 
 use png::{BitDepth, ColorType, Decoder};
 use serde_json::Value;
@@ -15,27 +16,6 @@ const MAIN_WINDOW_LABEL: &str = "main";
 const STATE_FILE_NAME: &str = "app_icon_state.json";
 const MAX_BADGE_COUNT: u32 = 9999;
 
-pub struct NotificationBadgeState(AtomicU32);
-
-impl NotificationBadgeState {
-    pub const fn new() -> Self {
-        Self(AtomicU32::new(0))
-    }
-
-    pub fn get(&self) -> u32 {
-        self.0.load(Ordering::Acquire)
-    }
-
-    pub fn set(&self, count: u32) {
-        self.0.store(count.min(MAX_BADGE_COUNT), Ordering::Release);
-    }
-}
-
-impl Default for NotificationBadgeState {
-    fn default() -> Self {
-        Self::new()
-    }
-}
 const WEBSITE_ICON: &[u8] = include_bytes!("../../web/static/app-icon/website/icon_256.png");
 const ORANGE_ICON: &[u8] = include_bytes!("../../web/static/app-icon/orange/icon_256.png");
 const TEAL_ICON: &[u8] = include_bytes!("../../web/static/app-icon/teal/icon_256.png");
@@ -136,17 +116,39 @@ pub fn image_for(icon_id: AppIconId) -> Result<Image<'static>, AppIconError> {
 
 fn glyph_5x7(ch: char) -> [u8; 7] {
     match ch {
-        '0' => [0b01110, 0b10001, 0b10011, 0b10101, 0b11001, 0b10001, 0b01110],
-        '1' => [0b00100, 0b01100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110],
-        '2' => [0b01110, 0b10001, 0b00001, 0b00110, 0b01000, 0b10000, 0b11111],
-        '3' => [0b11110, 0b00001, 0b00001, 0b01110, 0b00001, 0b00001, 0b11110],
-        '4' => [0b00010, 0b00110, 0b01010, 0b10010, 0b11111, 0b00010, 0b00010],
-        '5' => [0b11111, 0b10000, 0b11110, 0b00001, 0b00001, 0b10001, 0b01110],
-        '6' => [0b01110, 0b10000, 0b10000, 0b11110, 0b10001, 0b10001, 0b01110],
-        '7' => [0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b01000, 0b01000],
-        '8' => [0b01110, 0b10001, 0b10001, 0b01110, 0b10001, 0b10001, 0b01110],
-        '9' => [0b01110, 0b10001, 0b10001, 0b01111, 0b00001, 0b00001, 0b01110],
-        '+' => [0b00000, 0b00100, 0b00100, 0b11111, 0b00100, 0b00100, 0b00000],
+        '0' => [
+            0b01110, 0b10001, 0b10011, 0b10101, 0b11001, 0b10001, 0b01110,
+        ],
+        '1' => [
+            0b00100, 0b01100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110,
+        ],
+        '2' => [
+            0b01110, 0b10001, 0b00001, 0b00110, 0b01000, 0b10000, 0b11111,
+        ],
+        '3' => [
+            0b11110, 0b00001, 0b00001, 0b01110, 0b00001, 0b00001, 0b11110,
+        ],
+        '4' => [
+            0b00010, 0b00110, 0b01010, 0b10010, 0b11111, 0b00010, 0b00010,
+        ],
+        '5' => [
+            0b11111, 0b10000, 0b11110, 0b00001, 0b00001, 0b10001, 0b01110,
+        ],
+        '6' => [
+            0b01110, 0b10000, 0b10000, 0b11110, 0b10001, 0b10001, 0b01110,
+        ],
+        '7' => [
+            0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b01000, 0b01000,
+        ],
+        '8' => [
+            0b01110, 0b10001, 0b10001, 0b01110, 0b10001, 0b10001, 0b01110,
+        ],
+        '9' => [
+            0b01110, 0b10001, 0b10001, 0b01111, 0b00001, 0b00001, 0b01110,
+        ],
+        '+' => [
+            0b00000, 0b00100, 0b00100, 0b11111, 0b00100, 0b00100, 0b00000,
+        ],
         _ => [0; 7],
     }
 }
@@ -255,7 +257,14 @@ pub fn image_for_with_badge(
                     let by = start_y + row_idx as i32 * scale;
                     for dy in 0..scale {
                         for dx in 0..scale {
-                            blend_pixel(&mut rgba, width, height, bx + dx, by + dy, [255, 255, 255, 255]);
+                            blend_pixel(
+                                &mut rgba,
+                                width,
+                                height,
+                                bx + dx,
+                                by + dy,
+                                [255, 255, 255, 255],
+                            );
                         }
                     }
                 }
@@ -266,69 +275,393 @@ pub fn image_for_with_badge(
     Ok(Image::new_owned(rgba, base.width(), base.height()))
 }
 
-pub fn apply_badge(
-    app: &AppHandle<Wry>,
-    icon_id: AppIconId,
+// RPCs enqueue work before taking this lock. Holding it on a worker while
+// waiting for a reveal or popup on the UI thread would deadlock both threads.
+pub struct AppIconState(Mutex<Frame>);
+
+struct Frame {
+    current_icon: AppIconId,
     unread_count: u32,
+    #[cfg(not(windows))]
+    image: Image<'static>,
+    tray: Image<'static>,
+    #[cfg(windows)]
+    handles: Option<win::Handles>,
+    #[cfg(windows)]
+    pending: Option<win::Handles>,
+}
+
+pub enum Change {
+    Select(AppIconId),
+    Badge(u32),
+    Restore,
+}
+
+impl AppIconState {
+    pub fn new(icon: AppIconId) -> Result<Self, AppIconError> {
+        Ok(Self(Mutex::new(Frame::new(icon, 0)?)))
+    }
+
+    pub fn tray_image(&self) -> Result<Image<'static>, AppIconError> {
+        Ok(self
+            .0
+            .lock()
+            .map_err(|_| AppIconError::ApplyFailed)?
+            .tray
+            .clone())
+    }
+
+    #[cfg(windows)]
+    pub fn release_handles(&self) {
+        // Only on final Exit, never a cancellable ExitRequested or hide.
+        if let Ok(mut frame) = self.0.lock() {
+            frame.handles = None;
+            frame.pending = None;
+        }
+    }
+
+    fn update(
+        &self,
+        change: Change,
+        deadline: Instant,
+        mut render: impl FnMut(&Frame) -> Result<(), AppIconError>,
+    ) -> Result<(), AppIconError> {
+        let mut previous = self.0.lock().map_err(|_| AppIconError::ApplyFailed)?;
+        if Instant::now() >= deadline {
+            return Err(AppIconError::ApplyFailed);
+        }
+        // If rollback itself failed, restore every surface before allocating
+        // another pair. This bounds retention even during a long shell outage.
+        #[cfg(windows)]
+        if previous.pending.is_some() && !matches!(change, Change::Restore) {
+            render(&previous)?;
+            previous.pending = None;
+        }
+        // Python persists only after our acknowledgement. A badge arriving
+        // in that gap must inherit the committed in-memory selection.
+        let next = match change {
+            Change::Select(id) => Frame::new(id, previous.unread_count)?,
+            Change::Badge(n) => Frame::new(previous.current_icon, n.min(MAX_BADGE_COUNT))?,
+            Change::Restore => return render(&previous),
+        };
+        if Instant::now() >= deadline {
+            return Err(AppIconError::ApplyFailed);
+        }
+        let applied = render(&next);
+        if applied.is_err() || Instant::now() >= deadline {
+            if render(&previous).is_err() {
+                // A window may still refer to the attempted pair until the
+                // next successful full refresh. Never free a borrowed HICON.
+                #[cfg(windows)]
+                {
+                    previous.pending = next.handles;
+                }
+                eprintln!("InvoiceHub could not restore all icon surfaces");
+            }
+            return Err(AppIconError::ApplyFailed);
+        }
+        *previous = next;
+        Ok(())
+    }
+}
+
+impl Frame {
+    fn new(current_icon: AppIconId, unread_count: u32) -> Result<Self, AppIconError> {
+        let image = image_for_with_badge(current_icon, unread_count)?;
+        #[cfg(windows)]
+        let tray = win::scaled(&image, false)?;
+        #[cfg(not(windows))]
+        let tray = resize(&image, 44, 44);
+        Ok(Self {
+            current_icon,
+            unread_count,
+            #[cfg(windows)]
+            handles: Some(win::Handles::new(&image, &tray)?),
+            #[cfg(windows)]
+            pending: None,
+            #[cfg(not(windows))]
+            image,
+            tray,
+        })
+    }
+
+    fn window(&self, window: &tauri::WebviewWindow<Wry>) -> Result<(), AppIconError> {
+        #[cfg(windows)]
+        {
+            self.handles
+                .as_ref()
+                .ok_or(AppIconError::ApplyFailed)?
+                .install(window)
+        }
+        #[cfg(not(windows))]
+        window
+            .set_icon(self.image.clone())
+            .map_err(|_| AppIconError::ApplyFailed)
+    }
+
+    fn render(&self, app: &AppHandle<Wry>) -> Result<(), AppIconError> {
+        let tray = app
+            .try_state::<TrayIcon>()
+            .ok_or(AppIconError::TrayUnavailable)?;
+        // Attempt all surfaces even during rollback if the shell is unavailable.
+        let mut result = tray
+            .set_icon(Some(self.tray.clone()))
+            .map_err(|_| AppIconError::ApplyFailed);
+        for (label, window) in app.webview_windows() {
+            if label == MAIN_WINDOW_LABEL || label.starts_with("invoice-print-") {
+                result = result.and(self.window(&window));
+            }
+        }
+        #[cfg(target_os = "macos")]
+        {
+            result = result.and(set_dock_icon(&self.image));
+        }
+        result?;
+        let mut tooltip = format!("InvoiceHub | PID {}", std::process::id());
+        if let Some(label) = format_badge_label(self.unread_count) {
+            tooltip.push_str(&format!(" ({label} 条未读通知)"));
+        }
+        let _ = tray.set_tooltip(Some(tooltip));
+        Ok(())
+    }
+}
+
+fn on_main(
+    app: &AppHandle<Wry>,
+    action: impl FnOnce(&AppIconState, Instant) -> Result<(), AppIconError> + Send + 'static,
 ) -> Result<(), AppIconError> {
-    let clamped = unread_count.min(MAX_BADGE_COUNT);
-    if let Some(state) = app.try_state::<NotificationBadgeState>() {
-        state.set(clamped);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let (tx, rx) = mpsc::sync_channel(1);
+    let host = app.clone();
+    app.run_on_main_thread(move || {
+        let result = host
+            .try_state::<AppIconState>()
+            .ok_or(AppIconError::ApplyFailed)
+            .and_then(|state| action(&state, deadline));
+        let _ = tx.send(result);
+    })
+    .map_err(|_| AppIconError::ApplyFailed)?;
+    rx.recv_timeout(deadline.saturating_duration_since(Instant::now()))
+        .map_err(|_| AppIconError::ApplyFailed)?
+}
+
+pub fn apply(app: &AppHandle<Wry>, change: Change) -> Result<(), AppIconError> {
+    let host = app.clone();
+    on_main(app, move |state, deadline| {
+        state.update(change, deadline, |frame| frame.render(&host))
+    })
+}
+
+pub fn restore_window(window: &tauri::WebviewWindow<Wry>) -> Result<(), AppIconError> {
+    let target = window.clone();
+    on_main(window.app_handle(), move |state, deadline| {
+        state.update(Change::Restore, deadline, |frame| frame.window(&target))
+    })
+}
+
+// Area averaging in premultiplied alpha keeps transparent edges clean even
+// when a 256px source covers many source pixels per menu-bar pixel.
+fn resize(source: &Image<'_>, width: u32, height: u32) -> Image<'static> {
+    let mut out = Vec::with_capacity((width * height * 4) as usize);
+    let sx = source.width() as f64 / width as f64;
+    let sy = source.height() as f64 / height as f64;
+    for y in 0..height {
+        let (top, bottom) = (y as f64 * sy, (y + 1) as f64 * sy);
+        for x in 0..width {
+            let (left, right) = (x as f64 * sx, (x + 1) as f64 * sx);
+            let mut rgb = [0.0; 3];
+            let mut alpha = 0.0;
+            for j in top as u32..(bottom.ceil() as u32).min(source.height()) {
+                let dy = bottom.min((j + 1) as f64) - top.max(j as f64);
+                for i in left as u32..(right.ceil() as u32).min(source.width()) {
+                    let dx = right.min((i + 1) as f64) - left.max(i as f64);
+                    let index = ((j * source.width() + i) * 4) as usize;
+                    let pixel = &source.rgba()[index..index + 4];
+                    let weight = dx * dy * pixel[3] as f64;
+                    alpha += weight;
+                    for k in 0..3 {
+                        rgb[k] += weight * pixel[k] as f64;
+                    }
+                }
+            }
+            out.extend(rgb.map(|v| (v / alpha.max(f64::EPSILON)).round() as u8));
+            out.push((alpha / (sx * sy)).round() as u8);
+        }
     }
-    let next_image = image_for_with_badge(icon_id, clamped)?;
-    let tray = app
-        .try_state::<TrayIcon>()
-        .ok_or(AppIconError::TrayUnavailable)?;
-    tray.set_icon(Some(next_image.clone()))
-        .map_err(|_| AppIconError::ApplyFailed)?;
-    let tooltip = if clamped > 99 {
-        format!("InvoiceHub | PID {} (99+ 条未读通知)", std::process::id())
-    } else if clamped > 0 {
-        format!("InvoiceHub | PID {} ({} 条未读通知)", std::process::id(), clamped)
-    } else {
-        format!("InvoiceHub | PID {}", std::process::id())
-    };
-    let _ = tray.set_tooltip(Some(tooltip));
-    if let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) {
-        let _ = window.set_icon(next_image);
+    Image::new_owned(out, width, height)
+}
+
+#[cfg(any(target_os = "macos", windows))]
+fn encode_png(image: &Image<'_>) -> Result<Vec<u8>, AppIconError> {
+    let mut bytes = Vec::new();
+    let mut encoder = png::Encoder::new(&mut bytes, image.width(), image.height());
+    encoder.set_color(ColorType::Rgba);
+    encoder.set_depth(BitDepth::Eight);
+    encoder.set_compression(png::Compression::Fast);
+    let mut writer = encoder
+        .write_header()
+        .map_err(|_| AppIconError::ImageUnavailable)?;
+    writer
+        .write_image_data(image.rgba())
+        .map_err(|_| AppIconError::ImageUnavailable)?;
+    writer
+        .finish()
+        .map_err(|_| AppIconError::ImageUnavailable)?;
+    Ok(bytes)
+}
+
+#[cfg(target_os = "macos")]
+fn set_dock_icon(image: &Image<'_>) -> Result<(), AppIconError> {
+    use objc2::{AnyThread, MainThreadMarker};
+    use objc2_app_kit::{NSApplication, NSImage};
+    use objc2_foundation::NSData;
+
+    let main = MainThreadMarker::new().ok_or(AppIconError::ApplyFailed)?;
+    let data = NSData::with_bytes(&encode_png(image)?);
+    let icon =
+        NSImage::initWithData(NSImage::alloc(), &data).ok_or(AppIconError::ImageUnavailable)?;
+    let app = NSApplication::sharedApplication(main);
+    // SAFETY: AppKit is on the main thread; the decoded image lives through
+    // the setter and redraw. No signed bundle resources are modified.
+    unsafe {
+        app.setApplicationIconImage(Some(&icon));
     }
+    app.dockTile().display();
     Ok(())
 }
 
-pub fn apply(
-    app: &AppHandle<Wry>,
-    next_icon: AppIconId,
-    previous_icon: AppIconId,
-) -> Result<(), AppIconError> {
-    let next_image = image_for(next_icon)?;
-    let previous_image = image_for(previous_icon)?;
-    let tray = app
-        .try_state::<TrayIcon>()
-        .ok_or(AppIconError::TrayUnavailable)?;
-    tray.set_icon(Some(next_image.clone()))
-        .map_err(|_| AppIconError::ApplyFailed)?;
+#[cfg(windows)]
+mod win {
+    use super::*;
+    use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
-    if let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) {
-        if window.set_icon(next_image).is_err() {
-            // The runtime file still names the previous icon until Python receives success.
-            // Restore the tray before rejecting so the two visible native surfaces stay aligned.
-            let _ = tray.set_icon(Some(previous_image));
-            return Err(AppIconError::ApplyFailed);
+    pub(super) fn scaled(image: &Image<'_>, large: bool) -> Result<Image<'static>, AppIconError> {
+        let (cx, cy) = if large {
+            (SM_CXICON, SM_CYICON)
+        } else {
+            (SM_CXSMICON, SM_CYSMICON)
+        };
+        let (w, h) = unsafe { (GetSystemMetrics(cx), GetSystemMetrics(cy)) };
+        if w <= 0 || h <= 0 {
+            return Err(AppIconError::ImageUnavailable);
+        }
+        Ok(resize(image, w as u32, h as u32))
+    }
+
+    // Own only our private (non-LR_SHARED) handles, never the previous
+    // WM_SETICON / class values, which may belong to Tauri or the system.
+    struct OwnedIcon(isize);
+    impl OwnedIcon {
+        fn new(image: &Image<'_>) -> Result<Self, AppIconError> {
+            let png = encode_png(image)?;
+            // RT_ICON accepts PNG on supported Windows. Make the resource DWORD-aligned.
+            let mut aligned = vec![0u32; png.len().div_ceil(4)];
+            let icon = unsafe {
+                std::ptr::copy_nonoverlapping(png.as_ptr(), aligned.as_mut_ptr().cast(), png.len());
+                CreateIconFromResourceEx(
+                    aligned.as_ptr().cast(),
+                    png.len() as u32,
+                    1,
+                    0x00030000,
+                    image.width() as i32,
+                    image.height() as i32,
+                    LR_DEFAULTCOLOR,
+                )
+            };
+            if icon.is_null() {
+                return Err(AppIconError::ImageUnavailable);
+            }
+            Ok(Self(icon as isize))
         }
     }
-    let unread = app
-        .try_state::<NotificationBadgeState>()
-        .map(|state| state.get())
-        .unwrap_or(0);
-    if unread > 0 {
-        let _ = apply_badge(app, next_icon, unread);
+
+    impl Drop for OwnedIcon {
+        fn drop(&mut self) {
+            unsafe {
+                DestroyIcon(self.0 as HICON);
+            }
+        }
     }
-    Ok(())
+
+    pub(super) struct Handles {
+        big: OwnedIcon,
+        small: OwnedIcon,
+    }
+    impl Handles {
+        pub(super) fn new(base: &Image<'_>, small: &Image<'_>) -> Result<Self, AppIconError> {
+            Ok(Self {
+                big: OwnedIcon::new(&scaled(base, true)?)?,
+                small: OwnedIcon::new(small)?,
+            })
+        }
+
+        pub(super) fn install(
+            &self,
+            window: &tauri::WebviewWindow<Wry>,
+        ) -> Result<(), AppIconError> {
+            let hwnd = window.hwnd().map_err(|_| AppIconError::ApplyFailed)?.0;
+            // HWND and class borrow this pair. The main thread switches every
+            // live window before retiring the previous frame.
+            for (kind, slot, icon) in [
+                (ICON_BIG, GCLP_HICON, self.big.0),
+                (ICON_SMALL, GCLP_HICONSM, self.small.0),
+            ] {
+                unsafe {
+                    SetClassLongPtrW(hwnd, slot, icon);
+                    SendMessageW(hwnd, WM_SETICON, kind as usize, icon);
+                    if GetClassLongPtrW(hwnd, slot) != icon as usize
+                        || SendMessageW(hwnd, WM_GETICON, kind as usize, 0) != icon
+                    {
+                        return Err(AppIconError::ApplyFailed);
+                    }
+                }
+            }
+            Ok(())
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{format_badge_label, image_for, image_for_with_badge, AppIconId};
+    use super::*;
+
+    #[test]
+    fn area_filter_preserves_alpha_without_transparent_bleed() {
+        let src = Image::new_owned(vec![255, 0, 0, 255, 0, 0, 255, 0], 2, 1);
+        assert_eq!(resize(&src, 1, 1).rgba(), &[255, 0, 0, 128]);
+        let tray = resize(&image_for(AppIconId::Teal).unwrap(), 44, 44);
+        assert_eq!(tray.rgba().len(), 44 * 44 * 4);
+    }
+
+    #[test]
+    fn updates_serialize_and_reject_late_or_failed_changes() {
+        let state = AppIconState::new(AppIconId::Website).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        std::thread::scope(|scope| {
+            for change in [Change::Badge(7), Change::Select(AppIconId::Orange)] {
+                scope.spawn(|| state.update(change, deadline, |_| Ok(())).unwrap());
+            }
+        });
+        let mut calls = Vec::new();
+        let result = state.update(Change::Select(AppIconId::Teal), deadline, |frame| {
+            calls.push((frame.current_icon, frame.unread_count));
+            if calls.len() == 1 {
+                Err(AppIconError::ApplyFailed)
+            } else {
+                Ok(())
+            }
+        });
+        assert!(result.is_err());
+        assert_eq!(calls, [(AppIconId::Teal, 7), (AppIconId::Orange, 7)]);
+        assert!(state
+            .update(Change::Badge(0), Instant::now(), |_| panic!("expired"))
+            .is_err());
+        let frame = state.0.lock().unwrap();
+        assert_eq!(
+            (frame.current_icon, frame.unread_count),
+            (AppIconId::Orange, 7)
+        );
+    }
 
     #[test]
     fn bundled_icons_decode_to_owned_rgba() {

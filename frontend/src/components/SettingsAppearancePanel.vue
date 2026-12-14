@@ -5,6 +5,7 @@ import type { AppIconItem, AppIconsPayload, Skin, SkinsPayload } from "../api/ty
 import { prepareSkinStylesheet, workspaceSkinIsolated } from "../appearance";
 import { errorText } from "../format";
 import { formatBytes, skinSwatches } from "../settingsHelpers";
+import { useNotificationsStore } from "../stores/notifications";
 import { toast } from "../toast";
 import WsModal from "./WsModal.vue";
 
@@ -19,6 +20,7 @@ const emit = defineEmits<{ reload: []; appearance: [] }>();
 
 const selectedSkinId = ref("");
 const skinBusy = ref<"" | "enable" | "reset" | "import" | "replace">("");
+const notifications = useNotificationsStore();
 const iconBusy = ref(false);
 const pendingIconId = ref("");
 const actionError = ref("");
@@ -53,7 +55,7 @@ watch(
 );
 
 const iconItems = computed<AppIconItem[]>(() => (Array.isArray(props.appIcons?.icons) ? props.appIcons!.icons : []));
-const currentIconId = computed(() => String(props.appIcons?.icon || "").trim());
+const currentIconId = computed(() => String(notifications.selectedIcon || props.appIcons?.icon || "").trim());
 const currentIcon = computed(() => iconItems.value.find((item) => item.id === currentIconId.value) ?? null);
 const iconStatusText = computed(() => {
   if (props.iconsError || (!iconItems.value.length && props.appIcons !== null)) return "应用图标：读取失败";
@@ -64,20 +66,6 @@ const iconStatusText = computed(() => {
   }
   return `当前应用图标：${currentIcon.value?.name || currentIconId.value}`;
 });
-
-function updateFavicon(icon?: AppIconItem | null): void {
-  const href = String(icon?.favicon_url || "").trim();
-  if (!href) return;
-  let link = document.getElementById("appIconLink") as HTMLLinkElement | null;
-  if (!link) {
-    link = document.createElement("link");
-    link.id = "appIconLink";
-    link.rel = "icon";
-    link.type = "image/png";
-    document.head.appendChild(link);
-  }
-  link.href = href;
-}
 
 async function selectAppIcon(iconId: string): Promise<void> {
   if (iconBusy.value || !iconId || iconId === currentIconId.value) return;
@@ -91,7 +79,10 @@ async function selectAppIcon(iconId: string): Promise<void> {
       body: { icon: iconId },
     });
     const applied = payload.icons?.find((item) => item.id === payload.icon) ?? null;
-    updateFavicon(applied);
+    if (applied?.favicon_url) {
+      notifications.selectedIcon = applied.id;
+      notifications.setBaseFavicon(applied.favicon_url);
+    }
     toast(`应用图标已切换为：${applied?.name || payload.icon}`);
     emit("reload");
   } catch (cause) {
@@ -231,7 +222,7 @@ onBeforeUnmount(() => {
       <div class="settings-card__head">
         <div>
           <h4>应用图标</h4>
-          <p>窗口、任务栏、托盘和浏览器标签共用所选图标。安装包图标为 hi.。</p>
+          <p>窗口、任务栏、托盘、macOS Dock 和浏览器标签会即时同步，重启后保留选择。已签名的安装包和应用文件仍使用默认图标 hi.。</p>
         </div>
       </div>
       <p class="muted" role="status" aria-live="polite">{{ iconStatusText }}</p>

@@ -352,9 +352,16 @@ onMounted(() => {
   if (typeof EventSource === "function") {
     stream = new EventSource("/api/v1/events/stream");
     let opened = false;
-    stream.onopen = () => { eventError.value = false; if (opened) refreshData(); opened = true; };
+    stream.onopen = () => {
+      eventError.value = false;
+      if (opened) refreshData();
+      // A different tab may save between HTML injection and the first SSE cursor.
+      void notifications.refreshAppIcon();
+      opened = true;
+    };
     stream.onerror = () => { eventError.value = true; };
     for (const type of ["settings.watch_dir_updated", "monitor.started", "monitor.stopped", "monitor.sync_completed", "bridge.rebuild_completed", "invoice.changed", "cost_analysis.updated", "updates.checked"]) stream.addEventListener(type, refreshData);
+    stream.addEventListener("app_icon.updated", () => { void notifications.refreshAppIcon(); });
     stream.addEventListener("notification.created", (event) => {
       notifications.onNotificationEvent((event as MessageEvent).data || "{}");
     });

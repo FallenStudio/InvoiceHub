@@ -129,12 +129,10 @@ await runBrowserScenario({
     await projectDialog.waitFor({ state: 'hidden' });
     await page.getByText('经典批量项目').first().waitFor({ state: 'visible' });
 
-    // 4. Five appearances (default light, website-dark, ink-pulse, animal-island, ?no_skin=1) at 1280x800 & 390x844.
+    // 4. Three appearances (default light, website-dark, ?no_skin=1) at 1280x800 & 390x844.
     const skinChecks = [
       { name: 'light', enable: 'reset', url: `${base}/workspace/` },
       { name: 'website-dark', enable: 'website-dark', url: `${base}/workspace/` },
-      { name: 'ink-pulse', enable: 'ink-pulse', url: `${base}/workspace/` },
-      { name: 'animal-island', enable: 'animal-island', url: `${base}/workspace/` },
       { name: 'no-skin', enable: null, url: `${base}/workspace/?no_skin=1` },
     ];
     for (const check of skinChecks) {
@@ -150,11 +148,35 @@ await runBrowserScenario({
         if (check.enable && check.enable !== 'reset') {
           await page.waitForFunction((expected) => document.documentElement.dataset.activeSkin === expected, check.enable);
         }
-        if (check.name === 'no-skin') {
+        if (check.name !== 'website-dark') {
           assert.equal(await page.evaluate(() => document.documentElement.dataset.activeSkin ?? ''), '');
         }
         await assertNoOverflow(`${check.name}-${vp.width}`);
       }
+    }
+
+    // Switch from another tab while unread, then clear the badge through SSE.
+    await page.waitForFunction(() => document.querySelector('#appIconLink')?.href.startsWith('data:image/png'));
+    const other = await page.context().newPage();
+    try {
+      await other.goto(base + '/workspace/settings#appearance');
+      await other.locator('input[name="workspaceAppIconChoice"]').first().waitFor();
+      assert.deepEqual(await other.locator('input[name="workspaceAppIconChoice"]').evaluateAll(
+        inputs => inputs.map(input => input.value).sort()), ['orange', 'teal', 'violet', 'website']);
+      const original = await page.locator('#appIconLink').getAttribute('href');
+      await other.locator('input[name="workspaceAppIconChoice"][value="teal"]').check();
+      await page.waitForFunction(old => {
+        const href = document.querySelector('#appIconLink')?.href;
+        return href?.startsWith('data:image/png') && href !== old;
+      }, original);
+      assert.equal(await other.evaluate(async () => (await fetch('/api/v1/notifications/read', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"all":true}',
+      })).ok), true);
+      await page.waitForFunction(() => document.querySelector('#appIconLink')?.href.includes('/teal/icon_32.png'));
+      await page.reload();
+      assert.match(await page.locator('#appIconLink').getAttribute('href'), /teal\/icon_32\.png/);
+    } finally {
+      await other.close();
     }
 
     assert.deepEqual(issues, []);

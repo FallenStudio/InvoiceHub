@@ -9,7 +9,8 @@ import {
   triggerSnackbarUndo,
   dismissSnackbar,
 } from "../src/snackbar";
-import { formatNotificationBadge } from "../src/stores/notifications";
+import { createPinia } from "pinia";
+import { formatNotificationBadge, useNotificationsStore } from "../src/stores/notifications";
 import { toast, toastMessage } from "../src/toast";
 import { TOOLTIP_DELAY_MS, hideActiveTooltip, vTooltip } from "../src/tooltip";
 
@@ -26,6 +27,28 @@ describe("2s top toast, bottom undo snackbar, 300ms hover tooltip, and badge for
     vi.clearAllTimers();
     vi.useRealTimers();
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    document.getElementById("appIconLink")?.remove();
+  });
+
+  it("keeps the latest base across unread changes, late SSE reads and late image loads", async () => {
+    const images: HTMLImageElement[] = [];
+    vi.stubGlobal("Image", class { constructor() { images.push(this as unknown as HTMLImageElement); } });
+    const store = useNotificationsStore(createPinia());
+    const old = { id: "website", favicon_url: "/old.png" };
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ icon: old.id, icons: [old] }))));
+    store.setBaseFavicon(old.favicon_url);
+    store.setUnread(2);
+    const stale = store.refreshAppIcon();
+    store.setBaseFavicon("/new.png");
+    await stale;
+    store.setUnread(3);
+    expect(images.map((img) => img.src)).toEqual(["/old.png", "/new.png", "/new.png"]);
+    store.setUnread(0);
+    const canvas = vi.spyOn(document, "createElement");
+    for (const img of images) img.onload?.(new Event("load"));
+    expect(canvas).not.toHaveBeenCalledWith("canvas");
+    expect(document.getElementById("appIconLink")?.getAttribute("href")).toBe("/new.png");
   });
 
   it("defaults toast duration to 2000ms", async () => {

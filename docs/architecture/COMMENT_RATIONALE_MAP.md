@@ -26,7 +26,7 @@
 | `monitoring/state.py::MonitorState.notify_invoice_change` | Windows PowerShell 创建 `NotifyIcon` 会在退出后把大量托盘图标遗留在任务栏隐藏区；改为写入 SQLite `notifications` 并经 SSE 与 Tauri Host 合成单个应用图标红点（`0` 隐藏、`1–99` 数字、`>99` 显示 `99+`），彻底消除多图标残留。 | `test_monitoring.py` 通知单元测试、`test_notifications_and_badge.py`、Rust `cargo test` |
 | `monitoring/daemon.py::Handler.on_any_event`、`_wait_for_stable_paths`、`services/monitor_bridge.py::_base_env` | 原回调线程若争用同步写锁会丢失或延误高并发保存事件；改为无锁入队 + 文件写稳窗口 + `(2.0, 4.0, 8.0)` 重试，并在 `_base_env()` 兜底包源码 root 路径进 `PYTHONPATH`，防止测试或外置根目录子进程 `ModuleNotFoundError`。 | `test_monitoring.py` 全量守护测试 |
 | `platform/trash.py::restore_from_trash` 与 4 条 `/restore` 路由 | 删除撤销是高频容错动作，必须严禁覆盖用户删后新建的同名文件或穿越符号链接，且不得将回收站真实物理路径直接暴露给前端传入；故采用不透明 `job_id`/`trash_id` 凭据加目标存在性/链接双检查。 | `test_trash_restore.py` |
-| `src-tauri/src/app_icon.rs::NotificationBadgeState`、`tray.set_icon` | 须保持 `tray.set_icon(Some(next_image.clone()))` 与 `window.set_icon(next_image)` 原位同步更新而不新建第二个托盘句柄，满足现有生命周期源码契约同时实现纯 Rust RGBA 红点合成。 | `test_tauri_lifecycle_contract.py`、`cargo test` |
+| `src-tauri/src/app_icon.rs::AppIconState` | Python 收到宿主成功响应后才写盘。角标只取主线程锁内的已提交选择，失败重放上一帧，避免旧文件或迟到命令覆盖新图标。Windows 窗口借用句柄，须等所有窗口替换后再回收。 | `test_tauri_lifecycle_contract.py`、`cargo test` |
 | `frontend/src/scrollLock.ts`、`InvoicePreviewZoomStage.vue` | 预览抽屉与 `WsModal` 均需锁定 `html.ws-modal-open`；引用计数锁确保多层叠加关闭时不提前恢复背景滚动；缩放舞台以容器视口中心计算对称滚动补偿，使发票在滚轮与按钮缩放中保持居中均衡。 | `preview-zoom-backdrop.spec.ts`、`tests/app.spec.ts` |
 
 ## 2026-12-09 税务 MCP 提案审批与法规快照复核（BE-P4-04）
@@ -671,7 +671,7 @@ Windows验包测试中的假凭据在运行时拼接：保持生成文件的扫�
 
 2026-09-07 `_filter_invoice_items` 的搜索范围注释解释首页可见字段与旧 API 文件名兼容边界；不能为减少空销售方结果删除源记录或改变识别字段。keyword 必须逐字段匹配，避免字段拼接误命中。守护为 `test_invoice_search_scope_with_large_snapshot`、旧字段契约与 Node 迟到响应检查。
 
-2026-09-07 整合约束：图标是包内固定枚举，Rust 解码只接受已编译 8-bit RGBA；窗口更新失败先恢复托盘，Python 收到成功后才保存，防止界面和状态分离。白底 hi. 从同一母版生成 exe 与选择预览。共用关闭控制器后必须换设置脚本缓存版本，否则旧脚本重复声明会使整页初始化失败。Windows marker 使用对齐的重命名缓冲区和 NT 相对路径操作；目录 flush 只忽略明确不支持的错误。守护测试见 app_icon、frontend、tauri_host_rpc、Windows marker 和 lifecycle 契约。
+2026-09-07 整合约束：图标是包内固定枚举，Rust 解码只接受已编译 8-bit RGBA；更新失败尝试恢复各表面，Python 收到成功后才保存，防止界面和状态分离。白底 hi. 从同一母版生成 exe 与选择预览。共用关闭控制器后必须换设置脚本缓存版本，否则旧脚本重复声明会使整页初始化失败。Windows marker 使用对齐的重命名缓冲区和 NT 相对路径操作；目录 flush 只忽略明确不支持的错误。守护测试见 app_icon、frontend、tauri_host_rpc、Windows marker 和 lifecycle 契约。
 
 > 本轮状态：只登记注释债，不批量修改生产源码。
 > 公共权威基线：单一脱敏根提交；旧私有提交、Tag、包和验证材料不在公开图中。

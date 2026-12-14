@@ -1,5 +1,11 @@
 # InvoiceHub 完整文件地图
 
+## 2026-12-14 图标与皮肤
+
+- `src/invoice_hub/services/skins.py` 控制内置可见性，`api/app.py` 注入工作区图标，`services/notifications.py` 补同步未读数。
+- `frontend/src/App.vue`、`components/SettingsAppearancePanel.vue` 与 `stores/notifications.ts` 负责事件、选择和绘制。`scripts/dev/wave4_native_skins_fixture.py` 提供跨标签测试未读样本。
+- `src-tauri/src/main.rs` 负责启动、重显、打印窗和退出，`host_rpc.rs` 分发选择与计数，`app_icon.rs` 管理合成、缩放、平台更新与回滚。
+
 ## 2026-12-14 COST-09 / AUTO-05 波次 2
 
 - `frontend/src/components/WorkspaceModule.vue` 按公司保留 `frontend/src/components/CompanyCostsV2.vue`，四台账与经营工具共用计划日。独立经典页保留。
