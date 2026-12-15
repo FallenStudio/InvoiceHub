@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { mappingFields, mappingText, type Preview, type PlanRequest, type Profile, type Stock, type StockRow } from "../../api/invoicingDrafts";
+import { etaxApi, type EtaxCreditQuota } from "../../api/etaxReadonly";
 import type { Mapping } from "../../api/costWorkbench";
 import { useDraft } from "./useDraft";
 import PlanTable from "./PlanTable.vue";
@@ -18,6 +19,32 @@ interface Line {key:string; label:string; quantity:string; unit_price:string; ov
 const lines = ref<Line[]>([]);
 const preview = ref<{result:Preview;request:PlanRequest}>();
 const checked = ref<number[]>([]);
+// Read-only reference from the company's AUTO-04 e-tax staging. It never feeds the
+// PlanRequest: `available_credit` stays an explicit user-entered value.
+const quota = ref<EtaxCreditQuota>();
+const quotaRevision = ref<number>();
+const quotaState = ref<"idle" | "loading" | "ready" | "none" | "error">("idle");
+let quotaTurn = 0;
+async function loadQuota() {
+  const turn = ++quotaTurn;
+  quotaState.value = "loading";
+  try {
+    const state = await etaxApi(props.stock.company_id).state();
+    if (turn !== quotaTurn) return;
+    quota.value = state.snapshots.credit_quota;
+    quotaRevision.value = state.revision;
+    quotaState.value = quota.value ? "ready" : "none";
+  } catch {
+    if (turn !== quotaTurn) return;
+    quota.value = undefined;
+    quotaRevision.value = undefined;
+    quotaState.value = "error";
+  }
+}
+const quotaCurrent = computed(() => quota.value?.period === props.stock.pricing_date.slice(0, 7));
+// Load when the user enters the per-invoice fields step (after selecting lines), so
+// the quota is shown next to 可用额度 without delaying the selection table.
+watch(() => lines.value.length, (count) => { if (count > 0) void loadQuota(); });
 function reason(r:StockRow) {
   if (r.draft_confirmed) return "确认回执未核销，请先核对销项实票";
   if (r.batch_pending) return "待核销批次占位";
@@ -88,6 +115,12 @@ function confirm() {
         <label>额度口径<select v-model="basis"><option value="total_with_tax">价税合计</option><option value="amount_without_tax">除税金额</option></select></label>
         <label>可用额度<input v-model="credit" inputmode="decimal" /></label>
       </div>
+      <p v-if="quota" class="overview-notice" data-testid="etax-credit-quota">
+        电税只读暂存参考（{{ quota.period }}，版本 {{ quotaRevision }}）：可用额度 {{ quota.available ?? "未知" }} / 授信总额度 {{ quota.total ?? "未知" }}。
+        {{ quotaCurrent ? "与计划开票日同月。" : "非本期，仅参考。" }}此参考不会自动写入可用额度。
+      </p>
+      <p v-else-if="quotaState === 'none'" class="muted">暂无电税只读暂存可用额度，可手动填写。</p>
+      <p v-else-if="quotaState === 'error'" class="muted">暂无法读取电税只读暂存额度，可手动填写。</p>
       <div v-for="(r,i) in lines" :key="r.key" class="draft-row">
         <strong>{{ i+1 }} · {{ r.label }} · 数量 {{ r.quantity }}</strong>
         <span v-if="profile.items[r.key]">只读值来自本公司核准档案，空缺项请逐票补充。</span>
