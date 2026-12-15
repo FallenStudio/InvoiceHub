@@ -129,4 +129,51 @@ def router(service: TaxKnowledgeService, require_write: Callable[[Request], None
         require_write(request)
         return await _call(service.delete_note, note_id)
 
+    # Company-scoped notes live under that company's folder. They keep the same CAS and
+    # stale-ref checks as global notes but may contain the company's own details, so the
+    # zero-company-PII guard is only applied to the global notes endpoints above.
+    @routes.get("/api/v1/companies/{company_id}/tax-kb/notes")
+    async def list_company_notes(
+        company_id: str,
+        q: str = Query("", max_length=100),
+        doc_id: str = "",
+        tax_tag: str = "",
+        review_status: str = "",
+        stale_only: bool = False,
+        page: int = Query(1, ge=1),
+        page_size: int = Query(20, ge=1, le=100),
+    ):
+        return await _call(
+            service.list_notes,
+            company_id=company_id,
+            q=q,
+            doc_id=doc_id,
+            tax_tag=tax_tag,
+            review_status=review_status,
+            stale_only=stale_only,
+            page=page,
+            page_size=page_size,
+        )
+
+    @routes.get("/api/v1/companies/{company_id}/tax-kb/notes/{note_id}")
+    async def get_company_note(company_id: str, note_id: str):
+        return await _call(service.get_note, note_id, company_id=company_id)
+
+    @routes.post("/api/v1/companies/{company_id}/tax-kb/notes")
+    async def create_company_note(company_id: str, request: Request):
+        require_write(request)
+        return await _call(service.create_note, await _json(request, MAX_NOTE_JSON), company_id=company_id)
+
+    @routes.put("/api/v1/companies/{company_id}/tax-kb/notes/{note_id}")
+    async def update_company_note(company_id: str, note_id: str, request: Request):
+        require_write(request)
+        return await _call(
+            service.update_note, note_id, await _json(request, MAX_NOTE_JSON), company_id=company_id
+        )
+
+    @routes.delete("/api/v1/companies/{company_id}/tax-kb/notes/{note_id}")
+    async def delete_company_note(company_id: str, note_id: str, request: Request):
+        require_write(request)
+        return await _call(service.delete_note, note_id, company_id=company_id)
+
     return routes

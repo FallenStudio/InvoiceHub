@@ -600,3 +600,28 @@ describe("TaxKnowledgeBase & TaxKbReader (TAX-01 K1)", () => {
     wrapper.unmount();
   });
 });
+
+describe("TaxKnowledge company notes scope (TAX-01 K1.5)", () => {
+  it("switches note requests to the company-scoped API and back to global", async () => {
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const store = useTaxKbStore();
+    const urls: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      const target = String(url);
+      urls.push(`${(init?.method ?? "GET").toUpperCase()} ${target}`);
+      if (target.includes("/tax-kb/notes")) {
+        return new Response(JSON.stringify({ total: 0, page: 1, page_size: 20, items: [] }));
+      }
+      return new Response(JSON.stringify(makeStatus(true)));
+    }));
+    store.setNotesCompany("co_1");
+    await store.loadNotes({ q: "增值税" });
+    expect(urls.at(-1)).toContain("/api/v1/companies/co_1/tax-kb/notes?q=");
+    await store.createNote({ title: "公司笔记", body_md: "本公司内容" });
+    expect(urls.some((item) => item.startsWith("POST /api/v1/companies/co_1/tax-kb/notes"))).toBe(true);
+    store.setNotesCompany(null);
+    await store.loadNotes();
+    expect(urls.at(-1)).toBe("GET /api/v1/tax-kb/notes");
+  });
+});

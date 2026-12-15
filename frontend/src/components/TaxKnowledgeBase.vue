@@ -50,6 +50,7 @@ const noteQuery = ref("");
 const noteTag = ref("");
 const noteReviewStatus = ref<"" | "ai_draft" | "human_reviewed">("");
 const noteStaleOnly = ref(false);
+const noteScope = ref<"global" | "company">("global");
 const notePage = ref(1);
 const noteModalOpen = ref(false);
 const editingNote = ref<TaxKbNoteItem | null>(null);
@@ -108,6 +109,14 @@ function resetNoteFilters(): void {
   noteTag.value = "";
   noteReviewStatus.value = "";
   noteStaleOnly.value = false;
+  void runNotesSearch(1);
+}
+
+function switchNoteScope(scope: "global" | "company"): void {
+  if (scope === "company" && !props.companyId) return;
+  noteScope.value = scope;
+  store.setNotesCompany(scope === "company" ? props.companyId ?? null : null);
+  store.clearNote();
   void runNotesSearch(1);
 }
 
@@ -173,6 +182,20 @@ watch(
 );
 
 watch(
+  () => props.companyId,
+  (id) => {
+    if (noteScope.value !== "company") return;
+    if (!id) {
+      noteScope.value = "global";
+      store.setNotesCompany(null);
+    } else {
+      store.setNotesCompany(id);
+    }
+    if (authorityTab.value === "NOTES") void runNotesSearch(1);
+  },
+);
+
+watch(
   () => props.initialMode,
   (mode) => {
     store.clearDocument();
@@ -187,6 +210,8 @@ watch(
 );
 
 onMounted(() => {
+  store.setNotesCompany(null);
+  noteScope.value = "global";
   if (props.embedded) {
     store.clearDocument();
     store.clearNote();
@@ -327,9 +352,24 @@ onMounted(() => {
         </div>
 
         <template v-if="authorityTab === 'NOTES'">
+          <div v-if="companyId" class="period-segment" role="group" aria-label="解读笔记归档范围">
+            <button
+              type="button"
+              :aria-pressed="noteScope === 'global'"
+              @click="switchNoteScope('global')"
+            >全局解读笔记</button>
+            <button
+              type="button"
+              :aria-pressed="noteScope === 'company'"
+              @click="switchNoteScope('company')"
+            >本公司资料夹笔记</button>
+          </div>
+          <p v-if="noteScope === 'company'" class="muted">
+            公司级笔记保存在本公司资料夹「税务解读笔记」内，可写本公司名称与税号；不会进入全局笔记或公共知识库。
+          </p>
           <form class="filters tax-kb-filters" @submit.prevent="runNotesSearch(1)">
             <label class="field tax-kb-filters__search">
-              <span>检索全局解读笔记（标题 / 正文 / 文号）</span>
+              <span>检索{{ noteScope === "company" ? "本公司" : "全局" }}解读笔记（标题 / 正文 / 文号）</span>
               <input
                 v-model="noteQuery"
                 maxlength="100"
@@ -363,10 +403,11 @@ onMounted(() => {
           </form>
 
           <p v-if="store.notesError" class="banner banner--error" role="alert">{{ store.notesError }}</p>
-          <div v-if="store.notesLoading" class="tax-kb-loading muted" aria-busy="true">正在读取全局解读笔记…</div>
+          <div v-if="store.notesLoading" class="tax-kb-loading muted" aria-busy="true">正在读取{{ noteScope === "company" ? "本公司" : "全局" }}解读笔记…</div>
           <div v-else-if="!store.notesResult?.items.length" class="empty-state">
-            <b>暂无符合条件的全局解读笔记</b>
-            <span>全局解读笔记独立于政策缓存目录保存（清缓存不会删除）。可点击上方「新建 / 粘贴解读笔记」导入外部 Agent 的解答。</span>
+            <b>暂无符合条件的{{ noteScope === "company" ? "本公司" : "全局" }}解读笔记</b>
+            <span v-if="noteScope === 'company'">公司级笔记保存在本公司资料夹「税务解读笔记」内，独立于政策缓存。可点击上方「新建 / 粘贴解读笔记」归档外部 Agent 的解答。</span>
+            <span v-else>全局解读笔记独立于政策缓存目录保存（清缓存不会删除）。可点击上方「新建 / 粘贴解读笔记」导入外部 Agent 的解答。</span>
           </div>
           <ul v-else class="tax-kb-doc-list">
             <li v-for="note in store.notesResult.items" :key="note.note_id" class="tax-kb-doc-card">

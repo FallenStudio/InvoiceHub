@@ -88,6 +88,8 @@ class TaxKnowledgeService:
     ) -> None:
         self.cache = TaxKnowledgeCache(path, now=now)
         self.notes = TaxKnowledgeNotesStore(Path(path).parent / "notes", now=now, trash_fn=note_trash_fn)
+        self._now = now
+        self._note_trash_fn = note_trash_fn
         self.companies = companies
         self.provider = provider or OfficialWhitelistProvider(query_guard=self._guard)
 
@@ -150,6 +152,22 @@ class TaxKnowledgeService:
             "corrupt_count": corrupt,
             "path_hint": "runtime/local_state/tax_kb/notes/",
         }
+
+    def _company_notes_store(self, company_id: str) -> TaxKnowledgeNotesStore:
+        """Company-scoped notes live inside that company's own folder, not the global notes dir."""
+        if self.companies is None:
+            raise TaxKnowledgeError("TAX_KB_COMPANY_NOT_FOUND", "公司不存在。", 404)
+        try:
+            company = self.companies.get_company(company_id)["company"]
+        except Exception:
+            raise TaxKnowledgeError("TAX_KB_COMPANY_NOT_FOUND", "公司不存在或公司清单暂时不可读。", 404) from None
+        root = str(company.get("root_path") or "").strip()
+        if not root or company.get("root_status") != "present":
+            raise TaxKnowledgeError("TAX_KB_COMPANY_FOLDER_UNAVAILABLE", "公司资料夹不存在或不可用，无法归档公司级笔记。", 409)
+        return TaxKnowledgeNotesStore(Path(root) / "税务解读笔记", now=self._now, trash_fn=self._note_trash_fn)
+
+    def _notes_scope_store(self, company_id: str | None) -> TaxKnowledgeNotesStore:
+        return self.notes if not company_id else self._company_notes_store(company_id)
 
     def status(self, *, probe: bool = False) -> dict:
         online = self._online()
@@ -605,6 +623,7 @@ class TaxKnowledgeService:
         stale_only: bool = False,
         page: int = 1,
         page_size: int = 20,
+        company_id: str | None = None,
     ) -> dict:
         if page < 1 or not 1 <= page_size <= 100:
             raise TaxKnowledgeError("TAX_KB_QUERY_INVALID", "分页参数无效。")
@@ -613,7 +632,7 @@ class TaxKnowledgeService:
         if review_status and review_status not in NOTE_REVIEW_STATUSES:
             raise TaxKnowledgeError("TAX_KB_FILTER_INVALID", "笔记复核状态筛选无效。")
         try:
-            records, corrupt_count = self.notes.list_notes()
+            records, corrupt_count = self._notes_scope_store(company_id).list_notes()
         except TaxKnowledgeNoteError as exc:
             raise TaxKnowledgeError(exc.code, exc.message, exc.status_code, **exc.extra) from None
 
@@ -649,14 +668,14 @@ class TaxKnowledgeService:
             "items": views[start : start + page_size],
         }
 
-    def get_note(self, note_id: str) -> dict:
+    def get_note(self, note_id: str, *, company_id: str | None = None) -> dict:
         try:
-            record = self.notes.get_note(note_id)
+            record = self._notes_scope_store(company_id).get_note(note_id)
         except TaxKnowledgeNoteError as exc:
             raise TaxKnowledgeError(exc.code, exc.message, exc.status_code, **exc.extra) from None
         return self._note_view(record, include_body=True)
 
-    def create_note(self, body: object) -> dict:
+    def create_note(self, body: object, *, company_id: str | None = None) -> dict:
         if not isinstance(body, dict):
             raise TaxKnowledgeError("TAX_KB_NOTE_INVALID", "笔记请求体必须是 JSON 对象。")
         pin_related = bool(body.get("pin_related_docs"))
@@ -670,28 +689,30 @@ class TaxKnowledgeService:
                 parsed_meta, parsed_body = parse_note_markdown(raw_md)
             except TaxKnowledgeNoteError as exc:
                 raise TaxKnowledgeError(exc.code, exc.message, exc.status_code) from None
-            self._guard_user_text(
-                payload.get("title") or parsed_meta.get("title"),
-                payload.get("body_md") or parsed_body,
-                *(payload.get("tax_tags") or parsed_meta.get("tax_tags") or []),
-            )
+            if company_id is None:
+                self._guard_user_text(
+                    payload.get("title") or parsed_meta.get("title"),
+                    payload.get("body_md") or parsed_body,
+                    *(payload.get("tax_tags") or parsed_meta.get("tax_tags") or []),
+                )
             rel_input = payload.get("related_docs") if "related_docs" in payload else parsed_meta.get("related_docs")
             if rel_input is not None:
                 payload["related_docs"] = self._enrich_related_docs_for_write(rel_input, pin_related=pin_related)
         else:
             tags = payload.get("tax_tags") if isinstance(payload.get("tax_tags"), list) else []
-            self._guard_user_text(payload.get("title"), payload.get("body_md"), *tags)
+            if company_id is None:
+                self._guard_user_text(payload.get("title"), payload.get("body_md"), *tags)
             if "related_docs" in payload:
                 payload["related_docs"] = self._enrich_related_docs_for_write(
                     payload.get("related_docs"), pin_related=pin_related
                 )
         try:
-            record = self.notes.create_note(payload)
+            record = self._notes_scope_store(company_id).create_note(payload)
         except TaxKnowledgeNoteError as exc:
             raise TaxKnowledgeError(exc.code, exc.message, exc.status_code, **exc.extra) from None
         return self._note_view(record, include_body=True)
 
-    def update_note(self, note_id: str, body: object) -> dict:
+    def update_note(self, note_id: str, body: object, *, company_id: str | None = None) -> dict:
         if not isinstance(body, dict):
             raise TaxKnowledgeError("TAX_KB_NOTE_INVALID", "笔记请求体必须是 JSON 对象。")
         pin_related = bool(body.get("pin_related_docs"))
@@ -704,29 +725,31 @@ class TaxKnowledgeService:
                 parsed_meta, parsed_body = parse_note_markdown(raw_md)
             except TaxKnowledgeNoteError as exc:
                 raise TaxKnowledgeError(exc.code, exc.message, exc.status_code) from None
-            self._guard_user_text(
-                payload.get("title") or parsed_meta.get("title"),
-                payload.get("body_md") or parsed_body,
-                *(payload.get("tax_tags") or parsed_meta.get("tax_tags") or []),
-            )
+            if company_id is None:
+                self._guard_user_text(
+                    payload.get("title") or parsed_meta.get("title"),
+                    payload.get("body_md") or parsed_body,
+                    *(payload.get("tax_tags") or parsed_meta.get("tax_tags") or []),
+                )
             rel_input = payload.get("related_docs") if "related_docs" in payload else parsed_meta.get("related_docs")
             if rel_input is not None:
                 payload["related_docs"] = self._enrich_related_docs_for_write(rel_input, pin_related=pin_related)
         else:
             tags = payload.get("tax_tags") if isinstance(payload.get("tax_tags"), list) else []
-            self._guard_user_text(payload.get("title"), payload.get("body_md"), *tags)
+            if company_id is None:
+                self._guard_user_text(payload.get("title"), payload.get("body_md"), *tags)
             if "related_docs" in payload:
                 payload["related_docs"] = self._enrich_related_docs_for_write(
                     payload.get("related_docs"), pin_related=pin_related
                 )
         try:
-            record = self.notes.update_note(note_id, payload)
+            record = self._notes_scope_store(company_id).update_note(note_id, payload)
         except TaxKnowledgeNoteError as exc:
             raise TaxKnowledgeError(exc.code, exc.message, exc.status_code, **exc.extra) from None
         return self._note_view(record, include_body=True)
 
-    def delete_note(self, note_id: str) -> dict:
+    def delete_note(self, note_id: str, *, company_id: str | None = None) -> dict:
         try:
-            return self.notes.delete_note(note_id)
+            return self._notes_scope_store(company_id).delete_note(note_id)
         except TaxKnowledgeNoteError as exc:
             raise TaxKnowledgeError(exc.code, exc.message, exc.status_code, **exc.extra) from None

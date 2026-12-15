@@ -452,6 +452,16 @@ export const useTaxKbStore = defineStore("taxKb", () => {
   const notesResult = ref<TaxKbNotesPayload | null>(null);
   const notesLoading = ref(false);
   const notesError = ref("");
+  // null = the global notes directory; a company id selects that company's folder notes.
+  const notesCompanyId = ref<string | null>(null);
+  function setNotesCompany(companyId: string | null): void {
+    notesCompanyId.value = companyId || null;
+  }
+  function notesBase(): string {
+    return notesCompanyId.value
+      ? `/api/v1/companies/${encodeURIComponent(notesCompanyId.value)}/tax-kb/notes`
+      : "/api/v1/tax-kb/notes";
+  }
 
   const docNotes = ref<TaxKbNoteItem[]>([]);
   const docNotesLoading = ref(false);
@@ -727,7 +737,7 @@ export const useTaxKbStore = defineStore("taxKb", () => {
     if (params.page_size && params.page_size !== 20) query.set("page_size", String(params.page_size));
     const qs = query.toString();
     try {
-      const data = await request<TaxKbNotesPayload>(`/api/v1/tax-kb/notes${qs ? `?${qs}` : ""}`);
+      const data = await request<TaxKbNotesPayload>(`${notesBase()}${qs ? `?${qs}` : ""}`);
       if (turn === notesTurn) notesResult.value = data;
       return data;
     } catch (cause) {
@@ -744,7 +754,7 @@ export const useTaxKbStore = defineStore("taxKb", () => {
     docNotesError.value = "";
     try {
       const data = await request<TaxKbNotesPayload>(
-        `/api/v1/tax-kb/notes?doc_id=${encodeURIComponent(docId)}&page_size=50`,
+        `${notesBase()}?doc_id=${encodeURIComponent(docId)}&page_size=50`,
       );
       if (turn === docNotesTurn) docNotes.value = data.items ?? [];
       return data.items ?? [];
@@ -761,7 +771,7 @@ export const useTaxKbStore = defineStore("taxKb", () => {
 
   async function fetchNote(noteId: string): Promise<TaxKbNoteItem | null> {
     try {
-      return await request<TaxKbNoteItem>(`/api/v1/tax-kb/notes/${encodeURIComponent(noteId)}`);
+      return await request<TaxKbNoteItem>(`${notesBase()}/${encodeURIComponent(noteId)}`);
     } catch {
       return null;
     }
@@ -773,7 +783,7 @@ export const useTaxKbStore = defineStore("taxKb", () => {
     noteLoading.value = true;
     noteError.value = "";
     try {
-      const data = await request<TaxKbNoteItem>(`/api/v1/tax-kb/notes/${encodeURIComponent(noteId)}`);
+      const data = await request<TaxKbNoteItem>(`${notesBase()}/${encodeURIComponent(noteId)}`);
       if (turn === noteTurn) noteDetail.value = data;
       return data;
     } catch (cause) {
@@ -797,7 +807,7 @@ export const useTaxKbStore = defineStore("taxKb", () => {
   async function createNote(payload: TaxKbNoteWritePayload): Promise<TaxKbNoteItem> {
     noteSaving.value = true;
     try {
-      const created = await request<TaxKbNoteItem>("/api/v1/tax-kb/notes", {
+      const created = await request<TaxKbNoteItem>(notesBase(), {
         method: "POST",
         body: payload,
       });
@@ -811,7 +821,7 @@ export const useTaxKbStore = defineStore("taxKb", () => {
   async function updateNote(noteId: string, payload: TaxKbNoteWritePayload): Promise<TaxKbNoteItem> {
     noteSaving.value = true;
     try {
-      const updated = await request<TaxKbNoteItem>(`/api/v1/tax-kb/notes/${encodeURIComponent(noteId)}`, {
+      const updated = await request<TaxKbNoteItem>(`${notesBase()}/${encodeURIComponent(noteId)}`, {
         method: "PUT",
         body: payload,
       });
@@ -835,7 +845,7 @@ export const useTaxKbStore = defineStore("taxKb", () => {
     noteSaving.value = true;
     try {
       const result = await request<{ note_id: string; method: string }>(
-        `/api/v1/tax-kb/notes/${encodeURIComponent(noteId)}`,
+        `${notesBase()}/${encodeURIComponent(noteId)}`,
         { method: "DELETE" },
       );
       if (activeNoteId.value === noteId) {
@@ -890,6 +900,8 @@ export const useTaxKbStore = defineStore("taxKb", () => {
     notesResult,
     notesLoading,
     notesError,
+    notesCompanyId,
+    setNotesCompany,
     docNotes,
     docNotesLoading,
     docNotesError,
