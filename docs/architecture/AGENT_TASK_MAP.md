@@ -1,5 +1,7 @@
 # InvoiceHub Agent 工程任务导航
 
+2026-12-15 收口（`codex/v1.2-closure`）：成本参考状态/空白分组见 `test_summary_and_costs`；公司税务画像、公司级解读笔记路由在 `api/routes/tax_kb.py`；单票 `storage` 容量与历史卷在 `services/invoicing_staging.py`；三类官方模板填充器在 `invoicing/templates.py`；装饰皮肤权重收口与五外观 Chrome 回归见 `scripts/dev/cost_v2_e2e.mjs` / `wave4_native_skins_e2e.mjs`。最低跑相关 pytest、全量 Vitest、`vue-tsc`、`vite build`、`ruff check src tests scripts` 与 `mypy`。
+
 2026-12-14 [统一成本工作台](INTERFACES_AND_FLOWS.md#cost-wave2)先读[页面](rules/WEB_UI.md)、[成本](rules/COST_ANALYSIS.md)及[设计标准](../design/WORKSPACE_UI_STANDARD.md)。从 `CompanyCostsV2` 定位 `CostLedgers/CostEvidence/CostEdit/CostCart/CostRules`。核对版本、公司隔离、只读来源、双模板与未知写入回读。最低执行前端类型检查、全量 Vitest、构建、`test_workspace_frontend.py`、`test_frontend_contract.py`、`test_browser_e2e.py`、文档契约及 `scripts/dev/cost_v2_e2e.mjs` 五外观双尺寸。
 
 > **按当前状态导航**（历史开发日志已统一收拢至 [CHANGELOG.md](../../CHANGELOG.md)，本页按问题直接定位修改入口与最低验收）

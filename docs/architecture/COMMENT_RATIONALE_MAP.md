@@ -1022,3 +1022,16 @@ Windows验包测试中的假凭据在运行时拼接：保持生成文件的扫�
 服务器原型 `docs/design/server-connection-prototype.js` 以 Shadow DOM/独立状态保护原有模块；最新修订移除独立服务器工作区及模块捕获拦截，只打开右侧文件面板。当前目录标签/下拉选择只改变根内缓存视图，不修改连接根或 monitor；目录边界匹配防相邻目录串统计，空目录与无缓存/错误区分。updatePanelBoundary 测量原主内容区左缘，窗口 resize 与 ResizeObserver 跟随公司栏宽度，普通和放大面板都不覆盖左栏；网页全屏已移除。epoch 拒绝迟到任务，完整任务后才发布代际；缓存按协议/服务器/账号/根隔离，同来源重连复用，严格合成样本可持久化，自填配置只留内存。离线 DOM 检查覆盖目录、边界、来源、缓存与异常；真实浏览器视觉仍待验。生产 cursor 与代际同提交的原因及故障矩阵见[设计 §11—12](../SERVER_CONNECTION_AND_CACHE_DESIGN.md)。
 
 macOS 单实例插件 2.4.3 按 Bundle ID 在系统临时目录寻址，跨 HOME 共享。烟测仅检查套接字目录项；连接可能激活现有窗口，删除可能破坏正在运行的实例。回归见 `tests/test_tauri_public_preview_smoke.py`。
+
+## 2026-12-15 收口原因与守护
+
+| 位置 | 原因 / 不变量 | 守护 |
+|---|---|---|
+| `projections/costs.py::project_reference_rows` | 保存的 `invoice_status` 是旧快照，若优先读取会与当前数量、工作簿矛盾；必须现算。 | `test_cost_reference_status_is_recomputed_from_current_quantities` |
+| `projections/cost_analysis.py::_invoice_reference_summary` | 页面按白空折叠后的哈希分组而工作簿曾按原样分组，同一状态键被两行套用；两侧必须用同一规范化分组元组。 | `test_workbook_reference_groups_internal_whitespace_variants_like_page` |
+| `api/routes/*.py` 的 except→HTTPException | 边界错误用 `from None` 截断内部异常链，避免把服务实现细节带进回溯；用户可见 detail 保持不变。 | B904 规则 + `ruff check src tests scripts` |
+| `invoicing_staging.py` 的 `_validate_records` / 分卷 | 2 MiB 文件满后将已确认终态记录移入历史卷，活动卷 revision 改为活动记录 `draft_revision` 之和；读取必须合并各卷并跨卷查重，否则会丢失回执或让同票号重复暂存。 | `test_advance_archives_confirmed_records_when_next_state_would_exceed_limit`、`test_confirmed_draft_archives_to_bounded_volume_and_stays_readable`、`test_storage_capacity_reports_warning_and_blocked_levels` |
+| `tax_kb.py::_company_notes_store` | 公司笔记可含本公司税号，但必须留在本公司资料夹；全局笔记零 PII 检查不因公司级路径放宽。 | `test_company_notes_are_archived_in_company_folder_and_isolated`、`test_company_notes_http_routes_are_company_scoped` |
+| `tax_kb.py::company_matches` | 地区/会计准则/行业只能按已登记值与字面文档标签命中，缺项如实列 `unavailable_dimensions`，不做推断。 | `test_company_matches_use_region_accounting_standard_and_industry` |
+| `frontend/src/components/invoicing/DraftPlan.vue` | 电税 `credit_quota` 仅参考展示，`available_credit` 仍由用户输入并进入 PlanRequest。 | `frontend/tests/invoicing-drafts.spec.ts`（配额文本 + 请求值不注入） |
+| `frontend/src/styles.css` 的 `animal-island` `--ws-accent-ink` | 原浅米色与 `--accent` 的实测对比度约 3.1:1，未达 4.5:1；改深墨色后五外观脚本断言通过。 | `cost_v2_e2e.mjs::assertDecorativeSkinSemantics` |

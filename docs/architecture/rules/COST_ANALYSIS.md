@@ -123,3 +123,5 @@
 ## 完整代际与兼容导出（2026-11-19）
 
 本地普通/成本完整候选先复核来源及人工版本，再原子切换 `projection-manifest.json`；页面、单据、公司与工作区草稿绑定同一完整代际。固定成本三件套位置保持原契约，作为兼容导出，不承诺多个固定文件原子读取。导出回执区分旧副本与人工改动，中断恢复不能覆盖未知手改；坏 manifest/代际不得退回混合固定文件。SourceProfile 的投影仅放本机独立 workspace，经已确认绑定供公司成本 V2 只读消费。
+
+- 2026-12-15（BUG-07 / BUG-08 收口）：`project_reference_rows` 的 `invoice_status` 必须由当前截到合计后的 `quantity` / `invoiced_quantity` 调用共享 `_invoice_status()` 现算；`成本开票状态.json` 保存的 `invoice_status` 只为旧读取方兼容，不能作为页面显示依据。工作簿 `_invoice_reference_summary` 的四字段分组值必须与页面 `_reference_key` 一样折叠内部连续空白（`\s+`→单空格），合并后的 `member_keys` 沿用 `merged_status_item` 按数量比例分摊已开快照。无空白差异的既有输出逐字节不变；`_decimal_text` 半偶/半入与金额容错解析的差异保留原语义，不纳入本修复。

@@ -2,6 +2,18 @@
 
 ## 未发布
 
+### 2026-12-15 v1.2 缺陷与衔接收口（BUG-09/07/08、TAX-01、AUTO-02/04、ENG-06）
+
+- 起点与边界：从 `codex/be-p4-06-etax-frontend@00b7693`（上一轮电税只读前端工作的本地提交）切出 `codex/v1.2-closure`。先补 `docs/PRODUCT_BACKLOG.md` 的六组待办细化并修 `FILE_MAP` 的 etax 组件覆盖（`a825cf9`），随后按 BUG-07/08 → TAX-01 → `credit_quota` → 模板 → 公司级笔记 → 容量分卷 → BUG-09 → ENG-06 实施，共 10 个本地提交（含细化）；未推送、未合流 N2/main。仅合成数据、本机 Chrome 与自动化，不涉及真实账套、电税门户或发布。
+- **成本参考（BUG-07/08）**：`project_reference_rows` 的 `invoice_status` 改由当前截断后的 `quantity/invoiced_quantity` 经共享 `_invoice_status()` 现算，不再优先读保存的旧状态；`_invoice_reference_summary` 的分组四元组改用 `_reference_key_values` 折叠内部空白，与页面同键，继续用 `merged_status_item` 按数量比例分摊已开快照。新增“保存旧状态 + 同键追加”“内部空白变体”回归；保存字段、舍入/容错差异与无空白差异的历史输出保持不变。
+- **TAX-01 维度与笔记**：公司清单可选 `region_code`（6 位）/`accounting_standard`（`small_business` / `enterprise`）/`industry`（≤60），创建、更新、校验与 `_public` 输出兼容旧公司；`company_matches` 按地区码本省 + 全国 `000000` 与字面文档标签匹配，缺项继续列入 `unavailable_dimensions`（税费种认定仍未知）。公司级解读笔记落 `<公司资料夹>/税务解读笔记/<note_id>.md`，新增 5 条 `/api/v1/companies/{company_id}/tax-kb/notes*` 路由与前端「全局 / 本公司」作用域切换；全局笔记零 PII 校验不放宽。公司设置表单新增三字段编辑。
+- **AUTO-04→AUTO-02 额度**：`DraftPlan.vue` 在选行后调用本公司 `etax/state` 读取 `snapshots.credit_quota`，在「可用额度」旁只读展示期间、可用、总额与版本；与前计划非同月标「非本期，仅参考」。不自动填充、不进入 `PlanRequest`、不写档案；无暂存或读取失败不影响手填与预演。
+- **AUTO-02 余项**：`invoicing/templates.py` 增 `invoice_booking`（入账清册）、`invoice_verification`（批量查验）、`customs_payment`（海关缴款书）三类填充器（动态表头 → 全文本 `@` → 逐格回读，校验重复、日期、税号、金额分位等）；`fill_template` 加可选 `all_text`。`开票草稿暂存.json` 到 2 MiB 时把已确认终态记录迁入 `开票草稿暂存.历史/卷-NNNN.json`（每卷 ≤2 MiB），活动 revision 重算、读取合并分卷、跨卷票号/摘要查重；新增 `GET .../invoicing/storage`（三份状态文件用量/等级）和前端 ≥80% 预警。2 MiB 硬上限语义不变。
+- **BUG-09**：两款皮肤工作区兜底规则排除 `.rail-link.router-link-exact-active`、`.period-segment button[aria-pressed="true"]`、`.cost-link`、`.cost-cart-open`、`.ws-modal__x`；`animal-island` 的 `--ws-accent-ink` 改 `#10111a`（对比度 3.14 → ≥4.5:1）；日期标签行内对齐，分页下拉与按钮同为 36px，模板选项改中文全称；`cost_v2_e2e.mjs` 恢复五外观并在 390×844 先截满载 6 列拆票抽屉（新增对比度、无框、高亮断言），移除 `HIDDEN_BUILTIN_SKINS` 并恢复 skins / wave4 / classic_home E2E 的皮肤启用断言及相关测试。
+- **ENG-06**：启用 ruff `B904`/`B905`/`E4`/`I`（84 个 B904 以 `from None` 截断内部异常链、34 个 B905 按上下文选 `strict=True/False`、E402 移动 import 或定向 `noqa`、I 自动排序）；`pyproject.toml` 新增 5 个服务模块的 mypy 配置（`follow_imports=skip`），`requirements/lint-tools*` 加入 mypy 2.4.1 及依赖的哈希锁，CI 增 `mypy` 步骤。
+- 验证：`ruff check src tests scripts`、`compileall`、`mypy` 均过；`vue-tsc`、全量 Vitest（35 文件 266 项）、`vite build` 通过；全量 pytest（收集 1871 项，`PYTHONPATH=src`）退出 0（既有 skipped 保留）；本机 Chrome 通过 `cost_v2_e2e.mjs`（五外观 × 1440×900/390×844，含新 `cart-mobile` 断言）、`wave4_native_skins_e2e.mjs`、`classic_home_e2e.mjs`、`invoicing_drafts_e2e.mjs`。`test_development_documentation` 通过。
+- 未覆盖：真实业务副本、真实官方空白模板列位核验（三类新模板使用合成模板）、真实电税登录/浏览器采集、真实账套写入、Windows BAT、浏览器前台拉起、系统原生选择器、双平台打包成品及默认配置；没有为这些合成验收宣称真实企业已验收。
+
 ### 2026-12-14 电税只读本地前端工作台（BE-P4-06 / AUTO-04）
 
 - 从 `codex/n2-unified-integration@27a14b1` 切出 `codex/be-p4-06-etax-frontend`，将「自动化 › 电税只读取数与对账」从静态边界说明页升级为本地公司电税只读核对工作台，完整消费 `GET /api/v1/etax/guardrails` 与 6 条 `/api/v1/companies/{company_id}/etax/*` 接口；永久保留不做自动申报边界与绿/黄/红三色防御性只读矩阵，不接入浏览器自动采集或 MCP 写工具。

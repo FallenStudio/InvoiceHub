@@ -19,9 +19,12 @@
 
 前端工作台（`AutomationEtaxReadonlyView` / `etax/EtaxDesk`）消费上述 6 条公司接口与 `/api/v1/etax/guardrails`：按 `companySourceKey` 隔离公司并拒绝只读服务器来源；离线 JSON 导入客户端预检 2 MiB、重复键与非字符串数值，表单空值一律转 `null` 不冒零；主体换绑与回执回写均经 `WsModal` 二次勾选确认；任何暂存/换绑/身份漂移立即清除旧分差与旧预演；写入遇超时、5xx 或 `409 ETAX_CONFLICT` 时锁定写入并仅执行只读 `GET /state` 核对 `applied_previews`，经人工确认解除，绝不自动重发；确认回写成功后派发 `workspace:company-refreshed` 刷新已缓存的 B8 税费与工资社保页。
 
-## 2026-12-14 皮肤可见性与应用图标
+## 2026-12-15 v1.2 缺陷与衔接收口
 
-- `GET /api/v1/skins` 仅列出 website-dark 与用户导入项。隐藏内置 ID 的启用和文件 API 返回 404，同名导入仍返回 409。旧选择的 enabled_skin_id、active_skin 均返回 null。
+2026-12-15 起 BUG-09 已修复，`GET /api/v1/skins` 重新列出 website-dark、ink-pulse、animal-island 与用户导入项；两款装饰皮肤的启用、文件 API 与同名导入 409 冲突检查恢复，旧选择照常生效。这两款皮肤的工作区兜底规则不再匹配激活导航、三态切换器激活项、`.cost-link`、`.cost-cart-open` 与 `.ws-modal__x`，让应用自身的语义态规则生效。`animal-island` 的 `--ws-accent-ink` 改为 `#10111a`（与 `--accent` 的对比度 ≥4.5:1）。
+
+### 2026-12-14 皮肤可见性与应用图标
+
 - 经典页与 `/workspace` 深链接首屏注入 `#appIconLink`，`/favicon.ico` 仍为 204。设置 PUT 成功后立即重绘，其他工作区收到 `app_icon.updated` 或 SSE 建连、重连时 GET 读回。通知列表读取时补同步启动期间未送达的角标，成功的相同计数去重。
 - 宿主在主线程串行提交，失败回滚并拒绝 RPC。Windows 主窗与打印窗共享当前大小两种句柄，macOS Dock 与菜单栏使用同一合成结果。详见[宿主规则](rules/TAURI_HOST.md)。
 
@@ -78,8 +81,11 @@
 | `POST /api/v1/companies/{company_id}/invoicing/draft/confirm` | 版本 3。用户核对后传 `stage_hash` 和 `confirm: true`。一次写入核对数量和回执，状态为 `confirmed`（版本 4）。实票入库后由 COST-08 核对 |
 | `GET /api/v1/companies/{company_id}/invoicing/draft/plans` | 返回 `{ok, company_id, plans: []}`。可选单个 `status` 为 `planned`、`verified`、`staged`、`confirmed`，空值、重复或非法值返回 422。按日期、计划哈希降序，响应 `Cache-Control: private, no-store` |
 | `GET /api/v1/companies/{company_id}/invoicing/draft/plans/{plan_hash}` | 按公司与计划取状态、版本、计划、暂存、回执。未知结果先查询，不自动重发。404 未找到，409 冲突需重读，422 输入或读回不符 |
+| `GET /api/v1/companies/{company_id}/invoicing/storage` | 只读返回 `开票核准档案.json`、`开票草稿暂存.json`、`成本开票预估.json` 的 `used_bytes`、`limit_bytes`、`ratio` 与 `level`（`normal` / ≥80% `warning` / ≥100% `blocked`），附 `max_level` 与 `draft_volume_count`，不创建、不清理文件 |
 
 四次推进均带 `plan_hash` 与当前 `draft_revision`。这与 COST-08 的 `revision`、`source_revision` 和档案版本分别校验。完全相同的重放返回当前状态及 `changed=false`，不得用旧版本替换已有结果。
+
+`开票草稿暂存.json` 仍受 2 MiB 上限。下一次写入将使活动文件超过上限时，已确认的终态记录（`draft_revision=3` 且 COST-08 回执的 `stage_hash` 一致）先写入 `开票草稿暂存.历史/卷-NNNN.json`（每卷 ≤2 MiB，`revision` 为卷内 `draft_revision` 之和），再从活动文件的 `records` 中移除并重算活动 `revision`；新计划仍写入活动文件。读取列表/详情时合并活动与各卷，写前同样校验跨卷票号与摘要，所以旧回执仍可查询且不能重号。分卷写入失败时活动文件保持原样；同一摘要已在卷中时不重写。`GET .../invoicing/storage` 的容量只读展示在单票草稿工作台（≥80% 预警，100% 阻断）。
 
 刷新或断线先查列表，再按原哈希查详情。摘要含 `plan_hash, status, draft_revision, pricing_date, buyer_tax_id, buyer_name, invoice_type, price_mode, line_count, totals, stage_hash, invoice_number, confirmed`，暂存前票号和暂存哈希为 null。`confirmed` 取自 COST-08 回执，仅表示用户已确认回采。列表不重算计划、重放写入或推断实票入库。
 
@@ -232,7 +238,7 @@ SQLite 审计类型为 `agent.session_opened/closed`、`agent.tool_called`、`ag
 | `GET /api/v1/tax-kb/documents` | `q≤100`、`authority_level`、`source_type`、`region_code`（含全国 `000000` 与 36 省级代码）、`tax_tag`、`effective_status`、`include_invalid`、`page`、`page_size≤100`。联网优先查询 `znhd.<省>.chinatax.gov.cn:8443`（与可选 `search_endpoints`），30 分钟搜索 TTL 缓存命中标 `cache_fresh`；断网/关闭联网/失败降级 `offline_cache`；出站与入站均执行 `check_outbound_query` 零 PII 拦截（422 `TAX_KB_QUERY_PII`）。 |
 | `GET /api/v1/tax-kb/documents/{doc_id}` | `doc_id` 为外部键 SHA-256 前 24 位，只接受缓存或检索候选中的 id（含 `znhd` `:8443` 文档，拉取正文并映射 `getAnnotationById` 答复依据关系）。新鲜缓存 `mode=cache`；过期按需刷新，联网失败返回旧全文标 `stale:true`、`mode=offline_cache`；未缓存且离线 → 503 `TAX_KB_OFFLINE_UNCACHED`；未知 id → 404。 |
 | `GET /api/v1/tax-kb/calendar` | 查询 12366 免登录月度办税日历（`month=YYYY-MM`、`region_code`），30 分钟 TTL 缓存；空列表诚实返回 `status="unannounced"` 与提醒文案（绝不视作无需申报）；离线/不可达返回 `status="offline"`。 |
-| `GET /api/v1/tax-kb/companies/{company_id}/matches` | 只在本机缓存中按纳税人身份标签与全国范围匹配，必附 `match_reasons`；公司清单暂无地区码、会计准则、税费种认定，列入 `unavailable_dimensions`；不联网。 |
+| `GET /api/v1/tax-kb/companies/{company_id}/matches` | 只在本机缓存中匹配并附 `match_reasons`：纳税人身份标签 + 可选 `region_code` 的本省与全国 `000000` 范围 + 可选 `accounting_standard_label` / `industry` 的文档标签字面命中；未知维度列入 `unavailable_dimensions`（税费种认定仍未知）；不联网。 |
 | `PUT /api/v1/tax-kb/cache/settings` | `{revision, cache_budget_mib 16–256, online_enabled, default_region_code}`；revision 不符 409 `TAX_KB_REVISION_CONFLICT`；新上限低于钉选占用 409 `TAX_KB_BUDGET_BELOW_PINNED`；调小立即回收未钉选项。 |
 | `POST /api/v1/tax-kb/documents/{doc_id}/pin` | `{pinned: bool}`；钉选总量将超上限 409 `TAX_KB_PIN_BUDGET`；未缓存 404。 |
 | `POST /api/v1/tax-kb/cache/clear` | `{keep_pinned: bool=true}`；同时清空搜索 TTL 与候选登记，**绝不删除** `notes/*.md` 全局解读笔记。 |
@@ -243,8 +249,15 @@ SQLite 审计类型为 `agent.session_opened/closed`、`agent.tool_called`、`ag
 | `POST /api/v1/tax-kb/notes` | 新建或粘贴外部 Agent 生成的全局 `.md` 解读笔记（支持结构化字段或 `raw_markdown`），强制零公司 PII 校验（422）与 `pin_related_docs` 联动钉选；重复 `note_id` 返 409。 |
 | `PUT /api/v1/tax-kb/notes/{note_id}` | 更新笔记内容或切换 `ai_draft` ↔ `human_reviewed` 复核态，校验 `revision` 乐观锁（409 `TAX_KB_NOTE_REVISION_CONFLICT`），拒覆写已损坏文件。 |
 | `DELETE /api/v1/tax-kb/notes/{note_id}` | 移除指定全局笔记（macOS/Windows 优先进系统回收站，受限无回收站环境仅安全删除 `notes/` 内 verified 文件），不触碰源发票与缓存库。 |
+| `GET /api/v1/companies/{company_id}/tax-kb/notes` | 公司级解读笔记（`<公司资料夹>/税务解读笔记/*.md`），查询参数同全局列表；与全局 `notes/` 物理隔离，清缓存不删除。 |
+| `GET /api/v1/companies/{company_id}/tax-kb/notes/{note_id}` | 读取本公司笔记全文、`stale_refs` 与元数据；跨公司返回 404，路径越界/符号链接拒绝。 |
+| `POST /api/v1/companies/{company_id}/tax-kb/notes` | 在本公司资料夹新建/粘贴笔记；与全局笔记同一 Frontmatter、CAS 与 `[依据：...]` 机制，但可含本公司名称与税号；全局零 PII 校验不放宽。 |
+| `PUT /api/v1/companies/{company_id}/tax-kb/notes/{note_id}` | 更新公司级笔记，校验 `revision`（409 `TAX_KB_NOTE_REVISION_CONFLICT`）。 |
+| `DELETE /api/v1/companies/{company_id}/tax-kb/notes/{note_id}` | 移除本公司笔记（优先系统回收站），不影响其它公司或全局笔记。 |
 
 写端点经 `_require_same_origin_write`（跨源 403），非 JSON 415、超限 413。联网只发生在用户检索、打开全文、查办税日历或 `probe=true` 时，没有后台任务。前端 `frontend/src/api/client.ts` 与 `stores/taxKb.ts` 经 `/workspace/tax-kb`、做账「税费 › 公开税法知识库 / 本公司适用政策」及设置 `#tax-kb` 消费上述路由：列表支持 4 个 Tab（含「解读笔记（全局）」）、阅读器右栏升级为「结构化导读与 12366」|「全局解读笔记（N）」双标签同屏对照、笔记 `[依据：...]` 点击定位左栏原文、提供导读/笔记弹窗、独立笔记切双栏对照及「附带全文与回填模板」开关，保持零 `v-html` 与 `https://` 外链白名单。
+
+「解读笔记（全局）」页签在有公司上下文时提供「全局解读笔记 / 本公司资料夹笔记」作用域切换，切换后列表、读取、创建、更新、删除与文档侧笔记都走对应公司路由；公司级笔记可包含本公司名称与税号，全局笔记仍强制零 PII。
 
 ## 2026-12-03 「关于与更新」离线阅读接口、扩展外链白名单与支持包脱敏契约（WS-14）
 

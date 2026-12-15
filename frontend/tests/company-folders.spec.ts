@@ -403,7 +403,7 @@ describe("company custom folders & role dispatch", () => {
     await wrapper.get('form[aria-label="公司设置"]').trigger("submit");
     await flushPromises();
     const patch = calls.find((c) => c.method === "PATCH" && c.url === "/api/v1/companies/co_1")!;
-    expect(patch.body).toEqual({ name: "甲公司改名", taxpayer_periods: [], revision: 5 });
+    expect(patch.body).toEqual({ name: "甲公司改名", taxpayer_periods: [], region_code: "", accounting_standard: "", industry: "", revision: 5 });
 
     // If the user DID edit cost_invoice_dir AND it then changes externally, preserve draft & block silent overwrite.
     calls = [];

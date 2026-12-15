@@ -1233,3 +1233,11 @@ OFD 从 `OFD.xml/DocRoot → Document.xml/Pages` 读取真实页数，仅接受�
 [设计 §11—12](../SERVER_CONNECTION_AND_CACHE_DESIGN.md)补充 SourceBinding 按来源/公司/目录/绑定版本隔离，各领域读取同一完整 generation；未归属不计入公司，人工覆盖不是可丢弃缓存。连续授权变更日志可跳过重连枚举，新增/修改更新同一文件身份，显式 tombstone 才移出投影；游标与完整代际共同提交，断档/失效回到轻量完整核对。标准 SMB/SFTP 无可靠续接时仍可能 O(N) 元数据核对，未变正文不再解析。仅设计，当前无新增生产 schema 或业务算法。
 
 右侧原型的目录选择只在已连接根内切换读取范围，统计含该目录及子目录；路径匹配按完整段边界，不用相邻字符串前缀混合目录。目录选择不改 source_id/根或已发布缓存代际，切换/重新打开不触发正文解析。空目录/不支持内容、筛选无匹配与尚无缓存分别提示；当前没有跨模块业务接入。
+
+## 2026-12-15 收口数据口径
+
+- 开票参考分组：页面与工作簿统一用 `发票代码(**内文字)`、`内部项目名称`、`规格型号`、`单位` 的空白折叠值（`_reference_key_values`）分组并生成状态键；`merged_status_item` 在 `member_keys` 间按已开数量/合计数量分摊已开数量与三项已开快照。`invoice_status` 由当前数量经 `_invoice_status` 现算，不读保存的状态文字。`_decimal_text` 与金额解析容错仍按各模块原语义，不在本批改变。
+- 公司税务画像：`region_code` 6 位文本（空=未知）、`accounting_standard` ∈ {`small_business`, `enterprise`}（空=未知）、`industry` ≤60 字；匹配文档时地区码取本省 + `000000`，标签取字面相同的纳税人标签 / 会计准则中文名 / 行业，缺失维度列 `unavailable_dimensions`。税费种认定仍未知。
+- 公司级解读笔记：`<公司资料夹>/税务解读笔记/<note_id>.md`，独立于 `runtime/local_state/tax_kb/notes`，清缓存不删；同一 `revision` CAS 与 `related_docs` 内容哈希验鲜。可含本公司名称/税号，全局笔记仍零 PII。
+- 开票状态文件：`开票核准档案.json`、`开票草稿暂存.json`、`成本开票预估.json` 各 2 MiB 上限；`GET .../invoicing/storage` 返回 `used_bytes/limit_bytes/ratio/level`（≥0.8 warning，≥1.0 blocked）。`开票草稿暂存.json` 到限写时，把 `draft_revision=3` 且 COST-08 回执 `stage_hash` 一致的已确认记录写入 `开票草稿暂存.历史/卷-NNNN.json`（每卷 ≤2 MiB，`revision` 为卷内 `draft_revision` 之和），活动 `revision` 重算为该文件内 `draft_revision` 之和；读取合并活动与各卷，写前跨卷查重票号/计划摘要；分卷写入失败不改活动文件。`draft_volume_count` 由该目录卷文件数只读计算。
+- 电税可用额度：`credit_quota` 来自本公司 etax `state`，页面以 `period/available/total` 与 `revision` 只读展示；不写 `PlanRequest.available_credit`，不写回档案。

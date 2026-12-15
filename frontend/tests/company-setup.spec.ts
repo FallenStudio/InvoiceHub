@@ -170,7 +170,7 @@ describe("company setup and mapping", () => {
     expect((wrapper.get('[aria-label="成本发票 映射"]').element as HTMLInputElement).value).toBe("新进项");
     await wrapper.get("form").trigger("submit");
     await flushPromises();
-    expect(calls.find((call) => call.body)!.body).toEqual({ name: COMPANY.name, taxpayer_periods: [], subdirs: { cost_invoice_dir: "新进项" }, revision: 3 });
+    expect(calls.find((call) => call.body)!.body).toEqual({ name: COMPANY.name, taxpayer_periods: [], region_code: "", accounting_standard: "", industry: "", subdirs: { cost_invoice_dir: "新进项" }, revision: 3 });
     expect(calls.every((call) => !call.url.includes("/moves") && !call.url.includes("/settings"))).toBe(true);
     wrapper.unmount();
   });

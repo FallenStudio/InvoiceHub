@@ -328,3 +328,5 @@ BAT/页面/monitor 触发
 - [历史净化执行记录](release/HISTORY_SANITIZATION_EXECUTION.md)
 - [更新体系开发说明](release/UPDATE_SYSTEM.md)
 - [平台架构附录](architecture/PLATFORM_ARCHITECTURE.md)
+
+2026-12-15 在 `codex/v1.2-closure` 收口：BUG-09/07/08 修复，TAX-01 增公司税务画像与公司级解读笔记，AUTO-02 补充三类官方模板填充器、`credit_quota` 只读参考、2 MiB 容量预警与已确认草稿历史卷，ENG-06 启用 B904/B905/E4/I + 5 个服务模块 mypy 门禁。详见 [CHANGELOG](../CHANGELOG.md) 与 [待办总览](PRODUCT_BACKLOG.md#v12-closure-20261215)。

@@ -1,22 +1,24 @@
 # InvoiceHub 实现状态
 
-**截至 2026-12-14，公开版本为 v1.0.0。** [版本源](src/invoice_hub/version.py)仍为 `1.0.0 / stable`。下表按代码所在位置区分进度。目标版本见[开发顺序](docs/PRODUCT_BACKLOG.md#next-delivery)，提交与工作区见[分支记录](docs/BRANCH_STATUS.md)，历次验证见[变更日志](CHANGELOG.md)。
+**截至 2026-12-15，公开版本为 v1.0.0。** [版本源](src/invoice_hub/version.py)仍为 `1.0.0 / stable`。下表按代码所在位置区分进度。目标版本见[开发顺序](docs/PRODUCT_BACKLOG.md#next-delivery)，提交与工作区见[分支记录](docs/BRANCH_STATUS.md)，历次验证见[变更日志](CHANGELOG.md)。
 
 ## v1.0.0 之后的开发增量
 
+2026-12-15 在 `codex/v1.2-closure` 完成 v1.2 缺陷与衔接收口：BUG-09/07/08 修复（两款装饰皮肤恢复、成本状态现算与空白分组统一）；TAX-01 公司税务画像三字段与公司级解读笔记；AUTO-02 入账清册/批量查验/海关缴款书填充器、`credit_quota` 只读参考与 2 MiB 容量预警/已确认草稿历史卷；ENG-06 启用 B904/B905/E4/I 并加 5 个服务模块 mypy 门禁。均为合成与自动化验收，真实业务、官方空白模板与双平台仍待验收；未合流 main。
+
 2026-12-14 已合流本地 N2：[BE-P4-06 后端](docs/architecture/INTERFACES_AND_FLOWS.md#etax-flow)支持七类本地快照、申报前逐栏分差、异常凭证红灯与回执预演确认；本地公司前端工作台（`AutomationEtaxReadonlyView` / `etax/EtaxDesk`）已在特性分支 `codex/be-p4-06-etax-frontend` 完成联调与三外观双尺寸合成 Chrome 回归（未合流 N2、未进 `main`）。无浏览器采集、自动申报、真实账套写入或 MCP 写工具。
 
-2026-12-14 已合流本地 N2：在经典页与工作区暂时隐藏 Ink Pulse 和 Animal Island（保留资产与旧偏好，回落浅色）；工作区首屏与跨标签通知联动更新 `#appIconLink`；Tauri 桌面宿主改为主线程串行单次合成，同步更新窗口、任务栏、托盘与 macOS Dock。[图标与皮肤验收缺口](docs/MIGRATION_GAP_CHECKLIST.md)仍保留双平台实测。
+2026-12-14 曾在本地 N2 暂时隐藏 Ink Pulse 和 Animal Island；2026-12-15 BUG-09 修复后五外观 Chrome 回归通过并恢复启用（资产、旧偏好与同名导入冲突检查保留）。工作区首屏与跨标签通知联动更新 `#appIconLink`；Tauri 桌面宿主改为主线程串行单次合成，同步更新窗口、任务栏、托盘与 macOS Dock。[图标与皮肤验收缺口](docs/MIGRATION_GAP_CHECKLIST.md)仍保留双平台实测。
 
 | 模块 | 已集成到本地 N2（含 N0/N1/BE-P4-05），未进 main | 尚未集成或待验收 |
 |---|---|---|
 | 工作区与设置 | 原生业务模块与皮肤适配、预览与通知、监控同步修正、15 项设置中心与筛选、关于页离线文档及致谢免责、支持包脱敏、自动化下拉导航 | 待桌面外链、下载与原生交互验收 |
-| 成本与模板 | [波次 1 后端](docs/architecture/INTERFACES_AND_FLOWS.md#cost-wave1)与[波次 2 工作台](docs/architecture/INTERFACES_AND_FLOWS.md#cost-wave2)均已合流 N2：四台账、三种口径、五类规则模板、多票拆分、三层脱敏推荐与批次核销，单票高级预检与独立 `/costs` 保留 | 已通过独立复核与合成 Chrome E2E（装饰皮肤样式权重与窄屏视觉微调登记为 [BUG-09](docs/PRODUCT_BACKLOG.md#bug-09)）；待真实业务副本、官方空表上传电税与双平台验收。无自动开具 |
-| 开票草稿 | AUTO-02 规则与双模板、[逐行读回校验](src/invoice_hub/services/invoicing_automation.py)及本地公司[核准档案/计划/读回/暂存/确认/四态列表/同品目分批核销 HTTP 工作流](docs/architecture/INTERFACES_AND_FLOWS.md#invoice-draft-flow)与单票草稿工作台界面；单票桥接独立保留 | 仅限本地公司企业购方应税蓝字单票；前端工作台已通过独立复核与合成 Chrome 回归并合流 N2，另待官方编码树、真实业务副本、真实门户验收。不开放 MCP 写入，无自动开具 |
+| 成本与模板 | [波次 1 后端](docs/architecture/INTERFACES_AND_FLOWS.md#cost-wave1)与[波次 2 工作台](docs/architecture/INTERFACES_AND_FLOWS.md#cost-wave2)均已合流 N2：四台账、三种口径、五类规则模板、多票拆分、三层脱敏推荐与批次核销，单票高级预检与独立 `/costs` 保留 | 已通过独立复核与五外观合成 Chrome E2E（[BUG-09](docs/PRODUCT_BACKLOG.md#bug-09) 已修复，BUG-07/08 已回归）；待真实业务副本、官方空表上传电税与双平台验收。无自动开具 |
+| 开票草稿 | AUTO-02 规则与双模板、[逐行读回校验](src/invoice_hub/services/invoicing_automation.py)及本地公司[核准档案/计划/读回/暂存/确认/四态列表/同品目分批核销 HTTP 工作流](docs/architecture/INTERFACES_AND_FLOWS.md#invoice-draft-flow)与单票草稿工作台界面；单票桥接独立保留；2026-12-15 补入账清册/批量查验/海关缴款书填充器、`credit_quota` 只读参考、2 MiB 容量预警与已确认草稿历史卷 | 仅限本地公司企业购方应税蓝字单票；前端工作台与三类新模板填充器已通过合成回归，另待真实官方空白模板/编码树、真实业务副本与门户验收。不开放 MCP 写入，无自动开具 |
 | 服务器来源 | SFTP 系统凭据、来源绑定和只读消费已接入。可靠游标协议有合成适配器 | 标准 SMB/SFTP 仍核对目录。待实服、凭据库、权限变化及真实性能复验 |
 | 本机 Agent | 配对、授权规则、14 个基础只读工具、事件等待与订阅、审计分页、三客户端配置适配器、N1 `#agent` 管理与全局审批/活动面板 | 待 WorkBuddy、Codex、Claude Code 实机及 Windows SID / 管道验收。L1/L2 未开放 |
-| 税务知识 | 三源适配、双栏阅读、有界缓存、独立全局笔记、8 个税务 MCP 工具与全局/页内共用审批卡。批准前复核权限、法规快照与版本，按收据恢复 | 待真实站点与客户端联调。公司 B8 仅支持手工记录与显式假设测算，D0–D5、行业图谱原型与电税取数均未上线 |
-| 质量与发布 | 扩展 ruff 检查、复用等价成本计算、补充 macOS 隔离启动诊断 | Gatekeeper 终止带隔离属性的样本，尚无隔离 health、monitor 与退出证据。Windows 安装器改造延后 |
+| 税务知识 | 三源适配、双栏阅读、有界缓存、独立全局笔记、8 个税务 MCP 工具与全局/页内共用审批卡；2026-12-15 增公司税务画像三字段、本省+全国匹配维度与公司资料夹级解读笔记。批准前复核权限、法规快照与版本，按收据恢复 | 待真实站点与客户端联调。公司 B8 仅支持手工记录与显式假设测算，D0–D5、行业图谱原型与电税取数均未上线 |
+| 质量与发布 | 2026-12-15 ENG-06 全量启用 B904/B905/E4/I，新增 5 个服务模块 mypy 门禁；此前扩展 ruff 检查、复用等价成本计算、补充 macOS 隔离启动诊断 | Gatekeeper 终止带隔离属性的样本，尚无隔离 health、monitor 与退出证据。Windows 安装器改造延后 |
 
 N1 独立检出后通过合成 Chrome 回归，BE-P4-05 第 2 部分本地公司 HTTP 工作流与本地单票草稿界面均已合流 N2 并通过独立复核与合成 Chrome 回归，保留成本模板入口。正式开具与正式申报均由人工完成；BE-P4-06 电税只读后端已合流 N2，本地公司电税只读前端工作台已在 `codex/be-p4-06-etax-frontend` 完成接入（尚无浏览器采集端）。
 
