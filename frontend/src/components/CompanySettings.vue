@@ -17,6 +17,9 @@ const renameRootOnDisk = ref(false);
 const newRootName = ref("");
 const picking = ref(false);
 const periods = ref<TaxpayerPeriod[]>([]);
+const regionCode = ref("");
+const accountingStandard = ref("");
+const industry = ref("");
 const subdirs = ref<Record<string, string>>({});
 // Baseline snapshot of standard subdir mappings when the draft was initialized or refreshed;
 // lets us auto-sync untouched keys after a folder rename/promote without wiping unsaved edits.
@@ -55,6 +58,9 @@ function reset(): void {
   subdirs.value = { ...snapshot };
   baseSubdirs.value = { ...snapshot };
   periods.value = props.company.taxpayer_periods.map((item) => ({ ...item }));
+  regionCode.value = props.company.region_code ?? "";
+  accountingStandard.value = props.company.accounting_standard ?? "";
+  industry.value = props.company.industry ?? "";
   error.value = "";
   deleteModalOpen.value = false;
 }
@@ -117,6 +123,9 @@ async function save(): Promise<void> {
     const patch = {
       name: name.value,
       taxpayer_periods: periods.value,
+      region_code: regionCode.value.trim(),
+      accounting_standard: accountingStandard.value,
+      industry: industry.value.trim(),
       ...(Object.keys(changed).length ? { subdirs: changed } : {}),
       ...(rootDirChanged.value ? { root_dir: rootDir.value.trim() } : {}),
       ...(!rootDirChanged.value && renameRootOnDisk.value
@@ -242,6 +251,28 @@ watch(
         <button type="button" :aria-label="`删除第 ${index + 1} 条`" @click="periods.splice(index, 1)">删除</button>
       </div>
       <button type="button" @click="periods.push({ effective_from: '', taxpayer_type: 'general' })">添加一条</button>
+    </fieldset>
+    <fieldset class="field">
+      <legend>公司税务画像（用于「本公司适用政策」匹配）</legend>
+      <p class="muted">均为可选；留空即未知，系统不会猜测。这些字段只参与本机缓存匹配，不会发送到公网。</p>
+      <div class="field-row">
+        <label class="field">
+          <span>地区码（6 位）</span>
+          <input v-model="regionCode" aria-label="地区码" inputmode="numeric" maxlength="6" placeholder="如 320000" :disabled="busy">
+        </label>
+        <label class="field">
+          <span>会计准则</span>
+          <select v-model="accountingStandard" aria-label="会计准则" :disabled="busy">
+            <option value="">未设置</option>
+            <option value="small_business">小企业会计准则</option>
+            <option value="enterprise">企业会计准则</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>行业</span>
+          <input v-model="industry" aria-label="行业" maxlength="60" placeholder="如 制造业" :disabled="busy">
+        </label>
+      </div>
     </fieldset>
     <p v-if="error" class="banner banner--error" role="alert">{{ error }}</p>
     <p v-if="notice" class="banner banner--ok" role="status">{{ notice }}</p>

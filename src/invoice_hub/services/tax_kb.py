@@ -318,18 +318,49 @@ class TaxKnowledgeService:
             raise TaxKnowledgeError("TAX_KB_COMPANY_NOT_FOUND", "公司不存在或公司清单暂时不可读。", 404) from None
         taxpayer = company.get("current_taxpayer_type")
         label = company.get("current_taxpayer_label") if taxpayer else None
-        # The registry has no region, accounting standard or tax-type registration yet. Report them as
-        # unknown rather than guessing; only the national scope and the taxpayer label are used.
-        dimensions = {"region_code": None, "taxpayer_type": taxpayer, "taxpayer_label": label, "accounting_standard": None, "tax_types": []}
-        unavailable = [name for name, value in (("地区码", None), ("会计准则", None), ("税费种认定", None), ("纳税人身份", label)) if not value]
-        tags = [label] if label else []
-        rows = self.cache.documents_with_tags(tags, ["000000"], limit) if tags else []
+        # Region, accounting standard and industry are optional registry fields; a missing
+        # value stays unknown (never assumed) and is disclosed in `unavailable_dimensions`.
+        # Optional fields are matched only against literal document tags, never inferred.
+        region = str(company.get("region_code") or "").strip() or None
+        standard = str(company.get("accounting_standard") or "").strip() or None
+        standard_label = str(company.get("accounting_standard_label") or "").strip() or None
+        industry = str(company.get("industry") or "").strip() or None
+        dimensions = {
+            "region_code": region,
+            "taxpayer_type": taxpayer,
+            "taxpayer_label": label,
+            "accounting_standard": standard,
+            "accounting_standard_label": standard_label,
+            "industry": industry,
+            "tax_types": [],
+        }
+        unavailable = [
+            name for name, value in (
+                ("地区码", region), ("会计准则", standard), ("税费种认定", None),
+                ("行业", industry), ("纳税人身份", label),
+            ) if not value
+        ]
+        tags = [value for value in (label, standard_label, industry) if value]
+        region_codes = ["000000", region] if region else ["000000"]
+        rows = self.cache.documents_with_tags(tags, region_codes, limit) if tags else []
         items = []
         for row in rows:
-            reasons = [f"纳税人身份「{label}」与文档税种标签一致", "适用地区：全国"]
+            row_tags = set(json.loads(row["tax_tags_json"]))
+            reasons = []
+            if label and label in row_tags:
+                reasons.append(f"纳税人身份「{label}」与文档税种标签一致")
+            if standard_label and standard_label in row_tags:
+                reasons.append(f"会计准则「{standard_label}」与文档标签一致")
+            if industry and industry in row_tags:
+                reasons.append(f"行业「{industry}」与文档标签一致")
+            if row["region_code"] == "000000":
+                reasons.append("适用地区：全国")
+            else:
+                reasons.append(f"适用地区：本省（{row['region_code']}）")
             items.append({**_list_view(row), "match_reasons": reasons})
         return {"mode": "local_cache", "company_id": company_id, "dimensions": dimensions, "unavailable_dimensions": unavailable,
-                "items": items, "notice": "只在本机已缓存文档中按抽象标签匹配，没有向公网发送任何公司信息。"}
+                "items": items,
+                "notice": "只在本机已缓存文档中按已登记的地区码、会计准则、行业与纳税人身份标签匹配，没有向公网发送任何公司信息。"}
 
     # ---- cache management ---------------------------------------------------------------
 

@@ -277,6 +277,8 @@ export interface TaxKbCompanyMatchesPayload {
     taxpayer_type: string | null;
     taxpayer_label: string | null;
     accounting_standard: string | null;
+    accounting_standard_label?: string | null;
+    industry?: string | null;
     tax_types: string[];
   };
   unavailable_dimensions: string[];

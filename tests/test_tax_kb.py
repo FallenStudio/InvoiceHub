@@ -323,6 +323,38 @@ def test_company_matches_use_abstract_labels_locally_and_never_go_online(tmp_pat
     assert missing.value.status_code == 404
 
 
+def test_company_matches_use_region_accounting_standard_and_industry(tmp_path):
+    class DimensionCompanies(Companies):
+        def get_company(self, company_id):
+            company = super().get_company(company_id)["company"]
+            return {"company": {**company, "region_code": "320000", "accounting_standard": "small_business",
+                                "accounting_standard_label": "小企业会计准则", "industry": "制造业"}}
+
+    service, site, _clock = build(tmp_path, companies=DimensionCompanies())
+    service.import_seed(seed(
+        doc("small", tax_tags=["小规模纳税人"]),
+        doc("standard", tax_tags=["小企业会计准则"], region_code="320000"),
+        doc("outside", tax_tags=["小企业会计准则"], region_code="110000"),
+        doc("industry", tax_tags=["制造业"]),
+        doc("unrelated", tax_tags=["增值税"]),
+    ))
+
+    result = service.company_matches("c1")
+    by_title = {item["title"]: item for item in result["items"]}
+
+    assert {"合成法规 small", "合成法规 standard", "合成法规 industry"} <= set(by_title)
+    assert "合成法规 outside" not in by_title and "合成法规 unrelated" not in by_title
+    assert result["dimensions"]["region_code"] == "320000"
+    assert result["dimensions"]["accounting_standard"] == "small_business"
+    assert result["dimensions"]["industry"] == "制造业"
+    assert {"地区码", "会计准则", "行业"} & set(result["unavailable_dimensions"]) == set()
+    assert any("小企业会计准则" in reason for reason in by_title["合成法规 standard"]["match_reasons"])
+    assert any("本省（320000）" in reason for reason in by_title["合成法规 standard"]["match_reasons"])
+    assert any("制造业" in reason for reason in by_title["合成法规 industry"]["match_reasons"])
+    assert any("全国" in reason for reason in by_title["合成法规 small"]["match_reasons"])
+    assert site.calls == []
+
+
 def test_http_routes_same_origin_cas_bounds_and_no_unattended_network(tmp_path, monkeypatch):
     monkeypatch.setattr(BackgroundSyncService, "run_background_diagnostics", lambda *a, **k: None)
     config = tmp_path / "fixture.json"
