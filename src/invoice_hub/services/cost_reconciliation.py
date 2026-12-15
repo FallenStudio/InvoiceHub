@@ -14,7 +14,14 @@ import re
 from decimal import Decimal
 
 from invoice_hub.services.company_costs import (
-    ITEM_KEY, PRICING_LOCK, _body, _conflict, _hash, _number, binding_sections, update_bound_state,
+    ITEM_KEY,
+    PRICING_LOCK,
+    _body,
+    _conflict,
+    _hash,
+    _number,
+    binding_sections,
+    update_bound_state,
 )
 from invoice_hub.services.company_files import write_state
 from invoice_hub.services.cost_pending import batch_views, pending_batches

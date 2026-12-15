@@ -10,7 +10,10 @@ from openpyxl import load_workbook
 
 from invoice_hub.api.app import create_app
 from test_company_views import _company, _sync
-from test_invoicing_templates import synthetic_official_batch_template, synthetic_official_detail_template
+from test_invoicing_templates import (
+    synthetic_official_batch_template,
+    synthetic_official_detail_template,
+)
 from test_summary_and_costs import _xml_invoice
 
 CODE_GOODS = "1060201070000000000"

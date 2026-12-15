@@ -11,7 +11,6 @@ from enum import Enum
 from typing import Any
 from urllib import error, parse, request
 
-
 HOST_RPC_URL_ENV = "INVOICE_HUB_HOST_RPC_URL"
 HOST_RPC_TOKEN_ENV = "INVOICE_HUB_HOST_RPC_TOKEN"
 HOST_RPC_EXPECTED_ORIGIN = "http://127.0.0.1:8766"

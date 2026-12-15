@@ -11,9 +11,11 @@ import subprocess
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from invoice_hub.release.package_manifest import normalized_architecture, normalized_platform
+from invoice_hub.release.package_manifest import (
+    normalized_architecture,
+    normalized_platform,
+)
 from invoice_hub.version import RELEASE_PYTHON_VERSION
-
 
 RUNTIME_MANIFEST_NAME = "invoice-hub-runtime.json"
 RUNTIME_MANIFEST_SCHEMA_VERSION = 1

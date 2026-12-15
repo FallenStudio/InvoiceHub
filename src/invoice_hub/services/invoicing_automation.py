@@ -7,7 +7,6 @@ from __future__ import annotations
 
 from decimal import Decimal, InvalidOperation
 
-
 MAX_DRAFT_LINES = 500
 MAX_COST_SELECTIONS = 500
 MATCH_TOLERANCE = Decimal("0.01")
@@ -85,7 +84,7 @@ def verify_draft_exact_match(
     if len(expected) != len(actual):
         differences.append({"code": "line_count_mismatch", "expected": len(expected), "actual": len(actual)})
 
-    for index, (want, got) in enumerate(zip(expected, actual)):
+    for index, (want, got) in enumerate(zip(expected, actual, strict=False)):
         for field in ("name", "spec", "unit"):
             if want[field] != got[field]:
                 differences.append({"code": f"{field}_mismatch", "line": index + 1,

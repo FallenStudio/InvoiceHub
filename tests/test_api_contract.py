@@ -1,7 +1,7 @@
 import asyncio
-import importlib
 import hashlib
 import hmac
+import importlib
 import json
 import multiprocessing
 import os
@@ -16,17 +16,22 @@ from zipfile import ZipFile
 from fastapi.testclient import TestClient
 
 from invoice_hub.api.app import _resolve_event_stream_cursor, create_app
-from invoice_hub.platform import host_rpc
 from invoice_hub.monitoring.state import MonitorState
+from invoice_hub.platform import host_rpc
 from invoice_hub.projections.cost_analysis import DETAIL_HEADERS
 from invoice_hub.projections.summary import SUMMARY_HEADERS
-from invoice_hub.release.build_manifest import API_CAPABILITIES, API_CONTRACT_VERSION, BOOKKEEPING_PROTOCOL_VERSION, write_build_manifest
+from invoice_hub.release.build_manifest import (
+    API_CAPABILITIES,
+    API_CONTRACT_VERSION,
+    BOOKKEEPING_PROTOCOL_VERSION,
+    write_build_manifest,
+)
 from invoice_hub.services.background_sync import BackgroundSyncService
 from invoice_hub.services.skins import MAX_SKIN_FILE_BYTES, MAX_SKIN_FILES
 from invoice_hub.storage.files import write_csv_rows
 from invoice_hub.targets import target_profile_for
-from invoice_hub.website import WEBSITE_ASSETS, copy_website
 from invoice_hub.version import CHANGELOG_URL, PUBLIC_SOURCE_URL
+from invoice_hub.website import WEBSITE_ASSETS, copy_website
 
 
 def _slow_background_sync_worker(
@@ -3677,8 +3682,8 @@ def test_consistency_report_groups_same_invoice_formats(tmp_path: Path) -> None:
             "手改状态": "",
         },
     ]
-    from invoice_hub.storage import write_csv_rows
     from invoice_hub.projections.summary import SUMMARY_HEADERS
+    from invoice_hub.storage import write_csv_rows
 
     write_csv_rows(workspace / "发票汇总.csv", SUMMARY_HEADERS, rows)
     app = create_app(tmp_path)

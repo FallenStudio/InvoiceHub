@@ -5,7 +5,13 @@ from starlette.concurrency import run_in_threadpool
 
 from invoice_hub.api.common import _state
 from invoice_hub.api.routes.costs import _v2_body
-from invoice_hub.services.etax_readonly import ACTIONS, FORBIDDEN, MATRIX, EtaxError, EtaxReadonlyService
+from invoice_hub.services.etax_readonly import (
+    ACTIONS,
+    FORBIDDEN,
+    MATRIX,
+    EtaxError,
+    EtaxReadonlyService,
+)
 
 BASE = "/api/v1/companies/{company_id}/etax/"
 HEADERS = {"Cache-Control": "private, no-store"}

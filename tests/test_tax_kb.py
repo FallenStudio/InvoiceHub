@@ -409,7 +409,10 @@ def test_http_routes_same_origin_cas_bounds_and_no_unattended_network(tmp_path, 
 def test_znhd_36_province_allowlist_ports_and_gzip_bomb_guard():
     import gzip
 
-    from invoice_hub.services.tax_kb_providers import ZNHD_HOSTS, decompress_response_body
+    from invoice_hub.services.tax_kb_providers import (
+        ZNHD_HOSTS,
+        decompress_response_body,
+    )
 
     assert len(ZNHD_HOSTS) == 36
     assert validate_url("https://znhd.jiangsu.chinatax.gov.cn:8443/znhdzsknsrd/?id=1") == (

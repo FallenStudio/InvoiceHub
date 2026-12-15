@@ -2,8 +2,8 @@ from pathlib import Path
 
 import pytest
 
-from invoice_hub.bookkeeping.vouchers import generate_voucher_drafts
 from invoice_hub.bookkeeping.repository import file_sha256
+from invoice_hub.bookkeeping.vouchers import generate_voucher_drafts
 from invoice_hub.domain.models import AccountMappingRule, utc_now_text
 
 

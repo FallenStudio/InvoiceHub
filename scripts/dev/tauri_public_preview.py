@@ -15,7 +15,6 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-
 DEFAULT_ROOT = Path(__file__).resolve().parents[2]
 ALPHA_SCRIPT = Path(__file__).with_name("tauri_alpha_release.py")
 STAGING_RELATIVE_PATH = Path("src-tauri/.public-preview-staging")

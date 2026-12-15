@@ -14,12 +14,6 @@ from pathlib import Path
 
 import pytest
 from openpyxl import load_workbook
-
-from invoice_hub.bank import jierui
-from invoice_hub.bank.ledger import Ledger
-from invoice_hub.bank.voucher_cli import main as voucher_main
-from invoice_hub.bank.models import StatementRow
-from invoice_hub.bank.vouchers import BookedLine, DraftLine, match_booked, merge_lines
 from tests.test_bank_workpaper import (
     LABOR,
     OWN,
@@ -29,6 +23,12 @@ from tests.test_bank_workpaper import (
     write_receipts_pdf,
     write_statement_pdf,
 )
+
+from invoice_hub.bank import jierui
+from invoice_hub.bank.ledger import Ledger
+from invoice_hub.bank.models import StatementRow
+from invoice_hub.bank.voucher_cli import main as voucher_main
+from invoice_hub.bank.vouchers import BookedLine, DraftLine, match_booked, merge_lines
 
 CUSTOMER = "戊己建设有限公司"
 
@@ -88,7 +88,7 @@ SALE = {"销售方": OWN, "购买方": CUSTOMER, "发票号码": "00000000000000
 def _review(company: Path) -> list[dict]:
     ws = load_workbook(company / "做账草稿" / "凭证草稿_2026-07_2026-08.xlsx")["凭证审核"]
     header = [c.value for c in ws[1]]
-    return [dict(zip(header, row)) for row in ws.iter_rows(min_row=2, values_only=True)]
+    return [dict(zip(header, row, strict=False)) for row in ws.iter_rows(min_row=2, values_only=True)]
 
 
 def _draft(company: Path) -> list[dict]:
@@ -135,7 +135,7 @@ def test_draft_resolves_ledger_codes_and_flags_missing_accounts(tmp_path: Path):
     wb = load_workbook(company / "做账草稿" / "凭证草稿_2026-07_2026-08.xlsx")
     missing = [r[0] for r in wb["待补科目"].iter_rows(min_row=2, values_only=True)]
     assert f"科目：其他应付款 下新增明细“{PERSON}”" in missing
-    check = [dict(zip([c.value for c in wb["月度核对"][1]], r)) for r in wb["月度核对"].iter_rows(min_row=2, values_only=True)]
+    check = [dict(zip([c.value for c in wb["月度核对"][1]], r, strict=False)) for r in wb["月度核对"].iter_rows(min_row=2, values_only=True)]
     july = next(r for r in check if r["月份"] == "2026-07")
     assert july["借方合计"] == july["贷方合计"] and july["结论"] == "一致"  # 借贷平衡，银行收支与对账单一致
     recon = list(wb["银行对账"].iter_rows(min_row=2, values_only=True))
@@ -328,7 +328,7 @@ def test_booked_month_only_drafts_missing_bank_rows(tmp_path: Path, capsys):
     recon = list(wb["银行对账"].iter_rows(min_row=2, values_only=True))
     assert Counter(r[7] for r in recon) == {"已入账": 3, "补记（账套漏记）": 2, "账有银无": 1}
     header = [c.value for c in wb["月度核对"][1]]
-    check = dict(zip(header, next(r for r in wb["月度核对"].iter_rows(min_row=2, values_only=True) if r[0] == "2026-07")))
+    check = dict(zip(header, next(r for r in wb["月度核对"].iter_rows(min_row=2, values_only=True) if r[0] == "2026-07"), strict=False))
     assert check["结论"] == "不一致" and d(check["支出差额"]) == Decimal("999.00")  # 多出的账面支出
 
     path = company / "做账草稿" / "凭证草稿_2026-07_2026-08.xlsx"
@@ -356,7 +356,7 @@ def test_declared_vat_difference_flags_missing_invoices(tmp_path: Path):
     _draft(company)
     wb = load_workbook(company / "做账草稿" / "凭证草稿_2026-07_2026-08.xlsx")
     header = [c.value for c in wb["月度核对"][1]]
-    aug = dict(zip(header, next(r for r in wb["月度核对"].iter_rows(min_row=2, values_only=True) if r[0] == "2026-08")))
+    aug = dict(zip(header, next(r for r in wb["月度核对"].iter_rows(min_row=2, values_only=True) if r[0] == "2026-08"), strict=False))
     # 申报 1000，按发票只有销项 11504.42 → 申报时多抵扣的进项发票没收集
     assert aug["结论"] == "缺对账单"
     assert d(aug["发票测算应纳"]) == Decimal("11504.42") and d(aug["申报与发票差异"]) == Decimal("-10504.42")
@@ -396,7 +396,7 @@ def test_checked_invoice_lists_and_unbooked_prior_month_invoices(tmp_path: Path)
     assert transfer[0]["月份"] == "2026-08" and d(transfer[0]["借方金额"]) == Decimal("5752.21") and not transfer[0]["待处理"]
     wb = load_workbook(company / "做账草稿" / "凭证草稿_2026-07_2026-08.xlsx")
     header = [c.value for c in wb["月度核对"][1]]
-    aug = dict(zip(header, next(r for r in wb["月度核对"].iter_rows(min_row=2, values_only=True) if r[0] == "2026-08")))
+    aug = dict(zip(header, next(r for r in wb["月度核对"].iter_rows(min_row=2, values_only=True) if r[0] == "2026-08"), strict=False))
     assert d(aug["申报与发票差异"]) == Decimal("0.00")  # 11504.42 − 5752.21 = 5752.21
 
 

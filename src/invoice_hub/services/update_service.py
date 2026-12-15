@@ -28,8 +28,12 @@ from invoice_hub.release.windows_alpha_metadata import (
     validate_windows_alpha_feed,
 )
 from invoice_hub.storage import atomic_write_json, read_json_object
-from invoice_hub.version import API_CONTRACT_VERSION, PRODUCT_VERSION, UPDATE_CHANNEL, UPDATE_FEED_URL
-
+from invoice_hub.version import (
+    API_CONTRACT_VERSION,
+    PRODUCT_VERSION,
+    UPDATE_CHANNEL,
+    UPDATE_FEED_URL,
+)
 
 UPDATE_STATUSES = {"idle", "checking", "up_to_date", "available", "offline", "invalid", "unsupported"}
 UPDATE_ERROR_CODES = {

@@ -9,8 +9,17 @@ from pathlib import Path
 from invoice_hub.bank import salary
 from invoice_hub.services.company_bank import list_files
 from invoice_hub.services.company_directory_guard import subdir_snapshot
-from invoice_hub.services.company_files import DRAFT_WRITE_LOCK, read_relative, write_state
-from invoice_hub.services.company_payroll import TAX_FILE, _tax_state, mask_id, mask_name
+from invoice_hub.services.company_files import (
+    DRAFT_WRITE_LOCK,
+    read_relative,
+    write_state,
+)
+from invoice_hub.services.company_payroll import (
+    TAX_FILE,
+    _tax_state,
+    mask_id,
+    mask_name,
+)
 from invoice_hub.services.company_registry import CompanyRegistryError
 
 

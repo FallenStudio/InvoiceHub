@@ -9,9 +9,14 @@ from invoice_hub.bank.layouts import evaluate, guess_mapping, read_table, statem
 from invoice_hub.bank.workpaper import discover
 from invoice_hub.services.company_bank_layouts import company_profiles
 from invoice_hub.services.company_bank_recognition import recognize, recognize_batch
-from invoice_hub.services.company_vouchers import VoucherDraftError, read_draft, save_draft
+from invoice_hub.services.company_vouchers import (
+    VoucherDraftError,
+    read_draft,
+    save_draft,
+)
 from test_company_vouchers import NAME, _company_folder
-from test_workspace_p2 import env as env, _assumption
+from test_workspace_p2 import _assumption
+from test_workspace_p2 import env as env
 
 CSV = "日期,收入,支出,余额\n2026-06-01,10.10,,110.10\n2026-06-02,,20.10,90.00\n2026-06-03,5.25,,95.25\n合计,15.35,20.10,\n"
 
@@ -103,7 +108,11 @@ def test_cold_limit_and_next_refresh_finish_pending_files(env):
 
 
 def test_builtin_statement_and_receipt_recognition(tmp_path):
-    from test_bank_workpaper import statement_text, write_statement_pdf, write_receipts_pdf
+    from test_bank_workpaper import (
+        statement_text,
+        write_receipts_pdf,
+        write_statement_pdf,
+    )
 
     path = tmp_path / "synthetic.pdf"
     write_statement_pdf(path, statement_text())
@@ -258,7 +267,11 @@ def test_unsigned_taxes_never_present_vat_as_all_tax_total(env):
 
 
 def test_unsigned_rule_examples_and_review_gate():
-    from invoice_hub.services.company_tax_rules import catalog, draft_stamp_capital, draft_surcharges
+    from invoice_hub.services.company_tax_rules import (
+        catalog,
+        draft_stamp_capital,
+        draft_surcharges,
+    )
 
     rates = ("0.07", "0.03", "0.02")
     assert draft_surcharges("3000", rates, sales="200000", period="month", half_confirmed=True, education_exempt=False) == ("105.00", "45.00", "30.00")

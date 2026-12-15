@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 
 from invoice_hub.api.app import create_app
 from invoice_hub.services.company_bank import CachedFolderReader
-from test_bank_workpaper import write_receipts_pdf, write_statement_pdf, statement_text
+from test_bank_workpaper import statement_text, write_receipts_pdf, write_statement_pdf
 from test_company_views import _company
 
 

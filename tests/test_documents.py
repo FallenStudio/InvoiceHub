@@ -8,7 +8,12 @@ from openpyxl import load_workbook
 
 from invoice_hub.api.app import create_app
 from invoice_hub.projections.cost_analysis import DETAIL_HEADERS
-from invoice_hub.projections.documents import build_inbound_preview, rmb_uppercase, write_inbound_workbook, write_outbound_workbook
+from invoice_hub.projections.documents import (
+    build_inbound_preview,
+    rmb_uppercase,
+    write_inbound_workbook,
+    write_outbound_workbook,
+)
 from invoice_hub.services.document_index import DocumentIndex
 from invoice_hub.services.documents import DocumentService
 from invoice_hub.storage.files import read_json_object, write_csv_rows

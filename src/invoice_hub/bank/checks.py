@@ -64,7 +64,7 @@ def check_continuity(statements: list[BankStatement]) -> list[CheckIssue]:
         by_account[statement.account_no].append(statement)
     for account_statements in by_account.values():
         ordered = sorted(account_statements, key=lambda s: s.period_start)
-        for prev, cur in zip(ordered, ordered[1:]):
+        for prev, cur in zip(ordered, ordered[1:], strict=False):
             if cur.period_start <= prev.period_end:
                 issues.append(
                     CheckIssue("警告", "PERIOD_OVERLAP", f"{prev.period_start}~{prev.period_end} 与 {cur.period_start}~{cur.period_end} 期间重叠，注意重复行", cur.statement_id)

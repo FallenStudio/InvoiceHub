@@ -168,7 +168,7 @@ def build_plan(stock, context, view, profile, body):
     # Only pricing inputs cross into AUTO-05. Identity, amount, tax and totals
     # come back from the same company snapshot and deterministic blue-invoice gate.
     lines = [{**s, "unit_price": r["unit_price"], "tax_code": m["tax_code"], "tax_rate": m["tax_rate"]}
-             for s, r, m in zip(selections, body["lines"], mappings)]
+             for s, r, m in zip(selections, body["lines"], mappings, strict=True)]
     request = {k: text(body[k]) for k in ("invoice_type", "price_mode", "available_credit", "credit_basis")}
     with localcontext() as ctx:
         ctx.prec = 60

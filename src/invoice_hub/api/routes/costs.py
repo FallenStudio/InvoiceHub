@@ -10,11 +10,21 @@ from decimal import DecimalException
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request
-from starlette.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, Response
+from starlette.concurrency import run_in_threadpool
 
+from invoice_hub.api.common import (
+    _require_same_origin_write,
+    _state,
+)
+from invoice_hub.api.routes.companies import _error_response
 from invoice_hub.invoicing.templates import TemplateRefused
+from invoice_hub.services import (
+    StaleInvoiceSelectionError,
+)
 from invoice_hub.services.company_costs import CompanyCostService, _unique_object
+from invoice_hub.services.company_registry import CompanyRegistryError
+from invoice_hub.services.cost_export import migration_workbook, quote_workbook
 from invoice_hub.services.cost_inventory import CostInventoryService
 from invoice_hub.services.cost_invoicing_bridge import CostInvoicingBridgeService
 from invoice_hub.services.cost_item_types import CostItemTypeService
@@ -22,18 +32,6 @@ from invoice_hub.services.cost_reconciliation import CostStockInvoicingService
 from invoice_hub.services.cost_records import CostRecordService
 from invoice_hub.services.cost_reports import CostAnalysisService
 from invoice_hub.services.cost_service_costs import ServiceCostService
-from invoice_hub.services.cost_export import migration_workbook, quote_workbook
-from invoice_hub.services.company_registry import CompanyRegistryError
-from invoice_hub.api.routes.companies import _error_response
-
-from invoice_hub.services import (
-    StaleInvoiceSelectionError,
-)
-
-from invoice_hub.api.common import (
-    _require_same_origin_write,
-    _state,
-)
 
 
 async def _v2_call(action):
@@ -269,7 +267,7 @@ def router() -> APIRouter:
         try:
             return _state(request).costs.cost_view(view, page, page_size, revision)
         except StaleInvoiceSelectionError as exc:
-            raise HTTPException(status_code=409, detail=str(exc))
+            raise HTTPException(status_code=409, detail=str(exc)) from None
 
     @routes.post("/api/v1/cost-analysis/reference-status")
     async def reference_status(request: Request) -> dict:
@@ -277,7 +275,7 @@ def router() -> APIRouter:
             payload = await request.json()
             return await run_in_threadpool(_state(request).costs.save_cost_reference_status, payload)
         except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc))
+            raise HTTPException(status_code=400, detail=str(exc)) from None
 
     @routes.post("/api/v1/cost-analysis/open-summary")
     def open_cost_summary(request: Request) -> dict:

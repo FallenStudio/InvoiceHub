@@ -55,8 +55,22 @@ target-version = "py314"
 src = ["src", "tests"]
 
 [tool.ruff.lint]
-# E9/F catch syntax errors, undefined names and dead code. E7 statements and bugbear (B)
-# were enabled by a behaviour-neutral pass (ENG-06). B904 exception chaining and B905
-# zip(strict=) need a per-site decision, so they stay off with E4/I until a later batch.
-select = ["E9", "F", "E7", "B"]
-ignore = ["B904", "B905"]
+# E9/F catch syntax errors, undefined names and dead code. ENG-06 enabled E7, bugbear
+# (B, including per-site B904 exception chaining and B905 zip(strict=)), E4 import
+# placement and I import sorting, all without behaviour changes.
+select = ["E9", "F", "E7", "B", "E4", "I"]
+
+[tool.mypy]
+python_version = "3.14"
+# Scope: the service modules split out for local company state / e-tax / tax KB.
+# Imported modules are left to the same run's import rules (skip) so the check
+# starts honest without pretending the whole pre-existing code base is typed.
+files = [
+  "src/invoice_hub/services/tax_kb.py",
+  "src/invoice_hub/services/invoicing_plans.py",
+  "src/invoice_hub/services/invoicing_staging.py",
+  "src/invoice_hub/services/company_registry.py",
+  "src/invoice_hub/services/etax_readonly.py",
+]
+follow_imports = "skip"
+ignore_missing_imports = true

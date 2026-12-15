@@ -7,7 +7,6 @@ import json
 import zipfile
 from pathlib import Path
 
-
 SYNTHETIC_FILES = (
     "synthetic-10000000000000000016.pdf",
     "synthetic-10000000000000000017.xml",

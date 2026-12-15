@@ -42,7 +42,16 @@ from pathlib import Path
 from zipfile import BadZipFile
 
 from invoice_hub.bank import jierui
-from invoice_hub.bank.jierui import APPROVE, REJECT, REVIEW_COLUMNS, REVIEW_SHEET, _atomic, export, read_review_xlsx, validate
+from invoice_hub.bank.jierui import (
+    APPROVE,
+    REJECT,
+    REVIEW_COLUMNS,
+    REVIEW_SHEET,
+    _atomic,
+    export,
+    read_review_xlsx,
+    validate,
+)
 from invoice_hub.bank.ledger import Ledger, load_aux_values
 from invoice_hub.bank.models import money
 from invoice_hub.services.company_files import DRAFT_WRITE_LOCK as _EXPORT_LOCK
@@ -662,7 +671,7 @@ def _carry_review(old: list[dict], path: Path) -> dict:
         before = candidates.pop(0)
         voucher = item["voucher"]
         if len(before["summaries"]) == len(voucher.lines):
-            for line, summary in zip(voucher.lines, before["summaries"]):
+            for line, summary in zip(voucher.lines, before["summaries"], strict=True):
                 if summary and summary != line["summary"]:
                     summaries[line["row"]] = summary
         # Listed with the summary the user will recognise: the carried one when there is one.
@@ -727,6 +736,7 @@ def rebook_invoice(root: Path, name: str, body: dict, *, bank_dir: Path | None =
                    reference_status: Path | None = None) -> dict:
     """`{revision, number, month ('' = back to the issue month), reason}`: correct where an invoice is booked, then regenerate."""
     import json
+
     from invoice_hub.bank.vouchers import PERIOD_OVERRIDES_FILE
 
     _draft_path(root, name)
@@ -761,8 +771,8 @@ def rebook_invoice(root: Path, name: str, body: dict, *, bank_dir: Path | None =
 def generate_draft(root: Path, body: dict, *, bank_dir: Path | None = None, invoice_csv: Path | None = None,
                    reference_status: Path | None = None) -> dict:
     """`{from, to, month_end?: true, booked?: [序时账_*.txt], ledger?: 科目表_*.json, confirm: true}` -> the CLI's draft."""
-    from invoice_hub.bank.vouchers import CompanyPaths, prepare
     from invoice_hub.bank.voucher_cli import NOTES
+    from invoice_hub.bank.vouchers import CompanyPaths, prepare
 
     if body.get("confirm") is not True:
         raise VoucherDraftError("VOUCHER_DRAFT_INVALID", "生成需要确认。")

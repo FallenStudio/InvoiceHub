@@ -10,10 +10,6 @@ import json
 from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 
-from invoice_hub.services import (
-    UnsupportedStartupSurfaceError,
-)
-
 from invoice_hub.api.common import (
     _require_host_update_origin,
     _require_native_picker_origin,
@@ -21,6 +17,9 @@ from invoice_hub.api.common import (
     _run_host_update_install,
     _run_native_picker,
     _state,
+)
+from invoice_hub.services import (
+    UnsupportedStartupSurfaceError,
 )
 
 
@@ -49,7 +48,7 @@ def router() -> APIRouter:
         try:
             payload = await request.json()
         except (json.JSONDecodeError, UnicodeError):
-            raise HTTPException(status_code=400, detail="公开链接参数必须是 JSON 对象")
+            raise HTTPException(status_code=400, detail="公开链接参数必须是 JSON 对象") from None
         if not isinstance(payload, dict) or payload:
             raise HTTPException(status_code=400, detail="公开链接参数必须为空对象")
         try:
@@ -65,7 +64,7 @@ def router() -> APIRouter:
         try:
             payload = await request.json()
         except (json.JSONDecodeError, UnicodeError):
-            raise HTTPException(status_code=400, detail="更新检查参数必须是 JSON 对象")
+            raise HTTPException(status_code=400, detail="更新检查参数必须是 JSON 对象") from None
         if not isinstance(payload, dict) or set(payload) - {"force"}:
             raise HTTPException(status_code=400, detail="更新检查参数仅允许 force")
         force = payload.get("force", False)
@@ -79,7 +78,7 @@ def router() -> APIRouter:
         try:
             payload = await request.json()
         except (json.JSONDecodeError, UnicodeError):
-            raise HTTPException(status_code=400, detail="更新安装参数必须是 JSON 对象")
+            raise HTTPException(status_code=400, detail="更新安装参数必须是 JSON 对象") from None
         if not isinstance(payload, dict) or payload:
             raise HTTPException(status_code=400, detail="更新安装参数必须为空对象")
         return await run_in_threadpool(_run_host_update_install, _state(request).about.install_update)
@@ -102,9 +101,9 @@ def router() -> APIRouter:
         try:
             return _state(request).settings.save_preferences(await request.json())
         except UnsupportedStartupSurfaceError as exc:
-            raise HTTPException(status_code=422, detail=str(exc))
+            raise HTTPException(status_code=422, detail=str(exc)) from None
         except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc))
+            raise HTTPException(status_code=400, detail=str(exc)) from None
 
     @routes.get("/api/v1/diagnostics/summary")
     def diagnostic_summary(request: Request) -> dict:
@@ -142,7 +141,7 @@ def router() -> APIRouter:
         try:
             payload = await request.json()
         except (json.JSONDecodeError, UnicodeError):
-            raise HTTPException(status_code=400, detail="页面参数必须是 JSON 对象")
+            raise HTTPException(status_code=400, detail="页面参数必须是 JSON 对象") from None
         if not isinstance(payload, dict) or set(payload) != {"page"} or not isinstance(payload.get("page"), str):
             raise HTTPException(status_code=400, detail="页面参数仅允许字符串字段 page")
         try:

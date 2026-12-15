@@ -268,7 +268,7 @@ def _tax_lines(spans: list[dict]) -> list[TaxLine]:
     if not (len(names) == len(periods) == len(amounts)):
         raise BankFormatError("缴税回单税费明细的名称、所属期、金额数量不一致")
     lines = []
-    for name, period, amount in zip(names, periods, amounts):
+    for name, period, amount in zip(names, periods, amounts, strict=True):
         value = parse_money(amount["text"])
         if value is None:
             raise BankFormatError("缴税回单税费金额为空")

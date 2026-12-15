@@ -11,7 +11,11 @@ from fastapi.testclient import TestClient
 
 from invoice_hub.api.app import create_app
 from invoice_hub.services.background_sync import BackgroundSyncService
-from invoice_hub.services.feedback import FeedbackService, relay_address, validate_feedback
+from invoice_hub.services.feedback import (
+    FeedbackService,
+    relay_address,
+    validate_feedback,
+)
 
 RELAY_PATH = Path(__file__).resolve().parents[1] / "integrations/feedback-relay/relay.py"
 spec = importlib.util.spec_from_file_location("feedback_relay_tests", RELAY_PATH)

@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 from openpyxl import load_workbook
+from scripts.tools import jierui_voucher_import as runner
 
 from invoice_hub.bookkeeping.batches import (
     begin_import_batch,
@@ -13,11 +14,14 @@ from invoice_hub.bookkeeping.batches import (
 )
 from invoice_hub.bookkeeping.import_file import load_jierui_import_facts
 from invoice_hub.bookkeeping.paths import company_bookkeeping_paths
-from invoice_hub.bookkeeping.status import load_voucher_status, posting_key, proposal_revision_hash, write_voucher_status
+from invoice_hub.bookkeeping.status import (
+    load_voucher_status,
+    posting_key,
+    proposal_revision_hash,
+    write_voucher_status,
+)
 from invoice_hub.domain.models import VoucherDraft, VoucherLine, VoucherStatusItem
 from invoice_hub.runners import jierui_voucher_import as packaged_runner
-from scripts.tools import jierui_voucher_import as runner
-
 
 COMPANY_ID = "runner-company-id"
 

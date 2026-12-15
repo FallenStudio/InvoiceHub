@@ -15,13 +15,13 @@ preserving single-active watch_dir isolation:
 
 from __future__ import annotations
 
-from contextlib import ExitStack, nullcontext
 import copy
 import hashlib
 import json
 import os
 import re
 import uuid
+from contextlib import ExitStack, nullcontext
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable
 
@@ -40,6 +40,8 @@ from invoice_hub.storage import atomic_write_json, read_json_object
 from invoice_hub.targets import target_profile_for
 from invoice_hub.targets.companies import (
     is_within as _is_within,
+)
+from invoice_hub.targets.companies import (
     resolve_external_folder,
 )
 from invoice_hub.targets.paths import canonical_path, serialize_config_path
@@ -497,7 +499,10 @@ class CompanyFolderService:
             )
 
     def _find_folder(self, company: dict, key: str) -> tuple[str, dict | None]:
-        from invoice_hub.services.company_registry import STANDARD_SUBDIRS, CompanyRegistryError
+        from invoice_hub.services.company_registry import (
+            STANDARD_SUBDIRS,
+            CompanyRegistryError,
+        )
 
         if key in STANDARD_SUBDIRS:
             return "standard", None
@@ -585,7 +590,10 @@ class CompanyFolderService:
     # ---- create new custom folder inside company root (preview -> confirm) -----------------
 
     def _create_plan(self, registry: dict, company: dict, payload: dict) -> tuple[dict, str, str, str, dict]:
-        from invoice_hub.services.company_registry import CompanyRegistryError, clean_relative_subdir
+        from invoice_hub.services.company_registry import (
+            CompanyRegistryError,
+            clean_relative_subdir,
+        )
 
         self.registry._check_revision(registry, payload)
         if len(company.get("custom_folders") or []) >= MAX_CUSTOM_FOLDERS:
@@ -701,7 +709,10 @@ class CompanyFolderService:
     # ---- import existing folder (in-root or external) --------------------------------------
 
     def import_folder(self, company_id: str, payload: object) -> dict:
-        from invoice_hub.services.company_registry import CompanyRegistryError, clean_relative_subdir
+        from invoice_hub.services.company_registry import (
+            CompanyRegistryError,
+            clean_relative_subdir,
+        )
 
         body = payload if isinstance(payload, dict) else {}
         with self.registry._lock:
@@ -803,7 +814,11 @@ class CompanyFolderService:
     # ---- update / rename (display label, role, and optional atomic disk rename) ------------
 
     def update_folder(self, company_id: str, key: str, payload: object) -> dict:
-        from invoice_hub.services.company_registry import STANDARD_SUBDIRS, CompanyRegistryError, clean_relative_subdir
+        from invoice_hub.services.company_registry import (
+            STANDARD_SUBDIRS,
+            CompanyRegistryError,
+            clean_relative_subdir,
+        )
 
         body = payload if isinstance(payload, dict) else {}
         with self.registry._lock:
@@ -971,7 +986,10 @@ class CompanyFolderService:
         return result
 
     def restore_folder(self, company_id: str, key: str, payload: object) -> dict:
-        from invoice_hub.services.company_registry import STANDARD_SUBDIRS, CompanyRegistryError
+        from invoice_hub.services.company_registry import (
+            STANDARD_SUBDIRS,
+            CompanyRegistryError,
+        )
 
         body = payload if isinstance(payload, dict) else {}
         if key not in STANDARD_SUBDIRS:
@@ -1225,7 +1243,10 @@ class CompanyFolderService:
     # ---- promote in-root custom folder to its benchmark standard slot ----------------------
 
     def promote_folder(self, company_id: str, key: str, payload: object) -> dict:
-        from invoice_hub.services.company_registry import STANDARD_SUBDIRS, CompanyRegistryError
+        from invoice_hub.services.company_registry import (
+            STANDARD_SUBDIRS,
+            CompanyRegistryError,
+        )
 
         body = payload if isinstance(payload, dict) else {}
         with self.registry._lock:
@@ -1366,7 +1387,10 @@ class CompanyFolderService:
         profiles. Returns ``(commit_cleanup, rollback)`` so the caller can roll back on registry
         save failure without losing saved manual edits.
         """
-        from invoice_hub.services.company_registry import STANDARD_SUBDIRS, CompanyRegistryError
+        from invoice_hub.services.company_registry import (
+            STANDARD_SUBDIRS,
+            CompanyRegistryError,
+        )
 
         cfg = self.registry.config
         inside_rels = [company["subdirs"][key] for key in STANDARD_SUBDIRS] + [

@@ -6,7 +6,7 @@ import re
 import unicodedata
 from collections import Counter
 from copy import copy
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Iterable
@@ -19,7 +19,6 @@ from openpyxl.worksheet.properties import PageSetupProperties
 
 from invoice_hub.extraction import extract_invoice_record, supported_invoice_files
 from invoice_hub.projections.cost_analysis import analyze_cost_invoice
-
 
 DOCUMENT_TEMPLATE_DIR = Path(__file__).resolve().parent / "document_templates"
 INBOUND_TEMPLATE_PATH = DOCUMENT_TEMPLATE_DIR / "电子入库单模板.xlsx"

@@ -6,12 +6,12 @@ import argparse
 import hashlib
 import json
 import os
-from pathlib import Path, PurePosixPath
 import re
 import stat
 import tarfile
 import tempfile
 import zipfile
+from pathlib import Path, PurePosixPath
 
 RUNTIMES = {
     "macos-arm64": {

@@ -8,15 +8,27 @@ from pathlib import Path
 
 from invoice_hub.services.company_costs import PRICING_LOCK, _conflict, _hash
 from invoice_hub.services.company_files import (
-    STATE_LIMIT_BYTES, STATE_WARNING_RATIO, capacity_level, state_size, write_state,
+    STATE_LIMIT_BYTES,
+    STATE_WARNING_RATIO,
+    capacity_level,
+    state_size,
+    write_state,
 )
 from invoice_hub.services.company_registry import CompanyRegistryError
 from invoice_hub.services.cost_pricing import decimal_text, decimal_value, pricing_date
-from invoice_hub.services.cost_reconciliation import STOCK_INVOICING_FILE, draft_receipts
+from invoice_hub.services.cost_reconciliation import (
+    STOCK_INVOICING_FILE,
+    draft_receipts,
+)
 from invoice_hub.services.cost_records import HASH, read_company_state
 from invoice_hub.services.invoicing_automation import verify_draft_exact_match
 from invoice_hub.services.invoicing_plans import (
-    PROFILE_FILE, build_plan, fields, profile_candidate, read_profile, text,
+    PROFILE_FILE,
+    build_plan,
+    fields,
+    profile_candidate,
+    read_profile,
+    text,
 )
 
 DRAFT_FILE = "开票草稿暂存.json"
@@ -175,7 +187,7 @@ def _compare(plan, actual):
     if not isinstance(rows, list) or len(rows) != len(plan["lines"]):
         raise ValueError("读回行数不符。")
     decimal_value(actual["total_with_tax"], "价税合计")
-    for index, (want, got) in enumerate(zip(plan["lines"], rows), 1):
+    for index, (want, got) in enumerate(zip(plan["lines"], rows, strict=True), 1):
         fields(got, ACTUAL)
         for key in ("unit_price", "quantity", "amount", "tax_rate", "tax_amount"):
             decimal_value(got[key], key)
@@ -206,7 +218,7 @@ def _stage(plan, issued):
     gross = Decimal(0)
     with localcontext() as ctx:
         ctx.prec = 50
-        for expected, line in zip(plan["lines"], actual["lines"]):
+        for expected, line in zip(plan["lines"], actual["lines"], strict=True):
             # A cent tolerance is useful for displaying a draft difference, but
             # allowing it to change physical quantities would corrupt reconciliation.
             qty = Decimal(line["quantity"])

@@ -19,7 +19,6 @@ from invoice_hub.services import (
 )
 from invoice_hub.services.skins import MAX_SKIN_ZIP_BYTES
 
-
 PREVIEW_CONTENT_HEADERS = {
     "Cache-Control": "private, no-store",
     "X-Content-Type-Options": "nosniff",
@@ -380,7 +379,7 @@ async def _skin_zip_body(request: Request) -> bytes:
             if int(content_length) > MAX_SKIN_ZIP_BYTES:
                 raise HTTPException(status_code=413, detail="skin ZIP is too large")
         except ValueError:
-            raise HTTPException(status_code=400, detail="invalid content-length")
+            raise HTTPException(status_code=400, detail="invalid content-length") from None
     body = await request.body()
     if len(body) > MAX_SKIN_ZIP_BYTES:
         raise HTTPException(status_code=413, detail="skin ZIP is too large")

@@ -16,8 +16,11 @@ from invoice_hub.release.package_manifest import build_package_manifest_payload
 from invoice_hub.release.runtime_manifest import validate_runtime_manifest
 from invoice_hub.release.sbom import build_sbom_payload
 from invoice_hub.services.ofd_rendering import verify_ofd_component
-from invoice_hub.version import PRODUCT_VERSION, RELEASE_PYTHON_VERSION, WINDOWS_NSIS_PREVIEW_PACKAGE_ID
-
+from invoice_hub.version import (
+    PRODUCT_VERSION,
+    RELEASE_PYTHON_VERSION,
+    WINDOWS_NSIS_PREVIEW_PACKAGE_ID,
+)
 
 STAGING_RELATIVE_PATH = Path("src-tauri/.windows-preview-staging")
 HOST_NAME = "invoicehub-desktop-host.json"

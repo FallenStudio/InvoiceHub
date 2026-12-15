@@ -5,13 +5,13 @@ import hashlib
 import json
 import os
 import re
-import xml.etree.ElementTree as ET
 import unicodedata
+import xml.etree.ElementTree as ET
 import zipfile
 from collections import defaultdict
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from pathlib import Path
 from typing import Callable, Iterable
 
@@ -27,7 +27,6 @@ from invoice_hub.extraction.classification import (
     INVOICE_TYPE_SPECIAL,
 )
 from invoice_hub.targets.companies import taxpayer_type_for
-
 
 COST_DETAIL_CSV_NAME = "成本发票明细.csv"
 COST_PARSER_VERSION = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()

@@ -1,13 +1,12 @@
 """Rebuildable read views. CSV/source files remain authoritative."""
 
-from contextlib import contextmanager
 import json
 import os
-from pathlib import Path
 import sqlite3
 import time
 import uuid
-
+from contextlib import contextmanager
+from pathlib import Path
 
 COST_FIELDS = {"details": "items", "project": "project_summary", "reference": "invoice_reference", "checks": "checks"}
 

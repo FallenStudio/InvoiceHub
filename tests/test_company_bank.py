@@ -10,12 +10,17 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from tests.test_bank_workpaper import (
+    ROWS_JULY,
+    statement_text,
+    write_receipts_pdf,
+    write_statement_pdf,
+)
 
 from invoice_hub.api.app import create_app
 from invoice_hub.bank import boc
 from invoice_hub.bank.workpaper import WorkpaperInput, discover
 from invoice_hub.services.company_bank import BankFlowReader, build_bank_ledger
-from tests.test_bank_workpaper import ROWS_JULY, statement_text, write_receipts_pdf, write_statement_pdf
 
 # July closes at 78,884.00 (see ROWS_JULY).
 ROWS_AUGUST = [

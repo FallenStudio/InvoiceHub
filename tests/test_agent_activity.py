@@ -12,8 +12,8 @@ import pytest
 
 from invoice_hub.mcp.tools import EVENT_URI
 from invoice_hub.monitoring.sync import MonitorSynchronizer
-from invoice_hub.services.agent_policy import AgentError
 from invoice_hub.services.agent_gateway import AUDIT_TYPES
+from invoice_hub.services.agent_policy import AgentError
 from test_agent_gateway import call, hub, pair, rules, wait_pending  # noqa: F401
 from test_mcp_stdio import initialize, messages
 from test_monitoring import _sample_xml

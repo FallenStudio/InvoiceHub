@@ -167,6 +167,7 @@ def test_detail_and_preview_reject_switched_target(selection_env):
 def test_windows_com_contract_fails_closed(monkeypatch, tmp_path, transfer_flags, operation_result, aborted, destination, succeeds):
     """Exercise the declared COM ABI and callbacks without requiring a Windows host."""
     import ctypes as c
+
     from invoice_hub.platform.trash import _windows_trash
     ptr, hr, dw = c.c_void_p, c.c_int32, c.c_uint32
     callbacks = []
@@ -236,6 +237,7 @@ def test_confirmed_trash_flows_into_existing_projection_sync_and_keeps_manual_fi
     # This test reaches real projection rebuilding; its sources must be parseable.
     # Other trash-only tests intentionally use arbitrary bytes to isolate recycling.
     import fitz
+
     from test_monitoring import _sample_xml
     for path in (paths[0], paths[2]):
         path.write_text(_sample_xml(), encoding="utf-8")

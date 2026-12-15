@@ -24,7 +24,6 @@ from invoice_hub.version import (
     WINDOWS_PACKAGE_ID,
 )
 
-
 BUILD_ID = "a" * 64
 COMMIT = "b" * 40
 LOCK_SHA = "c" * 64

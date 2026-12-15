@@ -41,7 +41,11 @@ from invoice_hub.services.invoice_selection import (
     selection_family_key,
     selection_money_value,
 )
-from invoice_hub.services.source_binding import SOURCE_ID, ReadOnlyProjectionSnapshot, normalize_binding
+from invoice_hub.services.source_binding import (
+    SOURCE_ID,
+    ReadOnlyProjectionSnapshot,
+    normalize_binding,
+)
 from invoice_hub.services.source_worker import worker
 from invoice_hub.storage.files import atomic_write_json
 from invoice_hub.storage.source_adapters import SourceError, discover_mounted_shares

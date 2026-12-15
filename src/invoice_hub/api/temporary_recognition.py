@@ -5,8 +5,11 @@ from pydantic import BaseModel, Field, StrictBool, StrictInt
 
 from invoice_hub.platform import host_rpc
 from invoice_hub.platform.windows import pick_temporary_files
-from invoice_hub.services.temporary_recognition import TemporaryRecognitionError, TemporaryRecognitionService
 from invoice_hub.services.file_preview import FilePreviewError
+from invoice_hub.services.temporary_recognition import (
+    TemporaryRecognitionError,
+    TemporaryRecognitionService,
+)
 
 
 class Selection(BaseModel):

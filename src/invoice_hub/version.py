@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-
 PRODUCT_NAME = "InvoiceHub"
 PRODUCT_DISPLAY_NAME = "一站式发票汇总系统"
 PRODUCT_VERSION = "1.0.0"

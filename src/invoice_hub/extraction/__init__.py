@@ -5,7 +5,12 @@ from .classification import (
     classify_invoice,
     normalize_classification_text,
 )
-from .parsers import apply_invoice_family_corrections, extract_invoice_record, is_valid_money, supported_invoice_files
+from .parsers import (
+    apply_invoice_family_corrections,
+    extract_invoice_record,
+    is_valid_money,
+    supported_invoice_files,
+)
 
 __all__ = [
     "BUSINESS_TYPES",

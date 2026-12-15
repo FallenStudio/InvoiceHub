@@ -25,22 +25,19 @@ from pathlib import Path
 from typing import Callable
 
 from invoice_hub.domain.models import TargetProfile, utc_now_text
-from invoice_hub.platform import HostRpcCommand, host_rpc, open_local_path, pick_directory
-from invoice_hub.projections.cost_analysis import TAXPAYER_LABELS
-from invoice_hub.services.dossier import BUSINESS_DOSSIER_DIR_HINTS
-from invoice_hub.services.company_directory_guard import (
-    CompanyDirectoryChanged, create_empty_subdir, directory_entry, external_path_snapshot, subdir_snapshot,
+from invoice_hub.platform import (
+    HostRpcCommand,
+    host_rpc,
+    open_local_path,
+    pick_directory,
 )
-from invoice_hub.storage import SQLiteRepository, atomic_write_json
-from invoice_hub.targets import AppConfig
-from invoice_hub.targets.companies import (
-    REGISTRY_SCHEMA_VERSION,
-    is_within as _is_within,
-    company_taxpayer_for,
-    current_month,
-    resolve_company_root,
-    resolve_external_folder,
-    taxpayer_type_for,
+from invoice_hub.projections.cost_analysis import TAXPAYER_LABELS
+from invoice_hub.services.company_directory_guard import (
+    CompanyDirectoryChanged,
+    create_empty_subdir,
+    directory_entry,
+    external_path_snapshot,
+    subdir_snapshot,
 )
 from invoice_hub.services.company_folders import (
     CUSTOM_FOLDER_ID_RE,
@@ -53,6 +50,20 @@ from invoice_hub.services.company_folders import (
     clean_folder_role,
     clean_single_folder_name,
     folder_roles_payload,
+)
+from invoice_hub.services.dossier import BUSINESS_DOSSIER_DIR_HINTS
+from invoice_hub.storage import SQLiteRepository, atomic_write_json
+from invoice_hub.targets import AppConfig
+from invoice_hub.targets.companies import (
+    REGISTRY_SCHEMA_VERSION,
+    company_taxpayer_for,
+    current_month,
+    resolve_company_root,
+    resolve_external_folder,
+    taxpayer_type_for,
+)
+from invoice_hub.targets.companies import (
+    is_within as _is_within,
 )
 from invoice_hub.targets.paths import serialize_config_path
 

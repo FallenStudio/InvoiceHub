@@ -9,7 +9,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 from invoice_hub.api.app import create_app
-from invoice_hub.services.company_projects import PROJECTS_FILE_NAME, build_project_summary
+from invoice_hub.services.company_projects import (
+    PROJECTS_FILE_NAME,
+    build_project_summary,
+)
 from test_company_views import _company, _sync
 from test_summary_and_costs import _xml_invoice
 

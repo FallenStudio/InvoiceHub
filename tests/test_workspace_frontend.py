@@ -8,7 +8,6 @@ from fastapi.testclient import TestClient
 
 from invoice_hub.api.app import create_app
 
-
 ROOT = Path(__file__).resolve().parents[1]
 FRONTEND = ROOT / "frontend"
 BUILD = ROOT / "web" / "static" / "app"
@@ -32,7 +31,7 @@ def test_company_cost_workspace_is_native_and_classic_page_remains_standalone() 
 
 def test_workspace_shell_serves_every_client_route_uncached(tmp_path: Path, monkeypatch) -> None:
     from invoice_hub.api.workspace import workspace_appearance_policy
-    from invoice_hub.services.app_icons import AppIconService, DEFAULT_APP_ICON_ID
+    from invoice_hub.services.app_icons import DEFAULT_APP_ICON_ID, AppIconService
     client = _client(tmp_path, monkeypatch)
     shell = (BUILD / "index.html").read_text(encoding="utf-8")
 
@@ -74,6 +73,7 @@ def test_classic_embedding_is_explicit_and_keeps_shared_business_controllers(tmp
 
 def test_embed_adapter_rejects_unrelated_routes_and_accepts_invoice_detail_request() -> None:
     from starlette.requests import Request
+
     from invoice_hub.api.workspace import embed_workspace_page
 
     page = "<html><head></head><body>unchanged business controller</body></html>"

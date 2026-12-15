@@ -15,7 +15,6 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
-
 DEFAULT_ROOT = Path(__file__).resolve().parents[2]
 VERSION_PATTERN = re.compile(r"\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?")
 MSVC_COMPONENT = "Microsoft.VisualStudio.Component.VC.Tools.x86.x64"

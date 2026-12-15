@@ -84,7 +84,10 @@ def _content_periods(root: Path, key: str) -> dict[Path, str | None]:
     """File -> YYYY-MM from its content (None: no single period). Unreadable files are left out."""
     out: dict[Path, str | None] = {}
     if key == "input_deduction_dir":
-        from invoice_hub.services.company_deduction import DeductionFormatError, parse_deduction_workbook
+        from invoice_hub.services.company_deduction import (
+            DeductionFormatError,
+            parse_deduction_workbook,
+        )
 
         for path in sorted(root.rglob("*.xlsx")):
             if path.name.startswith(("~$", ".")) or path.is_symlink():

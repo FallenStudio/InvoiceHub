@@ -447,7 +447,10 @@ def test_plan_is_company_scoped_and_profile_save_requires_explicit_review(flow, 
 def test_confirmed_draft_archives_to_bounded_volume_and_stays_readable(flow, env):
     from invoice_hub.services.company_files import state_size, write_state
     from invoice_hub.services.invoicing_staging import (
-        VOLUME_DIR, _read_archived_records, _read_records, _trim_draft_state_for_limit,
+        VOLUME_DIR,
+        _read_archived_records,
+        _read_records,
+        _trim_draft_state_for_limit,
     )
 
     _app, _client, root, cid, _base = env

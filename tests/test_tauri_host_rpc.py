@@ -8,10 +8,8 @@ from urllib.error import URLError
 
 import pytest
 
-from invoice_hub.platform import host_rpc
-from invoice_hub.platform import windows
+from invoice_hub.platform import host_rpc, windows
 from invoice_hub.services.about import AboutService
-
 
 TOKEN = "a" * 64
 RPC_URL = "http://127.0.0.1:43123/v1/host-rpc"

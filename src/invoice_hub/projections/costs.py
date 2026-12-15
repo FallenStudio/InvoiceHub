@@ -3,11 +3,9 @@ from __future__ import annotations
 import copy
 import re
 import shutil
-from functools import wraps
 from decimal import Decimal, InvalidOperation
+from functools import wraps
 from pathlib import Path
-from invoice_hub.storage.read_views import ReadViews, ProgressiveRows, file_signature
-from invoice_hub.storage import generations
 from typing import Any, Callable
 
 from invoice_hub.domain import CostAnalysisSnapshot, CostSyncStatus
@@ -21,50 +19,66 @@ from invoice_hub.projections.cost_analysis import (
     DETAIL_HEADERS,
     INVOICE_REFERENCE_HEADERS,
     PROJECT_SPEC_SUMMARY_HEADERS,
-    ReferenceTaxProfile,
-    average_unit_price,
-    detail_rows_with_tax_average,
-    build_cost_analysis_outputs,
-    normalize_reference_markup_percent,
-    normalize_reference_markup_rate,
-    project_spec_summary,
-    reference_output_average_unit_price_with_tax,
-    reference_markup_display,
-    reference_markup_multiplier,
-    reference_markup_percent_text,
-    average_unit_price_with_tax,
-    purchase_reference_average_unit_price_with_tax,
     STATUS_PRESERVED_KEYS,
+    TAXPAYER_LABELS,
+    ReferenceTaxProfile,
+    _invoice_status,
+    _reference_key_values,
+    _row_markup_meta,
+    _tax_rate_from_percent,
+    _truthy,
+    _valid_invoice_number,
+    _write_workbook,
+    average_unit_price,
+    average_unit_price_with_tax,
+    build_cost_analysis_outputs,
     canonical_outbound_items,
     canonical_reference_rows,
+    detail_rows_with_tax_average,
+    effective_tax_profile,
     input_tax_index,
     item_catalog_from_status,
     item_catalog_overview,
     merged_status_item,
-    parse_item_catalog,
-    parse_reference_exclusions,
-    reference_exclusions_from_status,
-    reference_invoice_id,
-    _tax_rate_from_percent,
+    normalize_reference_markup_percent,
+    normalize_reference_markup_rate,
+    normalize_status_fields,
     outbound_overview,
     outbound_reference_fields,
+    parse_item_catalog,
+    parse_reference_exclusions,
     parse_reference_tax_profile,
+    project_spec_summary,
+    purchase_reference_average_unit_price_with_tax,
     reference_cost_basis,
     reference_cost_basis_text,
+    reference_exclusions_from_status,
+    reference_invoice_id,
+    reference_markup_display,
+    reference_markup_multiplier,
+    reference_markup_percent_text,
+    reference_output_average_unit_price_with_tax,
     reference_tax_profile_from_status,
-    effective_tax_profile,
-    TAXPAYER_LABELS,
-    _write_workbook,
-    normalize_status_fields,
-    _reference_key as _reference_key_from_values,
-    _reference_key_values,
-    _invoice_status,
-    _row_markup_meta,
-    _truthy,
-    _valid_invoice_number,
 )
-from invoice_hub.projections.cost_outbound import OUTBOUND_SUMMARY_NAME, _empty_summary as _empty_outbound_summary, load_outbound_summary, read_outbound_summary
-from invoice_hub.storage.files import atomic_write_json, read_csv_rows, read_json_object, write_csv_rows
+from invoice_hub.projections.cost_analysis import (
+    _reference_key as _reference_key_from_values,
+)
+from invoice_hub.projections.cost_outbound import (
+    OUTBOUND_SUMMARY_NAME,
+    load_outbound_summary,
+    read_outbound_summary,
+)
+from invoice_hub.projections.cost_outbound import (
+    _empty_summary as _empty_outbound_summary,
+)
+from invoice_hub.storage import generations
+from invoice_hub.storage.files import (
+    atomic_write_json,
+    read_csv_rows,
+    read_json_object,
+    write_csv_rows,
+)
+from invoice_hub.storage.read_views import ProgressiveRows, ReadViews, file_signature
 
 COST_SOURCE_EXTS = {".pdf", ".ofd", ".xml"}
 
@@ -1021,7 +1035,7 @@ class CostProjectionService:
 
             def lookup(alias: str, members=members) -> dict:
                 raw = members.get(alias, {}).get("raw")
-                aliases = _reference_aliases(dict(zip(("发票代码(**内文字)", "内部项目名称", "规格型号", "单位"), raw))) if raw else [alias]
+                aliases = _reference_aliases(dict(zip(("发票代码(**内文字)", "内部项目名称", "规格型号", "单位"), raw, strict=True))) if raw else [alias]
                 return CostProjectionService._status_for_reference({"key": alias, "aliases": aliases}, status_items, workbook_status)
 
             # Status saved before a 品目表 merge or spec normalisation is found through member keys.

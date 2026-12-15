@@ -21,7 +21,6 @@ import tempfile
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-
 RECEIPT_SCHEMA_VERSION = 4
 RECEIPT_VERIFIER = "verify_tauri_alpha.py/v1"
 HOST_MANIFEST_NAME = "invoicehub-desktop-host.json"

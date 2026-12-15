@@ -629,7 +629,12 @@ def test_rename_case_only_rejects_distinct_inode_and_move_rejects_remapped_desti
 
 def test_manual_edit_source_identity_guard_excel_3field_boundary_and_move_journal_recovery(tmp_path: Path, monkeypatch) -> None:
     from openpyxl import load_workbook
-    from invoice_hub.monitoring.state import EDITABLE_FIELDS, MANUAL_OVERRIDE_FIELDS, MonitorState
+
+    from invoice_hub.monitoring.state import (
+        EDITABLE_FIELDS,
+        MANUAL_OVERRIDE_FIELDS,
+        MonitorState,
+    )
 
     app, client = _create_app_client(tmp_path, monkeypatch)
     comp = tmp_path / "评审回归公司"
@@ -756,6 +761,7 @@ def test_manual_edit_source_identity_guard_excel_3field_boundary_and_move_journa
 
 def test_fallback_move_never_overwrites_and_list_search_reaches_beyond_limit(tmp_path: Path, monkeypatch) -> None:
     import errno
+
     from invoice_hub.services import workspace_files as wf_mod
 
     # 1) Cross-device / no-hardlink fallback must use O_CREAT|O_EXCL and never overwrite a concurrent dst

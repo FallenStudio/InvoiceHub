@@ -12,7 +12,6 @@ from pathlib import Path
 
 import pytest
 
-
 ROOT = Path(__file__).resolve().parents[1]
 GUARDED_DIRECTORIES = ("runtime", "发票文件", "config")
 

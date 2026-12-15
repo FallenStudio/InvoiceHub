@@ -20,8 +20,8 @@ from invoice_hub.domain.models import TargetProfile, utc_now_text
 from invoice_hub.monitoring.state import MonitorState
 from invoice_hub.platform import open_local_path
 from invoice_hub.projections.costs import CostProjectionService
-from invoice_hub.projections.summary import build_summary
 from invoice_hub.projections.incremental import rebuild_generation
+from invoice_hub.projections.summary import build_summary
 from invoice_hub.services.monitor_bridge import MonitorBridge
 from invoice_hub.storage import SQLiteRepository
 from invoice_hub.targets import AppConfig

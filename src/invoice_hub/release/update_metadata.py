@@ -33,7 +33,6 @@ from invoice_hub.version import (
     WINDOWS_PACKAGE_ID,
 )
 
-
 UPDATE_FEED_SCHEMA_VERSION = 1
 UPDATE_ARTIFACT_PACKAGE_IDS = {
     "windows-x86_64-portable": WINDOWS_PACKAGE_ID,

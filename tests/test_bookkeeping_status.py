@@ -18,8 +18,12 @@ from invoice_hub.bookkeeping.status import (
     voucher_draft_key,
     write_voucher_status,
 )
-from invoice_hub.domain.models import VoucherDraft, VoucherLine, VoucherStatusItem, utc_now_text
-
+from invoice_hub.domain.models import (
+    VoucherDraft,
+    VoucherLine,
+    VoucherStatusItem,
+    utc_now_text,
+)
 
 COMPANY_ID = "company-stable-id"
 

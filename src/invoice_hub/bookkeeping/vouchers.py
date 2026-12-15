@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 from collections import OrderedDict
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -12,7 +12,11 @@ from invoice_hub.bookkeeping.mapping import (
     resolve_account_mapping,
 )
 from invoice_hub.bookkeeping.repository import canonical_sha256, file_sha256
-from invoice_hub.bookkeeping.status import posting_key, proposal_revision_hash, voucher_draft_key
+from invoice_hub.bookkeeping.status import (
+    posting_key,
+    proposal_revision_hash,
+    voucher_draft_key,
+)
 from invoice_hub.domain.models import (
     AccountMappingRule,
     VoucherDraft,

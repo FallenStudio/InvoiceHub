@@ -57,7 +57,10 @@ class BookkeepingService:
         return self.config.root_dir / "docs" / "jierui" / "voucher-import-template.facts.json"
 
     def _bookkeeping_company_context(self) -> dict:
-        from invoice_hub.bookkeeping.paths import bookkeeping_root_for, company_bookkeeping_paths
+        from invoice_hub.bookkeeping.paths import (
+            bookkeeping_root_for,
+            company_bookkeeping_paths,
+        )
 
         watch_dir = Path(self.active_profile.watch_dir).expanduser()
         root = self._company_dir()
@@ -147,7 +150,10 @@ class BookkeepingService:
         )
 
     def _bookkeeping_facts(self) -> tuple[dict, dict]:
-        from invoice_hub.bookkeeping.import_file import FACT_CAPABILITIES, load_jierui_import_facts
+        from invoice_hub.bookkeeping.import_file import (
+            FACT_CAPABILITIES,
+            load_jierui_import_facts,
+        )
 
         path = self._bookkeeping_facts_path()
         try:
@@ -183,9 +189,15 @@ class BookkeepingService:
         return load_validation_context(paths, Path(self.active_profile.watch_dir), store, readiness)
 
     def bookkeeping_setup(self) -> dict:
-        from invoice_hub.bookkeeping.mapping import MappingMigrationRequired, load_mapping
+        from invoice_hub.bookkeeping.mapping import (
+            MappingMigrationRequired,
+            load_mapping,
+        )
         from invoice_hub.bookkeeping.mapping_migration import preview_mapping_migration
-        from invoice_hub.bookkeeping.status import load_voucher_status, preview_voucher_status_migration
+        from invoice_hub.bookkeeping.status import (
+            load_voucher_status,
+            preview_voucher_status_migration,
+        )
 
         context = self._bookkeeping_company_context()
         _facts, facts_state = self._bookkeeping_facts()
@@ -515,7 +527,11 @@ class BookkeepingService:
 
         from invoice_hub.bookkeeping.mapping import load_mapping, write_mapping
         from invoice_hub.bookkeeping.repository import bookkeeping_write_lock
-        from invoice_hub.bookkeeping.status import load_voucher_status, merge_voucher_drafts, write_voucher_status
+        from invoice_hub.bookkeeping.status import (
+            load_voucher_status,
+            merge_voucher_drafts,
+            write_voucher_status,
+        )
         from invoice_hub.bookkeeping.vouchers import generate_voucher_drafts
 
         task_id = str(uuid.uuid4())
@@ -679,7 +695,10 @@ class BookkeepingService:
 
     def review_voucher(self, patch: "VoucherReviewPatch") -> dict:
         from invoice_hub.bookkeeping.repository import bookkeeping_write_lock
-        from invoice_hub.bookkeeping.status import apply_review_patch, load_voucher_status
+        from invoice_hub.bookkeeping.status import (
+            apply_review_patch,
+            load_voucher_status,
+        )
         from invoice_hub.bookkeeping.validator import VoucherExecutabilityValidator
         from invoice_hub.domain.models import VoucherReviewPatch
 
@@ -694,7 +713,9 @@ class BookkeepingService:
         with self._lock, bookkeeping_write_lock(paths.voucher_dir):
             store = load_voucher_status(paths.voucher_status_json)
             if store.revision != normalized.expected_store_revision:
-                from invoice_hub.bookkeeping.repository import BookkeepingRevisionConflict
+                from invoice_hub.bookkeeping.repository import (
+                    BookkeepingRevisionConflict,
+                )
 
                 raise BookkeepingRevisionConflict(normalized.expected_store_revision, store.revision)
             if normalized.voucher_key not in store.items:
@@ -754,7 +775,10 @@ class BookkeepingService:
 
     def apply_bookkeeping_mapping_migration(self, payload: dict | None) -> dict:
         from invoice_hub.bookkeeping.mapping_migration import apply_mapping_migration
-        from invoice_hub.bookkeeping.repository import BookkeepingRevisionConflict, canonical_sha256
+        from invoice_hub.bookkeeping.repository import (
+            BookkeepingRevisionConflict,
+            canonical_sha256,
+        )
 
         data = dict(payload or {})
         required = (
@@ -869,7 +893,11 @@ class BookkeepingService:
             mapping_rules_version,
             resolve_account_mapping,
         )
-        from invoice_hub.bookkeeping.repository import BookkeepingRevisionConflict, canonical_sha256, file_sha256
+        from invoice_hub.bookkeeping.repository import (
+            BookkeepingRevisionConflict,
+            canonical_sha256,
+            file_sha256,
+        )
         from invoice_hub.bookkeeping.status import load_voucher_status
         from invoice_hub.bookkeeping.vouchers import generate_voucher_drafts
 
@@ -1197,7 +1225,10 @@ class BookkeepingService:
             bookkeeping_write_lock,
             canonical_sha256,
         )
-        from invoice_hub.bookkeeping.status import load_voucher_status, merge_voucher_drafts
+        from invoice_hub.bookkeeping.status import (
+            load_voucher_status,
+            merge_voucher_drafts,
+        )
         from invoice_hub.bookkeeping.vouchers import generate_voucher_drafts
 
         data = dict(payload or {})
@@ -1357,10 +1388,17 @@ class BookkeepingService:
         return result
 
     def export_jierui_import_xlsx(self, payload: dict | None = None) -> dict:
-        from invoice_hub.bookkeeping.batches import prepare_import_batch_files, register_export_batch, remove_prepared_batch_files
+        from invoice_hub.bookkeeping.batches import (
+            prepare_import_batch_files,
+            register_export_batch,
+            remove_prepared_batch_files,
+        )
         from invoice_hub.bookkeeping.repository import bookkeeping_write_lock
         from invoice_hub.bookkeeping.status import load_voucher_status
-        from invoice_hub.bookkeeping.validator import VoucherExecutabilityError, VoucherExecutabilityValidator
+        from invoice_hub.bookkeeping.validator import (
+            VoucherExecutabilityError,
+            VoucherExecutabilityValidator,
+        )
         from invoice_hub.domain.models import ValidationBlocker
 
         command = dict(payload or {})
@@ -1376,7 +1414,9 @@ class BookkeepingService:
             with bookkeeping_write_lock(paths.voucher_dir):
                 store = load_voucher_status(paths.voucher_status_json)
                 if store.revision != int(expected_revision):
-                    from invoice_hub.bookkeeping.repository import BookkeepingRevisionConflict
+                    from invoice_hub.bookkeeping.repository import (
+                        BookkeepingRevisionConflict,
+                    )
 
                     raise BookkeepingRevisionConflict(int(expected_revision), store.revision)
                 requested = {
@@ -1522,7 +1562,10 @@ class BookkeepingService:
     def begin_bookkeeping_import_batch(self, batch_id: str, payload: dict | None) -> dict:
         from invoice_hub.bookkeeping.batches import begin_import_batch
         from invoice_hub.bookkeeping.status import load_voucher_status
-        from invoice_hub.bookkeeping.validator import VoucherExecutabilityError, VoucherExecutabilityValidator
+        from invoice_hub.bookkeeping.validator import (
+            VoucherExecutabilityError,
+            VoucherExecutabilityValidator,
+        )
 
         paths = self._bookkeeping_paths_or_error(ensure=True)
         authorization = {"batch_id": batch_id, **dict(payload or {})}
@@ -1589,7 +1632,10 @@ class BookkeepingService:
             BookkeepingRevisionConflict,
             bookkeeping_write_lock,
         )
-        from invoice_hub.bookkeeping.status import apply_voucher_status_migration, load_voucher_status
+        from invoice_hub.bookkeeping.status import (
+            apply_voucher_status_migration,
+            load_voucher_status,
+        )
 
         data = dict(payload or {})
         required = (

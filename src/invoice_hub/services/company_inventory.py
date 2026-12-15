@@ -54,7 +54,10 @@ from invoice_hub.projections.cost_analysis import (
 )
 from invoice_hub.services.company_bank import _months_between
 from invoice_hub.services.company_ledger import _money, invoice_month
-from invoice_hub.services.company_vouchers import ledger_location, newest_ledger_snapshot
+from invoice_hub.services.company_vouchers import (
+    ledger_location,
+    newest_ledger_snapshot,
+)
 
 ZERO = Decimal("0")
 KEY_SEPARATOR = "\x1f"

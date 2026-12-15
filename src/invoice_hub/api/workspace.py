@@ -1,7 +1,6 @@
 """Presentation-only adapter for trusted classic pages inside the Vue workspace."""
 from fastapi import Request
 
-
 WORKSPACE_ISOLATED_SKINS: frozenset[str] = frozenset()
 
 

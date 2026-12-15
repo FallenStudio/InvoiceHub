@@ -19,7 +19,12 @@ from invoice_hub.domain import TargetProfile
 from invoice_hub.domain.models import utc_now_text
 from invoice_hub.extraction.parsers import SUPPORTED_EXTS
 from invoice_hub.projections.summary import SUMMARY_HEADERS, write_summary_xlsx
-from invoice_hub.storage.files import atomic_write_json, read_csv_rows, read_json_object, write_csv_rows
+from invoice_hub.storage.files import (
+    atomic_write_json,
+    read_csv_rows,
+    read_json_object,
+    write_csv_rows,
+)
 from invoice_hub.storage.parse_cache import scan_files
 from invoice_hub.storage.repository import SQLiteRepository
 

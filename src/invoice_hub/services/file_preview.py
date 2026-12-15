@@ -19,7 +19,6 @@ from invoice_hub.services.document_rendering import (
 )
 from invoice_hub.services.ofd_rendering import OFDPreviewError, OFDRenderer
 
-
 PREVIEW_DPI = 150
 PREVIEW_JOB_TTL_SECONDS = 15 * 60
 MAX_PREVIEW_SELECTION_RECORDS = 100

@@ -6,7 +6,14 @@ import re
 from datetime import datetime, timezone
 
 from invoice_hub.bank.stock_mapping import unique_object
-from invoice_hub.services.company_costs import PRICING_LOCK, PREVIEW_FIELDS, QUOTE_FIELDS, _body, _conflict, _hash
+from invoice_hub.services.company_costs import (
+    PREVIEW_FIELDS,
+    PRICING_LOCK,
+    QUOTE_FIELDS,
+    _body,
+    _conflict,
+    _hash,
+)
 from invoice_hub.services.company_files import read_relative, write_state
 from invoice_hub.services.cost_pricing import pricing_date
 

@@ -12,13 +12,23 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from invoice_hub.release.build_core import WINDOWS_SBOM_PATH
-from invoice_hub.release.build_manifest import deterministic_build_id, load_build_manifest
+from invoice_hub.release.build_manifest import (
+    deterministic_build_id,
+    load_build_manifest,
+)
 from invoice_hub.release.content_scan import ReleaseContentError, scan_release_text
 from invoice_hub.release.package_manifest import load_package_manifest
-from invoice_hub.release.runtime_manifest import RUNTIME_MANIFEST_NAME, sha256_file, validate_runtime_manifest
-from invoice_hub.version import PRODUCT_VERSION, RELEASE_PYTHON_VERSION, WINDOWS_PACKAGE_ID
+from invoice_hub.release.runtime_manifest import (
+    RUNTIME_MANIFEST_NAME,
+    sha256_file,
+    validate_runtime_manifest,
+)
+from invoice_hub.version import (
+    PRODUCT_VERSION,
+    RELEASE_PYTHON_VERSION,
+    WINDOWS_PACKAGE_ID,
+)
 from invoice_hub.website import WEBSITE_BUILD_INPUTS
-
 
 EXPECTED_ARCHIVE_NAME = f"InvoiceHub-v{PRODUCT_VERSION}-windows-x64-portable.zip"
 REQUIRED_PATHS = {

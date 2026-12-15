@@ -17,7 +17,6 @@ from invoice_hub.domain.models import utc_now_text
 from invoice_hub.storage import atomic_write_json, read_json_object
 from invoice_hub.targets.paths import Layout
 
-
 MAX_SKIN_ZIP_BYTES = 10 * 1024 * 1024
 MAX_SKIN_FILE_BYTES = 2 * 1024 * 1024
 MAX_SKIN_TOTAL_BYTES = 8 * 1024 * 1024

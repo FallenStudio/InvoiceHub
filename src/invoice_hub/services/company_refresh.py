@@ -28,7 +28,10 @@ from invoice_hub.projections.cost_analysis import COST_DETAIL_CSV_NAME
 from invoice_hub.projections.costs import CostProjectionService
 from invoice_hub.projections.incremental import rebuild_generation
 from invoice_hub.projections.summary import build_summary
-from invoice_hub.services.company_registry import CompanyRegistryError, CompanyRegistryService
+from invoice_hub.services.company_registry import (
+    CompanyRegistryError,
+    CompanyRegistryService,
+)
 from invoice_hub.services.source_binding import remote_unsupported
 from invoice_hub.storage import SQLiteRepository, generations
 from invoice_hub.targets import AppConfig, target_profile_for

@@ -27,44 +27,65 @@ from pathlib import Path
 from typing import Callable
 
 from invoice_hub.domain.models import TargetProfile
-from invoice_hub.storage import generations
 from invoice_hub.extraction.parsers import SUPPORTED_EXTS
-from invoice_hub.monitoring.state import PROCESSED_FILE_NAME, canonical_path as monitor_path_key
+from invoice_hub.monitoring.state import PROCESSED_FILE_NAME
+from invoice_hub.monitoring.state import canonical_path as monitor_path_key
 from invoice_hub.projections.cost_analysis import COST_DETAIL_CSV_NAME
 from invoice_hub.projections.costs import CostProjectionService
 from invoice_hub.projections.incremental import current_parser_versions
+from invoice_hub.services import company_vouchers
 from invoice_hub.services.company_bank import BankFlowReader, build_bank_ledger
 from invoice_hub.services.company_bank_layouts import BankLayoutService
-from invoice_hub.services.company_tax import CompanyTaxService
 from invoice_hub.services.company_compare_details import attach_details
-from invoice_hub.services.company_receipts import CompanyReceiptService
-from invoice_hub.services.company_deduction import DeductionListReader, build_deduction_check
-from invoice_hub.services.company_inventory import build_inventory_check, read_book_inputs
-from invoice_hub.services.company_payroll import read_payroll, save_confirmed as save_payroll_months
+from invoice_hub.services.company_deduction import (
+    DeductionListReader,
+    build_deduction_check,
+)
+from invoice_hub.services.company_inventory import (
+    build_inventory_check,
+    read_book_inputs,
+)
+from invoice_hub.services.company_ledger import build_invoice_ledger
+from invoice_hub.services.company_opening import account_ledger, read_opening
+from invoice_hub.services.company_payroll import read_payroll
+from invoice_hub.services.company_payroll import save_confirmed as save_payroll_months
 from invoice_hub.services.company_projects import (
     MAX_PROJECT_NAME,
     ProjectAssignmentStore,
-    _clean as _clean_project_name,
     build_project_summary,
     project_fields,
     remark_projects,
 )
+from invoice_hub.services.company_projects import (
+    _clean as _clean_project_name,
+)
+from invoice_hub.services.company_receipts import CompanyReceiptService
 from invoice_hub.services.company_refresh import CompanyDataRefreshService
-from invoice_hub.services.company_same_number import INVOICE_DIR_KEYS, build_same_number_check
+from invoice_hub.services.company_registry import (
+    CompanyRegistryError,
+    CompanyRegistryService,
+)
+from invoice_hub.services.company_same_number import (
+    INVOICE_DIR_KEYS,
+    build_same_number_check,
+)
 from invoice_hub.services.company_settlement import build_settlement_check
-from invoice_hub.services import company_vouchers
-from invoice_hub.services.invoice_tags import TAG_DEFINITIONS_NAME, InvoiceTagStore
-from invoice_hub.services.company_ledger import build_invoice_ledger
-from invoice_hub.services.company_opening import account_ledger, read_opening
-from invoice_hub.services.company_registry import CompanyRegistryError, CompanyRegistryService
-from invoice_hub.services.file_preview import FilePreviewError, MAX_PREVIEW_SELECTION_RECORDS
-from invoice_hub.services.invoice_selection import selection_family_key
+from invoice_hub.services.company_tax import CompanyTaxService
+from invoice_hub.services.file_preview import (
+    MAX_PREVIEW_SELECTION_RECORDS,
+    FilePreviewError,
+)
 from invoice_hub.services.invoice_list import InvoiceListService
-from invoice_hub.services.source_binding import ReadOnlyProjectionSnapshot, remote_unsupported
+from invoice_hub.services.invoice_selection import selection_family_key
+from invoice_hub.services.invoice_tags import TAG_DEFINITIONS_NAME, InvoiceTagStore
+from invoice_hub.services.source_binding import (
+    ReadOnlyProjectionSnapshot,
+    remote_unsupported,
+)
 from invoice_hub.services.source_move import SourceMoveService, period_folder_check
 from invoice_hub.services.workspace_files import WorkspaceFileService
 from invoice_hub.services.workspace_search import WorkspaceSearchService
-from invoice_hub.storage import SQLiteRepository
+from invoice_hub.storage import SQLiteRepository, generations
 from invoice_hub.targets import AppConfig, target_profile_for
 from invoice_hub.targets.companies import company_outbound_for, company_taxpayer_for
 
@@ -343,7 +364,10 @@ class CompanyViewService:
     def _projection_cost_inputs(self, company, profile, snapshot) -> dict:
         if snapshot is None:
             return self._cost_service(profile).read_only_inputs()
-        from invoice_hub.projections.cost_analysis import effective_tax_profile, reference_tax_profile_from_status
+        from invoice_hub.projections.cost_analysis import (
+            effective_tax_profile,
+            reference_tax_profile_from_status,
+        )
         from invoice_hub.targets.companies import current_month, taxpayer_type_for
 
         periods = company["taxpayer_periods"]
@@ -512,7 +536,7 @@ class CompanyViewService:
         else:
             handler = self._compare_deduction if relation == "deduction" else self._compare_inventory
             result = handler(company, base, bindings, start=start, end=end)
-        for side, key in zip(("a", "b"), RECORD_SIDES[relation]):
+        for side, key in zip(("a", "b"), RECORD_SIDES[relation], strict=True):
             self._attach_previews((result.get("records") or {}).get(side), company, key, (result.get("sources") or {}).get(key))
         attach_details(result)
         if result.get("records") and result.get("relation") == "settlement":
@@ -874,8 +898,12 @@ class CompanyViewService:
     def _compute_project_rename_preview(self, company_id: str, body: object) -> tuple[dict, dict, dict | None, Path]:
         import hashlib
         import json as _json
+
         from invoice_hub.services.cost_records import read_company_state
-        from invoice_hub.services.cost_service_costs import SERVICE_COST_FILE, normalize_costs
+        from invoice_hub.services.cost_service_costs import (
+            SERVICE_COST_FILE,
+            normalize_costs,
+        )
 
         self.require_local_source(company_id)
         if not isinstance(body, dict):
@@ -957,6 +985,7 @@ class CompanyViewService:
 
     def rename_project(self, company_id: str, body: object) -> dict:
         from datetime import datetime
+
         from invoice_hub.services.company_costs import PRICING_LOCK
         from invoice_hub.services.company_files import write_state
         from invoice_hub.services.cost_service_costs import SERVICE_COST_FILE
@@ -1039,9 +1068,12 @@ class CompanyViewService:
 
     # ---- voucher draft review (WS-05 stage 1): the CLI's review workbook in 做账草稿/, edited in place.
     def cost_tax_profile(self, company_id: str, month: str = "") -> dict:
-        from invoice_hub.projections.cost_analysis import effective_tax_profile, reference_tax_profile_from_status
+        from invoice_hub.projections.cost_analysis import (
+            effective_tax_profile,
+            reference_tax_profile_from_status,
+        )
         from invoice_hub.projections.costs import _read_reference_status_payload
-        from invoice_hub.targets.companies import taxpayer_type_for, current_month
+        from invoice_hub.targets.companies import current_month, taxpayer_type_for
 
         company = self._registry.get_company(company_id)["company"]
         subdir, profile = self._directory(company, "cost_invoice_dir")

@@ -8,14 +8,14 @@ import copy
 import hashlib
 import json
 import os
-from pathlib import Path, PureWindowsPath
 import re
 import stat
 import subprocess
 import sys
 import time
-from datetime import datetime, timezone
 import uuid
+from datetime import datetime, timezone
+from pathlib import Path, PureWindowsPath
 from urllib.parse import unquote, urlsplit
 
 VERSION = "1.1.0"

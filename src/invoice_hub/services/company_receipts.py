@@ -13,7 +13,12 @@ from pathlib import Path
 from invoice_hub.bank.matching import match_receipts
 from invoice_hub.bank.workpaper import discover, file_sha256
 from invoice_hub.services.company_bank import CachedFolderReader
-from invoice_hub.services.file_preview import FilePreviewError, FilePreviewService, FilePreviewSource, PREVIEW_JOB_TTL_SECONDS
+from invoice_hub.services.file_preview import (
+    PREVIEW_JOB_TTL_SECONDS,
+    FilePreviewError,
+    FilePreviewService,
+    FilePreviewSource,
+)
 
 
 class CompanyReceiptService:

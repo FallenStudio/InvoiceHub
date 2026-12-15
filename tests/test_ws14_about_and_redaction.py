@@ -9,8 +9,12 @@ from fastapi.testclient import TestClient
 
 from invoice_hub.api.app import create_app
 from invoice_hub.services.diagnostics import SupportPackageRedactor
-from invoice_hub.version import DEVELOPER_NAME, DEVELOPER_URL, PRODUCT_VERSION, WEBSITE_URL
-
+from invoice_hub.version import (
+    DEVELOPER_NAME,
+    DEVELOPER_URL,
+    PRODUCT_VERSION,
+    WEBSITE_URL,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 

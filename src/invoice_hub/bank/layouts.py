@@ -198,7 +198,7 @@ def evaluate(table: Table, mapping: object) -> dict:
         ordered = list(reversed(parsed)) if reverse else parsed
         for sign in (1, -1):
             errors = []
-            for previous, row in zip(ordered, ordered[1:]):
+            for previous, row in zip(ordered, ordered[1:], strict=False):
                 if row["day"] < previous["day"] or previous["balance"] + sign * row["delta"] != row["balance"]:
                     errors.append({"row": row["line"], "message": "日期顺序或上一行余额 + 本行收支 ≠ 本行余额"})
             if not errors and not breaks and len(ordered) >= 2:

@@ -29,7 +29,12 @@ from invoice_hub.extraction.classification import (
     CLASSIFICATION_STATUS_NEEDS_REVIEW,
     CLASSIFICATION_STATUS_OK,
 )
-from invoice_hub.monitoring.state import MANUAL_OVERRIDE_FIELDS, MonitorState, canonical_path, is_pid_alive
+from invoice_hub.monitoring.state import (
+    MANUAL_OVERRIDE_FIELDS,
+    MonitorState,
+    canonical_path,
+    is_pid_alive,
+)
 from invoice_hub.platform import open_local_path
 from invoice_hub.projections.cost_analysis import invoice_cost_breakdown
 from invoice_hub.projections.costs import CostProjectionService
@@ -41,8 +46,14 @@ from invoice_hub.services.invoice_selection import (
     selection_family_key,
     selection_money_value,
 )
-from invoice_hub.storage import SQLiteRepository, atomic_write_json, read_csv_rows, read_json_object, write_csv_rows
-from invoice_hub.storage import generations
+from invoice_hub.storage import (
+    SQLiteRepository,
+    atomic_write_json,
+    generations,
+    read_csv_rows,
+    read_json_object,
+    write_csv_rows,
+)
 from invoice_hub.storage.read_views import ReadViews, file_signature
 from invoice_hub.targets.paths import profile_identity as _profile_identity
 
@@ -633,7 +644,7 @@ class InvoiceListService:
         try:
             item = dict(items[int(invoice_key)])
         except Exception:
-            raise KeyError(invoice_key)
+            raise KeyError(invoice_key) from None
         pair_key = self._consistency_group_key(item)
         source_path = Path(str(item.get("file_path") or ""))
         try:
@@ -716,7 +727,7 @@ class InvoiceListService:
             except Exception:
                 if expected_source_path or expected_target_id:
                     raise StaleInvoiceSelectionError("发票列表已变化，请刷新后再保存手改字段。") from None
-                raise KeyError(invoice_key)
+                raise KeyError(invoice_key) from None
             # Validate displayed source identity under the write lock so background sync row
             # insertions/deletions can never silently apply edits to a shifted replacement row.
             if expected_source_path:

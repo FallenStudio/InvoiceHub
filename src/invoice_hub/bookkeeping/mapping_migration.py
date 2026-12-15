@@ -12,10 +12,10 @@ from invoice_hub.bookkeeping.mapping import (
     MAPPING_VERSION,
     AccountMappingStore,
     MappingStoreBinding,
+    load_mapping,
     mapping_rules_version,
     normalize_mapping_rule,
     normalize_match_text,
-    load_mapping,
 )
 from invoice_hub.bookkeeping.repository import (
     BookkeepingRevisionConflict,
@@ -317,7 +317,7 @@ def _write_exact_backup(path: Path, raw: bytes, source_sha256: str) -> Path:
             os.link(temporary, backup)
         except FileExistsError:
             if not backup.is_file() or _sha256_bytes(backup.read_bytes()) != source_sha256:
-                raise MappingMigrationBackupConflict(f"同名迁移备份与当前源文件不一致: {backup}")
+                raise MappingMigrationBackupConflict(f"同名迁移备份与当前源文件不一致: {backup}") from None
         try:
             directory_fd = os.open(path.parent, os.O_RDONLY)
         except OSError:

@@ -5,11 +5,15 @@ from pathlib import Path
 
 import pytest
 
-from invoice_hub.projections.cost_analysis import DETAIL_HEADERS, INVOICE_REFERENCE_HEADERS, build_cost_analysis_outputs
+from invoice_hub.projections.cost_analysis import (
+    DETAIL_HEADERS,
+    INVOICE_REFERENCE_HEADERS,
+    build_cost_analysis_outputs,
+)
 from invoice_hub.projections.costs import CostProjectionService
 from invoice_hub.projections.summary import build_summary
-from invoice_hub.storage.files import read_csv_rows, read_json_object, write_csv_rows
 from invoice_hub.storage import write_csv_rows as write_summary_rows
+from invoice_hub.storage.files import read_csv_rows, read_json_object, write_csv_rows
 
 
 def test_xml_summary_and_duplicate_marker(tmp_path: Path) -> None:
@@ -28,8 +32,8 @@ def test_xml_summary_and_duplicate_marker(tmp_path: Path) -> None:
 
 
 def test_text_extraction_rejects_invoice_number_as_amount(monkeypatch, tmp_path: Path) -> None:
-    from invoice_hub.extraction import extract_invoice_record
     import invoice_hub.extraction.parsers as parsers
+    from invoice_hub.extraction import extract_invoice_record
 
     invoice = tmp_path / "dzfp_10000000000000000001_样本.pdf"
     invoice.write_bytes(b"%PDF")
@@ -46,8 +50,8 @@ def test_text_extraction_rejects_invoice_number_as_amount(monkeypatch, tmp_path:
 
 
 def test_text_extraction_rejects_invoice_number_fragments_as_amount(monkeypatch, tmp_path: Path) -> None:
-    from invoice_hub.extraction import extract_invoice_record
     import invoice_hub.extraction.parsers as parsers
+    from invoice_hub.extraction import extract_invoice_record
 
     invoice = tmp_path / "fragmented.pdf"
     invoice.write_bytes(b"%PDF")
@@ -63,8 +67,8 @@ def test_text_extraction_rejects_invoice_number_fragments_as_amount(monkeypatch,
 
 
 def test_text_extraction_accepts_nearby_real_money(monkeypatch, tmp_path: Path) -> None:
-    from invoice_hub.extraction import extract_invoice_record
     import invoice_hub.extraction.parsers as parsers
+    from invoice_hub.extraction import extract_invoice_record
 
     invoice = tmp_path / "valid.pdf"
     invoice.write_bytes(b"%PDF")
@@ -86,8 +90,8 @@ def test_text_extraction_prefers_unique_pdf_amount_triple_before_invoice_identit
     monkeypatch,
     tmp_path: Path,
 ) -> None:
-    from invoice_hub.extraction import extract_invoice_record
     import invoice_hub.extraction.parsers as parsers
+    from invoice_hub.extraction import extract_invoice_record
 
     invoice = tmp_path / "dzfp_10000000000000000019_vendor.pdf"
     invoice.write_bytes(b"%PDF")
@@ -139,8 +143,8 @@ def test_digital_party_sequence_does_not_promote_two_detail_decimals_to_header_a
     monkeypatch,
     tmp_path: Path,
 ) -> None:
-    from invoice_hub.extraction import extract_invoice_record
     import invoice_hub.extraction.parsers as parsers
+    from invoice_hub.extraction import extract_invoice_record
 
     invoice = tmp_path / "dzfp_10000000000000000020_vendor.pdf"
     invoice.write_bytes(b"%PDF")
@@ -231,8 +235,8 @@ def test_labeled_money_fallback_stays_on_same_or_adjacent_logical_line() -> None
 
 
 def test_text_extraction_handles_digital_invoice_value_sequence(monkeypatch, tmp_path: Path) -> None:
-    from invoice_hub.extraction import extract_invoice_record
     import invoice_hub.extraction.parsers as parsers
+    from invoice_hub.extraction import extract_invoice_record
 
     invoice = tmp_path / "dzfp_00000000000000000001_vendor.pdf"
     invoice.write_bytes(b"%PDF")
@@ -287,8 +291,8 @@ def test_text_extraction_handles_digital_invoice_value_sequence(monkeypatch, tmp
 
 
 def test_text_extraction_keeps_short_person_seller_and_total_amount(monkeypatch, tmp_path: Path) -> None:
-    from invoice_hub.extraction import extract_invoice_record
     import invoice_hub.extraction.parsers as parsers
+    from invoice_hub.extraction import extract_invoice_record
 
     invoice = tmp_path / "dzfp_00000000000000000002_示例销售方乙.pdf"
     invoice.write_bytes(b"%PDF")
@@ -681,6 +685,7 @@ def test_cost_reference_status_locks_amount_snapshot(tmp_path: Path) -> None:
 
 def test_project_summary_includes_tax_average_unit_price(monkeypatch, tmp_path: Path) -> None:
     from openpyxl import load_workbook
+
     import invoice_hub.projections.cost_analysis as cost_analysis
 
     watch = tmp_path / "发票文件"
@@ -700,7 +705,7 @@ def test_project_summary_includes_tax_average_unit_price(monkeypatch, tmp_path: 
         wb.close()
 
     assert "平均单价(含税)" in detail_headers
-    detail = dict(zip(detail_headers, detail_data_row))
+    detail = dict(zip(detail_headers, detail_data_row, strict=False))
     assert detail["单价(除税)"] == "9999"
     assert detail["平均单价(含税)"] == 3728.89
     assert "平均单价(除税)" in headers
@@ -708,7 +713,7 @@ def test_project_summary_includes_tax_average_unit_price(monkeypatch, tmp_path: 
     assert "库存平均单价(除税)" in headers
     assert "库存平均单价(含税)" in headers
     assert "采购参考平均单价(含税)" in headers
-    project = dict(zip(headers, data_row))
+    project = dict(zip(headers, data_row, strict=False))
     assert project["平均单价(除税)"] == 3421
     assert project["平均单价(含税)"] == 3728.89
     assert project["库存平均单价(除税)"] == 3421
@@ -721,7 +726,7 @@ def test_project_summary_includes_tax_average_unit_price(monkeypatch, tmp_path: 
         reference_data_row = next(wb["开票参考"].iter_rows(min_row=2, max_row=2, values_only=True))
     finally:
         wb.close()
-    reference = dict(zip(reference_headers, reference_data_row))
+    reference = dict(zip(reference_headers, reference_data_row, strict=False))
     assert reference["平均单价(含税)"] == 4174.99
     assert reference["税金合计"] == 960.62
     assert reference["价税合计"] == 8349.98
@@ -813,7 +818,7 @@ def test_cost_snapshot_refreshes_old_cost_schema_from_existing_detail(tmp_path: 
         reference_headers = [cell.value for cell in next(refreshed["开票参考"].iter_rows(min_row=1, max_row=1))]
         assert "平均单价(含税)" in reference_headers
         row_values = next(refreshed["开票参考"].iter_rows(min_row=2, max_row=2, values_only=True))
-        reference = dict(zip(reference_headers, row_values))
+        reference = dict(zip(reference_headers, row_values, strict=False))
         assert reference["平均单价(含税)"] == 4174.99
         assert reference["税金合计"] == 960.62
         assert reference["价税合计"] == 8349.98
@@ -1162,6 +1167,7 @@ def test_cost_reference_status_falls_back_to_existing_workbook_sheet(tmp_path: P
 
 def test_cost_rebuild_restores_status_json_from_existing_workbook(monkeypatch, tmp_path: Path) -> None:
     from openpyxl import Workbook
+
     import invoice_hub.projections.cost_analysis as cost_analysis
 
     watch = tmp_path / "发票文件"
@@ -1268,7 +1274,7 @@ def _reference_sheet_rows(path: Path) -> list[dict]:
         values = list(wb["开票参考"].iter_rows(values_only=True))
     finally:
         wb.close()
-    return [dict(zip(values[0], row)) for row in values[1:]]
+    return [dict(zip(values[0], row, strict=False)) for row in values[1:]]
 
 
 def test_cost_reference_defaults_to_general_taxpayer_13_percent(tmp_path: Path) -> None:
@@ -1695,7 +1701,9 @@ def test_item_catalog_spec_normalisation_finds_status_saved_under_old_key(tmp_pa
 
 
 def test_item_catalog_survives_other_saves_and_rejects_bad_input(tmp_path: Path) -> None:
-    from invoice_hub.projections.cost_analysis import _write_reference_status as rebuild_writer
+    from invoice_hub.projections.cost_analysis import (
+        _write_reference_status as rebuild_writer,
+    )
 
     _watch, _workspace, service = _catalog_fixture(tmp_path)
     catalog = {"三级抗震盘螺HRB400E": {"standard_name": "盘螺"}}
@@ -1786,7 +1794,9 @@ def test_reference_exclusions_remove_source_invoice_from_row(tmp_path: Path) -> 
 
 
 def test_reference_exclusions_reject_bad_input_and_survive_other_saves(tmp_path: Path) -> None:
-    from invoice_hub.projections.cost_analysis import _write_reference_status as rebuild_writer
+    from invoice_hub.projections.cost_analysis import (
+        _write_reference_status as rebuild_writer,
+    )
 
     _watch, _workspace, service = _catalog_fixture(tmp_path)
     key = _rows_by_name(service)["盘螺"]["key"]
@@ -1877,8 +1887,8 @@ _FUEL_SPECIAL_TEXT = [
     ],
 )
 def test_split_label_parties_and_total_row_amounts(monkeypatch, tmp_path: Path, lines, seller, expected) -> None:
-    from invoice_hub.extraction import extract_invoice_record
     import invoice_hub.extraction.parsers as parsers
+    from invoice_hub.extraction import extract_invoice_record
 
     invoice = tmp_path / "synthetic.pdf"
     invoice.write_bytes(b"%PDF")

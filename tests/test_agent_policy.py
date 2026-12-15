@@ -5,7 +5,6 @@ import pytest
 from invoice_hub.services.agent_policy import AgentError, evaluate
 from invoice_hub.services.agent_redaction import AgentRedactor
 
-
 CTX = dict(agent_id="agent-a", target_id="target-a", company_id="company-a", period="", module="invoices", detail_level="redacted")
 
 

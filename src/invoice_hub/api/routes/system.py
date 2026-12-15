@@ -31,7 +31,7 @@ def router() -> APIRouter:
         try:
             return _state(request).get_task(task_id)
         except KeyError:
-            raise HTTPException(status_code=404, detail="task not found")
+            raise HTTPException(status_code=404, detail="task not found") from None
 
     async def event_stream(request: Request, after: int | None) -> AsyncIterator[str]:
         state = _state(request)
@@ -84,9 +84,9 @@ def router() -> APIRouter:
         try:
             result = _state(request).shutdown.request_server_shutdown(payload.get("shutdown_behavior"), remember=remember)
         except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc))
+            raise HTTPException(status_code=400, detail=str(exc)) from None
         except Exception as exc:
-            raise HTTPException(status_code=500, detail=f"关闭系统失败: {exc}")
+            raise HTTPException(status_code=500, detail=f"关闭系统失败: {exc}") from None
         if result.get("scheduled"):
             background_tasks.add_task(request.app.state.shutdown_scheduler, _state(request))
         return result

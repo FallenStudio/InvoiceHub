@@ -8,10 +8,18 @@ from pathlib import Path, PurePosixPath
 from invoice_hub.release.build_core import INCLUDE_FILES
 from invoice_hub.release.build_manifest import BUILD_INPUTS, deterministic_build_id
 from invoice_hub.release.source_snapshot import REQUIRED_PATHS as SOURCE_REQUIRED_PATHS
-from invoice_hub.release.verify_portable import REQUIRED_PATHS, PortableVerificationError, _verify_windows_member
+from invoice_hub.release.verify_portable import (
+    REQUIRED_PATHS,
+    PortableVerificationError,
+    _verify_windows_member,
+)
 from invoice_hub.version import LOCAL_WEBSITE_PATH, UPDATE_FEED_URL, WEBSITE_URL
-from invoice_hub.website import WEBSITE_ASSETS, WEBSITE_BUILD_INPUTS, copy_website, website_asset_path
-
+from invoice_hub.website import (
+    WEBSITE_ASSETS,
+    WEBSITE_BUILD_INPUTS,
+    copy_website,
+    website_asset_path,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 

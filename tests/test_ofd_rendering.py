@@ -374,10 +374,11 @@ def test_native_unmapped_supplementary_text_fails_closed(tmp_path):
 @pytest.mark.skipif(not COMPONENT, reason="requires explicitly built native OFD component")
 def test_native_api_mixed_preview_renewal_and_source_change(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
+
     from invoice_hub.api.app import create_app
     from invoice_hub.projections.summary import SUMMARY_HEADERS
     from invoice_hub.storage.files import write_csv_rows
-    from test_file_preview import _summary_row, _write_pdf, _selection
+    from test_file_preview import _selection, _summary_row, _write_pdf
     monkeypatch.setattr("invoice_hub.services.background_sync.BackgroundSyncService.run_background_diagnostics", lambda *a, **kw: None)
     app = create_app(tmp_path)
     state = app.state.invoice_hub
@@ -412,6 +413,7 @@ def test_native_api_mixed_preview_renewal_and_source_change(tmp_path, monkeypatc
 @pytest.mark.skipif(not COMPONENT, reason="requires explicitly built native OFD component")
 def test_native_mounted_source_ofd_preview_renders_all_pages(tmp_path):
     from types import SimpleNamespace
+
     from invoice_hub.services.sources import SourceService
     from test_server_sources import wait
 

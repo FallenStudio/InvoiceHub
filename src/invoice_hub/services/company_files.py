@@ -9,7 +9,10 @@ import stat
 import threading
 from pathlib import Path
 
-from invoice_hub.services.company_directory_guard import directory_entry, subdir_snapshot
+from invoice_hub.services.company_directory_guard import (
+    directory_entry,
+    subdir_snapshot,
+)
 from invoice_hub.services.company_registry import CompanyRegistryError
 
 # Payroll confirmation rewrites the tax input consumed by draft generation.

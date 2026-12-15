@@ -7,7 +7,7 @@ from invoice_hub.projections.cost_analysis import DETAIL_HEADERS
 from invoice_hub.projections.summary import SUMMARY_HEADERS
 from invoice_hub.services.document_index import InboundDetails
 from invoice_hub.storage.files import write_csv_rows
-from invoice_hub.storage.read_views import ReadViews, ProgressiveRows
+from invoice_hub.storage.read_views import ProgressiveRows, ReadViews
 from test_documents import _client, _cost_xml_text, _detail_row
 
 
@@ -32,8 +32,8 @@ def test_paged_invoices_keep_full_stats_and_selection_identity(tmp_path, monkeyp
 
 @pytest.mark.parametrize("stage", ["invoices", "costs"])
 def test_first_rows_visible_before_last_invoice_finishes(tmp_path, monkeypatch, stage):
-    import invoice_hub.projections.summary as summary
     import invoice_hub.projections.cost_analysis as costs
+    import invoice_hub.projections.summary as summary
     entered, release = threading.Event(), threading.Event()
     target, name = (summary, "extract_invoice_record") if stage == "invoices" else (costs, "_select_cost_analysis")
     original = getattr(target, name)

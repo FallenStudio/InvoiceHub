@@ -11,7 +11,6 @@ import pytest
 
 from invoice_hub.services.ofd_rendering import COMPONENT_SOURCE_FINGERPRINT
 
-
 ROOT = Path(__file__).resolve().parents[1]
 
 

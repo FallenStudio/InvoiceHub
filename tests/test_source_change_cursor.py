@@ -11,7 +11,13 @@ import pytest
 
 from invoice_hub.services.file_preview import FilePreviewService
 from invoice_hub.services.sources import SourceService
-from invoice_hub.storage.source_adapters import ChangeCursor, ChangeCursorInvalid, ChangePage, SourceChange, SourceError
+from invoice_hub.storage.source_adapters import (
+    ChangeCursor,
+    ChangeCursorInvalid,
+    ChangePage,
+    SourceChange,
+    SourceError,
+)
 from invoice_hub.storage.source_journal import replay
 from test_monitoring import _sample_xml
 from test_server_sources import wait

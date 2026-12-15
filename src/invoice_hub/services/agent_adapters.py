@@ -11,7 +11,13 @@ from pathlib import Path
 
 from invoice_hub.bookkeeping.repository import bookkeeping_write_lock, canonical_sha256
 from invoice_hub.services.agent_policy import AgentError
-from invoice_hub.services.agent_store import SOURCES, check_path, private_directory, private_json, read_private
+from invoice_hub.services.agent_store import (
+    SOURCES,
+    check_path,
+    private_directory,
+    private_json,
+    read_private,
+)
 
 SKILL = """---
 name: invoicehub

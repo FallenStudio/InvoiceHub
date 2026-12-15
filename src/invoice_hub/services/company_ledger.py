@@ -20,7 +20,10 @@ import unicodedata
 from collections import defaultdict
 from decimal import ROUND_HALF_UP, Decimal
 
-from invoice_hub.services.invoice_selection import selection_family_key, selection_money_value
+from invoice_hub.services.invoice_selection import (
+    selection_family_key,
+    selection_money_value,
+)
 from invoice_hub.targets.companies import taxpayer_type_for
 
 GRANULARITIES = ("month", "quarter", "year")

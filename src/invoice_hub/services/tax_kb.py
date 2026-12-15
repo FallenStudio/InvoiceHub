@@ -699,7 +699,8 @@ class TaxKnowledgeService:
             if rel_input is not None:
                 payload["related_docs"] = self._enrich_related_docs_for_write(rel_input, pin_related=pin_related)
         else:
-            tags = payload.get("tax_tags") if isinstance(payload.get("tax_tags"), list) else []
+            raw_tags = payload.get("tax_tags")
+            tags: list[object] = list(raw_tags) if isinstance(raw_tags, list) else []
             if company_id is None:
                 self._guard_user_text(payload.get("title"), payload.get("body_md"), *tags)
             if "related_docs" in payload:
@@ -735,7 +736,8 @@ class TaxKnowledgeService:
             if rel_input is not None:
                 payload["related_docs"] = self._enrich_related_docs_for_write(rel_input, pin_related=pin_related)
         else:
-            tags = payload.get("tax_tags") if isinstance(payload.get("tax_tags"), list) else []
+            raw_tags = payload.get("tax_tags")
+            tags: list[object] = list(raw_tags) if isinstance(raw_tags, list) else []
             if company_id is None:
                 self._guard_user_text(payload.get("title"), payload.get("body_md"), *tags)
             if "related_docs" in payload:

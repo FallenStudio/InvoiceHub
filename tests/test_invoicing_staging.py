@@ -1,8 +1,8 @@
 import pytest
 
 from invoice_hub.services.invoicing_automation import (
-    bind_draft_selections_to_cost_view,
     InvoicingAutomationService,
+    bind_draft_selections_to_cost_view,
     verify_draft_exact_match,
 )
 

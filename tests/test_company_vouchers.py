@@ -13,8 +13,18 @@ from fastapi.testclient import TestClient
 from openpyxl import Workbook, load_workbook
 
 from invoice_hub.api.app import create_app
-from invoice_hub.bank.jierui import APPROVE, REVIEW_COLUMNS, REVIEW_SHEET, read_review_xlsx
-from invoice_hub.services.company_vouchers import VoucherDraftError, list_drafts, read_draft, save_draft
+from invoice_hub.bank.jierui import (
+    APPROVE,
+    REVIEW_COLUMNS,
+    REVIEW_SHEET,
+    read_review_xlsx,
+)
+from invoice_hub.services.company_vouchers import (
+    VoucherDraftError,
+    list_drafts,
+    read_draft,
+    save_draft,
+)
 from test_company_views import _company
 
 NAME = "凭证草稿_2026-06_2026-06.xlsx"
@@ -180,7 +190,7 @@ def test_export_writes_the_approved_vouchers_like_the_cli_and_skips_a_repeat(tmp
     [name] = result["files"]
     ws = load_workbook(root / "做账草稿" / name).worksheets[0]
     header = [cell.value for cell in ws[1]]
-    rows = [dict(zip(header, row)) for row in ws.iter_rows(min_row=2, values_only=True)]
+    rows = [dict(zip(header, row, strict=False)) for row in ws.iter_rows(min_row=2, values_only=True)]
     assert {row["凭证号"] for row in rows} == {"006"} and {row["制单人"] for row in rows} == {"张三"}
     # A second export skips the voucher already exported.
     again = export_draft(root, NAME, {"revision": revision, "confirm": True, "preparer": "张三"})
@@ -214,8 +224,8 @@ def test_voucher_draft_api_lists_reads_and_reports_blockers(client, tmp_path: Pa
 
 
 def test_month_index_and_export_preview_are_read_only_and_match_export(tmp_path):
-    from invoice_hub.services.company_vouchers import draft_index, export_draft
     from invoice_hub.bank.jierui import EXPORTED_FILE
+    from invoice_hub.services.company_vouchers import draft_index, export_draft
     root = _company_folder(tmp_path / '甲公司')
     before = {str(path.relative_to(root)): path.read_bytes() for path in root.rglob('*') if path.is_file()}
     index = draft_index(root)

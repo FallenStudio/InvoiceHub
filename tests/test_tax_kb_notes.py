@@ -12,7 +12,12 @@ from invoice_hub.api.app import create_app
 from invoice_hub.services.background_sync import BackgroundSyncService
 from invoice_hub.services.tax_kb import TaxKnowledgeError, TaxKnowledgeService
 from invoice_hub.services.tax_kb_providers import OfficialWhitelistProvider
-from invoice_hub.storage.tax_kb_notes import NOTE_SCHEMA, TaxKnowledgeNoteError, TaxKnowledgeNotesStore, parse_note_markdown
+from invoice_hub.storage.tax_kb_notes import (
+    NOTE_SCHEMA,
+    TaxKnowledgeNoteError,
+    TaxKnowledgeNotesStore,
+    parse_note_markdown,
+)
 
 FGK = "https://fgk.chinatax.gov.cn"
 

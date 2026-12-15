@@ -3,7 +3,7 @@ import os
 
 import pytest
 
-from invoice_hub.services.agent_adapters import AgentAdapters, SKILL
+from invoice_hub.services.agent_adapters import SKILL, AgentAdapters
 from invoice_hub.services.agent_policy import AgentError
 from invoice_hub.services.agent_store import private_directory, private_json
 

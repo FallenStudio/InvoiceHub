@@ -78,11 +78,14 @@ def test_actual_prototype_settlement_each_flow_and_conservation(prototype):
 
 
 def test_actual_prototype_deduction_each_number_and_carry_month(prototype, tmp_path):
-    from invoice_hub.services.company_deduction import build_deduction_check, read_deduction_lists
+    from invoice_hub.services.company_deduction import (
+        build_deduction_check,
+        read_deduction_lists,
+    )
     from test_company_deduction import row, write_list
     for data in prototype:
         costs = invoices(data['inv'], data['company'])
-        for item, original in zip(costs, data['inv']):
+        for item, original in zip(costs, data['inv'], strict=True):
             item['invoice_type'] = '增值税专用发票' if original['special'] else '增值税普通发票'
         paths = []
         for month in sorted({r['cm'] for r in data['deduct']}):
@@ -98,6 +101,7 @@ def test_actual_prototype_deduction_each_number_and_carry_month(prototype, tmp_p
 
 def test_actual_prototype_trade_stock_quantities_and_production_cost_rules(prototype):
     from datetime import date
+
     from invoice_hub.bank.ledger import Account, Ledger
     from invoice_hub.bank.vouchers import BookedLine, goods_family
     from invoice_hub.projections.cost_analysis import ReferenceTaxProfile
@@ -106,7 +110,7 @@ def test_actual_prototype_trade_stock_quantities_and_production_cost_rules(proto
 
     for data in (d for d in prototype if d['resale']):
         purchases, sales, checks, booked, accounts = [], [], [], [], [Account('1405', '库存商品', False, True)]
-        for index, (good, opening) in enumerate(zip(data['goods'], data['open']), 1):
+        for index, (good, opening) in enumerate(zip(data['goods'], data['open'], strict=True), 1):
             code, family = f'1405{index:02}', goods_family(good[0])
             accounts.append(Account(code, family, True, True))
             booked.append(BookedLine(date(2026, 6, 30), '1', '显式合成期初', code, family,

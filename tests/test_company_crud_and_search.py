@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from fastapi.testclient import TestClient
+
 import pytest
+from fastapi.testclient import TestClient
 
 from invoice_hub.api.app import create_app
 from invoice_hub.monitoring.state import MonitorState, canonical_path
