@@ -47,6 +47,35 @@ await runBrowserScenario({ name: 'cost-v2', fixture: 'cost_v2_fixture.py', prefi
       assert(await stock.evaluate(t => t.parentElement.scrollWidth <= t.parentElement.clientWidth + 1), "Reference table exceeds desktop width");
     }
   }
+  const rgb = value => (value.match(/[\d.]+/g) || []).slice(0, 3).map(Number);
+  const contrastRatio = (a, b) => {
+    const lum = ([r, g, b]) => [r, g, b].map(c => { c /= 255; return c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4; })
+      .reduce((sum, c, i) => sum + c * [.2126, .7152, .0722][i], 0);
+    const [l1, l2] = [lum(rgb(a)), lum(rgb(b))].sort((x, y) => y - x);
+    return (l1 + .05) / (l2 + .05);
+  };
+  async function assertDecorativeSkinSemantics(skin) {
+    const styles = await page.evaluate(() => {
+      const read = selector => {
+        const el = document.querySelector(selector);
+        if (!el) return null;
+        const cs = getComputedStyle(el);
+        return { background: cs.backgroundColor, color: cs.color, border: cs.borderTopWidth, minHeight: cs.minHeight };
+      };
+      return {
+        active: read('.rail-link.router-link-exact-active'), link: read('.cost-link'),
+        pressed: read('.period-segment button[aria-pressed="true"]'), cart: read('.cost-metrics .cost-cart-open'),
+      };
+    });
+    assert(styles.active, `${skin}: active rail link missing`);
+    assert(contrastRatio(styles.active.background, styles.active.color) >= 4.5,
+      `${skin}: active nav contrast ${contrastRatio(styles.active.background, styles.active.color)}`);
+    assert(styles.link, `${skin}: cost link missing`);
+    assert.equal(styles.link.border, '0px', `${skin}: cost-link still boxed`);
+    assert(parseFloat(styles.link.minHeight) <= 22, `${skin}: cost-link min-height not reset`);
+    assert.notEqual(styles.pressed.background, 'rgba(0, 0, 0, 0)', `${skin}: pressed segment highlight lost`);
+    assert.notEqual(styles.cart.background, 'rgba(0, 0, 0, 0)', `${skin}: cart statistic highlight lost`);
+  }
   await checkWidth();
   await capture("reference-light");
   for (const mode of ["仅看人工预填","仅看已开实票","智能核销"]) {
@@ -92,6 +121,13 @@ await runBrowserScenario({ name: 'cost-v2', fixture: 'cost_v2_fixture.py', prefi
   await cart.locator('[aria-label="拆票结果"]').scrollIntoViewIfNeeded();
   assert(await cart.evaluate(el=>Math.abs(el.getBoundingClientRect().right - window.innerWidth) <= 1), "Cart must dock to the right");
   await capture("cart-split");
+  // 390px full cart drawer: two selected rows and the expanded 6-column split result.
+  await page.setViewportSize({width:390,height:844});
+  await cart.locator('[aria-label="拆票结果"]').scrollIntoViewIfNeeded();
+  assert.equal(await cart.locator('[aria-label="拆票结果"] table').first().locator("thead th").count(), 6);
+  assert(await cart.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  await capture("cart-mobile");
+  await page.setViewportSize({width:1440,height:900});
   const template = execFileSync(python, ["-c", "import sys;sys.path[:0]=['tests','src'];from test_invoicing_templates import synthetic_official_batch_template;sys.stdout.buffer.write(synthetic_official_batch_template())"], {cwd:repo});
   await cart.locator('input[type=file]').setInputFiles({name:'synthetic.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer:template});
   const [downloaded] = await Promise.all([page.waitForEvent('download'),button(cart,"确认导出模板").click()]);
@@ -239,7 +275,7 @@ w.close()`, output], { cwd: repo });
   await tab("开票参考");
   await checkWidth();
   await capture("stock-no-skin-mobile");
-  for (const skin of ["light","website-dark","no-skin"]) {
+  for (const skin of ["ink-pulse","animal-island","website-dark","light","no-skin"]) {
     if (skin !== "no-skin") await page.evaluate(id => fetch(id === 'light' ? '/api/v1/skins/reset' : '/api/v1/skins/'+id+'/enable', {method:'POST'}), skin);
     await page.setViewportSize({width:1440,height:900});
     await page.goto(base+"/workspace/"+(skin === "no-skin" ? "?no_skin=1" : ""));
@@ -247,6 +283,7 @@ w.close()`, output], { cwd: repo });
     await page.getByRole("button",{name:/成本V2合成公司（/}).click();
     if (!["no-skin","light"].includes(skin)) await page.waitForFunction(id => document.documentElement.dataset.activeSkin === id,skin);
     await checkWidth();
+    if (skin === "ink-pulse" || skin === "animal-island") await assertDecorativeSkinSemantics(skin);
     await capture("reference-"+skin+"-desktop");
     await page.setViewportSize({width:390,height:844});
     await capture("reference-"+skin+"-mobile");
@@ -258,11 +295,6 @@ w.close()`, output], { cwd: repo });
       await stock.getByRole("button",{name:/^加价率 12(\.0+)?%/}).first().click();
       assert.match(await stock.getByLabel("加价率",{exact:true}).inputValue(), /^12(\.0+)?$/);
       await button(stock,"取消").click();
-      await bench.locator(".cost-cart-open").click();
-      await cart.waitFor();
-      assert(await cart.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
-      await capture("cart-mobile");
-      await button(cart,"关闭").click();
     }
   }
   assert.deepEqual(issues, []);

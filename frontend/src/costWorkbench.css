@@ -5,8 +5,12 @@
 .cost-tools, .cost-pages, .cost-inline { display:flex; align-items:flex-end; flex-wrap:wrap; gap:8px; margin:12px 0; }
 .cost-tools input[type=search] { flex:1 1 170px; min-width:150px; }
 .cost-tools .field { display:grid; gap:4px; font-size:12.5px; color:var(--muted); }
+.cost-tools > .field { display:flex; flex-direction:row; align-items:center; gap:6px; margin:0; white-space:nowrap; }
+.cost-tools > .field input { min-width:0; }
 .cost-pages { align-items:center; justify-content:flex-end; font-size:13px; }
 .cost-pages > span:first-child { margin-right:auto; color:var(--muted); }
+.cost-pages > label { display:inline-flex; align-items:center; gap:4px; white-space:nowrap; }
+.cost-pages select { height:36px; min-height:36px; padding:0 8px; line-height:24px; }
 .cost-metrics { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:6px; padding:12px 0 20px; }
 .cost-metrics .overview-kpi { padding:4px 8px; overflow-wrap:anywhere; }
 .cost-metrics .overview-kpi strong { margin:4px 0; }

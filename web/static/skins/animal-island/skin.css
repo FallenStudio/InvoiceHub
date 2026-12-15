@@ -1382,7 +1382,7 @@ html[data-active-skin="animal-island"] :is(body[data-page="workspace"], .ws-moda
   border-left-color: var(--amber);
 }
 
-html[data-active-skin="animal-island"] :is(body[data-page="workspace"], .ws-modal) :is(button, .btn) {
+html[data-active-skin="animal-island"] :is(body[data-page="workspace"], .ws-modal) :is(button, .btn):not(.cost-link, .cost-cart-open, .ws-modal__x, .period-segment button[aria-pressed="true"]) {
   background: var(--surface);
   color: var(--text);
   border: 1px solid var(--line-strong);
@@ -1399,7 +1399,7 @@ html[data-active-skin="animal-island"] :is(body[data-page="workspace"], .ws-moda
 }
 
 html[data-active-skin="animal-island"] :is(body[data-page="workspace"], .ws-modal) :is(button, .btn).ghost,
-html[data-active-skin="animal-island"] body[data-page="workspace"] :is(.rail-link, .ws-brand, .ws-head-button, .ws-add, .ws-node, .ws-toggle, .ws-more, .ws-tab, .ws-tab__close, .tabs button[role="tab"]) {
+html[data-active-skin="animal-island"] body[data-page="workspace"] :is(.rail-link, .ws-brand, .ws-head-button, .ws-add, .ws-node, .ws-toggle, .ws-more, .ws-tab, .ws-tab__close, .tabs button[role="tab"]):not(.router-link-exact-active) {
   background: transparent;
   border-color: transparent;
   box-shadow: none;

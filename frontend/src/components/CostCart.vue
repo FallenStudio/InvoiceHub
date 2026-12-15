@@ -315,7 +315,7 @@ async function download() {
         </article>
         <template v-if="ready">
           <div class="cost-fields">
-            <label class="field">导出模板<select v-model="channel"><option value="batch">多票 pt:20260401</option><option v-if="result.pack.invoices.length === 1" value="detail">单票 mx;20250501</option></select></label>
+            <label class="field">导出模板<select v-model="channel"><option value="batch">批量开票导入模板（pt:20260401）</option><option v-if="result.pack.invoices.length === 1" value="detail">项目明细导入模板（mx;20250501）</option></select></label>
             <label class="field">官方空白模板<input type="file" accept=".xlsx" @change="template = ($event.target as HTMLInputElement).files?.[0]"></label>
           </div>
           <div class="actions"><button :disabled="!template || locked" :aria-busy="exporting" @click="download">{{ exporting ? "导出中…" : "确认导出模板" }}</button>

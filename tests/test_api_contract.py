@@ -1281,8 +1281,9 @@ def test_skin_api_defaults_to_no_skin_and_enables_builtin(tmp_path: Path, monkey
     assert skins["skins"]
     assert all(item["read_only"] is True for item in skins["skins"] if item["builtin"])
     builtins = {item["id"]: item for item in skins["skins"] if item["builtin"]}
-    assert set(builtins) == {"website-dark"}
-    builtin = builtins["website-dark"]
+    assert set(builtins) == {"animal-island", "ink-pulse", "website-dark"}
+    assert builtins["ink-pulse"]["version"] == "1.4.0"
+    builtin = builtins["animal-island"]
 
     css = client.get(builtin["stylesheet_url"])
     assert css.status_code == 200
@@ -1290,11 +1291,10 @@ def test_skin_api_defaults_to_no_skin_and_enables_builtin(tmp_path: Path, monkey
     assert css.headers.get("cache-control") == "public, max-age=31536000, immutable"
     assert b"@import" not in css.content
 
-    for hidden in ("ink-pulse", "animal-island"):
-        for response in (client.post(f"/api/v1/skins/{hidden}/enable"),
-                         client.get(f"/api/v1/skins/{hidden}/files/skin.css")):
-            assert response.status_code == 404
-            assert "暂未开放" in response.text
+    ink_css = client.get(builtins["ink-pulse"]["stylesheet_url"])
+    assert ink_css.status_code == 200
+    assert b"--ink-lime" in ink_css.content
+    assert b"@import" not in ink_css.content
 
     versioned_static = client.get("/static/css/app.css?v=contract")
     assert versioned_static.status_code == 200

@@ -129,10 +129,12 @@ await runBrowserScenario({
     await projectDialog.waitFor({ state: 'hidden' });
     await page.getByText('经典批量项目').first().waitFor({ state: 'visible' });
 
-    // 4. Three appearances (default light, website-dark, ?no_skin=1) at 1280x800 & 390x844.
+    // 4. Five appearances (default light, website-dark, ink-pulse, animal-island, ?no_skin=1) at 1280x800 & 390x844.
     const skinChecks = [
       { name: 'light', enable: 'reset', url: `${base}/workspace/` },
       { name: 'website-dark', enable: 'website-dark', url: `${base}/workspace/` },
+      { name: 'ink-pulse', enable: 'ink-pulse', url: `${base}/workspace/` },
+      { name: 'animal-island', enable: 'animal-island', url: `${base}/workspace/` },
       { name: 'no-skin', enable: null, url: `${base}/workspace/?no_skin=1` },
     ];
     for (const check of skinChecks) {
@@ -148,7 +150,7 @@ await runBrowserScenario({
         if (check.enable && check.enable !== 'reset') {
           await page.waitForFunction((expected) => document.documentElement.dataset.activeSkin === expected, check.enable);
         }
-        if (check.name !== 'website-dark') {
+        if (check.name === 'no-skin') {
           assert.equal(await page.evaluate(() => document.documentElement.dataset.activeSkin ?? ''), '');
         }
         await assertNoOverflow(`${check.name}-${vp.width}`);
