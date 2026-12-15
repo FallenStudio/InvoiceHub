@@ -58,6 +58,7 @@ from invoice_hub.projections.cost_analysis import (
     normalize_status_fields,
     _reference_key as _reference_key_from_values,
     _reference_key_values,
+    _invoice_status,
     _row_markup_meta,
     _truthy,
     _valid_invoice_number,
@@ -1047,7 +1048,12 @@ class CostProjectionService:
             locked_tax = CostProjectionService._locked_reference_part(status, "invoiced_reference_tax", reference_tax, quantity, invoiced_quantity)
             locked_total = CostProjectionService._locked_reference_part(status, "invoiced_reference_total_with_tax", reference_total, quantity, invoiced_quantity)
             outbound = outbound_reference_fields(outbound_items.get(key), quantity, invoiced_quantity, cost_price)
-            invoice_status = status.get("invoice_status") or ("已开具" if quantity > 0 and invoiced_quantity >= quantity else ("未开具" if invoiced_quantity == 0 else "部分开具"))
+            # The saved invoice_status is a snapshot from when the row was last
+            # written; the workbook computes it from today's quantities. Always
+            # derive it here too so a later same-key invoice can't leave the page
+            # showing 已开具 next to a positive 未开数量 (BUG-07). The save path
+            # still writes the field for older readers.
+            invoice_status = _invoice_status(quantity, invoiced_quantity)
             result.append(
                 {
                     **{k: v for k, v in row.items() if not isinstance(v, Decimal) and k not in {"aliases", "source_rows", "members"}},

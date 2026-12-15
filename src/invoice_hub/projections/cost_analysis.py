@@ -2497,12 +2497,16 @@ def _invoice_reference_summary(
     deductibility = input_tax_index(check_rows)
     grouped: dict[tuple, list[dict]] = defaultdict(list)
     for row in canonical_reference_rows(rows, item_catalog, exclusions):
-        key = (
-            _clean_text(row.get("发票代码(**内文字)")),
-            _clean_text(row.get("内部项目名称")),
-            _clean_text(row.get("规格型号")),
-            _clean_text(row.get("单位")),
-        )
+        # The page groups by `_reference_key` (which collapses internal whitespace),
+        # while this summary used raw `_clean_text` values. Two names differing only
+        # by repeated spaces therefore became two rows sharing one saved snapshot
+        # (BUG-08). Use the same normalized grouping tuple as the page.
+        key = tuple(_reference_key_values(
+            row.get("发票代码(**内文字)"),
+            row.get("内部项目名称"),
+            row.get("规格型号"),
+            row.get("单位"),
+        ))
         grouped[key].append(row)
     result = []
     for key, group_rows in sorted(grouped.items()):

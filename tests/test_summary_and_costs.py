@@ -1077,6 +1077,63 @@ def test_cost_reference_status_keeps_old_locked_snapshot_when_summary_grows(tmp_
     assert reference["uninvoiced_quantity"] == 15.0
 
 
+def test_cost_reference_status_is_recomputed_from_current_quantities(tmp_path: Path) -> None:
+    watch = tmp_path / "发票文件"
+    workspace = tmp_path / "workspace"
+    watch.mkdir()
+    workspace.mkdir()
+    row = _cost_detail_row(数量="5")
+    write_csv_rows(watch / "成本发票明细.csv", DETAIL_HEADERS, [row])
+    service = CostProjectionService(watch, workspace, "target")
+    key = service.snapshot().invoice_reference[0]["key"]
+    service.save_reference_status({"items": [{"key": key, "invoiced_quantity": "5"}]})
+    assert read_json_object(watch / "成本开票状态.json")["items"][key]["invoice_status"] == "已开具"
+
+    # 保存后同键新增发票：保存的状态文字仍是“已开具”，页面必须按当前数量算成“部分开具”。
+    write_csv_rows(watch / "成本发票明细.csv", DETAIL_HEADERS, [row, _cost_detail_row(数量="5", 源文件="b.pdf")])
+    snapshot = service.snapshot()
+    reference = snapshot.invoice_reference[0]
+
+    assert reference["quantity"] == 10.0 and reference["invoiced_quantity"] == 5.0
+    assert reference["invoice_status"] == "部分开具"
+    assert snapshot.reference_status_stats["partial"] == 1 and snapshot.reference_status_stats["invoiced"] == 0
+
+    # 合计数量缩至已开数量时，已开被截到合计，重新显示“已开具”。
+    write_csv_rows(watch / "成本发票明细.csv", DETAIL_HEADERS, [row])
+    shrunk = service.snapshot().invoice_reference[0]
+    assert shrunk["quantity"] == 5.0 and shrunk["invoiced_quantity"] == 5.0
+    assert shrunk["invoice_status"] == "已开具"
+
+
+def test_workbook_reference_groups_internal_whitespace_variants_like_page(tmp_path: Path) -> None:
+    watch = tmp_path / "发票文件"
+    workspace = tmp_path / "workspace"
+    watch.mkdir()
+    workspace.mkdir()
+    rows = [
+        _cost_detail_row(内部项目名称="合成 螺纹钢", 数量="5", 源文件="a.pdf", 发票号码="1",
+                         **{"金额(除税)": "50", "税金": "6.5", "价税合计": "56.5"}),
+        _cost_detail_row(内部项目名称="合成  螺纹钢", 数量="5", 源文件="b.pdf", 发票号码="2",
+                         **{"金额(除税)": "50", "税金": "6.5", "价税合计": "56.5"}),
+    ]
+    write_csv_rows(watch / "成本发票明细.csv", DETAIL_HEADERS, rows)
+    service = CostProjectionService(watch, workspace, "target")
+    reference = service.snapshot().invoice_reference
+
+    assert len(reference) == 1 and reference[0]["quantity"] == 10.0
+    key = reference[0]["key"]
+    service.save_reference_status({"items": [{"key": key, "invoiced_quantity": "10"}]})
+    page_total = service.snapshot().invoice_reference[0]["invoiced_reference_total_with_tax"]
+
+    sheet = _reference_sheet_rows(watch / "成本发票汇总.xlsx")
+
+    assert len(sheet) == 1
+    assert float(sheet[0]["数量合计"]) == 10.0
+    assert float(sheet[0]["已开数量"]) == 10.0
+    assert float(sheet[0]["已开参考价税合计"]) == pytest.approx(page_total)
+    assert float(sheet[0]["已开参考价税合计"]) > 0
+
+
 def test_cost_reference_status_falls_back_to_existing_workbook_sheet(tmp_path: Path) -> None:
     from openpyxl import Workbook
 
