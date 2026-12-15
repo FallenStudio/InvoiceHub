@@ -6,7 +6,7 @@
 - `src/invoice_hub/services/etax_readonly.py` 负责载荷边界、暂存、账面差异和回写。`src/invoice_hub/storage/tax_kb_cache.py` 提供不初始化库的只读检索。
 - `tests/test_etax_readonly.py` 覆盖离线流程、相邻文件兼容与失败保护。
 - `frontend/src/api/etaxReadonly.ts` 定义本地电税类型、响应结构校验、防重键与禁数字强转的离线 JSON 解析及零回显错误码映射；`frontend/src/components/etax/useEtax.ts` 管理公司隔离的会话级未决写入锁、409/超时只读查 `applied_previews` 恢复与 `ETAX_RECOVERY_REQUIRED` 硬锁定。
-- `frontend/src/components/AutomationEtaxReadonlyView.vue`、`frontend/src/components/etax/{EtaxDesk,EtaxSnapshotsPanel,EtaxPrefilingPanel,EtaxWritebackPanel}.vue` 接入三色实时护栏、主体绑定确认、七类快照暂存（离线 JSON + 预填表/回执表单）、申报前逐栏分差与红灯阻断、回执预演与二次确认回写，并通过 `WorkspaceModule.vue` 与 `modules.ts` 挂载。
+- `frontend/src/components/AutomationEtaxReadonlyView.vue`、`frontend/src/components/etax/EtaxDesk.vue`、`frontend/src/components/etax/EtaxSnapshotsPanel.vue`、`frontend/src/components/etax/EtaxPrefilingPanel.vue`、`frontend/src/components/etax/EtaxWritebackPanel.vue` 接入三色实时护栏、主体绑定确认、七类快照暂存（离线 JSON + 预填表/回执表单）、申报前逐栏分差与红灯阻断、回执预演与二次确认回写，并通过 `WorkspaceModule.vue` 与 `modules.ts` 挂载。
 - `frontend/tests/etax-readonly.spec.ts` 与 `scripts/dev/etax_readonly_e2e.mjs` 分别覆盖组件故障/恢复单测与真实 FastAPI + Chrome 三外观双尺寸回归。
 
 ## 2026-12-14 本地单票工作台

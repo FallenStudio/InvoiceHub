@@ -48,6 +48,93 @@
 
 **保留决定**　[ENG-11](#eng-11) 等新版稳定后再评估。[BUG-05](#bug-05) 科目映射等授权样本，[BUG-07](#bug-07) 和 [BUG-08](#bug-08) 只登记。公网反馈中转与 [AGENT-03](#agent-03) 写工具暂缓。
 
+> 2026-12-15 增补：[v1.2 缺陷与衔接收口批次](#v12-closure-20261215)。BUG-07 / BUG-08 从「只登记」转为该批次收口范围；其余保留决定不变。
+
+<a id="v12-closure-20261215"></a>
+
+## v1.2 缺陷与衔接收口批次（2026-12-15 细化）
+
+本批次只收口已登记的缺陷和衔接，不新开产品面：BUG-09、BUG-07、BUG-08 三项缺陷，AUTO-04→AUTO-02 的额度只读参考与 AUTO-02 余项，TAX-01 的公司资料维度与公司级解读笔记，ENG-06 的剩余静态门禁。以下细化先于代码落地。验证只算合成数据、单测、Node 与合成 Chrome；真实业务副本、真实电税登录、真实开票/申报、Windows 成品与发布另验，不因本批次冒称通过。
+
+### 顺序、依赖与收口证据
+
+| 顺序 | 条目（子项） | 优先级 | 前置 | 主改面 | 收口证据 |
+|---|---|---|---|---|---|
+| 1 | BUG-07 页面开票状态动态计算 | P2 | 无 | `projections/costs.py` | `test_summary_and_costs` 新回归；页面与工作簿状态一致 |
+| 2 | BUG-08 共用分组键与按量分摊 | P3 | 与 1 同模块 | `projections/cost_analysis.py`、`costs.py` | 空白变体合成例只出一行、合计 2440.8；无空白差异时输出逐字节不变 |
+| 3 | TAX-01① 公司资料三字段与匹配维度 | P1 | 无 | 公司清单 API/UI、`services/tax_kb.py` | 公司清单与 `test_tax_kb` 单测、前端表单与 Chrome |
+| 4 | AUTO-04→AUTO-02① `credit_quota` 只读参考 | P1 | 电税前端已本地提交 | `frontend/src/components/invoicing/DraftPlan.vue` 等 | Vitest + Chrome；无暂存/公司隔离/period 提示 |
+| 5 | AUTO-02② 剩余三类官方模板 | P1 | 用户提供的空白官方模板 | `invoicing/templates.py` 与导出入口 | 合成模板单测 + 模板回读；真实空表另验 |
+| 6 | TAX-01② 公司级解读笔记归档 | P2 | 3 | `storage/tax_kb_notes.py`、路由与 UI | 公司隔离、零 PII、CAS、路径安全、Chrome |
+| 7 | AUTO-02③ 2 MiB 容量预警与历史分卷 | P2 | 无 | `company_files.py`、档案/暂存/预估读写 | 满容量旧记录仍可读、跨卷不重复、失败不覆盖 |
+| 8 | BUG-09 皮肤权重/对齐/截图与解除隐藏 | P1 | 与 5 共用 Chrome 脚本 | 两份 `skin.css`、`costWorkbench.css`、浏览器 E2E | 五外观 × 双尺寸、对比度/溢出断言、隐藏名单清空 |
+| 9 | ENG-06 剩余 ruff 与类型检查 | P3 | 可与任意项并行 | `pyproject.toml`、逐处修复 | `ruff check` 零告警、compileall、相关单测 |
+
+次序可按文件冲突调整，但依赖不可倒置：BUG-07 与 BUG-08 同函数区先做；TAX-01 的公司资料先落，再到「本公司适用政策」的匹配，最后做公司级笔记；官方模板只做「离线生成、回读、人工上传」，绝不接自动开具。每项完成即写 CHANGELOG `Unreleased` 并改对应状态；未做真实验收的不写「已修复」。
+
+### BUG-07 · 页面开票状态改为与工作簿共用 `_invoice_status()`（P2）
+
+- 现状：`CostProjectionService.project_reference_rows` 先读 `成本开票状态.json` 保存的 `invoice_status`，只有缺失才按数量判断；工作簿 `_invoice_reference_summary` 一直按 `_invoice_status(quantity, invoiced)` 现算。
+- 做法：页面改调用 `cost_analysis._invoice_status(quantity, invoiced_quantity)`（先按既有规则截到合计数量），不读保存的状态文字；保存接口仍写该字段以兼容旧读取方，但读取时不再采信。`_reference_stats` 随新值统计。
+- 验收：保存 5 吨全开后追加同键 5 吨发票 → 页面 `quantity=10、invoiced=5、uninvoiced=5、invoice_status=部分开具`，三项统计与工作簿一致；数量减少使已开被截到合计 → `已开具`；已开为 0 → `未开具`；金额与快照字段不变；新增回归覆盖「保存的旧状态与当前数量冲突」。
+- 不做：不迁移或重写既有 `成本开票状态.json`；不改保存字段。
+
+### BUG-08 · 工作簿与页面共用分组键与按量分摊（P3）
+
+- 现状：`_invoice_reference_summary` 的 `(发票代码, 内部项目名称, 规格, 单位)` 用 `_clean_text`（只去首尾），页面 `_reference_key` 折叠内部连续空白（`\s+` → 单空格，含 NBSP），同一状态键被两组各自套用。
+- 做法：工作簿分组四元组改用 `_reference_key_values` 的规范化值；已开数量与三项已开快照继续由 `merged_status_item` 在 `member_keys` 之间按数量比例分摊。状态键与分摊只在共享函数里生成一份，不在两个模块各写一套。`_decimal_text` 半偶/半入、`¥100` 的容错差异维持现状（改了会破坏逐字节不变），只在规则中注明。
+- 验收：合成两票各 5 吨，品名 `合成 螺纹钢` / `合成  螺纹钢`，保存已开 10 吨、已开参考价税合计 2440.8 → 工作簿一行 `数量合计 10、已开 10、已开参考价税合计 2440.8`，与页面一致（不再 4881.6）；经品目表合并的多成员组按数量比例分摊后总额不变；无空白差异的数据输出逐字节不变；旧 `成本开票状态.json`（含 legacy/plain 键）仍能读。
+- 不做：不改发票明细行原样；不回写源票品名。
+
+### TAX-01① · 公司资料三字段与「本公司适用政策」匹配维度（P1）
+
+- 现状：公司清单只有纳税人身份，`company_matches` 把地区码、会计准则、税费种认定都判为未知，只按 `taxpayer_label` 与全国范围匹配。
+- 做法：公司登记、更新与页面表单增加可选 `region_code`（6 位数字，空=未知，不做省市推断）、`accounting_standard`（固定值 `small_business` 小企业会计准则 / `enterprise` 企业会计准则 / 空=未知）、`industry`（有界文本，≤60）。`_public` 与 API 原样返回；旧公司清单缺这三个键读为空值，不判损坏。`company_matches`：有 `region_code` 时把匹配范围扩到本省 + 全国 `000000`；有 `accounting_standard` / `industry` 时只按既有文档标签的受控词表精确匹配，不语义猜测；缺失维度继续列入 `unavailable_dimensions`。同步 `dimensions`、`match_reasons`、`notice`。
+- 验收：新字段经创建/更新/读回与 revision CAS；旧数据无损；非法值（非 6 位地区码、不在词表的准则、过长行业）422 且无部分写入；匹配只读本地缓存、离线不发网络；本省文档命中、外省不命中、全国文档对本省也命中；三字段全空时结果与旧一致；前端表单可填，Chrome 1440 + 390 无溢出。
+- 不做：不做「税费种认定」字段（另项）；不从地区码自动补全；不改文档 authority 分级。
+
+### AUTO-04→AUTO-02① · `credit_quota` 只读带入单票开票草稿参考（P1）
+
+- 现状：单票计划 `available_credit` 只能手填；电税只读工作台已能暂存 `credit_quota`（period / available / total）。
+- 做法：`DraftPlan.vue` 在选行后、填额度前读取本公司 `GET /api/v1/companies/{id}/etax/state` 的 `snapshots.credit_quota`，在「可用额度」旁只读展示「电税只读暂存 · period · 可用额度 available / 授信总额度 total · 版本 N」；不清空、不自动覆盖用户手填，也不把参考值写进 `PlanRequest`（`available_credit` 仍由用户确认）。无暂存、状态不可读、服务器来源或公司不匹配时不展示，保持原手填路径；period 与计划开票日非同月时明示「非本期，仅参考」。
+- 验收：有 `credit_quota` 时页面出现含期间、可用/总额度、版本的只读文本；输入值不被注入请求；切换公司不串值；无暂存时不报错；404/503 不影响计划预演；`frontend/tests/invoicing-drafts.spec.ts` 覆盖成功、无暂存、切换公司；Chrome 三外观无溢出。缺失维度不冒零，`null` 显示为「未知」。
+- 不做：不自动用额度拦截或修改 `available_credit` 的正向值约束；不把电税状态写回开票档案；不新增电税写接口。
+
+### AUTO-02② · 剩余三类官方模板（P1）
+
+- 缺口：已支持 `pt:20260401` 批量开票与 `mx;20250501` 明细导入，缺《批量发票入账导入模板》《电子发票服务平台发票批量查验模板》《海关缴款书清单导入模板》。
+- 做法：在 `invoicing/templates.py` 增加 `invoice_booking`（入账清册）、`invoice_verification`（批量查验）、`customs_payment`（海关缴款书）三个填充器，沿用「用户提供空白官方模板 → 动态表头定位/保留版本表 → 全文本 `@` 写入 → 回读逐格校验 → 不提交」。字段标签用官方模板可见表头的多候选：入账清册（发票代码、发票号码、开票日期、入账状态、入账时间）、批量查验（发票代码、发票号码、开票日期、销售方识别号）、海关缴款书（缴款书号码、填发日期、税种、税额等，以用户模板实际表头为准）。缺必填列、模板版本不明、可疑宏、超长或必填缺失一律拒绝。入账清册只从已确认凭证取数，批量查验只生成待查验清单，海关缴款书不编造未提供的字段。
+- 验收：用合成空白模板（含 `excelVersion` 隐藏表）覆盖三类：动态表头定位、必填校验、全文本格式、读回一致、版本与哈希清单；缺列或伪造数据拒绝；公开仓零官方二进制模板；真实官方空白模板与最新字段规范另列未覆盖项。
+- 不做：不内置官方模板文件；不自动上传、不点击开具；不替用户签署新政策值。
+
+### TAX-01② · 按公司资料夹归档解读笔记（P2）
+
+- 现状：`storage/tax_kb_notes.py` 只支持 `runtime/local_state/tax_kb/notes/*.md` 的全局笔记；全局笔记强制零公司 PII。
+- 做法：新增公司级笔记域，落在该公司资料夹的 `税务解读笔记/<note_id>.md`（与全局 `notes/` 物理隔离，清缓存不删；不进入全局列表）。沿用同一 Frontmatter / `note_id` / `revision` CAS / `related_docs` / `stale_refs` 验鲜与 `[依据：...]` 标记；公司级可含本公司名称与税号，但拒绝路径穿越、符号链接、跨公司读写与超大文件（沿用 512 KiB 上限）。新增公司级列表/读取/新建/更新/删除路由（`/api/v1/companies/{company_id}/tax-kb/notes*`）与前端「全局 / 本公司」作用域切换；全局笔记写入仍走零 PII 校验，不因公司级存在而放宽。
+- 验收：A 公司笔记在 B 公司不可见且不可按 ID 读取；公司级笔记可保存含本公司名称内容，全局笔记仍拒；CAS revision 冲突 409；清缓存与删公司笔记互不影响；`stale_refs` 随原文变化触发；符号链接/`../` 拒绝；Vue 作用域切换无串数据、390px 无溢出。
+- 不做：不迁移既有全局笔记；不做跨公司共享；不改变 TAX-02 MCP 的全局笔记默认语义。
+
+### AUTO-02③ · 公司档案/暂存/核对文件的 2 MiB 容量预警与历史分卷（P2）
+
+- 现状：`company_files.write_state` 与 `read_company_state` 对所有公司级状态 JSON 统一按 2 MiB 上限；`开票核准档案.json`、`开票草稿暂存.json`、`成本开票预估.json` 到顶时只能报「状态文件超过上限」。
+- 做法：读取响应带 `storage` 用量（`used_bytes`、`limit_bytes`、比例与 `normal/warning/blocked` 级别，≥80% 预警、100% 阻断），前端在档案/暂存/预估页面显示容量条与处理建议，不静默删数据。为「开票草稿暂存」增加历史分卷：到预警线或新写入会超限时，把已终态记录移入同目录 `开票草稿暂存.历史/卷-NNNN.json`，原活动文件原子替换；跨卷按 `plan_hash` 查重，列表与回执查询合并各卷；写卷失败或身份变化时回滚、不覆盖原文件。
+- 验收：合成容量到阈值时出现 warning；超限写新记录转入历史卷而非丢旧记录；满容量时旧记录仍可读、可按票号/计划标识查回执；跨卷同 `plan_hash` 不重复；写入失败/目录被替换时原文件完好；旧文件无需迁移仍可读。
+- 不做：不自动删除任何历史；不改 2 MiB 的既有硬上限语义；不把状态文件搬出公司资料夹。
+
+### BUG-09 · 装饰皮肤权重、对齐与 390px 满载拆票截图（P1）
+
+- 现状：见 [BUG-09](#bug-09)。两款皮肤目前被 `HIDDEN_BUILTIN_SKINS` 隐藏，资源仍在。
+- 做法：把 `ink-pulse` / `animal-island` 工作区通用 `:is(body[data-page="workspace"], .ws-modal) :is(button, .btn)` 等兜底规则改为 `:where(...)` 降低权重（或显式排除 `.rail-link.router-link-exact-active`、`.period-segment button`、`.cost-link`、`.cost-cart-open`、`.ws-modal__x`），让 `styles.css` / `prototype.css` / `costWorkbench.css` 的语义态生效；微调 `.cost-tools` 日期标签基线、分页选择与按钮等高、`CostCart.vue` 导出模板选项的中文全称；`scripts/dev/cost_v2_e2e.mjs` 在 390×844 下先把拆票购物车填满（6 列）再截图。验完后清空 `HIDDEN_BUILTIN_SKINS`、恢复内建皮肤清单与两款 E2E 状态，并同步页面规则与隐藏说明。
+- 验收：两款皮肤下 `router-link-exact-active` 的背景为 `--accent`、前景为 `--ws-accent-ink`，对比度 ≥ 4.5:1（脚本取 `getComputedStyle` 断言）；`.cost-link` 无边框/无 36px 最小高度；三态切换激活项与第 6 张待开票卡高亮正常；1440×900 工具栏单行齐平、分页控件等高；390×844 满载拆票抽屉无横向溢出与裁切，新截图覆盖含 6 列拆票表的抽屉；`cost_v2_e2e.mjs` 五外观（light、website-dark、no_skin、ink-pulse、animal-island）× 双尺寸全过，`wave4_native_skins_e2e.mjs` 恢复两皮肤用例，`vue-tsc`、全量 Vitest、后端相邻测试通过。
+- 不做：不改 `:root` 令牌、不改皮肤品牌风格，不为皮肤改业务逻辑。
+
+### ENG-06 · 剩余 ruff 规则与新服务模块类型检查（P3）
+
+- 现状：`pyproject.toml` 已启用 `E7` 与 `B`，忽略 `B904`、`B905`；`E402`、`I` 未启用，没有 Python 类型检查门禁。
+- 做法：按序在独立提交启用并逐处修 `B904`（按现场选 `from exc` 保留原因或 `from None` 截断，不改用户可见错误文案）、`B905`（逐处决定 `strict=`：长度相等的配对用 `strict=True`，长度可不同的保留默认并注明）、`E402`、`I` 导入排序（仅格式化提交）。随后为目标服务模块（`services/invoicing_plans.py`、`invoicing_staging.py`、`company_registry.py`、`etax_readonly.py`、`tax_kb.py`）引入锁定版本的 Python 类型检查工具并接入 CI 的静态门禁；工具锁定与 CI 同步到 `requirements/lint-tools*` 与 `.github/workflows/ci.yml`。
+- 验收：四类规则逐批启用后 `ruff check src tests scripts` 全绿，逐批 diff 无行为变化；`compileall` 与相邻单测通过；类型检查命令与 CI 同口径，新增模块范围有文档说明；不把一次性本地命令或未锁定的工具写成 CI 门禁。
+- 不做：不顺手把整个仓库一次性纳入类型检查；不改业务逻辑与对外文案。
+
 ## 怎么维护
 
 1. **登记**：发现问题或需求时新增一条，先写清“问题与证据”和“验收标准”，方案可以粗略。没有证据或验收标准的条目不排期。
