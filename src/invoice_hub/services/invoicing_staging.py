@@ -1,14 +1,18 @@
 """Local company workflow: reviewed plan -> read-back -> issued evidence -> COST-08 receipt."""
 from __future__ import annotations
 
+import os
 import re
 from decimal import Decimal, localcontext
+from pathlib import Path
 
 from invoice_hub.services.company_costs import PRICING_LOCK, _conflict, _hash
-from invoice_hub.services.company_files import write_state
+from invoice_hub.services.company_files import (
+    STATE_LIMIT_BYTES, STATE_WARNING_RATIO, capacity_level, state_size, write_state,
+)
 from invoice_hub.services.company_registry import CompanyRegistryError
 from invoice_hub.services.cost_pricing import decimal_text, decimal_value, pricing_date
-from invoice_hub.services.cost_reconciliation import draft_receipts
+from invoice_hub.services.cost_reconciliation import STOCK_INVOICING_FILE, draft_receipts
 from invoice_hub.services.cost_records import HASH, read_company_state
 from invoice_hub.services.invoicing_automation import verify_draft_exact_match
 from invoice_hub.services.invoicing_plans import (
@@ -16,6 +20,8 @@ from invoice_hub.services.invoicing_plans import (
 )
 
 DRAFT_FILE = "开票草稿暂存.json"
+VOLUME_DIR = "开票草稿暂存.历史"
+VOLUME_FILE = re.compile(r"^卷-(\d{4})\.json$")
 STEPS = ("planned", "verified", "staged", "confirmed")
 IDENTITY = {"buyer_name", "buyer_tax_id", "invoice_type", "price_mode"}
 ACTUAL = {"name", "spec", "unit", "tax_code", "tax_rate", "quantity", "unit_price", "amount", "tax_amount"}
@@ -27,43 +33,137 @@ def _digest(value):
     return value
 
 
+def _draft_revision_total(records):
+    return sum(r.get("draft_revision", 0) for r in records.values()
+               if isinstance(r, dict) and type(r.get("draft_revision")) is int)
+
+
+def _validate_records(cid, records):
+    for digest, row in records.items():
+        _digest(digest)
+        revision = row["draft_revision"]
+        if type(revision) is not int or revision not in (1, 2, 3):
+            raise ValueError
+        required = {"plan", "draft_revision", "checksum", "requests"}
+        plan = row["plan"]
+        fields(plan, IDENTITY | {"company_id", "pricing_date", "revision", "source_revision",
+                                 "profile_revision", "taxpayer_status", "available_credit", "credit_basis",
+                                 "supplements", "lines", "totals", "gate"})
+        if not isinstance(plan["lines"], list) or not 1 <= len(plan["lines"]) <= 500:
+            raise ValueError
+        for line in plan["lines"]:
+            fields(line, (ACTUAL - {"name"}) | {"key", "item_name", "official_short_cat"})
+            decimal_value(line["quantity"])
+        if revision >= 2:
+            required.add("verified_hash")
+            _digest(row["verified_hash"])
+        if revision == 3:
+            required.update({"stage", "stage_hash"})
+            fields(row["stage"], {"invoice_number", "invoice_date", "actual", "source", "gross_unit_prices"})
+            if row["stage_hash"] != _hash([digest, row["stage"]]):
+                raise ValueError
+        fields(row, required)
+        if (row["plan"]["company_id"] != cid or digest != _hash(row["plan"])
+                or not isinstance(row["requests"], list) or len(row["requests"]) != revision
+                or row["checksum"] != _hash({k: v for k, v in row.items() if k != "checksum"})):
+            raise ValueError
+
+
 def _read_records(root, cid):
     state = read_company_state(root, DRAFT_FILE, cid, "records")
-    if state["revision"] != sum(r.get("draft_revision", 0) for r in state["records"].values()
-                                if isinstance(r, dict) and type(r.get("draft_revision")) is int):
+    if state["revision"] != _draft_revision_total(state["records"]):
         raise ValueError("草稿版本不一致，请核对原文件。")
     try:
-        for digest, row in state["records"].items():
-            _digest(digest)
-            revision = row["draft_revision"]
-            if type(revision) is not int or revision not in (1, 2, 3):
-                raise ValueError
-            required = {"plan", "draft_revision", "checksum", "requests"}
-            plan = row["plan"]
-            fields(plan, IDENTITY | {"company_id", "pricing_date", "revision", "source_revision",
-                                     "profile_revision", "taxpayer_status", "available_credit", "credit_basis",
-                                     "supplements", "lines", "totals", "gate"})
-            if not isinstance(plan["lines"], list) or not 1 <= len(plan["lines"]) <= 500:
-                raise ValueError
-            for line in plan["lines"]:
-                fields(line, (ACTUAL - {"name"}) | {"key", "item_name", "official_short_cat"})
-                decimal_value(line["quantity"])
-            if revision >= 2:
-                required.add("verified_hash")
-                _digest(row["verified_hash"])
-            if revision == 3:
-                required.update({"stage", "stage_hash"})
-                fields(row["stage"], {"invoice_number", "invoice_date", "actual", "source", "gross_unit_prices"})
-                if row["stage_hash"] != _hash([digest, row["stage"]]):
-                    raise ValueError
-            fields(row, required)
-            if (row["plan"]["company_id"] != cid or digest != _hash(row["plan"])
-                    or not isinstance(row["requests"], list) or len(row["requests"]) != revision
-                    or row["checksum"] != _hash({k: v for k, v in row.items() if k != "checksum"})):
-                raise ValueError
+        _validate_records(cid, state["records"])
     except (ValueError, KeyError, TypeError, AttributeError) as exc:
         raise ValueError("草稿暂存内容或校验损坏，保留原文件。") from exc
     return state
+
+
+def _volume_names(root):
+    directory = Path(root) / VOLUME_DIR
+    if not os.path.lexists(directory):
+        return []
+    if directory.is_symlink() or not directory.is_dir():
+        raise ValueError("草稿历史分卷目录不可用，请核对原文件。")
+    names = sorted(item.name for item in directory.iterdir() if VOLUME_FILE.fullmatch(item.name))
+    if any((directory / name).is_symlink() or not (directory / name).is_file() for name in names):
+        raise ValueError("草稿历史分卷含非普通文件，请核对原文件。")
+    return names
+
+
+def _read_archived_records(root, cid):
+    """Confirmed terminal drafts moved out of the active 2 MiB file, by 卷-NNNN.json."""
+    records = {}
+    for name in _volume_names(root):
+        state = read_company_state(root, f"{VOLUME_DIR}/{name}", cid, "records")
+        if state["revision"] != _draft_revision_total(state["records"]):
+            raise ValueError("草稿历史分卷版本不一致，请核对原文件。")
+        try:
+            _validate_records(cid, state["records"])
+        except (ValueError, KeyError, TypeError, AttributeError) as exc:
+            raise ValueError("草稿历史分卷内容或校验损坏，保留原文件。") from exc
+        for digest, row in state["records"].items():
+            if digest in records:
+                raise ValueError("草稿历史分卷出现重复计划，请核对原文件。")
+            records[digest] = row
+    return records
+
+
+def _write_archive_volumes(root, cid, records):
+    """Write confirmed drafts into fresh, size-bounded volume files (never overwrite a volume)."""
+    directory = Path(root) / VOLUME_DIR
+    if not os.path.lexists(directory):
+        directory.mkdir()
+    elif directory.is_symlink() or not directory.is_dir():
+        raise ValueError("草稿历史分卷目录不可用，请核对原文件。")
+    numbers = [int(VOLUME_FILE.fullmatch(name).group(1)) for name in _volume_names(root)]
+    number = max(numbers, default=0)
+    pending: dict[str, dict] = {}
+    for digest, row in sorted(records.items()):
+        candidate = {**pending, digest: row}
+        if state_size({"version": 1, "revision": _draft_revision_total(candidate),
+                       "company_id": cid, "records": candidate}) > STATE_LIMIT_BYTES:
+            if not pending:
+                raise ValueError("单条草稿记录已超过 2 MiB 上限，无法归档。")
+            number += 1
+            write_state(directory, f"卷-{number:04d}.json", {
+                "version": 1, "revision": _draft_revision_total(pending),
+                "company_id": cid, "records": pending,
+            })
+            pending = {digest: row}
+            if state_size({"version": 1, "revision": _draft_revision_total(pending),
+                           "company_id": cid, "records": pending}) > STATE_LIMIT_BYTES:
+                raise ValueError("单条草稿记录已超过 2 MiB 上限，无法归档。")
+        else:
+            pending = candidate
+    if pending:
+        number += 1
+        write_state(directory, f"卷-{number:04d}.json", {
+            "version": 1, "revision": _draft_revision_total(pending),
+            "company_id": cid, "records": pending,
+        })
+
+
+def _trim_draft_state_for_limit(root, cid, state, receipts):
+    """Move confirmed terminal drafts into history volumes so a new state can fit in 2 MiB."""
+    confirmed = {
+        digest: row for digest, row in state["records"].items()
+        if row.get("draft_revision") == 3
+        and (receipt := receipts.get(digest))
+        and receipt.get("stage_hash") == row.get("stage_hash")
+    }
+    if not confirmed:
+        raise ValueError("草稿暂存已超过 2 MiB 上限，且没有已确认可归档的记录；请先核对或确认已有计划。")
+    archived = _read_archived_records(root, cid)
+    new_records = {digest: row for digest, row in confirmed.items() if digest not in archived}
+    if new_records:
+        _write_archive_volumes(root, cid, new_records)
+    remaining = {digest: row for digest, row in state["records"].items() if digest not in confirmed}
+    trimmed = {**state, "records": remaining, "revision": _draft_revision_total(remaining)}
+    if state_size(trimmed) > STATE_LIMIT_BYTES:
+        raise ValueError("已确认草稿归档后仍超过 2 MiB 上限，请整理暂存。")
+    return trimmed
 
 
 def _compare(plan, actual):
@@ -183,11 +283,13 @@ class InvoiceDraftService:
         # subsequently changed. Never reapply a command to discover its result.
         root = self._root(cid)
         state = _read_records(root, cid)
+        archived = _read_archived_records(root, cid)
+        merged = {**state, "records": {**archived, **state["records"]}}
         stock = self.stock._state({"root": root, "company": {"id": cid}})
         receipts = draft_receipts(stock["stock_invoicing"])
-        if receipts.keys() - state["records"].keys():
+        if receipts.keys() - merged["records"].keys():
             raise _conflict("确认回执缺少对应的暂存记录，请人工核对。")
-        return state, receipts
+        return merged, receipts
 
     def _lookup(self, cid, digest):
         _digest(digest)
@@ -236,7 +338,11 @@ class InvoiceDraftService:
             raise ValueError("请明确确认本次操作。")
         request_hash = _hash(body)
         with PRICING_LOCK:
-            state, row, receipt = self._lookup(cid, digest)
+            root = self._root(cid)
+            active_state = _read_records(root, cid)
+            state, receipts = self._records(cid)
+            row = state["records"].get(digest)
+            receipt = receipts.get(digest)
             if row and row["draft_revision"] > step:
                 if row["requests"][step] != request_hash:
                     raise _conflict("该阶段已处理其他内容，请查询原回执。")
@@ -283,7 +389,7 @@ class InvoiceDraftService:
             # All cooperating writers share the company root lock. Recheck both
             # state files inside it, then replace exactly one file per transition.
             with self.pricing._manual_write(context, root / DRAFT_FILE, snapshot["revision"]) as identity:
-                if (state != _read_records(root, cid) or self.stock._state(context) != context["stock_state"]
+                if (active_state != _read_records(root, cid) or self.stock._state(context) != context["stock_state"]
                         or profile != read_profile(root, cid)):
                     raise _conflict("草稿或来源发生并发变化，请查询。")
                 if step == 3:
@@ -294,9 +400,40 @@ class InvoiceDraftService:
                 updated = {**row, "draft_revision": step + 1, "requests": [*row["requests"], request_hash]}
                 updated.pop("checksum", None)
                 updated["checksum"] = _hash(updated)
-                next_state = {**state, "revision": state["revision"] + 1,
-                              "records": {**state["records"], digest: updated}}
+                next_state = {**active_state, "revision": active_state["revision"] + 1,
+                              "records": {**active_state["records"], digest: updated}}
+                if state_size(next_state) > STATE_LIMIT_BYTES:
+                    next_state = _trim_draft_state_for_limit(root, cid, next_state, receipts)
                 write_state(root, DRAFT_FILE, next_state, expected_identity=identity)
                 if _read_records(root, cid) != next_state:
                     raise _conflict("草稿保存结果未知，请查询原计划。")
                 return _result(digest, updated, changed=True)
+
+    def storage(self, cid):
+        """Bounded-file usage for the three company invoicing JSON files (warning only, no deletion)."""
+        with PRICING_LOCK:
+            root = self._root(cid)
+            files = []
+            for key, label, name in (
+                ("profile", "开票核准档案", PROFILE_FILE),
+                ("draft", "开票草稿暂存", DRAFT_FILE),
+                ("stock_estimate", "成本开票预估", STOCK_INVOICING_FILE),
+            ):
+                path = root / name
+                try:
+                    used = path.stat().st_size if path.is_file() and not path.is_symlink() else 0
+                except OSError:
+                    used = 0
+                files.append({
+                    "key": key, "label": label, "name": name,
+                    "used_bytes": used, "limit_bytes": STATE_LIMIT_BYTES,
+                    "ratio": round(used / STATE_LIMIT_BYTES, 4),
+                    "level": capacity_level(used),
+                })
+            levels = {"normal": 0, "warning": 1, "blocked": 2}
+            return {
+                "ok": True, "company_id": cid, "limit_bytes": STATE_LIMIT_BYTES,
+                "warning_ratio": STATE_WARNING_RATIO,
+                "max_level": max((item["level"] for item in files), key=lambda value: levels[value]),
+                "files": files, "draft_volume_count": len(_volume_names(root)),
+            }

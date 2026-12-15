@@ -21,6 +21,8 @@ function setup(id="",start=0) {
   const calls:{path:string;method:string;body:any}[] = [];
   const faults = new Map<string,()=>Promise<Response>>();
   let creditQuota: unknown = null;
+  let storagePayload: unknown = {ok:true,company_id:id,limit_bytes:2097152,warning_ratio:0.8,max_level:"normal",
+    files:[],draft_volume_count:0};
   const fetch = vi.fn(async(url:string,opts:RequestInit)=>{
     if (url.includes("/etax/state")) {
       return json({version:1,revision:7,subject_fingerprint:null,
@@ -30,6 +32,7 @@ function setup(id="",start=0) {
     const method = opts.method!;
     const body = opts.body && JSON.parse(String(opts.body));
     calls.push({path,method,body});
+    if (path === "storage") return json(storagePayload);
     const fault = faults.get(method+" "+path);
     if (fault) return fault();
     const company_id = url.split("/")[4]!;
@@ -64,7 +67,7 @@ function setup(id="",start=0) {
     await w.get("textarea").setValue(JSON.stringify(actual));
     await click("填入表单");
   }
-  return {w,btn,click,fill,paste,faults,calls,setQuota(value:unknown){creditQuota=value;}};
+  return {w,btn,click,fill,paste,faults,calls,setQuota(value:unknown){creditQuota=value;},setStorage(value:unknown){storagePayload=value;}};
 }
 
 it("isolates companies, ignores late responses and excludes remote bindings and profile conflicts",async()=>{
@@ -263,4 +266,18 @@ it("shows the e-tax credit quota read-only beside the draft credit without writi
   await flushPromises();
   expect(missing.w.text()).toContain("暂无电税只读暂存可用额度，可手动填写");
   missing.w.unmount();
+});
+
+it("shows the invoicing state-file capacity warning from the storage report",async()=>{
+  const {w,click,setStorage}=setup("a");
+  await flushPromises();
+  expect(w.text()).not.toContain("容量预警");
+  setStorage({ok:true,company_id:"a",limit_bytes:2097152,warning_ratio:0.8,max_level:"warning",
+    files:[{key:"draft",label:"开票草稿暂存",name:"开票草稿暂存.json",used_bytes:1782579,limit_bytes:2097152,
+      ratio:0.85,level:"warning"}],draft_volume_count:1});
+  await click("新建单票 / 重读数据");
+  expect(w.text()).toContain("容量预警");
+  expect(w.text()).toContain("开票草稿暂存 85%");
+  expect(w.text()).toContain("已确认草稿可自动归档至历史分卷");
+  w.unmount();
 });

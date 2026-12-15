@@ -130,4 +130,8 @@ def router() -> APIRouter:
         body = await payload(request)
         return await call(request, lambda service: service.advance(company_id, "confirm", body))
 
+    @routes.get("/api/v1/companies/{company_id}/invoicing/storage")
+    async def invoicing_storage(request: Request, company_id: str):
+        return await call(request, lambda service: service.storage(company_id))
+
     return routes
