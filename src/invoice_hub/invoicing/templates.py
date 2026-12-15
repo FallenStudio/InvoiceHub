@@ -181,6 +181,28 @@ TEMPLATE_KINDS: dict[str, tuple[FieldSpec, ...]] = {
         FieldSpec("tax_rate", ("税率", "税率/征收率", "征收率"), "rate", max_len=8),
         FieldSpec("preferential_policy", ("优惠政策类型",), max_len=15),
     ),
+    # The three ancillary official templates never issue an invoice. They are filled
+    # from user-confirmed data only and still go through the same in-place,
+    # read-back-verified path (AUTO-02 follow-up).
+    "invoice_booking": (
+        FieldSpec("invoice_code", ("发票代码",), max_len=12),
+        FieldSpec("invoice_number", ("发票号码",), required=True, max_len=20),
+        FieldSpec("issue_date", ("开票日期",), required=True, max_len=20),
+        FieldSpec("booking_status", ("入账状态",), required=True, max_len=40),
+        FieldSpec("booking_time", ("入账时间",), max_len=20),
+    ),
+    "invoice_verification": (
+        FieldSpec("invoice_code", ("发票代码",), max_len=12),
+        FieldSpec("invoice_number", ("发票号码",), required=True, max_len=20),
+        FieldSpec("issue_date", ("开票日期",), required=True, max_len=20),
+        FieldSpec("seller_tax_id", ("销售方识别号", "销售方纳税人识别号"), max_len=20),
+    ),
+    "customs_payment": (
+        FieldSpec("customs_number", ("海关缴款书号码", "缴款书号码"), required=True, max_len=30),
+        FieldSpec("issue_date", ("填发日期",), required=True, max_len=20),
+        FieldSpec("tax_amount", ("税款金额", "税额"), "money", required=True, max_len=18),
+        FieldSpec("tax_type", ("税种", "税种名称"), max_len=30),
+    ),
 }
 
 RATE_STYLES = ("fraction", "percent")
@@ -437,7 +459,7 @@ def _verify_round_trip(content: bytes, sheet_records: list[tuple[str, int, list[
 
 
 def fill_template(template: bytes, kind: str, rows, *, mapping=None, sheet=None, header_row=None,
-                  rate_style="fraction", extra_findings=(), totals=None) -> TemplateResult:
+                  rate_style="fraction", extra_findings=(), totals=None, all_text=False) -> TemplateResult:
     if kind not in TEMPLATE_KINDS or rate_style not in RATE_STYLES:
         raise TemplateRefused("模板类型或税率写法无效。")
     rows = list(rows)
@@ -449,7 +471,7 @@ def fill_template(template: bytes, kind: str, rows, *, mapping=None, sheet=None,
     ws, head, columns, raw = _locate(workbook, specs.values(), mapping, sheet, header_row)
     unmapped = _check_columns(specs.values(), columns, raw)
     _ensure_blank_below(ws, head)
-    written = _write_sheet_rows(ws, head, specs, columns, rows, rate_style, all_text=False)
+    written = _write_sheet_rows(ws, head, specs, columns, rows, rate_style, all_text=all_text)
     buffer = io.BytesIO()
     workbook.save(buffer)
     content = buffer.getvalue()
@@ -467,6 +489,7 @@ def fill_template(template: bytes, kind: str, rows, *, mapping=None, sheet=None,
         "unmapped_headers": unmapped,
         "row_count": len(rows),
         "rate_style": rate_style,
+        "all_text": all_text,
         "totals": {name: str(value) for name, value in (totals or {}).items()},
         "warnings": [item.as_dict() for item in extra_findings],
         "notes": [
@@ -969,3 +992,111 @@ def export_item_catalog(template: bytes, items, **options) -> TemplateResult:
                                   (finding("INV-B02", "block", "税收分类编码必须是 19 位数字。"),))
         rows.append(dict(item))
     return fill_template(template, "item_catalog", rows, **options)
+
+
+# --- AUTO-02 ancillary official templates (booking / verification / customs) -----
+
+_INVOICE_DATE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$")
+_INVOICE_CODE = re.compile(r"^\d{10,12}$")
+_INVOICE_NUMBER = re.compile(r"^\d{8,20}$")
+_TAX_ID = re.compile(r"^[0-9A-Z]{15,20}$")
+_CUSTOMS_NUMBER = re.compile(r"^[0-9A-Za-z]{18,22}$")
+_BOOKING_STATES = ("已入账（企业所得税税前扣除）", "已入账（企业所得税不扣除）", "未入账")
+
+
+def _booking_status_text(value: object) -> str:
+    text = str(value or "").strip().replace("(", "（").replace(")", "）")
+    return text if text in _BOOKING_STATES else ""
+
+
+def _require_invoice_identity(row: dict, index: int, *, need_code: bool) -> tuple[str, str]:
+    number = str(row.get("invoice_number") or "").strip()
+    code = str(row.get("invoice_code") or "").strip()
+    if not _INVOICE_NUMBER.fullmatch(number):
+        raise TemplateRefused(f"第 {index} 行发票号码须为 8–20 位数字。")
+    if code and not _INVOICE_CODE.fullmatch(code):
+        raise TemplateRefused(f"第 {index} 行发票代码须为 10–12 位数字。")
+    if need_code and not code:
+        raise TemplateRefused(f"第 {index} 行缺少发票代码。")
+    return code, number
+
+
+def export_invoice_booking(template: bytes, rows, **options) -> TemplateResult:
+    """Fill the official 批量发票入账导入 template from confirmed booking rows only.
+
+    Callers must pass rows already backed by a confirmed voucher (not a draft).
+    No upload or e-tax write happens here; the user uploads the returned file.
+    """
+    rows = list(rows)
+    if not rows or len(rows) > MAX_ROWS:
+        raise TemplateRefused("导出行数须在 1 到 10000 之间。")
+    normalized = []
+    seen: set[tuple[str, str]] = set()
+    for index, raw in enumerate(rows, start=1):
+        row = dict(raw)
+        code, number = _require_invoice_identity(row, index, need_code=False)
+        if (code, number) in seen:
+            raise TemplateRefused(f"第 {index} 行发票代码与号码重复，入账清册不能重复计入同一发票。")
+        seen.add((code, number))
+        issue_date = str(row.get("issue_date") or "").strip()
+        if not _INVOICE_DATE.fullmatch(issue_date):
+            raise TemplateRefused(f"第 {index} 行开票日期须为 YYYY-MM-DD。")
+        status = _booking_status_text(row.get("booking_status"))
+        if not status:
+            raise TemplateRefused(f"第 {index} 行入账状态须为「已入账（企业所得税税前扣除）」「已入账（企业所得税不扣除）」或「未入账」。")
+        booking_time = str(row.get("booking_time") or "").strip()
+        if booking_time and not _INVOICE_DATE.fullmatch(booking_time[:10]):
+            raise TemplateRefused(f"第 {index} 行入账时间须为 YYYY-MM-DD 开头的日期。")
+        normalized.append({"invoice_code": code, "invoice_number": number, "issue_date": issue_date,
+                           "booking_status": status, "booking_time": booking_time})
+    return fill_template(template, "invoice_booking", normalized, all_text=True, **options)
+
+
+def export_invoice_verification(template: bytes, rows, **options) -> TemplateResult:
+    """Fill the official 发票批量查验 template with a to-verify list (never an e-tax call)."""
+    rows = list(rows)
+    if not rows or len(rows) > MAX_ROWS:
+        raise TemplateRefused("导出行数须在 1 到 10000 之间。")
+    normalized = []
+    seen: set[tuple[str, str]] = set()
+    for index, raw in enumerate(rows, start=1):
+        row = dict(raw)
+        code, number = _require_invoice_identity(row, index, need_code=False)
+        if (code, number) in seen:
+            raise TemplateRefused(f"第 {index} 行发票代码与号码重复。")
+        seen.add((code, number))
+        issue_date = str(row.get("issue_date") or "").strip()
+        if not _INVOICE_DATE.fullmatch(issue_date):
+            raise TemplateRefused(f"第 {index} 行开票日期须为 YYYY-MM-DD。")
+        seller = str(row.get("seller_tax_id") or "").strip()
+        if seller and not _TAX_ID.fullmatch(seller):
+            raise TemplateRefused(f"第 {index} 行销售方识别号格式无效。")
+        normalized.append({"invoice_code": code, "invoice_number": number, "issue_date": issue_date,
+                           "seller_tax_id": seller})
+    return fill_template(template, "invoice_verification", normalized, all_text=True, **options)
+
+
+def export_customs_payment(template: bytes, rows, **options) -> TemplateResult:
+    """Fill the official 海关缴款书清单导入 template (tax type and amount stay caller-confirmed)."""
+    rows = list(rows)
+    if not rows or len(rows) > MAX_ROWS:
+        raise TemplateRefused("导出行数须在 1 到 10000 之间。")
+    normalized = []
+    seen: set[str] = set()
+    for index, raw in enumerate(rows, start=1):
+        row = dict(raw)
+        number = str(row.get("customs_number") or "").strip()
+        if not _CUSTOMS_NUMBER.fullmatch(number):
+            raise TemplateRefused(f"第 {index} 行海关缴款书号码须为 18–22 位数字或字母。")
+        if number in seen:
+            raise TemplateRefused(f"第 {index} 行海关缴款书号码重复。")
+        seen.add(number)
+        issue_date = str(row.get("issue_date") or "").strip()
+        if not _INVOICE_DATE.fullmatch(issue_date):
+            raise TemplateRefused(f"第 {index} 行填发日期须为 YYYY-MM-DD。")
+        amount = row.get("tax_amount")
+        if not isinstance(amount, Decimal) or not amount.is_finite() or amount < 0:
+            raise TemplateRefused(f"第 {index} 行税款金额须为非负 Decimal。")
+        normalized.append({"customs_number": number, "issue_date": issue_date,
+                           "tax_amount": amount, "tax_type": str(row.get("tax_type") or "").strip()})
+    return fill_template(template, "customs_payment", normalized, all_text=True, **options)
