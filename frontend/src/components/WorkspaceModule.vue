@@ -220,7 +220,7 @@ const switchPath = computed(() => subdir.value?.path ?? company.value?.subdirs.f
       <AutomationInvoicingView :company="company" @navigate="emit('navigate', $event)" />
     </div>
     <div v-else-if="module === 'bookkeeping' && automationWorkflow === 'etax-readonly'" class="module-company-content">
-      <AutomationEtaxReadonlyView @navigate="emit('navigate', $event)" />
+      <AutomationEtaxReadonlyView :company="company" @navigate="emit('navigate', $event)" />
     </div>
     <div v-else-if="module === 'bookkeeping' && automationWorkflow === 'tax'" class="module-company-content bookkeeping-workspace">
       <template v-if="company">

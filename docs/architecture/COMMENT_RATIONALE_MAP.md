@@ -4,6 +4,8 @@
 
 `etax_readonly.py` 在建锁目录前先验主体，锁内重读公司。WS-07 小计跳过未知值，比较前必须检查清单证据。TAX-01 只读模式绕开建库和迁移。`guard()` 分层：凭据与红区完整模块名全局递归硬拒，短动作词拦截键名、控制字段与独立动词值，仅对顶层 `snapshots` 下精确只读证据路径（含合法 `TAX_TYPES`）放行正常业务描述，防止控制字段嵌套同名后缀绕过。税费与申报分属两个文件，写税费前把原字节原子备份为普通文件，第二步失败用备份回滚；进程中断保留标志并阻止重放，不能承诺跨文件断电原子性。仅社保回写不改税费记录与 revision。守护见 `test_etax_readonly.py`。
 
+前端 `api/etaxReadonly.ts` 与 `etax/useEtax.ts` 保持同等只读恢复与防误写边界：离线 JSON 粘贴在 `JSON.parse` 前独立扫描重复键并拒绝裸 JS 数字（不强转十进制文本），错误映射只读 `error.code` 绝不回显载荷；公司切换按 `companySourceKey` 重建组件且经会话级 `WeakMap` 等待在途写入，超时/5xx/409 冲突锁定全部写入并只读 `GET /state` 核对 `applied_previews`，经人工确认才解锁；`ETAX_RECOVERY_REQUIRED` 硬锁至人工核对残留文件。`EtaxDesk.vue` 对步骤标签、红/琥珀警戒卡与禁用态主按钮使用显式选择器与语义令牌，防止在合并后的 `app.css` 中被后序 `prototype.css` 规则覆写或因 `opacity` 叠乘变虚。守护见 `frontend/tests/etax-readonly.spec.ts` 与 `scripts/dev/etax_readonly_e2e.mjs`。
+
 ## 2026-12-14 成本工作台的版本与草稿
 
 - `CostLedgers` 快速切入经营工具时仍需取得公司来源类型。首读完成前隐藏写入口，防止误放行服务器来源。选行按公司持有，关闭弹窗时拒收失效的预检。

@@ -1,10 +1,13 @@
 # InvoiceHub 完整文件地图
 
-## 2026-12-14 AUTO-04 电税后端
+## 2026-12-14 AUTO-04 电税只读前后端
 
 - `src/invoice_hub/api/routes/etax.py` 在 `src/invoice_hub/api/app.py` 注册，每请求组装服务。
 - `src/invoice_hub/services/etax_readonly.py` 负责载荷边界、暂存、账面差异和回写。`src/invoice_hub/storage/tax_kb_cache.py` 提供不初始化库的只读检索。
 - `tests/test_etax_readonly.py` 覆盖离线流程、相邻文件兼容与失败保护。
+- `frontend/src/api/etaxReadonly.ts` 定义本地电税类型、响应结构校验、防重键与禁数字强转的离线 JSON 解析及零回显错误码映射；`frontend/src/components/etax/useEtax.ts` 管理公司隔离的会话级未决写入锁、409/超时只读查 `applied_previews` 恢复与 `ETAX_RECOVERY_REQUIRED` 硬锁定。
+- `frontend/src/components/AutomationEtaxReadonlyView.vue`、`frontend/src/components/etax/{EtaxDesk,EtaxSnapshotsPanel,EtaxPrefilingPanel,EtaxWritebackPanel}.vue` 接入三色实时护栏、主体绑定确认、七类快照暂存（离线 JSON + 预填表/回执表单）、申报前逐栏分差与红灯阻断、回执预演与二次确认回写，并通过 `WorkspaceModule.vue` 与 `modules.ts` 挂载。
+- `frontend/tests/etax-readonly.spec.ts` 与 `scripts/dev/etax_readonly_e2e.mjs` 分别覆盖组件故障/恢复单测与真实 FastAPI + Chrome 三外观双尺寸回归。
 
 ## 2026-12-14 本地单票工作台
 
@@ -49,7 +52,7 @@
 | `frontend/src/components/AgentApprovalModal.vue` | 挂载于 `App.vue` 的全局实时询问卡片（监听 SSE `agent.prompt_requested/resolved`）：承接 `agent_approval` 五选一 + 10 分钟倒计时与 `agent_tax_proposal` 纯文本预览（零 `v-html`），未知响应锁定按钮并只读重查 `GET /api/v1/agents/approvals/{id}`。 |
 | `frontend/src/components/AgentActivityModal.vue` | 挂载于 `App.vue` 的分页 Agent 活动审计弹窗（`GET /api/v1/agents/activity?limit=50&before_seq=...`），按事件分类筛选并只展示工具名、参数字段名、脱敏级别、耗时与审批结果。 |
 | `frontend/src/components/AutomationInvoicingView.vue` | 「自动化 › 自动化开票」子工作流视图：展示六步受控安全协议、绝不自动开具红线、直达成本分析「库存与开票」预估开票入口与 `pt:20260401`/`mx;20250501` 能力状态，通道 B 挂载本地单票工作台。 |
-| `frontend/src/components/AutomationEtaxReadonlyView.vue` | 「自动化 › 电税只读取数与对账」子工作流视图：展示永久不做自动申报边界与绿/黄/红三色防御性只读矩阵，诚实标注 `BE-P4-06` 规划中状态。 |
+| `frontend/src/components/AutomationEtaxReadonlyView.vue` | 「自动化 › 电税只读取数与对账」子工作流视图：展示永久不做自动申报边界、实时后端三色只读矩阵，并挂载本地公司 `EtaxDesk` 核对工作台（远程服务器来源只读禁写）。 |
 | `frontend/tests/n1-automation-agent-ui.spec.ts` | N1-1 / N1-2 前端 Vitest 回归：覆盖「自动化」下拉与 5 子工作流、设置 15 分类关键词筛选、`SettingsAgentPanel` 两步配对/适配器 diff/`recovery_required`/409 CAS/权限模拟/吊销、全局 5 选 1 询问卡、税务提案防重发及活动游标分页。 |
 | `scripts/dev/n1_automation_agent_fixture.py`、`scripts/dev/n1_automation_agent_e2e.mjs` | 独立隔离真实 Chrome 合成 E2E 夹具与脚本（隔离临时 `HOME` 与短路径 `runtime_dir`）：端到端验收自动化下拉与子栏目、15 项设置筛选、`#agent` 真实网关配对/适配器 dry-run/权限模拟/活动日志及 SSE 唤醒税务提案审批落盘。 |
 

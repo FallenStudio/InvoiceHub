@@ -2,6 +2,13 @@
 
 ## 未发布
 
+### 2026-12-14 电税只读本地前端工作台（BE-P4-06 / AUTO-04）
+
+- 从 `codex/n2-unified-integration@27a14b1` 切出 `codex/be-p4-06-etax-frontend`，将「自动化 › 电税只读取数与对账」从静态边界说明页升级为本地公司电税只读核对工作台，完整消费 `GET /api/v1/etax/guardrails` 与 6 条 `/api/v1/companies/{company_id}/etax/*` 接口；永久保留不做自动申报边界与绿/黄/红三色防御性只读矩阵，不接入浏览器自动采集或 MCP 写工具。
+- 新增 `frontend/src/api/etaxReadonly.ts`（严格类型、响应完整性校验、先于 `JSON.parse` 的重复键扫描与裸 JSON 数字拒绝、零载荷回显错误码映射）与 `frontend/src/components/etax/{useEtax.ts,EtaxDesk.vue,EtaxSnapshotsPanel.vue,EtaxPrefilingPanel.vue,EtaxWritebackPanel.vue}`，并在 `AutomationEtaxReadonlyView.vue`、`WorkspaceModule.vue` 与 `modules.ts` 接入公司级挂载（按 `companySourceKey` 隔离公司并拒绝只读服务器来源）。支持主体指纹 `WsModal` 确认绑定与换绑清快照勾选、身份切换 409 熔断、离线 JSON / 预填表 / 回执与社保三模式录入（空值一律转 `null`）、申报前逐栏分差（缺清单显示「未知 / 待核对」绝不冒零、异常凭证红灯不可绕过、仅查 TAX-01 本地缓存并透出过期警告）、回执零写预演与二次勾选确认回写（纯社保回写明示不改 `税费记录.json`、退款明示仅备查）、暂存/换绑即时失效旧预演，以及超时/5xx/409 锁写后只读查 `GET /state` 核对 `applied_previews` 和 `ETAX_RECOVERY_REQUIRED` 硬锁定恢复指引。
+- 独立视觉 QA 复核三外观双尺寸截图后修复 9 项排版与层叠问题及 2 项小回归（提升步骤标签、红/琥珀警戒卡与 `#app` 禁用主按钮选择器优先级，补齐 `settings-card__head--split` 与 `.period-segment` 窄屏有界滚动、摘要网格顶部对齐、KPI `--key` 强调左线与数值列分隔间距），复检全部合格；并同步更新 `IMPLEMENTATION_STATUS.md`、`docs/BRANCH_STATUS.md`、`docs/PRODUCT_BACKLOG.md`、`docs/MIGRATION_GAP_CHECKLIST.md`、`docs/DEVELOPMENT_ARCHITECTURE.md`、`docs/BROWSER_E2E.md` 及架构地图/规则文档，重建 `web/static/app/` 并清理本次临时浏览器输出目录。
+- 验证范围：前端 `vue-tsc --noEmit`、全量 Vitest（35 文件 262 项，含 `frontend/tests/etax-readonly.spec.ts` 5 项）与 `vite build` 通过；本机真实 Chrome 跑通 `scripts/dev/etax_readonly_e2e.mjs`（浅色、`website-dark`、`?no_skin=1` 三外观 × `1440×900` / `390×844` 双尺寸零溢出零报错，校验产物与 `web/static/app/assets/app.js` 逐字节一致并经两轮独立视觉 QA 复核全部合格）以及邻接 `n1_automation_agent_e2e.mjs`、`invoicing_drafts_e2e.mjs`；后端与契约 10 组 `pytest` 共 248 项（含 `test_etax_readonly`、`test_workspace_frontend`、`test_frontend_contract`、`test_browser_e2e`、`test_development_documentation` 等，5 条既有 SWIG 弃用警告）、全仓 `ruff`、`compileall`、`node --check` 与 `git diff --check` 全通。未覆盖真实默认配置、真实电子税务局与浏览器采集端、真实业务副本、AUTO-02 额度联动、正式 Windows BAT、浏览器前台拉起、系统原生选择器弹窗及双平台打包成品；未提交、未合流 N2、未推送或合入 `main`。
+
 ### 2026-12-14 电税只读暂存与确认回写后端（BE-P4-06 / AUTO-04）
 
 - 为申报前核对增加本地公司主体绑定与七类快照。拒绝敏感区域、凭据、重复键和身份漂移；`guard()` 分层拦截，短动作词只拦键名、控制字段与独立动词值，并仅对顶层 `snapshots` 下精确只读证据路径（含合法 `TAX_TYPES` 键）放行正常业务描述，防止控制字段嵌套同名后缀绕过。按月比对进销项、有效抵扣、可选 `output_sales` / `input_amount` 与凭证草稿，并透出合并 `warnings` 及 stale、never_built、日期未识别状态。异常凭证阻断抵扣，只检索 TAX-01 本地缓存。

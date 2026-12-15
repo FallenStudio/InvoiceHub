@@ -17,6 +17,8 @@
 
 所有 POST 可携带 identity_switched。为真时返回 409 ETAX_IDENTITY_SWITCHED，除绑定外未绑定或指纹不同返回 409 ETAX_SUBJECT_FINGERPRINT_MISMATCH。仅读本地公司。`prefiling_form` 可选 `output_sales` 与 `input_amount` 核对销售额和进项额；`warnings` 合并账簿与抵扣清单警告，并明示 source_stale、source_never_built、undated_invoices 等状态，不把过期缓存当作最新对平。ETAX_RECOVERY_REQUIRED 时停止写入，人工核对草稿目录的 `.电税回写中.json` 中前后哈希、两份目标、回执及根目录可能留存的 `.电税原税费记录.bak`（写入前原字节的原子备份，不依赖硬链接），确认一致后再处理残留。禁止自动申报或付款。
 
+前端工作台（`AutomationEtaxReadonlyView` / `etax/EtaxDesk`）消费上述 6 条公司接口与 `/api/v1/etax/guardrails`：按 `companySourceKey` 隔离公司并拒绝只读服务器来源；离线 JSON 导入客户端预检 2 MiB、重复键与非字符串数值，表单空值一律转 `null` 不冒零；主体换绑与回执回写均经 `WsModal` 二次勾选确认；任何暂存/换绑/身份漂移立即清除旧分差与旧预演；写入遇超时、5xx 或 `409 ETAX_CONFLICT` 时锁定写入并仅执行只读 `GET /state` 核对 `applied_previews`，经人工确认解除，绝不自动重发；确认回写成功后派发 `workspace:company-refreshed` 刷新已缓存的 B8 税费与工资社保页。
+
 ## 2026-12-14 皮肤可见性与应用图标
 
 - `GET /api/v1/skins` 仅列出 website-dark 与用户导入项。隐藏内置 ID 的启用和文件 API 返回 404，同名导入仍返回 409。旧选择的 enabled_skin_id、active_skin 均返回 null。

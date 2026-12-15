@@ -44,9 +44,9 @@ export const AUTOMATION_WORKFLOWS: ReadonlyArray<AutomationWorkflowMeta> = [
   {
     id: "etax-readonly",
     label: "电税只读取数与对账",
-    shortDesc: "本机已登录浏览器防御性只读巡检与申报前差异对照",
-    status: "planned",
-    statusLabel: "规则已冻结",
+    shortDesc: "本地电税只读暂存、申报前逐栏分差与确认回写（永不自动申报）",
+    status: "preview",
+    statusLabel: "本地核对已就绪",
     icon: "check",
   },
   {

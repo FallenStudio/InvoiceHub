@@ -6,9 +6,9 @@
 
 <a id="task-etax"></a>
 
-## 电税只读后端
+## 电税只读前后端（AUTO-04 / BE-P4-06）
 
-从 [etax 接口](INTERFACES_AND_FLOWS.md#etax-flow) 进入 `EtaxReadonlyService`。联动公司账簿、抵扣、凭证、B8、工资社保与 TAX-01 cache.search。最低执行 test_etax_readonly、test_workspace_p2、test_company_salary、test_tax_kb、test_appstate_service_wiring、test_api_contract、test_development_documentation 和 Ruff、compileall、差异检查。
+前端从 `AutomationEtaxReadonlyView`、`etax/EtaxDesk`、`etax/useEtax.ts` 与 `api/etaxReadonly.ts` 进入，核对公司隔离、服务器来源禁写、缺清单不冒零、异常红灯不可绕过、身份切换 409 熔断、预览失效与超时/冲突只读查 `applied_previews` 恢复。后端从 [etax 接口](INTERFACES_AND_FLOWS.md#etax-flow) 进入 `EtaxReadonlyService`，联动公司账簿、抵扣、凭证、B8、工资社保与 TAX-01 cache.search。最低执行前端类型检查、全量 Vitest（含 `etax-readonly.spec.ts`）、构建、`scripts/dev/etax_readonly_e2e.mjs`（三外观双尺寸）及 `test_etax_readonly`、`test_workspace_frontend`、`test_frontend_contract`、`test_browser_e2e`、`test_workspace_p2`、`test_company_salary`、`test_tax_kb`、`test_appstate_service_wiring`、`test_api_contract`、`test_development_documentation` 和 Ruff、compileall、差异检查。
 
 <a id="quick-lookup"></a>
 

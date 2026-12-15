@@ -4,7 +4,7 @@
 
 ## v1.0.0 之后的开发增量
 
-2026-12-14 已合流本地 N2：[BE-P4-06 后端](docs/architecture/INTERFACES_AND_FLOWS.md#etax-flow)支持七类本地快照、申报前逐栏分差、异常凭证红灯与回执预演确认（前端另票）。无浏览器采集、自动申报、真实账套写入或 MCP 写工具。
+2026-12-14 已合流本地 N2：[BE-P4-06 后端](docs/architecture/INTERFACES_AND_FLOWS.md#etax-flow)支持七类本地快照、申报前逐栏分差、异常凭证红灯与回执预演确认；本地公司前端工作台（`AutomationEtaxReadonlyView` / `etax/EtaxDesk`）已在特性分支 `codex/be-p4-06-etax-frontend` 完成联调与三外观双尺寸合成 Chrome 回归（未合流 N2、未进 `main`）。无浏览器采集、自动申报、真实账套写入或 MCP 写工具。
 
 2026-12-14 已合流本地 N2：在经典页与工作区暂时隐藏 Ink Pulse 和 Animal Island（保留资产与旧偏好，回落浅色）；工作区首屏与跨标签通知联动更新 `#appIconLink`；Tauri 桌面宿主改为主线程串行单次合成，同步更新窗口、任务栏、托盘与 macOS Dock。[图标与皮肤验收缺口](docs/MIGRATION_GAP_CHECKLIST.md)仍保留双平台实测。
 
@@ -18,7 +18,7 @@
 | 税务知识 | 三源适配、双栏阅读、有界缓存、独立全局笔记、8 个税务 MCP 工具与全局/页内共用审批卡。批准前复核权限、法规快照与版本，按收据恢复 | 待真实站点与客户端联调。公司 B8 仅支持手工记录与显式假设测算，D0–D5、行业图谱原型与电税取数均未上线 |
 | 质量与发布 | 扩展 ruff 检查、复用等价成本计算、补充 macOS 隔离启动诊断 | Gatekeeper 终止带隔离属性的样本，尚无隔离 health、monitor 与退出证据。Windows 安装器改造延后 |
 
-N1 独立检出后通过合成 Chrome 回归，BE-P4-05 第 2 部分本地公司 HTTP 工作流与本地单票草稿界面均已合流 N2 并通过独立复核与合成 Chrome 回归，保留成本模板入口。正式开具由人工完成，电税只读页仍仅展示边界。
+N1 独立检出后通过合成 Chrome 回归，BE-P4-05 第 2 部分本地公司 HTTP 工作流与本地单票草稿界面均已合流 N2 并通过独立复核与合成 Chrome 回归，保留成本模板入口。正式开具与正式申报均由人工完成；BE-P4-06 电税只读后端已合流 N2，本地公司电税只读前端工作台已在 `codex/be-p4-06-etax-frontend` 完成接入（尚无浏览器采集端）。
 
 ## 多公司工作区当前汇总
 

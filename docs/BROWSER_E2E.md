@@ -23,6 +23,8 @@ macOS 默认 Python 为 `.venv/bin/python`，Windows 为 `.venv/Scripts/python.e
 
 单票草稿另运行 `node scripts/dev/invoicing_drafts_e2e.mjs`，使用成本合成公司和独立浏览器上下文。三外观均验档案、计划刷新恢复、逐票补充、人工回采、回写及成本跳转。设置 `DRAFT_E2E_OUTPUT` 指定临时截图目录。
 
+电税只读前端工作台另运行 `node scripts/dev/etax_readonly_e2e.mjs`，复用成本合成公司和独立浏览器上下文。三外观与双尺寸均验主体指纹绑定、离线七类快照暂存、申报前逐栏分差（0.01 分差、缺清单不冒零、异常凭证红灯阻断与本地缓存提示）、身份切换 409 熔断清旧结果、申报后回执预演确认回写及跳转 B8 税费核对。设置 `ETAX_E2E_OUTPUT` 指定临时截图目录。
+
 ## 覆盖范围
 
 | 场景 | 实际验证 |
