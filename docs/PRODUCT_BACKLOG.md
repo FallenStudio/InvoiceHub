@@ -18,7 +18,7 @@
 | [v1.0.0 之后的后端规格](POST_V1_BACKEND_CODEX_SPEC.md) | Wave A–D 后端分票、契约与最低验收 | 按[当前接续顺序](#next-delivery)选票 | [近期交付与开发顺序](#next-delivery) |
 | [服务器链接与增量缓存设计](SERVER_CONNECTION_AND_CACHE_DESIGN.md) | SMB / SFTP、只读来源绑定、缓存、完整代际与游标恢复 | v1.0.0 上线只读试验版。N0 已含凭据、公司绑定与可选游标协议 | [WS-08](#ws-08)、[WS-09](#ws-09)、[ENG-09](#eng-09) |
 | [成本分析 v2 设计](COST_ANALYSIS_V2_DESIGN.md) | 公司级品目台账、成本口径、灵活定价规则、页面结构与迁移 | `v1.0.0` 已上线核心 V2；`COST-08`「库存与开票」与 `COST-05` 合同价偏差已在开发分支实现并通过合成/浏览器回归，待真实/双平台验收 | [COST-06](#cost-06)、[COST-08](#cost-08)，[成本规则](architecture/rules/COST_ANALYSIS.md) |
-| [新一代统一「成本分析」重构设计](COST_ANALYSIS_UNIFIED_REDESIGN.md) | 统一台账、三态口径、历史均价、库存别名与多票清单 | N0 已有三级工作流与单票桥接，波次 1 与波次 2 均已独立复核并合流 N2（装饰皮肤样式权重与窄屏视觉微调记入 [BUG-09](#bug-09)），待真实验收 | [COST-09](#cost-09)、[AUTO-05](#auto-05)、[BUG-09](#bug-09)，[成本规则](architecture/rules/COST_ANALYSIS.md) |
+| [新一代统一「成本分析」重构设计](COST_ANALYSIS_UNIFIED_REDESIGN.md) | 统一台账、三态口径、历史均价、库存别名与多票清单 | N0 已有三级工作流与单票桥接，波次 1 与波次 2 均已独立复核并合流 N2；[BUG-09](#bug-09) 皮肤权重与 390px 抽屉已在 `codex/v1.2-closure` 合成收口并视觉 QA 签收（未合流 N2），待真实验收 | [COST-09](#cost-09)、[AUTO-05](#auto-05)、[BUG-09](#bug-09)，[成本规则](architecture/rules/COST_ANALYSIS.md) |
 | [税务工作台设计](TAX_WORKBENCH_DESIGN.md)、[算法与政策](TAX_ALGORITHMS_AND_POLICY.md)、[政策来源与核验](TAX_POLICY_SOURCES_AND_REVIEW.md)、[价值与就绪度](TAX_WORKBENCH_VALUE_AND_READINESS.md) | 税费测算、政策中心与分阶段计划 | 设计阶段（B8 手工基础已随 `v1.0.0` 上线；自动政策引擎排在第 5 优先，并与 Agent 接入后联动深化） | [税务规则](architecture/rules/TAX_WORKBENCH.md) |
 | [税务公开知识库、12366 问答与 Agent MCP 设计](TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md) | 免登录官方三源、64 MiB 有界缓存、独立笔记、双栏阅读与人工审批 | K1、K1.5 和 K2 工具已进 N0，待实站和客户端联调 | [TAX-01](#tax-01)、[TAX-02](#tax-02)，[税务规则](architecture/rules/TAX_WORKBENCH.md) |
 | [税费计算器原型](design/tax-calculator-prototype.html) | 计算器入口与交互 | 合成数据交互原型 | 同上 |
@@ -32,23 +32,21 @@
 
 <a id="next-delivery"></a>
 
-## 近期交付与开发顺序（2026-12-13）
+## 近期交付与开发顺序（2026-12-15）
 
-公开版本仍为 **v1.0.0**。[本地 N0](BRANCH_STATUS.md)已整合成本、服务器、Agent 与税务知识库基础，N1 界面已本地提交，开票选行预览在独立工作区。原定方向 `1 → 6 → 3 → 2 → 4 || 5` 对应成本、质量、服务器、Agent，随后深化实务与税务。以下按剩余依赖编排，版本号为建议目标，尚未确定发版日期。
+公开版本仍为 **v1.0.0**。[本地集成线](BRANCH_STATUS.md) `codex/n2-unified-integration` 已合流 N0、N1、BE-P4-05 前后端、COST-09 波次 1/2 及 BE-P4-06 后端；`codex/be-p4-06-etax-frontend`（电税只读前端）与 `codex/v1.2-closure`（9 项缺陷与衔接收口）已完成合成回归与独立复核加固，均尚未合流 N2 或 `main`。原定方向 `1 → 6 → 3 → 2 → 4 || 5` 对应成本、质量、服务器、Agent，随后深化实务与税务。以下按剩余依赖编排，版本号为建议目标，尚未确定发版日期。
 
 | 顺序 | 建议分工与交付 | 进入下一步的证据 |
 |---|---|---|
 | 1 · v1.1 候选已整理 | 已分批提交 [N1 自动化](#auto-01)、[设置](#ws-13)与 [Agent 面板](#agent-01)的源码、测试和构建产物。图谱原型与致谢单列 | 干净检出能重建资源。类型检查、Vitest、N1 合成浏览器回归通过，原凭证入口、审批超时恢复和活动分页可用 |
 | 2 · v1.1 稳定性 | 集成线复验 [COST-08](#cost-08)、[只读来源](#ws-09)、[本机网关](#agent-02)和[税务审批](#tax-02)，按[三轮清单](MIGRATION_GAP_CHECKLIST.md#ws-real-acceptance)补证 | 分开记录金额对账、真实服务器与凭据、三客户端、macOS 隔离启动、Windows 管道与 BAT、原生弹窗和同源双端成品。未覆盖项保留，依证据决定候选范围 |
 | 3 · v1.2 草稿（前后端已合流 N2） | [BE-P4-05 第 2 部分](POST_V1_BACKEND_CODEX_SPEC.md#draft-next) 本地公司 HTTP 工作流（核准档案、逐票/永久改码、服务端计划、读回、暂存、确认回执、四态列表与同品目分批核销）及单票草稿工作台界面均已通过独立复核并合流至 `codex/n2-unified-integration` | 合成与 Chrome 回归通过，已覆写保护、无开具/提交/作废工具；待真实业务副本、官方编码树与门户验收 |
-| 4 · v1.2 成本与界面（波次 1/2 已合流 N2） | 按[两波设计](COST_ANALYSIS_UNIFIED_REDESIGN.md)及 2026-12-13 已锁定的 6 项波次 1 契约（复用 `开票核准档案.json` + `成本开票预估.json` `pending_batches`、`/2` 多票包与零尾差拆票、互斥占位与撤销、脱敏三层商编推荐与原票预览），[波次 1 后端](architecture/INTERFACES_AND_FLOWS.md#cost-wave1)与[波次 2 工作台](architecture/INTERFACES_AND_FLOWS.md#cost-wave2)均已通过独立复核与合成 Chrome E2E 并合流 N2（装饰皮肤样式权重与窄屏微调记入 [BUG-09](#bug-09)） | 同一批数据三种口径可解释，保留单票预检与两种模板下载，多票分组不串购方、不重复扣量；剩余真实业务副本、官方空表与 `BUG-09` 修复待补证 |
-| 5 · v1.2+ 对照与深化 | [BE-P4-06](#auto-04) 后端已合流 N2，本地公司前端工作台已在 `codex/be-p4-06-etax-frontend` 落地并通过合成 Chrome 与视觉 QA 复核（待合流 N2 与真实验收）。再按样本和规则就绪度分开安排税务 D0–D5、K3 与银行、做账、OCR、[辅助纠错](#agent-04) | 电税对照先验跨公司拒绝、凭据拒收、逐分差异、缺清单不冒零、红灯阻断与超时只读查回执；另待浏览器采集端与真实环境复验。税务引擎需规则签署，银行与导出需样本，行业图谱仍为[原型](#auto-03) |
+| 4 · v1.2 成本与界面（波次 1/2 已合流 N2） | 按[两波设计](COST_ANALYSIS_UNIFIED_REDESIGN.md)及 2026-12-13 已锁定的 6 项波次 1 契约（复用 `开票核准档案.json` + `成本开票预估.json` `pending_batches`、`/2` 多票包与零尾差拆票、互斥占位与撤销、脱敏三层商编推荐与原票预览），[波次 1 后端](architecture/INTERFACES_AND_FLOWS.md#cost-wave1)与[波次 2 工作台](architecture/INTERFACES_AND_FLOWS.md#cost-wave2)均已通过独立复核与合成 Chrome E2E 并合流 N2；[BUG-09](#bug-09) 皮肤权重与 390px 抽屉已在 `codex/v1.2-closure` 合成收口并视觉 QA 签收（未合流 N2） | 同一批数据三种口径可解释，保留单票预检与两种模板下载，多票分组不串购方、不重复扣量；剩余真实业务副本、官方空表与双平台成品待补证 |
+| 5 · v1.2+ 对照与深化 | [BE-P4-06](#auto-04) 后端已合流 N2，本地公司前端工作台已在 `codex/be-p4-06-etax-frontend` 落地并通过合成 Chrome 与视觉 QA 复核，`credit_quota` 只读联动及 [v1.2 缺陷收口](#v12-closure-20261215) 已在 `codex/v1.2-closure` 落地并独立复核加固（均未合流 N2）。再按样本和规则就绪度分开安排税务 D0–D5、K3 与银行、做账、OCR、[辅助纠错](#agent-04) | 电税对照先验跨公司拒绝、凭据拒收、逐分差异、缺清单不冒零、红灯阻断与超时只读查回执；另待浏览器采集端与真实环境复验。税务引擎需规则签署，银行与导出需样本，行业图谱仍为[原型](#auto-03) |
 
 **协作方式**　建议 agy 从第 2 项的 N1 客户端与桌面验收接手，随后负责第 4 项界面。Codex 接续第 3 项及第 4 项后端。第 2、5 项由集成负责人汇总证据。按任务串行交接。等待真机或样本时可接续独立开发，不把缺失证据算作通过。两处工作区分别保留变更，先交付接口样例和错误场景，再由界面消费。共同文档按条目合并，禁止整份覆盖。
 
-**保留决定**　[ENG-11](#eng-11) 等新版稳定后再评估。[BUG-05](#bug-05) 科目映射等授权样本，[BUG-07](#bug-07) 和 [BUG-08](#bug-08) 只登记。公网反馈中转与 [AGENT-03](#agent-03) 写工具暂缓。
-
-> 2026-12-15 增补：[v1.2 缺陷与衔接收口批次](#v12-closure-20261215)。BUG-07 / BUG-08 从「只登记」转为该批次收口范围；其余保留决定不变。
+**保留决定**　[ENG-11](#eng-11) 等新版稳定后再评估；[BUG-05](#bug-05) 科目映射等授权样本；公网反馈中转与 [AGENT-03](#agent-03) 写工具暂缓。（注：原「只登记」的 [BUG-07](#bug-07) 与 [BUG-08](#bug-08) 已于 2026-12-15 纳入下方[收口批次](#v12-closure-20261215)并在 `codex/v1.2-closure` 完成合成收口，尚未合流 N2。）
 
 <a id="v12-closure-20261215"></a>
 
@@ -70,7 +68,7 @@
 | 8 | BUG-09 皮肤权重/对齐/截图与解除隐藏 | P1 | 与 5 共用 Chrome 脚本 | 两份 `skin.css`、`costWorkbench.css`、浏览器 E2E | 五外观 × 双尺寸、对比度/溢出断言、隐藏名单清空 |
 | 9 | ENG-06 剩余 ruff 与类型检查 | P3 | 可与任意项并行 | `pyproject.toml`、逐处修复 | `ruff check` 零告警、compileall、相关单测 |
 
-> 2026-12-15 执行结果：本批次九项已在 `codex/v1.2-closure` 落地，逐项验证范围见 CHANGELOG `未发布` 的 2026-12-15 条目；真实业务副本、真实官方空白模板与双平台成品仍待验收。
+> 2026-12-15 执行与复核结果：本批次九项已在 `codex/v1.2-closure`（切自 `codex/be-p4-06-etax-frontend@00b7693`，均未合流 N2/`main`）落地并完成独立验收复核与高/中危缺陷加固（含三轮视觉 QA 终签 PASS）。真机 Chrome **五外观**覆盖 `cost_v2_e2e.mjs`、`wave4_native_skins_e2e.mjs`、`classic_home_e2e.mjs`，**三外观**覆盖 `invoicing_drafts_e2e.mjs`、`etax_readonly_e2e.mjs`、`wave0_sources_taxkb_e2e.mjs`。逐项验证与未覆盖项见 CHANGELOG `未发布` 的 2026-12-15 条目；真实业务副本、真实官方空白模板、真实电税、Linux CI 实跑与双平台成品仍待验收。
 
 次序可按文件冲突调整，但依赖不可倒置：BUG-07 与 BUG-08 同函数区先做；TAX-01 的公司资料先落，再到「本公司适用政策」的匹配，最后做公司级笔记；官方模板只做「离线生成、回读、人工上传」，绝不接自动开具。每项完成即写 CHANGELOG `Unreleased` 并改对应状态；未做真实验收的不写「已修复」。
 
@@ -91,49 +89,49 @@
 ### TAX-01① · 公司资料三字段与「本公司适用政策」匹配维度（P1）
 
 - 现状：公司清单只有纳税人身份，`company_matches` 把地区码、会计准则、税费种认定都判为未知，只按 `taxpayer_label` 与全国范围匹配。
-- 做法：公司登记、更新与页面表单增加可选 `region_code`（6 位数字，空=未知，不做省市推断）、`accounting_standard`（固定值 `small_business` 小企业会计准则 / `enterprise` 企业会计准则 / 空=未知）、`industry`（有界文本，≤60）。`_public` 与 API 原样返回；旧公司清单缺这三个键读为空值，不判损坏。`company_matches`：有 `region_code` 时把匹配范围扩到本省 + 全国 `000000`；有 `accounting_standard` / `industry` 时只按既有文档标签的受控词表精确匹配，不语义猜测；缺失维度继续列入 `unavailable_dimensions`。同步 `dimensions`、`match_reasons`、`notice`。
+- 做法：公司登记、检测预校验（`company_detection.py` 建目录前先校验）、更新与页面表单增加可选 `region_code`（ASCII 6 位数字字符串，拒收非字符串/全角数字，空=未知，不做省市推断）、`accounting_standard`（固定值 `small_business` 小企业会计准则 / `enterprise` 企业会计准则 / 空=未知）、`industry`（有界单行文本，≤60 且拒控制字符含 `\x7f`）。`_public` 与 API 原样返回；旧公司清单缺这三个键读为空值，不判损坏。`company_matches`：有 `region_code` 时把本地匹配范围扩到精确地区码 + 本省 `XX0000` + 全国 `000000`；有 `accounting_standard` / `industry` 时只按既有文档标签的受控词表精确匹配，不语义猜测；缺失维度继续列入 `unavailable_dimensions`。同步 `dimensions`、`match_reasons`、`notice`。
 - 验收：新字段经创建/更新/读回与 revision CAS；旧数据无损；非法值（非 6 位地区码、不在词表的准则、过长行业）422 且无部分写入；匹配只读本地缓存、离线不发网络；本省文档命中、外省不命中、全国文档对本省也命中；三字段全空时结果与旧一致；前端表单可填，Chrome 1440 + 390 无溢出。
 - 不做：不做「税费种认定」字段（另项）；不从地区码自动补全；不改文档 authority 分级。
 
 ### AUTO-04→AUTO-02① · `credit_quota` 只读带入单票开票草稿参考（P1）
 
 - 现状：单票计划 `available_credit` 只能手填；电税只读工作台已能暂存 `credit_quota`（period / available / total）。
-- 做法：`DraftPlan.vue` 在选行后、填额度前读取本公司 `GET /api/v1/companies/{id}/etax/state` 的 `snapshots.credit_quota`，在「可用额度」旁只读展示「电税只读暂存 · period · 可用额度 available / 授信总额度 total · 版本 N」；不清空、不自动覆盖用户手填，也不把参考值写进 `PlanRequest`（`available_credit` 仍由用户确认）。无暂存、状态不可读、服务器来源或公司不匹配时不展示，保持原手填路径；period 与计划开票日非同月时明示「非本期，仅参考」。
+- 做法：`DraftPlan.vue` 在选行后、填额度前读取本公司 `GET /api/v1/companies/{id}/etax/state` 的 `snapshots.credit_quota`（重载前先清旧值、卸载递增轮次防晚到覆写），在「可用额度」旁只读展示「电税只读暂存 · period · 可用额度 available / 授信总额度 total · 版本 N」；不清空、不自动覆盖用户手填，也不把参考值写进 `PlanRequest`（`available_credit` 仍由用户确认）。无暂存、状态不可读、服务器来源或公司不匹配时不展示，保持原手填路径；period 与计划开票日非同月时加 `.overview-notice--warn` 并明示「非本期，仅参考」；遇 `ETAX_RECOVERY_REQUIRED` 给独立提醒。
 - 验收：有 `credit_quota` 时页面出现含期间、可用/总额度、版本的只读文本；输入值不被注入请求；切换公司不串值；无暂存时不报错；404/503 不影响计划预演；`frontend/tests/invoicing-drafts.spec.ts` 覆盖成功、无暂存、切换公司；Chrome 三外观无溢出。缺失维度不冒零，`null` 显示为「未知」。
 - 不做：不自动用额度拦截或修改 `available_credit` 的正向值约束；不把电税状态写回开票档案；不新增电税写接口。
 
 ### AUTO-02② · 剩余三类官方模板（P1）
 
 - 缺口：已支持 `pt:20260401` 批量开票与 `mx;20250501` 明细导入，缺《批量发票入账导入模板》《电子发票服务平台发票批量查验模板》《海关缴款书清单导入模板》。
-- 做法：在 `invoicing/templates.py` 增加 `invoice_booking`（入账清册）、`invoice_verification`（批量查验）、`customs_payment`（海关缴款书）三个填充器，沿用「用户提供空白官方模板 → 动态表头定位/保留版本表 → 全文本 `@` 写入 → 回读逐格校验 → 不提交」。字段标签用官方模板可见表头的多候选：入账清册（发票代码、发票号码、开票日期、入账状态、入账时间）、批量查验（发票代码、发票号码、开票日期、销售方识别号）、海关缴款书（缴款书号码、填发日期、税种、税额等，以用户模板实际表头为准）。缺必填列、模板版本不明、可疑宏、超长或必填缺失一律拒绝。入账清册只从已确认凭证取数，批量查验只生成待查验清单，海关缴款书不编造未提供的字段。
+- 做法：在 `invoicing/templates.py` 增加 `invoice_booking`（入账清册）、`invoice_verification`（批量查验）、`customs_payment`（海关缴款书）三个填充器，沿用「用户提供空白官方模板 → 动态表头定位/保留版本表 → 防 Excel 公式注入（拒 `= + - @ \t \r` 及去前导空白 `=`）与强制 `cell.data_type = "s"` 全文本 `@` 写入 → `fill_template(..., all_text=...)` 传入回读逐格校验（始终拒 `data_type == "f"`，`all_text=True` 校验 `data_type == "s"` 与 `@`）→ 不提交」。正则统一加 `re.ASCII`，日期使用 `datetime.strptime` 校验真实日历日，入账时间与金额（拒 `Decimal("-0.00")`）严格校验。字段标签用官方模板可见表头的多候选：入账清册（发票代码、发票号码、开票日期、入账状态、入账时间）、批量查验（发票代码、发票号码、开票日期、销售方识别号）、海关缴款书（缴款书号码、填发日期、税种、税额等，以用户模板实际表头为准）。缺必填列、模板版本不明、可疑宏、超长或必填缺失一律拒绝。入账清册只从已确认凭证取数，批量查验只生成待查验清单，海关缴款书不编造未提供的字段。
 - 验收：用合成空白模板（含 `excelVersion` 隐藏表）覆盖三类：动态表头定位、必填校验、全文本格式、读回一致、版本与哈希清单；缺列或伪造数据拒绝；公开仓零官方二进制模板；真实官方空白模板与最新字段规范另列未覆盖项。
 - 不做：不内置官方模板文件；不自动上传、不点击开具；不替用户签署新政策值。
 
 ### TAX-01② · 按公司资料夹归档解读笔记（P2）
 
 - 现状：`storage/tax_kb_notes.py` 只支持 `runtime/local_state/tax_kb/notes/*.md` 的全局笔记；全局笔记强制零公司 PII。
-- 做法：新增公司级笔记域，落在该公司资料夹的 `税务解读笔记/<note_id>.md`（与全局 `notes/` 物理隔离，清缓存不删；不进入全局列表）。沿用同一 Frontmatter / `note_id` / `revision` CAS / `related_docs` / `stale_refs` 验鲜与 `[依据：...]` 标记；公司级可含本公司名称与税号，但拒绝路径穿越、符号链接、跨公司读写与超大文件（沿用 512 KiB 上限）。新增公司级列表/读取/新建/更新/删除路由（`/api/v1/companies/{company_id}/tax-kb/notes*`）与前端「全局 / 本公司」作用域切换；全局笔记写入仍走零 PII 校验，不因公司级存在而放宽。
+- 做法：新增公司级笔记域，落在该公司资料夹的 `税务解读笔记/<note_id>.md`（与全局 `notes/` 物理隔离，清缓存不删；不进入全局列表）。沿用同一 Frontmatter / `note_id` / `revision` CAS（含可选 `DELETE ?revision=`）/ `related_docs` / `stale_refs` 验鲜与 `[依据：...]` 标记；公司级可含本公司名称与税号，但经 `company_views.require_local_source` 拦截只读服务器来源（`409 TAX_KB_COMPANY_SOURCE_READONLY`）、按目录缓存共享 `RLock`、回收站失败拒降级永久 `unlink()`（`409 TAX_KB_NOTE_TRASH_UNAVAILABLE`）、在 `exists()` 之前校验悬空符号链接与祖先链接、拒绝 JSON 重复键（`400 TAX_KB_BODY_INVALID`）与空串 `company_id` 绕过（404）、写成功后再执行全局 `pin_related_docs` 且继续限制 512 KiB 上限。新增 5 条公司级路由（`/api/v1/companies/{company_id}/tax-kb/notes*`，`api/routes/tax_kb.py` 共 20 条路由）与前端「全局 / 本公司」显式作用域（传递 `noteCompanyId`、作用域切换递增轮次防晚到覆写、弹窗打开时快照 `draftCompanyId` 漂移即锁存、服务器只读来源禁写并按域显示文案）；全局笔记写入仍走零 PII 校验，不因公司级存在而放宽。
 - 验收：A 公司笔记在 B 公司不可见且不可按 ID 读取；公司级笔记可保存含本公司名称内容，全局笔记仍拒；CAS revision 冲突 409；清缓存与删公司笔记互不影响；`stale_refs` 随原文变化触发；符号链接/`../` 拒绝；Vue 作用域切换无串数据、390px 无溢出。
 - 不做：不迁移既有全局笔记；不做跨公司共享；不改变 TAX-02 MCP 的全局笔记默认语义。
 
 ### AUTO-02③ · 公司档案/暂存/核对文件的 2 MiB 容量预警与历史分卷（P2）
 
 - 现状：`company_files.write_state` 与 `read_company_state` 对所有公司级状态 JSON 统一按 2 MiB 上限；`开票核准档案.json`、`开票草稿暂存.json`、`成本开票预估.json` 到顶时只能报「状态文件超过上限」。
-- 做法：读取响应带 `storage` 用量（`used_bytes`、`limit_bytes`、比例与 `normal/warning/blocked` 级别，≥80% 预警、100% 阻断），前端在档案/暂存/预估页面显示容量条与处理建议，不静默删数据。为「开票草稿暂存」增加历史分卷：到预警线或新写入会超限时，把已终态记录移入同目录 `开票草稿暂存.历史/卷-NNNN.json`，原活动文件原子替换；跨卷按 `plan_hash` 查重，列表与回执查询合并各卷；写卷失败或身份变化时回滚、不覆盖原文件。
+- 做法：读取响应带 `storage` 用量（`used_bytes`、`limit_bytes`、比例与 `normal/warning/blocked` 级别，≥80% 预警、100% 阻断；对符号链接或非普通状态文件 fail-closed 拒读），前端在写入/确认后刷新容量、区分 `warning` / `blocked`（`role="alert"`）并明示不可自动分卷文件，不静默删数据。为「开票草稿暂存」增加历史分卷：到预警线或新写入会超限时，先在内存预检裁剪后活动状态 ≤2 MiB 并预规划分卷，再按绑定根目录 `expected_identity` 与 junction 校验把终态记录（限定 `draft_revision == 3`）移入同目录 `开票草稿暂存.历史/卷-NNNN.json`（正则 `\d{4,}`）并逐卷读回验证（失败仅回滚本次新建卷），原活动文件原子替换；跨卷按 `plan_hash` 查重且拒绝活动/历史同计划内容不一致，列表与回执查询合并各卷。
 - 验收：合成容量到阈值时出现 warning；超限写新记录转入历史卷而非丢旧记录；满容量时旧记录仍可读、可按票号/计划标识查回执；跨卷同 `plan_hash` 不重复；写入失败/目录被替换时原文件完好；旧文件无需迁移仍可读。
 - 不做：不自动删除任何历史；不改 2 MiB 的既有硬上限语义；不把状态文件搬出公司资料夹。
 
 ### BUG-09 · 装饰皮肤权重、对齐与 390px 满载拆票截图（P1）
 
-- 现状：见 [BUG-09](#bug-09)。两款皮肤目前被 `HIDDEN_BUILTIN_SKINS` 隐藏，资源仍在。
-- 做法：把 `ink-pulse` / `animal-island` 工作区通用 `:is(body[data-page="workspace"], .ws-modal) :is(button, .btn)` 等兜底规则改为 `:where(...)` 降低权重（或显式排除 `.rail-link.router-link-exact-active`、`.period-segment button`、`.cost-link`、`.cost-cart-open`、`.ws-modal__x`），让 `styles.css` / `prototype.css` / `costWorkbench.css` 的语义态生效；微调 `.cost-tools` 日期标签基线、分页选择与按钮等高、`CostCart.vue` 导出模板选项的中文全称；`scripts/dev/cost_v2_e2e.mjs` 在 390×844 下先把拆票购物车填满（6 列）再截图。验完后清空 `HIDDEN_BUILTIN_SKINS`、恢复内建皮肤清单与两款 E2E 状态，并同步页面规则与隐藏说明。
+- 现状：见 [BUG-09](#bug-09)。两款皮肤在 N2 仍由 `HIDDEN_BUILTIN_SKINS` 隐藏，已在 `codex/v1.2-closure` 修复并解除隐藏（未合流 N2）。
+- 做法：将 `ink-pulse` / `animal-island` 全部经典裸元素与容器规则（`button`/`.btn`/`.panel`/`.banner`/`.input`/`input`/`select`/`textarea`/`.tabs`/`.tab`/`.shell` 等）改为零特异度 `:where(body:not([data-page="workspace"]))` 隔离并移除底部高特异度按钮覆写锤，让 `styles.css` / `prototype.css` / `costWorkbench.css` 及 `WsModal` 语义态自然生效；`animal-island` 同步将 `--ws-accent-ink` 与 `--ws-primary-ink` 调为 `#10111a`（对比度 ≥4.5:1），修正经典首页 `.watch-dir-history__label` 低对比度（`#5a3b24`）；微调 `.cost-tools` 日期标签基线、分页选择与按钮等高、`CostCart.vue` 导出模板中文全称及 390px 满宽抽屉垂直堆叠与有界横滚；`scripts/dev/cost_v2_e2e.mjs` 加强阴影/圆角/非激活导航透明/满载抽屉主按钮对比度断言并截 `cart-{skin}-desktop` 与 390×844 满载 `cart-mobile`。验完后清空 `HIDDEN_BUILTIN_SKINS`、恢复内建皮肤清单与五外观 E2E，并同步页面规则与说明。
 - 验收：两款皮肤下 `router-link-exact-active` 的背景为 `--accent`、前景为 `--ws-accent-ink`，对比度 ≥ 4.5:1（脚本取 `getComputedStyle` 断言）；`.cost-link` 无边框/无 36px 最小高度；三态切换激活项与第 6 张待开票卡高亮正常；1440×900 工具栏单行齐平、分页控件等高；390×844 满载拆票抽屉无横向溢出与裁切，新截图覆盖含 6 列拆票表的抽屉；`cost_v2_e2e.mjs` 五外观（light、website-dark、no_skin、ink-pulse、animal-island）× 双尺寸全过，`wave4_native_skins_e2e.mjs` 恢复两皮肤用例，`vue-tsc`、全量 Vitest、后端相邻测试通过。
 - 不做：不改 `:root` 令牌、不改皮肤品牌风格，不为皮肤改业务逻辑。
 
 ### ENG-06 · 剩余 ruff 规则与新服务模块类型检查（P3）
 
 - 现状：`pyproject.toml` 已启用 `E7` 与 `B`，忽略 `B904`、`B905`；`E402`、`I` 未启用，没有 Python 类型检查门禁。
-- 做法：按序在独立提交启用并逐处修 `B904`（按现场选 `from exc` 保留原因或 `from None` 截断，不改用户可见错误文案）、`B905`（逐处决定 `strict=`：长度相等的配对用 `strict=True`，长度可不同的保留默认并注明）、`E402`、`I` 导入排序（仅格式化提交）。随后为目标服务模块（`services/invoicing_plans.py`、`invoicing_staging.py`、`company_registry.py`、`etax_readonly.py`、`tax_kb.py`）引入锁定版本的 Python 类型检查工具并接入 CI 的静态门禁；工具锁定与 CI 同步到 `requirements/lint-tools*` 与 `.github/workflows/ci.yml`。
+- 做法：按序启用并逐处修 `B904`（保留 `api/routes/system.py` 500 兜底 `from exc`，不改用户可见错误文案）、`B905`（逐处决定 `strict=`）、`E402`、`I` 导入排序，同时收窄 `services/invoice_list.py` 宽泛异常捕获。随后为 5 个目标服务模块（`services/invoicing_plans.py`、`invoicing_staging.py`、`company_registry.py`、`etax_readonly.py`、`tax_kb.py`）启用锁定版本 mypy（`2.4.1`，`follow_imports=skip`、`check_untyped_defs=true`）并接入 CI 静态门禁；工具锁定与 CI 同步到 `requirements/lint-tools*` 与 `.github/workflows/ci.yml`。
 - 验收：四类规则逐批启用后 `ruff check src tests scripts` 全绿，逐批 diff 无行为变化；`compileall` 与相邻单测通过；类型检查命令与 CI 同口径，新增模块范围有文档说明；不把一次性本地命令或未锁定的工具写成 CI 门禁。
 - 不做：不顺手把整个仓库一次性纳入类型检查；不改业务逻辑与对外文案。
 
@@ -175,7 +173,7 @@
 | 编号 | 标题 | 优先级 | 状态 | 目标版本 |
 |---|---|---|---|---|
 | [COST-08](#cost-08) | 成本分析 V2「库存与开票」视图：手填开票预估与销项自动核销/差异标红 | P1 | 进行中（2026-12-02 前后端与浏览器回归已实现，待真实业务/双平台验收） | v1.1.0 |
-| [COST-09](#cost-09) | 成本分析 V1 / V2 体验统一收敛与信息架构重构（以 v1 台账骨架重做多公司互通统一工作台） | P1 | 进行中（第一阶段 3 级工作流收敛已实现；2026-12-09 `/grill-me` 已锁定[终版重构蓝图](COST_ANALYSIS_UNIFIED_REDESIGN.md)，波次 1 与波次 2 均已独立复核并合流 N2；装饰皮肤样式权重与窄屏视觉微调记入 [BUG-09](#bug-09)，待真实业务与双平台验收） | v1.1+ / v1.2 |
+| [COST-09](#cost-09) | 成本分析 V1 / V2 体验统一收敛与信息架构重构（以 v1 台账骨架重做多公司互通统一工作台） | P1 | 进行中（第一阶段 3 级工作流收敛已实现；2026-12-09 `/grill-me` 已锁定[终版重构蓝图](COST_ANALYSIS_UNIFIED_REDESIGN.md)，波次 1 与波次 2 均已独立复核并合流 N2；[BUG-09](#bug-09) 皮肤权重与 390px 抽屉已在 `codex/v1.2-closure` 合成收口并视觉 QA 签收，未合流 N2；待真实业务与双平台验收） | v1.1+ / v1.2 |
 | [FEEDBACK-01](#feedback-01) | 应用内反馈（v1.0 降级为复制脱敏信息跳转 GitHub Issue；中转上线延后） | P1 | `v1.0.0` 已发布（方案 A）；公网中转归入第 5 优先 | v1.0.0（方案 A）/ v1.2+（公网中转） |
 | [COST-01](#cost-01) | 开票参考成本基数改为“未开部分的剩余库存” | P1 | `v1.0.0` 已发布（核心上线，剩余真实业务复核归入第 2 优先） | v1.0.0 |
 | [COST-02](#cost-02) | 品名别名归一，同规格不同叫法合并分组 | P1 | `v1.0.0` 已发布（核心上线，剩余实机复验归入第 2 优先） | v1.0.0 |
@@ -198,6 +196,7 @@
 | [WS-12](#ws-12) | 工作区文件级增删改查：拖放导入、单票手改/重命名、跨目录移动与通用文件视图 | P1 | `v1.0.0` 已发布（代码与自动化已上线，剩余真机拖放/回收站实测归入第 2 优先） | v1.0.0 |
 | [WS-13](#ws-13) | 全局「设置」模块原生 Vue 化，移除 `ClassicModuleView` `iframe` 与 `100dvh` 嵌套滚动 | P2 | 进行中（N0 设置中心，N1 注册表与筛选已本地提交） | v1.1.0 |
 | [WS-14](#ws-14) | 「关于与更新」分组信息架构升级、离线更新日志/隐私/致谢弹窗与诊断支持包真实脱敏（参照 Vibe Island） | P2 | 进行中（2026-12-03 已在 `codex/ws-14-about-and-redaction` 完成支持包真实脱敏、4 卡片与离线弹窗前后端及浏览器验收，待双平台正式打包成品验收） | v1.1.0 |
+| [WS-15](#ws-15) | 装饰皮肤（`Ink Pulse` / `Animal Island`）新版工作区蒙版、纹理与立绘氛围层重新设计（保留全部原素材） | P2 | 已登记（2026-12-16 预览确认：皮肤代码暂不变更，原素材完整保留，后续重设计工作区视觉氛围层） | v1.2+ |
 | [BANK-01](#bank-01) | 通用银行对账单版式引擎（无模型，余额链自校验） | P1 | `v1.0.0` 已发布（首批表格映射）；OFD/OCR/通用回单排入第 5 优先并联动 Agent | v1.0.0 / v1.2+ |
 | [BK-01](#bk-01) | 凭证导出改为通用格式，记账软件按导入模板适配 | P1 | `v1.0.0` 已发布（通用凭证默认导出）；非捷锐模板实测与辅助核算排入第 5 优先 | v1.0.0 / v1.2+ |
 | [OCR-01](#ocr-01) | OCR 接入 PaddleOCR（官方 API / 自建服务） | P1 | `v1.0.0` 已发布（代码接入）；实网官方 API 与真实扫描件/社保截图复验排入第 5 优先 | v1.0.0 / v1.2+ |
@@ -206,18 +205,18 @@
 | [AGENT-04](#agent-04) | Agent 辅助导入与业务数据实例纠错（联动银行/做账/OCR 与税务工作台） | P2 | 已排期（第 5 优先，在 `AGENT-01/02` 后联动深化 4/5） | v1.2+ |
 | [AGENT-03](#agent-03) | Agent 写入：应用内审批与 L1/L2 写工具 | P3 | 暂缓（先完成只读与受控暂存纠错） | 待定 |
 | [AUTO-01](#auto-01) | 做账模块升级为「自动化」下拉分栏工作台（凭证生成 / 自动化开票 / 电税只读取数与对账 / 税务准备 / 扩展槽位） | P1 | 进行中（N1 导航、五个子入口与本地单票草稿界面已合流 N2，电税只读本地工作台已在 `codex/be-p4-06-etax-frontend` 落地，待真实验收） | v1.2 |
-| [AUTO-02](#auto-02) | MCP 首个自动化流程：电子税务局（数电票）蓝字自动化开票、精确验收与回写闭环 | P1 | 进行中（本地公司档案/计划/读回/暂存/确认/列表与分批核销后端及单票草稿前端工作台均已独立复核并合流 N2；2026-12-15 补入账清册/批量查验/海关缴款书填充器、credit_quota 只读参考、容量预警与已确认草稿历史分卷，待真实模板与业务验收） | v1.2 |
-| [AUTO-04](#auto-04) | 电税防御性只读取数、申报前差异对照与申报后回写（不做自动申报；本机 Chrome 低频只读边界） | P1 | 进行中（本地后端已合流 N2，本地前端工作台已在 `codex/be-p4-06-etax-frontend` 落地并通过合成回归与视觉 QA；浏览器采集端与真实环境待验） | v1.2+ |
+| [AUTO-02](#auto-02) | MCP 首个自动化流程：电子税务局（数电票）蓝字自动化开票、精确验收与回写闭环 | P1 | 进行中（本地公司档案/计划/读回/暂存/确认/列表与分批核销后端及单票草稿前端工作台均已独立复核并合流 N2；2026-12-15 在 `codex/v1.2-closure`（未合流 N2）补入账清册/批量查验/海关缴款书填充器、`credit_quota` 只读参考、容量预警与已确认草稿原子预检历史分卷，待真实模板与业务验收） | v1.2 |
+| [AUTO-04](#auto-04) | 电税防御性只读取数、申报前差异对照与申报后回写（不做自动申报；本机 Chrome 低频只读边界） | P1 | 进行中（本地后端已合流 N2，本地前端工作台已在 `codex/be-p4-06-etax-frontend` 落地并通过合成回归与视觉 QA，`credit_quota` 只读参考已在 `codex/v1.2-closure` 落地，均未合流 N2；浏览器采集端与真实环境待验） | v1.2+ |
 | [AUTO-03](#auto-03) | 凭证生成、税务政策、会计专业化多维框架与面向小白/学生的渐进式成长体系 | P1 | 已排期（设计已登记，贯通第 5 优先凭证与税务深化） | v1.2+ |
-| [AUTO-05](#auto-05) | 税务系统开票与「模板化-批量开票」官方教程量化 Skill 提炼，并衔接成本分析「开票预估」交付 Agent 自动化开票 | P1 | 进行中（波次 1/2 多票清单、限额拆票、三层脱敏推荐与批次撤销已独立复核并合流 N2，保留单票高级入口；装饰皮肤与窄屏视觉微调记入 [BUG-09](#bug-09)，待真实空表与业务副本验收） | v1.2 |
-| [TAX-01](#tax-01) | 税务公开知识库与 12366 问答免登录联网按需访问、适量有界离线缓存（64 MiB LRU + 钉选）、全局外部 Agent 解读留存与 Vue 3 双栏对照阅读器 | P1 | 进行中（**2026-12-08 W0-4 已在开发线完成免登录三源 `znhd:8443` / `fgk` / `12366` 日历适配器、K1.5 全局 `.md` 解读笔记与双栏双标签阅读器及合成/Chrome E2E 回归**；2026-12-15 公司可填 region_code/accounting_standard/industry 参与本机匹配，公司级笔记按资料夹归档；剩余税费种认定、MCP 工具 `TAX-02`、种子包与真实公网/双平台验收） | v1.2+ |
+| [AUTO-05](#auto-05) | 税务系统开票与「模板化-批量开票」官方教程量化 Skill 提炼，并衔接成本分析「开票预估」交付 Agent 自动化开票 | P1 | 进行中（波次 1/2 多票清单、限额拆票、三层脱敏推荐与批次撤销已独立复核并合流 N2，保留单票高级入口；[BUG-09](#bug-09) 皮肤权重与 390px 抽屉已在 `codex/v1.2-closure` 合成收口并视觉 QA 签收，未合流 N2；待真实空表与业务副本验收） | v1.2 |
+| [TAX-01](#tax-01) | 税务公开知识库与 12366 问答免登录联网按需访问、适量有界离线缓存（64 MiB LRU + 钉选）、全局外部 Agent 解读留存与 Vue 3 双栏对照阅读器 | P1 | 进行中（N0 已完成 `znhd:8443` 在线检索、`fgk` 探测/单篇拉取、`12366` 日历后端与 Store、K1.5 全局 `.md` 笔记与双栏阅读器，且 `TAX-02` MCP 工具组已入 N0；2026-12-15 在 `codex/v1.2-closure`（未合流 N2）补公司三字段本地匹配与公司级笔记；剩余 `12366` 办税日历前端 UI 挂载、`fgk` 独立在线搜索、税费种认定、种子包与真实公网/双平台验收） | v1.2+ |
 | [TAX-02](#tax-02) | 税务知识库、全局解读笔记与脱敏企业画像 MCP 工具组（模式 1：全文直塞 + 修订置顶 + 人工确认回写提案 + 确定性算税外包） | P1 | 进行中（N0 已有 8 个工具和审批卡，待实站及三客户端联调） | v1.2 |
 | [ENG-01](#eng-01) | Windows Rust clippy 清零后改为阻断 | P2 | 已完成（已随 `v1.0.0` 发布） | v1.0.0 |
 | [ENG-02](#eng-02) | 判定开票参考保存时未使用的工作簿状态读取 | P2 | 已完成（2026-11-24，已随 `v1.0.0` 发布） | v1.0.0 |
 | [ENG-03](#eng-03) | AppState 按领域拆分为独立服务 | P1 | 已完成（2026-11-10，已随 `v1.0.0` 发布） | v1.0.0 |
 | [ENG-04](#eng-04) | 架构入口文档只描述当前状态 | P2 | 已完成（2026-11-24，已随 `v1.0.0` 发布） | v1.0.0 |
 | [ENG-05](#eng-05) | 真实浏览器 E2E（合成目录 + 本机后端） | P1 | `v1.0.0` 已发布（三组回归与 Linux CI 已上线，长期稳定性持续观察） | v1.0.0 |
-| [ENG-06](#eng-06) | 扩大静态检查（ruff B/E7、新模块类型检查） | P3 | 已完成（2026-12-15 启用 B904/B905/E4/I；5 个服务模块 mypy 进 CI） | v1.0.x / v1.1+ |
+| [ENG-06](#eng-06) | 扩大静态检查（ruff B/E7、新模块类型检查） | P3 | 本机门禁完成（2026-12-15 在 `codex/v1.2-closure` 启用 B904/B905/E4/I 及 5 服务模块 mypy `check_untyped_defs = true` 并入 CI；未合流 N2，远端 Linux CI 待跑） | v1.0.x / v1.1+ |
 | [ENG-07](#eng-07) | 测试导入 `api.app` 时不再对仓库默认配置做启动同步 | P2 | 已完成（2026-11-09，已随 `v1.0.0` 发布） | v1.0.0 |
 | [ENG-08](#eng-08) | 路由直接依赖领域服务，删除 AppState 转发门面 | P2 | 已完成（2026-11-10，已随 `v1.0.0` 发布） | v1.0.0 |
 | [ENG-09](#eng-09) | 完整代际与原始解析缓存的容量治理 | P2 | 已完成（2026-11-24，已随 `v1.0.0` 发布） | v1.0.0 |
@@ -580,7 +579,7 @@
 ### AGENT-02 Agent 事件订阅、活动面板与审计
 
 - 优先级 / 状态 / 目标版本：P2 / 进行中（开发线 2026-12-08 `BE-P4-02` 后端与 2026-12-09 `N1-2` Vue 分页活动面板均已实现并通过合成 Chrome E2E，待三客户端实机与双平台验收） / v1.1+ / v1.2。
-- 本地实现：合成发票同步触发 `wait_for_events` 和 MCP 资源通知，活动分页聚合会话、工具和授权审计。活动面板后续消费 `/api/v1/agents/activity` 并验收真实客户端的订阅行为、批准/吊销反馈与在线状态。
+- 本地实现：合成发票同步触发 `wait_for_events` 和 MCP 资源通知，活动分页聚合会话、工具和授权审计；N1 活动面板已消费 `/api/v1/agents/activity`，待验收真实客户端的订阅行为、批准/吊销反馈与在线状态。
 - 问题与证据：AGENT-01 只能拉取；Agent 不知道新发票入库、重新汇总完成或成本状态变化，只能轮询。用户也看不到哪个 Agent 正在读写什么。
 - 方案：把 SQLite `events` 映射为 MCP 资源更新通知，并提供 `wait_for_events`（有界等待 ≤60 秒）；新增事件 `agent.session_*`、`agent.tool_called`；页面新增 Agent 活动面板（已接入 Agent、在线会话、最近调用、吊销），审计只记工具名与参数摘要。详见设计 §3、§6。
 - 验收标准：合成目录新增一张发票后，已订阅的 Agent 在一次同步完成内收到通知；面板与事件一致；审计不含票面正文。
@@ -614,7 +613,7 @@
 
 ### AUTO-01 做账模块升级为「自动化」下拉分栏工作台（凭证生成 / 自动化开票 / 税务准备 / 扩展槽位）
 
-- 优先级 / 状态 / 目标版本：P1 / 进行中（2026-12-09 `N1-1` 已完成左栏「自动化」下拉菜单与 5 子工作流壳层并通过合成 Chrome E2E；`AUTO-02/04` 深度执行面待后端 `BE-P4-05/06` 接入） / v1.2
+- 优先级 / 状态 / 目标版本：P1 / 进行中（N1 下拉菜单与 5 子工作流已入 N2；`AUTO-02` 前后端已入 N2，`AUTO-04` 后端已入 N2、前端在 `codex/be-p4-06-etax-frontend`，`codex/v1.2-closure` 补 `credit_quota` 只读联动与容量提示，均待真实验收） / v1.2
 - 问题与证据：当前左侧模块列中的「做账」（`frontend/src/modules.ts` 的 `bookkeeping`）只按做账视角承载凭证/库存/工资社保/税费/映射/账套设置。后续加入自动化开票、银行辅助导入、税务申报准备与更多受控自动化作业流后，需要统一的「自动化」一级入口与下拉分栏组织，并共享同一套前置探测、预演、人工确认、验收与审计底座。
 - 方案：将左侧「做账」入口演进为「自动化」下拉分栏（保留 `/bookkeeping` 路由与既有公司级视图缓存向后兼容）：默认首项为「凭证生成」（完整承接现有做账页签与后续专业化引擎），新增「自动化开票」（承接 `AUTO-02`）、「电税只读取数与对账」（承接 `AUTO-04`）与「税务测算与申报准备」（承接 B8 / D0–D5），并预留声明式工作流注册槽位供 `AGENT-04` 银行辅助导入、期末结转检查单等扩展接入。详见[设计 §2](AUTOMATION_WORKFLOWS_AND_SPECIALIZATION_DESIGN.md#2-做账模块升级为自动化下拉分栏auto-01)。
 - 验收标准：模块切换与下拉分栏键盘可达，覆盖浅色/深色/`?no_skin=1` 与 390px 窄屏；现有「凭证/库存/工资社保/税费/映射/账套设置」视图缓存与既有 E2E/路由契约零回退；新增子工作流遵循统一 6 步安全协议。
@@ -625,8 +624,8 @@
 ### AUTO-02 开票业务层量化规则底座 + MCP 首条自动化开票增强流（官方模板优先，Chrome 录票按需增强）
 
 - 优先级 / 状态 / 目标版本：P1 / 进行中（本地公司 HTTP 工作流与单票草稿工作台界面已合流 N2，待真实验收） / v1.2（依赖 `COST-08`、`AGENT-01`、`AGENT-02`）。
-- 2026-12-13 进展（BE-P4-05 第 2 部分合流 N2）　[后端流程](architecture/INTERFACES_AND_FLOWS.md#invoice-draft-flow)已实现核准档案优先与逐票复核、单票/永久改码、服务端计划、读回、人工回采暂存、原子确认回执、四态列表恢复与同品目分批核销，并自 `1ecd170` 合流至 `codex/n2-unified-integration`。2026-12-14 本地单票草稿工作台前端已通过独立复核、微修视觉 QA 与合成 Chrome 回归并合流 N2，支持在选行后展示档案来源、改码前后差异、逐票补充、金额、状态恢复和回执；入账清册、批量查验、海关缴款书模板和政策值签署仍待补齐。验收要求切换公司不串值，临时改码不改档，超时只查列表与原计划，回采不冒充实票。
-- AUTO-02 后续（P2）　目前公司档案、暂存与核对文件各有 2 MiB 上限。为长周期使用增加容量预警、历史分卷与回执查询，验收覆盖满容量时旧记录仍可读、跨卷票号不重复、失败不覆盖原文件。
+- 2026-12-13/14 进展（BE-P4-05 第 2 部分合流 N2）　[后端流程](architecture/INTERFACES_AND_FLOWS.md#invoice-draft-flow)已实现核准档案优先与逐票复核、单票/永久改码、服务端计划、读回、人工回采暂存、原子确认回执、四态列表恢复与同品目分批核销，并自 `1ecd170` 合流至 `codex/n2-unified-integration`。2026-12-14 本地单票草稿工作台前端已通过独立复核、微修视觉 QA 与合成 Chrome 回归并合流 N2。
+- 2026-12-15 进展（`codex/v1.2-closure`，未合流 N2）　补齐入账清册/批量查验/海关缴款书三类官方模板填充器（含防公式注入、`cell.data_type="s"`、`all_text` 读回、真实日历日期与拒 `-0.00`）、`DraftPlan.vue` 读取电税 `credit_quota` 只读参考、以及 `GET .../invoicing/storage` 2 MiB 容量预警与已确认草稿（`draft_revision == 3`）原子预检历史分卷（根目录 `expected_identity` + 逐卷读回 + 失败回滚）。真实官方空白模板、政策值签署、真实业务副本与门户仍待验收。
 - 问题与证据：单纯为了省几下点击而做网页自动开票收益有限且易受前端改版影响；真正的实务痛点是开票合规校验（专票禁免税、分类编码与优惠政策边界、授信额度、特定业务要素、混税率）、红字冲红判定（何时免对方确认、72 小时确认单超时、入账标识锁定关系）、以及大批量多行录票改价与回写对账。2026-11-29 已通过通用 Chrome 自动化完成全流程脱敏验证，2026-11-30 已从官方操作手册（V1.0，含现行电税演进对照）提炼量化出 `INV-B01`–`B09`、`INV-R01`–`R06`、`INV-U01`–`U08` 规则与 7 类官方 Excel 模板通道。
 - 方案：采用**“确定性业务层 + 双执行通道”**架构（详见[开票业务层量化规则架构](INVOICE_BUSINESS_LAYER_DESIGN.md)与[自动化设计 §3](AUTOMATION_WORKFLOWS_AND_SPECIALIZATION_DESIGN.md#3-mcp-成立后的第一份自动化流程数电票蓝字自动化开票auto-02)）：
   - **核心业务层（不依赖浏览器也能用）**：落地蓝字前置门禁（`INV-B01`–`B09`）、红字单方直冲 vs 72h 双方确认与纸票 5 条禁作废状态机（`INV-R01`–`R06`）、三色风险/不可撤销勾选/入账标识联动校验（`INV-U01`–`U08`），**首选通道直接导出符合官方规范的批量开票/明细导入/项目客户/入账导入 Excel 模板**，零 DOM 脆弱性。
@@ -638,7 +637,7 @@
 
 ### AUTO-04 电税防御性只读取数、申报前差异对照与申报后回写（不做自动申报）
 
-- 2026-12-14 [本地后端](architecture/INTERFACES_AND_FLOWS.md#etax-flow)已合流 N2，覆盖七类快照、主体熔断、分差、只读缓存和回写；同日在 `codex/be-p4-06-etax-frontend` 接入公司视图工作台（`AutomationEtaxReadonlyView` / `etax/EtaxDesk`），完成缺清单不冒零、红灯不可绕过、身份切换 409 熔断、预览后变更拦截、超时/冲突只读查 `applied_previews` 恢复与三外观双尺寸合成 Chrome 验收。额度联动、离线 DOM 采集端、真实环境及跨平台中断恢复另验。
+- 2026-12-14/15 进展　[本地后端](architecture/INTERFACES_AND_FLOWS.md#etax-flow)已合流 N2，覆盖七类快照、主体熔断、分差、只读缓存和回写；2026-12-14 在 `codex/be-p4-06-etax-frontend` 接入公司视图工作台（`AutomationEtaxReadonlyView` / `etax/EtaxDesk`），完成缺清单不冒零、红灯不可绕过、身份切换 409 熔断、预览后变更拦截、超时/冲突只读查 `applied_previews` 恢复与三外观双尺寸合成 Chrome 验收；2026-12-15 在 `codex/v1.2-closure` 落地 `DraftPlan.vue` 消费 `snapshots.credit_quota` 只读参考（上述两分支均未合流 N2）。离线 DOM 采集端、真实环境及跨平台中断恢复另验。
 
 - 优先级 / 状态 / 目标版本：P1 / 进行中（本地后端已合流 N2，本地前端工作台待合流；浏览器采集端与真实环境待接入） / v1.2+（依赖 `AGENT-01`、`AGENT-02`、`WS-12`）
 - 问题与证据：国家税务总局「乐企」直连 API 面向高门槛企业（纳税信用 A/B 级、较高营收/开受票量及在线审计接入），无面向中小企业与个人开发者的无门槛公开 API；同时实务中会计申报前须人工调表，自动申报收益远低于误报风险。而高频痛点在于手工导出发票包、勾选清单、抄录税费种认定、逐栏核对申报表预填数以及报完税后回抄申报数/留抵/社保明细。
@@ -660,7 +659,7 @@
 
 ### AUTO-05 税务系统开票与「模板化-批量开票」官方教程量化 Skill 提炼，并衔接成本分析「开票预估」交付 Agent 自动化开票
 
-- 2026-12-14 [波次 2](architecture/INTERFACES_AND_FLOWS.md#cost-wave2)已通过独立复核与合成 Chrome E2E 并合流 N2，保留单票高级入口；装饰皮肤样式权重与窄屏视觉微调记入 [BUG-09](#bug-09)，待真实业务副本、真实官方空表与跨公司真机验收。
+- 2026-12-14/15 进展　[波次 2](architecture/INTERFACES_AND_FLOWS.md#cost-wave2)已通过独立复核与合成 Chrome E2E 并合流 N2，保留单票高级入口；[BUG-09](#bug-09) 皮肤权重与 390px 抽屉已在 `codex/v1.2-closure` 合成收口并视觉 QA 签收（未合流 N2），待真实业务副本、真实官方空表与跨公司真机验收。
 
 - 优先级 / 状态 / 目标版本：P1 / 进行中（2026-12-08 已完成双官方模板引擎与量化 Skill [etax-batch-invoice-template](skills/etax-batch-invoice-template/SKILL.md)；2026-12-09 已打通单票预检/任务包复制/官方双模板导出，并经 `/grill-me` 在[统一成本分析重构设计](COST_ANALYSIS_UNIFIED_REDESIGN.md)锁定下一阶段升级：购物车式多票「待开票清单」支持按购方/税率/单张金额上限辅助拆票导 `pt:20260401`、混税率与跨单位开票防护、公司历史购方下拉与三层只读 19 位商编推荐沉淀、以及基于 `package_hash` 幂等防重与可撤销的「人工预填」占位及待开批次留痕；MCP 网关直连与自动暂存回流待 `AGENT-01` Wave 2 接通） / v1.2。
 - 问题与证据：2026-12-08 用户明确提出：应依据电子税务局官方开票操作教程文档（特别是「模板化-批量开票」及标准导入流程），系统量化并提炼出面向外部 Agent 的标准化 **Skill**；同时把成本分析模块的**开票预估**板块（[COST-08](#cost-08) / [COST-09](#cost-09)）直接打通为上游待开数据源，交付给 Agent 执行受控自动化开票。当前 `invoicing/` 仅落地了 `BE-P4-05` 第 1 部分的离线纯规则与空白表头映射填写，尚缺：① 基于最新官方教程量化整理的「模板化-批量开票」与开票作业标准 Skill（含字段规范、校验清单、导入报错排查树与安全红线）；② 从成本分析「开票预估」选中品目一键组装脱敏「待开票任务包」并经 MCP 交付 Agent 的端到端闭环。
@@ -685,7 +684,7 @@
 
 ### TAX-01 税务公开知识库与 12366 问答联网优先访问、适量有界离线缓存、全局解读留存与 Vue 3 双栏阅读器
 
-- 进展（2026-12-08 W0-4，开发线）：K1 底座（2026-12-06）、Vue 双栏阅读器（2026-12-07）与 **W0-4（免登录三源适配器：36 省 `znhd:8443` 精确白名单 + 2 MiB 流式 gzip 解压 + `12366` 办税日历；以及 K1.5：`storage/tax_kb_notes.py` 全局 `.md` 笔记仓储、`PUT .../insight` + 5 条 `/notes*` 路由 + `GET /calendar`、列表第 4 Tab「解读笔记（全局）」、右栏双标签对照阅读与笔记内 `[依据：...]` 跳左栏高亮）**均已在开发线实现并通过合成前后端单测及 Chrome 浏览器回归。剩余：① 公司清单补充地区码、会计准则与税费种认定后再扩展 `matches` 维度；② 种子包内容由税务复核者精选；③ MCP 工具组（`TAX-02`）；④ 按公司资料夹归档解读笔记（K1.5 后续）；⑤ 真实公网联调与双平台打包成品验收。
+- 进展（2026-12-08 N0；2026-12-15 `codex/v1.2-closure` 未合流 N2；2026-12-16 预览核实）：N0 已含 K1 底座、Vue 双栏阅读器、`znhd:8443` 在线检索（空查询仅读本地缓存、输入关键词才联网，默认 A 级 Tab 会过滤 B 级实务问答）、`fgk` 白名单探测与按 URL 拉取、`12366` 办税日历后端 API 与 `stores/taxKb.ts::loadCalendar`、K1.5 全局 `.md` 笔记仓储与右栏双标签对照及 `TAX-02` 8 个 MCP 工具；2026-12-15 在 `codex/v1.2-closure` 补齐公司清单 `region_code`/`accounting_standard`/`industry` 本地精确+省+全国匹配与 5 条公司级资料夹解读笔记路由（`api/routes/tax_kb.py` 共 20 条路由，含服务器只读拦截、共享写锁、回收站禁永久删除与前端显式作用域/弹窗快照）。剩余：① 前端挂载 `12366` 月度办税日历界面（当前组件层尚未消费 `loadCalendar`/`calendarData`）并使顶部来源横幅如实反映三源现状；② `fgk.chinatax.gov.cn` 独立在线全文搜索入口（当前 `search_endpoints` 默认为空，在线检索由 `znhd:8443` 承担）；③ 公司《税费种认定》维度；④ 精选官方种子包内容复核；⑤ 真实公网联调与双平台打包成品验收。
 - 优先级 / 状态 / 目标版本：P1 / 进行中（2026-12-03 修订为联网优先+有界缓存，K1 已在开发线实现；2026-12-08 纳入 K1.5 全局解读留存；K3 轻量远端索引归入第 5 优先） / v1.2+
 - 问题与证据：实务会计核心痛点在于政策多变难溯源、官网原文晦涩难懂、网传解读混杂分不清权威度；而强塞全量历史离线 SQLite 整包对个人电脑本地存储与维护包体要求过高。此外，外部 Agent 解答完成后若只留在聊天会话中，后续复查时仍难找回并对照原法条。合理形态是日常联网直接按需访问官方公开站点（或可选轻量公共索引），将最近阅读与手动钉选的核心条文缓存在适量有界本地 SQLite 中，并将外部 Agent 产出的导读与跨政策解读文件以脱敏全局笔记形态持久化留存，供用户随时对照阅读。
 - 方案：采用**联网优先 + 有界离线缓存 + 双轨解读留存架构**（详见[设计 §2—§4、§6](TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md)与[后端 Codex 规格 BE-P4-03](POST_V1_BACKEND_CODEX_SPEC.md)）：
@@ -770,9 +769,9 @@
 
 ### ENG-06 扩大静态检查（ruff B/E7、新模块类型检查）
 
-- 优先级 / 状态 / 目标版本：P3 / 已完成（2026-12-15：B904/B905/E4/I 全量启用，5 个服务模块 mypy 门禁入 CI）/ 待定
+- 优先级 / 状态 / 目标版本：P3 / 本机门禁完成（2026-12-15 在 `codex/v1.2-closure` 全量启用 B904/B905/E4/I 与 5 服务模块 mypy `check_untyped_defs = true` 并入 CI；未合流 N2，远端 Linux CI 待跑）/ 待定
 - 2026-12-03 第一批（BE-P2-03）：`pyproject.toml` 启用 `E7` 与 `B`，忽略 `B904`、`B905`。拆开 61 行单行多语句，15 处 lambda 赋值改为函数，14 处 `l` 改名为 `line`，4 个未用循环变量加下划线或改用 `.values()`。另有 4 个随后被重绑的空操作占位 lambda 加 `noqa: E731`。28 处 B023 逐处核对，均为本轮循环内同步调用的闭包，按行加 `noqa: B023` 并注明原因。行拆分和注释所涉 17 个文件 AST 与改前一致；其余文件的差异只有上述改写，全量 pytest 结果与改前一致。
-- 余项：`B904`（83 处，需逐处决定 `from exc` 或 `from None`，会改变异常链和回溯文本）、`B905`（29 处，需逐处决定 `zip(strict=)`）、`E4`（15 处 E402）、`I` 导入排序和新模块类型检查。
+- 2026-12-15 第二批（`codex/v1.2-closure`，未合流 N2）：已收口原登记的全部余项（`B904`/`B905`/`E402`/`I` 导入排序，保留 `system.py` 500 兜底 `from exc` 并收窄 `invoice_list.py` 异常捕获），并为 5 个服务模块启用锁定版 mypy 2.4.1（`follow_imports=skip`、`check_untyped_defs=true`）及 CI 步骤；远端 Linux 平台 `lint-tools-py314.lock` 实跑待推送后验收。
 - 问题与证据：原先 ruff 只启用 E9+F（正确性类）。启用前全库 E7 共 97 处、B 共 144 处（B904 83、B905 29、B023 28、B007 4）；B023 均为同次循环内即时调用的闭包（非缺陷）。
 - 方案：分批在专门的格式化提交中启用规则，每批不带行为变化；新服务模块（ENG-03 拆出的）启用类型检查。
 - 验收标准：CI 规则集扩大且通过；格式化提交不含行为变化。
@@ -828,9 +827,10 @@
 
 | 编号 | 现象 | 状态 | 记录位置 |
 |---|---|---|---|
-| [BUG-09](#bug-09) | 装饰皮肤（`ink-pulse` / `animal-island`）工作区通用规则权重过高，导致左侧激活导航隐形，并击穿成本台账 `.cost-link`、三态切换器激活色与待开票统计卡样式；附带成本工具栏/分页对齐与 390px 满载拆票抽屉截图盲区 | 已完成（2026-12-15；P1，五外观 Chrome 回归通过，已解除隐藏） | 本页下方 |
-| [BUG-08](#bug-08) | 成本工作簿把只差内部空格的品名拆成两行，两行共用一条已开快照，已开参考金额重复计入 | 已完成（2026-12-15；P3，合成复现已回归） | 本页下方 |
-| [BUG-07](#bug-07) | 开票参考页面沿用保存时的开票状态，新增同键发票后仍显示“已开具”，与未开数量和工作簿矛盾 | 已完成（2026-12-15；P2，合成复现已回归） | 本页下方 |
+| [BUG-10](#bug-10) | 经典首页既有 `app.css` / 经典皮肤布局瑕疵（两行粘性顶栏遮挡“当前发票目录:”/“系统服务连接状态”、窄按钮 `#enterWorkspaceBtn` 文字溢出及 `classic-ink-pulse` 右侧轻微裁切） | 已登记（2026-12-15；P2，视觉 QA 独立检出，与 `BUG-09` 工作区皮肤隔离分离） | 本页下方 |
+| [BUG-09](#bug-09) | 装饰皮肤（`ink-pulse` / `animal-island`）工作区通用规则权重过高，导致左侧激活导航隐形，并击穿成本台账 `.cost-link`、三态切换器激活色与待开票统计卡样式；附带成本工具栏/分页对齐与 390px 满载拆票抽屉截图盲区 | 合成收口并视觉 QA 签收（2026-12-15；P1，`codex/v1.2-closure` 未合流 N2，五外观 Chrome 回归通过，已解除隐藏；真实业务与双平台另验） | 本页下方 |
+| [BUG-08](#bug-08) | 成本工作簿把只差内部空格的品名拆成两行，两行共用一条已开快照，已开参考金额重复计入 | 合成收口（2026-12-15；P3，`codex/v1.2-closure` 未合流 N2，合成复现已回归；真实业务副本另验） | 本页下方 |
+| [BUG-07](#bug-07) | 开票参考页面沿用保存时的开票状态，新增同键发票后仍显示“已开具”，与未开数量和工作簿矛盾 | 合成收口（2026-12-15；P2，`codex/v1.2-closure` 未合流 N2，合成复现已回归；真实业务副本另验） | 本页下方 |
 | [BUG-06](#bug-06) | 同票的服务费被凭证草稿合并到货物库存，和进销存相差服务金额 | `v1.0.0` 已发布修复；真实业务复验另列（P1） | 本页下方 |
 | [BUG-05](#bug-05) | 进销存把费用类发票行（如油费）计入库存品类，期末库存虚增 | `v1.0.0` 已发布修复；待真实目录复验关闭（P1） | 本页下方 |
 | [BUG-04](#bug-04) | 成品油、电网电费电子发票的购销方、不含税金额与税额未提取 | `v1.0.0` 已发布修复；待真实目录复验关闭（P1） | 本页下方 |
@@ -839,12 +839,25 @@
 | [BUG-01](#bug-01) | 开票参考销项税率固定 13%、成本固定不含税，小规模 / 简易计税公司参考价算错 | `v1.0.0` 已发布修复；待真实小规模业务复验关闭（P0） | 本页下方 |
 | — | macOS 预览包隔离 HOME 自动烟测未通过 | BE-P2-01 已增加启动预检，v1.0.0 实测受 Gatekeeper 阻断 | 已在[迁移缺口清单](MIGRATION_GAP_CHECKLIST.md)中作为未勾选项跟踪，不在此重复登记 |
 
+<a id="bug-10"></a>
+
+### BUG-10 经典首页既有粘性顶栏遮挡与窄按钮排版瑕疵
+
+- 优先级 / 状态 / 目标版本：P2 / 已登记（2026-12-15 在 `classic_home_e2e.mjs` 四外观真机截图视觉 QA 中检出，属于既有经典首页 `app.css` 与经典皮肤规则问题，与 `BUG-09` 工作区皮肤隔离无关，不阻塞本轮收口）/ v1.2+。
+- 问题与证据：在 `1280×800` 经典首页（`/`）多外观截图实测复现：
+  1. 经典顶栏 `.topbar` 在包含较多导航项时折成两行，粘性定位高度压住首屏 `当前发票目录:` 标签或右侧 `系统服务连接状态` 卡片顶部；
+  2. `classic-light` 与 `classic-animal-island` 中右上角 `#enterWorkspaceBtn`（「新版工作区」）继承了紧凑圆形/窄宽规则导致文字轻微溢出按钮边界；
+  3. `classic-ink-pulse` 中顶部「打开公司资料夹」按钮文字竖向换行，且发票列表右侧边缘轻微贴边裁切。
+- 方案：在 `web/static/css/app.css` 及经典皮肤对应经典选择器中为两行 `.topbar` 留出顶部安全流或改用单行紧凑排版，为 `#enterWorkspaceBtn` 显式保留内容宽与防截断样式，并在 `classic_home_e2e.mjs` 补充经典顶栏高度与元素包围盒不重叠断言。
+- 验收标准：经典 `/` 在默认浅色、`website-dark`、`ink-pulse`、`animal-island` 与 `?no_skin=1` 下，`.topbar` 不遮挡下方任何卡片/标签，`#enterWorkspaceBtn` 与「打开公司资料夹」文字完整无溢出，发票列表无右缘裁切；视觉 QA 抽检通过。
+- 影响范围：`web/static/css/app.css`、`web/templates/index.html`、`web/static/skins/{ink-pulse,animal-island}/skin.css`（仅 `:where(body:not([data-page="workspace"]))` 经典区段）、`scripts/dev/classic_home_e2e.mjs`、[页面规则](architecture/rules/WEB_UI.md)。
+
 <a id="bug-09"></a>
 
 ### BUG-09 装饰皮肤工作区通用规则权重过高导致激活导航隐形与成本台账控件样式穿帮
 
-- 2026-12-15 已完成并解除隐藏：两款皮肤的工作区兜底规则排除 `.rail-link.router-link-exact-active`、`.period-segment button[aria-pressed="true"]`、`.cost-link`、`.cost-cart-open` 与 `.ws-modal__x`；`animal-island` 的 `--ws-accent-ink` 调为 `#10111a` 以达 4.5:1；工具栏日期标签改行内对齐、分页下拉与按钮同为 36px、模板选项改中文全称；390×844 的 `cart-mobile` 改为满载 6 列拆票抽屉截图并加入对比度/边框断言。隐藏名单已清空，五外观 E2E 恢复并通过。
-- 优先级 / 状态 / 目标版本：P1 / 已完成（2026-12-15，合成 Chrome 五外观 × 双尺寸与自动化回归；真实业务与双平台仍另验） / v1.2。
+- 2026-12-15 合成收口并解除隐藏（`codex/v1.2-closure`，未合流 N2）：将 `ink-pulse` / `animal-island` 全部经典裸元素与容器规则（`button`/`.btn`/`.panel`/`.banner`/`.input`/`input`/`select`/`textarea`/`.tabs`/`.tab`/`.shell` 等）改为零特异度 `:where(body:not([data-page="workspace"]))` 隔离并移除底部高特异度按钮覆写锤，消除 `:not(...)` 特异度倒挂及 `.shell` 撑高桌面视口 28–30px 问题；`animal-island` 同步将 `--ws-accent-ink` 与 `--ws-primary-ink` 调为 `#10111a`（对比度 ≥4.5:1），修正经典首页 `.watch-dir-history__label` 低对比度（`#5a3b24`）；工具栏日期标签改行内对齐、分页下拉与按钮同为 36px、模板选项改中文全称；390×844 `CostCart` 满宽、表单字段垂直堆叠且 6 列拆票表有界横滚并配滑屏提示；`cost_v2_e2e.mjs` 强化阴影/圆角/非激活导航透明/满载抽屉 `.ws-modal__x` 与 `button.primary` 对比度断言并截 `cart-{skin}-desktop` 与 `cart-mobile`。隐藏名单已清空，五外观 E2E 与三轮视觉 QA 终签全通。
+- 优先级 / 状态 / 目标版本：P1 / 合成收口并视觉 QA 签收（2026-12-15，`codex/v1.2-closure` 未合流 N2；合成 Chrome 五外观 × 双尺寸与自动化回归通过，真实业务与双平台成品仍另验） / v1.2。
 - 问题与证据：在 `ink-pulse` 与 `animal-island` 两款装饰皮肤下打开 `/workspace/costs`（1440×900 实机 Chrome 截图复现）：
   1. **左侧激活导航隐形（既有皮肤规则问题）**：`web/static/skins/ink-pulse/skin.css`（L1759–L1764）与 `web/static/skins/animal-island/skin.css`（L1401–L1406）使用 `(0,3,2)` 权重将 `body[data-page="workspace"] :is(.rail-link, ...)` 的 `background` 覆写为 `transparent`，压过了 `frontend/src/styles.css`（L41）中 `.rail-link.router-link-exact-active { background: var(--accent); color: var(--ws-accent-ink); }`（`(0,2,0)`），导致选中项保留 `--ws-accent-ink` 却失去 `--accent` 底色（`ink-pulse` 黑字配深蓝底、`animal-island` 浅米字配米黄底，近乎不可见）。
   2. **成本台账 3 类控件样式穿帮**：两款皮肤末尾的 `:is(body[data-page="workspace"], .ws-modal) :is(button, .btn)`（权重 `(0,3,2)`，强设 `background: var(--surface); border: 1px solid var(--line-strong); min-height: 36px;`）覆盖了：
@@ -866,7 +879,7 @@
 
 ### BUG-08 成本工作簿按品名原样分组，与开票参考页面分组键不一致
 
-- 优先级 / 状态：P3 / 已完成（2026-12-15；2026-12-03 收敛 `cost_analysis.py` 与 `costs.py` 重复 helper 时发现，合成复现，未见真实目录实例）。
+- 优先级 / 状态：P3 / 合成收口（2026-12-15，`codex/v1.2-closure` 未合流 N2，合成复现已回归，真实业务副本另验；2026-12-03 收敛 `cost_analysis.py` 与 `costs.py` 重复 helper 时发现）。
 - 问题与证据：页面（`CostProjectionService.project_reference_rows`）按 `_reference_key` 分组，品名内部连续空白折叠为一个空格；工作簿“开票参考”（`cost_analysis._invoice_reference_summary`）按 `_clean_text` 分组，只去首尾空白。两行查同一个折叠后的状态键，`_locked_reference_part` 对每行返回完整的已保存快照。
 - 复现：两张各 5 吨的合成票，品名分别为“合成 螺纹钢”“合成  螺纹钢”，保存已开 10 吨、已开参考价税合计 2440.8。页面 1 行 2440.8；工作簿 2 行各 2440.8，合计 4881.6。
 - 相关差异（同时核对）：手改状态文件中金额无法解析时（如 `¥100`、`abc`），工作簿取解析值或按数量比例，页面取 0；`costs._decimal_text` 用上下文默认的半偶舍入，`cost_analysis._decimal_text` 用 `ROUND_HALF_UP`，差异在 6 位小数以下。
@@ -878,7 +891,7 @@
 
 ### BUG-07 开票参考页面沿用已保存的开票状态
 
-- 优先级 / 状态：P2 / 已完成（2026-12-15；2026-12-03 合成复现）。
+- 优先级 / 状态：P2 / 合成收口（2026-12-15，`codex/v1.2-closure` 未合流 N2，合成复现已回归，真实业务副本另验；2026-12-03 合成复现）。
 - 问题与证据：`CostProjectionService.project_reference_rows` 先取状态文件里保存时写入的 `invoice_status`，只有缺失时才按当前数量计算。保存后同键新增发票，未开数量变为正数，页面仍显示“已开具”，`_reference_stats` 的已开/部分开具计数随之偏差；同一数据的工作簿按当前数量显示“部分开具”。这违反[成本规则](architecture/rules/COST_ANALYSIS.md)“后续新增同键发票只能增加未开部分”及 AGENTS 中状态不得互相矛盾的要求。`test_cost_reference_status_keeps_old_locked_snapshot_when_summary_grows` 只断言数量与金额，未断言状态。
 - 复现：保存 5 吨全部已开后再加入一张同品目 5 吨发票。页面 `quantity=10, invoiced=5, uninvoiced=5, invoice_status=已开具`；工作簿 `数量合计 10、已开 5、未开 5、开票状态 部分开具`。
 - 方案：页面与工作簿共用 `_invoice_status(quantity, invoiced_quantity)`，不再优先使用保存的状态文字；保存接口继续写入该字段以兼容旧读取方。
@@ -999,3 +1012,21 @@
   - 打包与文档契约：`PRIVACY.md`、`NOTICE`、`THIRD_PARTY_NOTICES.md` 与当前版本用户向更新要点源纳入 `build_core.py` 与双平台校验；`THIRD_PARTY_NOTICES.md` 版本与 `Cargo.toml` / `pyproject.toml` / `frontend/package.json` 关键依赖一致。
   - 前端与浏览器回归：Vitest 与真实浏览器覆盖浅色 / `website-dark` / `?no_skin=1` 与 390px 窄屏零溢出；点击「更新日志」「隐私政策」「致谢」在断网环境下完整可读；「报告问题」「功能建议」正确预选反馈类型；「自动检查更新」开关与偏好持久化同步；「技术详情」默认折叠且主视区零裸露 `<code>`。
 - 影响范围：`src/invoice_hub/version.py`、`services/about.py`、`services/diagnostics.py`、`api/routes/settings.py`、`release/build_core.py` 及双平台验包清单、`PRIVACY.md`、`THIRD_PARTY_NOTICES.md`、`frontend/src/components/SettingsAboutPanel.vue`、`FeedbackDialog.vue`、`SettingsPreferencesPanel.vue`、`SettingsDiagnosticsPanel.vue` 及新增离线阅读弹窗组件、`web/static/app/`、[设置中心架构设计](SETTINGS_ARCHITECTURE_DESIGN.md)、[页面规则](architecture/rules/WEB_UI.md) 与架构接口/文件/任务地图。
+
+<a id="ws-15"></a>
+
+### WS-15 装饰皮肤（`Ink Pulse` / `Animal Island`）新版工作区蒙版、纹理与立绘氛围层重新设计（保留全部原素材）
+
+- 优先级 / 状态 / 目标版本：P2 / 已登记（2026-12-16 预览复核用户确认：本轮皮肤代码暂不变更，完整保留两款皮肤原有字体、纹理与蒙版素材，后续专门重设计工作区视觉氛围层）/ v1.2+。
+- 问题与证据：
+  - 2026-12-15 `BUG-09` 已解决两款装饰皮肤在 `/workspace/*` 的按钮特异度倒挂、对比度与 390px 拆票抽屉问题，并恢复皮肤可用；
+  - 但 2026-12-16 用户预览确认：早期工作区协调在 `web/static/skins/ink-pulse/skin.css`（`body[data-page="workspace"]` `background-image: none` 及 `::before`/`::after { display: none; }`）与 `web/static/skins/animal-island/skin.css`（同理）关闭了原皮肤绘制的墨场背景（`ink-field-v1.webp`）、喷墨蒙版图集（`ink-splatter-atlas-v1.png`）、印刷纹理（`panel-print-v1.webp`）、叶片散点（`leaf-confetti.png`）、纸纹（`paper-grain.png`）、渐变氛围装饰与特色字体，导致两款皮肤在新版工作区中仅表现为换色板，缺少经典页上的蒙版、纹理与立绘/主题氛围表现力。
+- 方案：
+  1. **完整保留原素材**：不得删除或替换 `web/static/skins/{ink-pulse,animal-island}/{fonts,textures,asset-sources.json}` 中的既有原创纹理与本地字体；
+  2. **按工作区信息层级重新设计氛围层**：在不破坏 [工作区前端设计标准](design/WORKSPACE_UI_STANDARD.md) 与表格/数字可读性的前提下，为工作区外框、侧栏、空态/起始页、页眉装饰角标及低干扰卡片底纹重新编排原皮肤蒙版、纹理、字体层次与主题立绘/印刷装饰，同时严守 `:where(...)` 零特异度隔离（绝不再以高特异度规则击穿应用语义态与 `WsModal`）及原票面不反色原则；
+  3. 同步遵循 `prefers-reduced-motion: reduce` 与 `?no_skin=1` 恢复入口约束。
+- 验收标准：
+  - 两款皮肤在新版工作区（1440×900 与 390×844）呈现清晰的主题蒙版、纹理与品牌氛围，同时保持全部正文、表格、激活导航与 `WsModal` 主按钮对比度 ≥ 4.5:1、零横向溢出、零经典控件穿帮；
+  - 原素材来源许可记录（`asset-sources.json`）保持完整，无远程外链；
+  - `cost_v2_e2e.mjs`、`wave4_native_skins_e2e.mjs`、`classic_home_e2e.mjs` 五外观双尺寸回归全通，并经人工视觉预览确认签收。
+- 影响范围：`web/static/skins/{ink-pulse,animal-island}/skin.css`、`frontend/src/{styles,prototype,costWorkbench}.css`、`web/static/app/`、`scripts/dev/{cost_v2,wave4_native_skins,classic_home}_e2e.mjs`、[页面规则](architecture/rules/WEB_UI.md)。

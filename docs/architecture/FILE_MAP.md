@@ -1,5 +1,12 @@
 # InvoiceHub 完整文件地图
 
+## 2026-12-15 v1.2 缺陷与衔接收口（`codex/v1.2-closure`，未合流 N2）
+
+- 成本参考（BUG-07/08）：`src/invoice_hub/projections/{cost_analysis,costs}.py` 共用 `_invoice_status()` 与 `_reference_key_values` 空白折叠分组键，回归见 `tests/test_summary_and_costs.py`。
+- TAX-01 三字段与公司级解读笔记：`src/invoice_hub/services/{company_registry,company_detection}.py`、`frontend/src/components/CompanySettings.vue` 增可选三字段；`src/invoice_hub/api/routes/tax_kb.py`（共 20 条路由）、`services/tax_kb.py`（接入 `company_views.require_local_source` 与按目录共享 `RLock`）、`storage/tax_kb_notes.py`（回收站禁降级 `unlink()`、悬空/祖先符号链接检查、可选 `DELETE ?revision=` CAS）与 `frontend/src/{stores/taxKb.ts,components/{WorkspaceModule,TaxKnowledgeBase,TaxKbReader,TaxKbNoteViewer,TaxKbNoteEditorModal}.vue}` 实现显式作用域、弹窗快照锁存与只读来源拦截；回归见 `tests/test_tax_kb*.py`、`frontend/tests/tax-kb.spec.ts`。
+- AUTO-02/04 模板、额度参考与分卷：`src/invoice_hub/invoicing/templates.py` 增三类辅助模板及公式注入/`all_text` 读回防护；`src/invoice_hub/api/routes/invoicing.py`（共 12 条路由含 `GET .../storage`）与 `services/invoicing_staging.py` 实现 fail-closed 容量查询与原子预检历史分卷；`frontend/src/components/invoicing/{DraftPlan,DraftDesk,useDraft}.*` 增 `credit_quota` 只读参考、`ETAX_RECOVERY_REQUIRED` 提醒与写后容量刷新；回归见 `tests/test_invoicing_{templates,workflow}.py`、`frontend/tests/invoicing-drafts.spec.ts`。
+- BUG-09 装饰皮肤与 ENG-06 静态门禁：`web/static/skins/{ink-pulse,animal-island}/skin.css` 经典裸元素与 `.shell` 改为 `:where(body:not([data-page="workspace"]))` 隔离，`frontend/src/{styles,prototype,costWorkbench}.css`、`CostCart.vue`、`services/skins.py`（清空 `HIDDEN_BUILTIN_SKINS`）与 `scripts/dev/cost_v2_e2e.mjs`（五外观与满载弹窗对比度断言）完成收口；`pyproject.toml`、`requirements/lint-tools*` 与 `.github/workflows/ci.yml` 启用 ruff `B904/B905/E4/I` 与 5 服务模块 `mypy`（`check_untyped_defs = true`）。
+
 ## 2026-12-14 AUTO-04 电税只读前后端
 
 - `src/invoice_hub/api/routes/etax.py` 在 `src/invoice_hub/api/app.py` 注册，每请求组装服务。
@@ -12,12 +19,12 @@
 ## 2026-12-14 本地单票工作台
 
 - `frontend/src/api/invoicingDrafts.ts` 定义请求、版本和读回校验。`frontend/src/components/invoicing/useDraft.ts` 管理公司内的写入锁与恢复。
-- 同目录 `frontend/src/components/invoicing/DraftDesk.vue` 管理列表和日期，`frontend/src/components/invoicing/DraftProfile.vue` 管理核准档案，`frontend/src/components/invoicing/DraftPlan.vue` 处理选行与预演，`frontend/src/components/invoicing/PlanTable.vue` 展示服务端计划，`frontend/src/components/invoicing/DraftProgress.vue` 处理读回、暂存和确认。
+- 同目录 `frontend/src/components/invoicing/DraftDesk.vue` 管理列表、日期与 2 MiB 容量提示条（写入/确认后自动刷新，区分 `warning`/`blocked` 及不可自动分卷文件），`frontend/src/components/invoicing/DraftProfile.vue` 管理核准档案，`frontend/src/components/invoicing/DraftPlan.vue` 处理选行、电税 `credit_quota` 只读参考（含非本期警示与 `ETAX_RECOVERY_REQUIRED` 提醒）与预演，`frontend/src/components/invoicing/PlanTable.vue` 展示服务端计划，`frontend/src/components/invoicing/DraftProgress.vue` 处理读回、暂存和确认。
 - `frontend/tests/invoicing-drafts.spec.ts` 与 `scripts/dev/invoicing_drafts_e2e.mjs` 分别覆盖模拟故障与真实合成公司流程。
 
 ## 2026-12-14 图标与皮肤
 
-- `src/invoice_hub/services/skins.py` 控制内置可见性，`api/app.py` 注入工作区图标，`services/notifications.py` 补同步未读数。
+- `src/invoice_hub/services/skins.py` 控制内置可见性（`codex/v1.2-closure` 已清空 `HIDDEN_BUILTIN_SKINS` 恢复两款装饰皮肤，N2 合流前仍隐藏），`api/app.py` 注入工作区图标，`services/notifications.py` 补同步未读数。
 - `frontend/src/App.vue`、`components/SettingsAppearancePanel.vue` 与 `stores/notifications.ts` 负责事件、选择和绘制。`scripts/dev/wave4_native_skins_fixture.py` 提供跨标签测试未读样本。
 - `src-tauri/src/main.rs` 负责启动、重显、打印窗和退出，`host_rpc.rs` 分发选择与计数，`app_icon.rs` 管理合成、缩放、平台更新与回滚。
 
@@ -25,8 +32,8 @@
 
 - `frontend/src/components/WorkspaceModule.vue` 按公司保留 `frontend/src/components/CompanyCostsV2.vue`，四台账与经营工具共用计划日。独立经典页保留。
 - `frontend/src/api/costWorkbench.ts` 定义台账、来源、选行和多票契约。`frontend/src/components/CostLedgers.vue` 处理口径、分页和版本，`frontend/src/components/CostEvidence.vue` 复用 `frontend/src/components/SourcePreview.vue` 展示原票。
-- `frontend/src/components/CostEdit.vue` 预览并确认别名、商编、预填和行级规则。`frontend/src/components/CostRules.vue` 提供五类模板。`frontend/src/components/CostCart.vue` 编排多票预检、模板与批次，保留单票高级入口。
-- `frontend/src/costWorkbench.css` 使用主题令牌，`frontend/src/components/WsModal.vue` 支持右侧抽屉。`frontend/tests/cost-workbench.spec.ts` 与 `scripts/dev/cost_v2_e2e.mjs` 覆盖组件和合成公司实跑。
+- `frontend/src/components/CostEdit.vue` 预览并确认别名、商编、预填和行级规则。`frontend/src/components/CostRules.vue` 提供五类模板。`frontend/src/components/CostCart.vue` 编排多票预检、模板（中文全称选项与 390px 堆叠/有界横滚提示）与批次，保留单票高级入口。
+- `frontend/src/costWorkbench.css` 使用主题令牌与 390px 满宽抽屉规则，`frontend/src/components/WsModal.vue` 支持右侧抽屉。`frontend/tests/cost-workbench.spec.ts` 与 `scripts/dev/cost_v2_e2e.mjs` 覆盖组件和合成公司五外观双尺寸（含两款装饰皮肤满载抽屉对比度断言与 `cart-{skin}-desktop` 截图）实跑。
 
 ## 2026-12-13 COST-09 / AUTO-05 波次 1
 
@@ -74,7 +81,7 @@
 | 文件 | 职责与联动 |
 |---|---|
 | `src/invoice_hub/invoicing/explanations.py`、`rules.py` | 新增 `INV-B10`（官方模板范围/行数 2000 预警 5000 阻断/煤炭/农产品/电子烟/卷烟/涉税服务/附加要素），并按 `pt:20260401` & `mx;20250501` 补齐全部 7 类特定业务要素与条件互斥校验。 |
-| `src/invoice_hub/invoicing/templates.py` | 新增 `excelVersion` 检测与双官方多表模板就地填充引擎（`pt:20260401` 4 表关联含 `L3:O3` 四级区划与 `3-特定业务信息` 按 `Row 1` 分区定位；`mx;20250501` 2 表含 `*简称*` 剥离与 `商品数量`/`商品单价` 映射），保留隐藏表与数据验证、全文本 `@` 写入、折扣行折算正数 `折扣金额` 及多表读回核对，兼容旧单表接口。 |
+| `src/invoice_hub/invoicing/templates.py` | 新增 `excelVersion` 检测与双官方多表模板就地填充引擎（`pt:20260401` 4 表关联含 `L3:O3` 四级区划与 `3-特定业务信息` 按 `Row 1` 分区定位；`mx;20250501` 2 表含 `*简称*` 剥离与 `商品数量`/`商品单价` 映射），并扩展 `invoice_booking`/`invoice_verification`/`customs_payment` 三类辅助模板填充器；保留隐藏表与数据验证、防 Excel 公式注入（拒 `= + - @ \t \r` 及去前导空白 `=`）与 `cell.data_type="s"` 全文本 `@` 写入、`re.ASCII`/真实日历日期/拒 `-0.00`、折扣行折算正数 `折扣金额` 及 `all_text` 多表/单表读回核对，兼容旧单表接口。 |
 | `docs/skills/etax-batch-invoice-template/SKILL.md`、`docs/skills/etax-batch-invoice-template/references/official-template-schemas.md` | 脱敏版本化 Agent Skill 与官方双模板 104+39 列完整字段字典、全部下拉验证枚举、通道路由决策树、成本分析「开票预估」→ 模板导入 → 回流核销 5 阶段作业流及报错排查表（硬禁自动点击开具）。 |
 | `tests/test_invoicing_rules.py`、`tests/test_invoicing_templates.py` | 补齐 7 类特定业务、`INV-B10` 及合成同构 `pt:20260401` / `mx;20250501` 多表工作簿回归（仓库不存放官方二进制模板或真实企业信息）。 |
 
@@ -122,14 +129,14 @@
 | `src/invoice_hub/storage/tax_kb_notes.py` | `TaxKnowledgeNotesStore`：纯标准库 YAML Frontmatter 解析/序列化、安全 `note_id` 路径隔离与符号链接拒绝、原子写入、`revision` CAS（409）与独立于 `cache.sqlite` 的 `notes/*.md` 仓储。 |
 | `src/invoice_hub/services/tax_kb_providers.py` | 新增 36 省 `znhd.<省>.chinatax.gov.cn:8443` 精确白名单与端口隔离、2 MiB 流式 gzip 防炸弹解压、`https_post_transport`、`znhd` 检索/正文/答复依据关联解析与 `12366` 月度办税日历适配。 |
 | `src/invoice_hub/services/tax_kb.py` | 集成 `TaxKnowledgeNotesStore`、`calendar`（TTL 缓存与诚实未公布态）、`put_insight`（零 PII + `clause_ref` 机检 + 联动钉选）及全局笔记 CRUD 与实时 `stale_refs` 验鲜。 |
-| `src/invoice_hub/api/routes/tax_kb.py` | 扩展至 15 条 `/api/v1/tax-kb/*` 路由（新增 `calendar`、`PUT .../insight` 与 5 条 `/notes*` 路由），维持同源写保护与 JSON 限额。 |
-| `tests/test_tax_kb.py`、`tests/test_tax_kb_notes.py` | 补齐 36 省 `:8443` 白名单/gzip 炸弹/`znhd`/`12366` 合成单测，及 K1.5 全局笔记防路径穿越/零 PII/`stale_refs`/清缓存保留/CAS 409/同源测试。 |
+| `src/invoice_hub/api/routes/tax_kb.py` | 扩展至 20 条路由（15 条全局 `/api/v1/tax-kb/*` + 5 条公司级 `/api/v1/companies/{company_id}/tax-kb/notes*`），支持可选 `DELETE ?revision=` CAS，维持同源写保护、JSON 重复键拒绝（400）与大小限额。 |
+| `tests/test_tax_kb.py`、`tests/test_tax_kb_notes.py` | 补齐 36 省 `:8443` 白名单/gzip 炸弹/`znhd`/`12366`/公司三字段本地匹配合成单测，及全局与公司级笔记只读来源 409/共享写锁/回收站禁永久删除/悬空及祖先符号链接/重复键/防路径穿越/零 PII/`stale_refs`/清缓存保留/CAS 409/同源测试。 |
 | `frontend/src/components/TaxKbMarkdownView.vue` | 共享无 `v-html` 受控 Markdown 块级渲染器（支持笔记内 `[依据：...]` 按钮触发左栏条款高亮）。 |
-| `frontend/src/components/TaxKbNoteEditorModal.vue` | `WsModal` 全局笔记新建/粘贴 `.md`/编辑弹窗（自动预填关联文档、零 PII 拦截提示与联动钉选）。 |
+| `frontend/src/components/TaxKbNoteEditorModal.vue` | `WsModal` 全局/本公司笔记新建/粘贴 `.md`/编辑弹窗（打开时快照 `draftCompanyId` 漂移锁存、按域显示文案、自动预填关联文档、零 PII 拦截提示与联动钉选）。 |
 | `frontend/src/components/TaxKbInsightModal.vue` | `WsModal` 单篇三层导读卡导入/更新弹窗（支持 `clause_ref` 机检反馈与联动钉选）。 |
-| `frontend/src/components/TaxKbNoteViewer.vue` | 全局笔记独立阅读视图（顶部 `stale_refs` 告警、复核态切换、导出 `.md`、确认删除及一键进入双栏对照阅读）。 |
-| `frontend/src/components/TaxKbReader.vue`、`TaxKnowledgeBase.vue`、`SettingsTaxKbPanel.vue` | 升级列表 4 Tab（含「解读笔记（全局）」）、右栏双标签同屏对照、36 省地区列表、附带全文+回填模板开关及设置页笔记目录/在线三源展示。 |
-| `frontend/src/taxKbMarkdown.ts`、`frontend/src/stores/taxKb.ts`、`frontend/src/prototype.css`、`frontend/tests/tax-kb.spec.ts` | 扩展 `[依据：...]` AST 节点、笔记/导读/日历 store 动作、双栏双标签样式、K1.5 单测与构建产物 `web/static/app/`。 |
+| `frontend/src/components/TaxKbNoteViewer.vue` | 全局/本公司笔记独立阅读视图（顶部 `stale_refs` 告警、按域文案与只读来源禁写、复核态切换、导出 `.md`、带 `revision` 确认删除及一键进入双栏对照阅读）。 |
+| `frontend/src/components/TaxKbReader.vue`、`TaxKnowledgeBase.vue`、`SettingsTaxKbPanel.vue` | 升级列表 4 Tab（含全局/本公司笔记切换与只读来源门禁）、右栏双标签同屏对照、36 省地区列表、附带全文+回填模板开关及设置页笔记目录/在线三源展示。 |
+| `frontend/src/taxKbMarkdown.ts`、`frontend/src/stores/taxKb.ts`、`frontend/src/prototype.css`、`frontend/tests/tax-kb.spec.ts` | 扩展 `[依据：...]` AST 节点、显式 `noteCompanyId` 与轮次失效的笔记/导读/日历 store 动作、双栏双标签样式、K1.5 及公司级作用域单测与构建产物 `web/static/app/`。 |
 | `scripts/dev/wave0_sources_taxkb_{fixture.py,e2e.mjs}` | 注入合成笔记与隔离回收函数，覆盖在线接入徽标、Tab 4 全局笔记、切双栏对照、笔记跳原文高亮及清缓存保留笔记真实 Chrome 回归。 |
 
 ## 2026-12-07 税务公开知识库 Vue 3 双栏阅读器与设置面板（TAX-01 K1 前端）
@@ -198,9 +205,9 @@
 |---|---|
 | `src/invoice_hub/services/invoicing_automation.py` | 只读服务原语：`verify_draft_exact_match` 以纯 `Decimal` 按序全等核对读回字段；`InvoicingAutomationService.prepare_cost_bound_selections` 重读 COST-08 并按公司、revision、来源状态与剩余量绑定品目选择。不持久化，不访问电税。 |
 | `tests/test_invoicing_staging.py` | 守护精确名称/规格/单位、分级容差、行数、总额和非有限 Decimal 拒绝。 |
-| `src/invoice_hub/api/routes/invoicing.py` | `api/app.py` 注册本地档案、计划、读回、暂存、确认与状态查询。 |
+| `src/invoice_hub/api/routes/invoicing.py` | `api/app.py` 注册 12 条本地公司路由（档案、计划、读回、暂存、确认、状态列表与 `GET .../invoicing/storage` 容量只读查询）。 |
 | `src/invoice_hub/services/invoicing_plans.py` | 核准档案、逐票补充与用户改码，复用单票预检生成计划。 |
-| `src/invoice_hub/services/invoicing_staging.py` | 公司级草稿版本、读回、暂存与按状态恢复计划列表，确认调用 COST-08 原子写入数量与回执。 |
+| `src/invoice_hub/services/invoicing_staging.py` | 公司级草稿版本、读回、暂存、按状态恢复计划列表、fail-closed 2 MiB 容量查询与原子预检历史分卷（根目录 `expected_identity`、逐卷读回、终态 `draft_revision == 3`），确认调用 COST-08 原子写入数量与回执。 |
 | `tests/test_invoicing_workflow.py` | 合成公司全链路、分批核销、列表恢复、并发、重启、损坏文件和来源冲突回归。 |
 
 ## 2026-12-04 开票与用票确定性业务层第 1 部分（AUTO-02 / BE-P4-05）
@@ -1277,9 +1284,9 @@
 | `frontend/src/components/SettingsSourcesPanel.vue` | 设置 › 服务器与缓存：集中管理挂载共享/SFTP 只读来源、SSH 主机指纹核对信任、通过 `SourceCredentialEditor.vue` 管理 SFTP 系统凭据、单源离线缓存上限（64 MiB—10 GiB）、保留目录范围的两步 `settings/preview` + `confirm: true` 保存与未知写入锁定、手动核对/全重建任务、`SourceBindingStatus.vue` 模块接入态、默认折叠技术详情、清空离线缓存与 `WsModal` 确认移除。 | `/api/v1/sources*`、`stores/sources.ts`、`stores/companies.ts`、`SourceCredentialEditor.vue`、`SourceBindingStatus.vue`、`WsModal.vue`；由 `WorkspaceSettings.vue` 挂载。 |
 | `frontend/src/components/SettingsDiagnosticsPanel.vue` | 设置 › 诊断与支持：控件优先呈现配置健康检查、支持包导出、诊断摘要复制与系统浏览器打开 `/backend`；内部路径清单与原始 `<pre>` 诊断文本收入默认折叠披露区。 | `/api/v1/diagnostics/*`、`/api/v1/settings/open-local-page`；由 `WorkspaceSettings.vue` 挂载。 |
 | `frontend/src/components/SettingsAboutPanel.vue` | 设置 › 关于与更新：版本/平台标识与默认折叠技术详情、外链（官网/GitHub/更新日志/前往下载）与反馈弹窗触发、手工检查更新并即时同步 `stores/system.ts`、macOS/Tauri 委托安装更新与降级提示。 | `/api/v1/about*`、`/api/v1/update/*`、`/api/v1/settings/open-local-page`；由 `WorkspaceSettings.vue` 挂载。 |
-| `frontend/tests/settings.spec.ts` | WS-13 原生设置中心组件回归：零 `iframe`、14 项分组键盘导航、去代码块化结构断言（零裸露 `<code>` / 顶部 KV 墙 / 未折叠 `<pre>`）、目录/单据/OCR/服务器（含两步 `settings/preview` + `confirm: true`、SFTP 只写凭据保存/撤销/503 不可用、未知 PATCH 锁定只读重查、内容核验与全重建）/税务知识库（CAS/409/清理/种子/探测）交互、工作区滚动条/隐藏列/侧栏重置、公司总览直达、偏好↔运行关闭联动、图标/皮肤导入、诊断支持包与关于更新。 | Vitest + Vue Test Utils；守护 `WorkspaceSettings.vue`、`Settings*Panel.vue`、`SourceCredentialEditor.vue`、`SourceBindingStatus.vue`、`ShutdownDialog.vue`、`stores/workspace.ts`。 |
+| `frontend/tests/settings.spec.ts` | WS-13 原生设置中心组件回归：零 `iframe`、15 项分组（含 N1 Agent 分组与关键词筛选）键盘导航、去代码块化结构断言（零裸露 `<code>` / 顶部 KV 墙 / 未折叠 `<pre>`）、目录/单据/OCR/服务器（含两步 `settings/preview` + `confirm: true`、SFTP 只写凭据保存/撤销/503 不可用、未知 PATCH 锁定只读重查、内容核验与全重建）/税务知识库（CAS/409/清理/种子/探测）交互、工作区滚动条/隐藏列/侧栏重置、公司总览直达、偏好↔运行关闭联动、图标/皮肤导入、诊断支持包与关于更新。 | Vitest + Vue Test Utils；守护 `WorkspaceSettings.vue`、`Settings*Panel.vue`、`SourceCredentialEditor.vue`、`SourceBindingStatus.vue`、`ShutdownDialog.vue`、`stores/workspace.ts`。 |
 | `frontend/src/stores/tags.ts` | 标签定义的 Pinia store：读取、整表保存（带 revision，冲突时重读）与按 id 查找。 | `InvoiceTagsEditor.vue`、`DirectoryInvoices.vue`。 |
-| `frontend/src/components/CompanySettings.vue` | 公司名称、根目录重定位（支持原生目录选择器与打开目录）、可选安全硬盘重命名（同步迁移手改覆盖）、六类相对目录映射（含 `baseSubdirs` 防覆盖基线）与纳税人身份生效期编辑，以及调用 `CompanyDeleteModal.vue` 执行移除或移入系统回收站；只在切换公司时重置草稿；显示成本汇总表是否已按新身份重写。 | `stores/companies.ts::update/remove/openCompanyRoot/pickFolderDirectory`；`CompanyDeleteModal.vue`。 |
+| `frontend/src/components/CompanySettings.vue` | 公司名称、根目录重定位（支持原生目录选择器与打开目录）、可选安全硬盘重命名（同步迁移手改覆盖）、六类相对目录映射（含 `baseSubdirs` 防覆盖基线）、纳税人身份生效期以及可选税务画像三字段（`region_code` / `accounting_standard` / `industry`）编辑，并调用 `CompanyDeleteModal.vue` 执行移除或移入系统回收站；只在切换公司时重置草稿；显示成本汇总表是否已按新身份重写。 | `stores/companies.ts::update/remove/openCompanyRoot/pickFolderDirectory`；`CompanyDeleteModal.vue`。 |
 | `frontend/src/styles.css` | 共用经典皮肤变量的外框 / 表单 / 浮层样式、模块列、工作区侧栏与标签、窄屏布局（900px 以下侧栏改抽屉，640px 以下模块列横排）。 | 仅作用于 `/workspace`。 |
 | `frontend/tests/directory-preview.spec.ts` | WS-01 目录排序与勾选原票、101 个文件的窗口 / 跳转、XML 纯文本与迟到正文、持续失效恢复、监控切换。 | Vitest + Vue Test Utils；相邻比较预览仍由 `companies.spec.ts` 覆盖。 |
 | `frontend/tests/company-folders.spec.ts` | 自定义与默认文件夹 UI 及按角色分发回归：新建预览/确认、根内候选与原生选择器外部导入、隐藏默认目录恢复、监控改名保护与晋升确认、移除/回收站双模式预览校验、侧栏隐藏过滤、`DirectoryPanel` 按角色挂载银行版式/属期/只读社保及保存改名自动关窗与注销关闭标签页。 | Vitest + Vue Test Utils；守护 `CompanyFolder*Modal.vue`、`DirectoryPanel.vue`、`WorkspaceSidebar.vue`、`stores/workspace.ts`。 |
@@ -1301,7 +1308,7 @@
 | 文件 | 职责与关系 |
 |---|---|
 | `web/static/skins/animal-island/skin.json` | 内置皮肤 manifest，声明 id/name/version/entry；由 SkinService 读取。 |
-| `web/static/skins/animal-island/skin.css` | 仅覆盖既有变量和选择器；引用同包字体、纹理。 |
+| `web/static/skins/animal-island/skin.css` | 仅覆盖既有变量和选择器；引用同包字体、纹理；经典裸元素与 `.shell` 使用 `:where(body:not([data-page="workspace"]))` 零特异度隔离工作区，经典首页 `.watch-dir-history__label` 用深棕 `#5a3b24`。 |
 | `web/static/skins/animal-island/asset-sources.json` | 字体和原创纹理的来源/许可记录。 |
 | `web/static/skins/animal-island/fonts/noto-sans-sc-ui.woff2` | 本地 UI 字体子集；仅由 skin.css 相对引用。 |
 | `web/static/skins/animal-island/fonts/nunito-ui.woff2` | 本地拉丁 UI 字体子集；仅由 skin.css 相对引用。 |
@@ -1310,7 +1317,7 @@
 | `web/static/skins/animal-island/textures/leaf-confetti.png` | 原创叶片纹理；不能替换为未授权游戏素材。 |
 | `web/static/skins/animal-island/textures/paper-grain.png` | 原创纸张纹理；由 skin.css 相对引用。 |
 | `web/static/skins/ink-pulse/skin.json` | 内置 Ink Pulse `1.3.0` manifest。 | 与 SkinService 内置版本和静态契约同步。 |
-| `web/static/skins/ink-pulse/skin.css` | 分类、勾选详情、成本明细和关闭弹窗的深色印刷皮肤覆盖。 | 不改变业务 DOM；必须保留 `?no_skin=1`。 |
+| `web/static/skins/ink-pulse/skin.css` | 分类、勾选详情、成本明细和关闭弹窗的深色印刷皮肤覆盖；经典裸元素与 `.shell` 使用 `:where(body:not([data-page="workspace"]))` 零特异度隔离工作区。 | 不改变业务 DOM；必须保留 `?no_skin=1`。 |
 | `web/static/skins/ink-pulse/asset-sources.json` | Ink Pulse 字体和原创纹理来源/许可。 | 发布与皮肤安全审查使用。 |
 | `web/static/skins/ink-pulse/fonts/OFL-DelaGothicOne.txt` | Dela Gothic One OFL 许可。 | 与对应本地字体文件一起分发。 |
 | `web/static/skins/ink-pulse/fonts/OFL-ZCOOLKuaiLe.txt` | ZCOOL KuaiLe OFL 许可。 | 与对应本地字体文件一起分发。 |

@@ -11,14 +11,14 @@
 | 本地 N0 | `codex/n0-unified-integration@fdda079` | 父提交 `f242ebd` 和 `a6456ef`。相对 main 领先 26 个提交，落后 0 个，含合并提交。未合入 main |
 | 界面与设计 | `codex/n1-automation-agent-ui@6c929e5` | 自 N0 分为三次本地提交：自动化与 Agent 界面 `a5de715`、行业图谱原型与离线致谢 `0834610`、进度整理 `6c929e5`。未推送或合入 main |
 | 电税只读后端 | `codex/be-p4-06-etax-readonly@c91abed` 起点 `codex/n2-unified-integration@d23c833` | 已通过独立复核与 4 项修复及精确路径收紧并合流至 `codex/n2-unified-integration@27a14b1`。未推送或合入 main |
-| 电税只读前端 | `codex/be-p4-06-etax-frontend` 起点 `codex/n2-unified-integration@27a14b1` | 接入本地公司电税只读工作台（主体绑定、七类离线快照、申报前逐栏分差与红灯阻断、回执预演与确认回写、超时/409 只读恢复），已通过 Vitest、后端契约、真实 Chrome 三外观双尺寸与视觉 QA 复核。未合流 N2、未推送或合入 main |
-| v1.2 收口批次 | `codex/v1.2-closure` 起点 `codex/be-p4-06-etax-frontend@00b7693` | 2026-12-15：先补 `a825cf9` 待办细化与 FILE_MAP；随后 BUG-07/08、TAX-01 公司维度与公司级笔记、AUTO-02 三模板、credit_quota 只读参考、2 MiB 容量与历史卷、BUG-09 皮肤修复/解除隐藏、ENG-06 ruff+mypy 共 8 个本地提交。合成 Vitest/Chrome 五外观通过；未推送、未合流 N2/main |
+| 电税只读前端 | `codex/be-p4-06-etax-frontend@00b7693` 起点 `codex/n2-unified-integration@27a14b1` | 接入本地公司电税只读工作台（主体绑定、七类离线快照、申报前逐栏分差与红灯阻断、回执预演与确认回写、超时/409 只读恢复），已通过 Vitest、后端契约、真实 Chrome 三外观双尺寸与视觉 QA 复核。未合流 N2、未推送或合入 main |
+| v1.2 收口批次 | `codex/v1.2-closure`（`00b7693..f23ab94` 10 个提交 + 本轮独立复核加固待提交）起点 `codex/be-p4-06-etax-frontend@00b7693` | 2026-12-15：先补 `a825cf9` 待办细化与 FILE_MAP，随后落盘 BUG-07/08、TAX-01 公司维度与公司级笔记、AUTO-02 三模板、credit_quota 只读参考、2 MiB 容量与历史卷、BUG-09 皮肤隔离与解除隐藏、ENG-06 ruff+mypy 及收尾文档（共 10 个提交），并完成独立验收复核加固（修复皮肤 `:where` 隔离与 `.shell`、390px 抽屉、公司笔记只读来源/共享锁/回收站/作用域隔离、模板防公式与全文本读回、分卷预检无脏盘、`mypy check_untyped_defs` 及文档复盘）。合成 `pytest`/Vitest 及 Chrome 回归（五外观：`cost_v2` / `wave4` / `classic_home`；三外观：`invoicing_drafts` / `etax_readonly` / `wave0_sources_taxkb`）与视觉 QA 签收通过；未推送、未合流 N2/main |
 | 开票前端 | `codex/be-p4-05-frontend` 起点 `codex/n2-unified-integration@4b846c5` | 已通过独立复核、微修视觉 QA 与合成 Chrome 回归并合流至 `codex/n2-unified-integration`。未推送或合入 main |
 | 开票后端 | `codex/be-p4-05-part2@1ecd170` | 自 N0 本地提交 BE-P4-05 第 2 部分：本地核准档案、服务端计划、读回、暂存、确认回执、四态计划列表与同品目分批核销。未推送或合入 main |
-| 本地 N2 | `codex/n2-unified-integration` | 由 `codex/n1-automation-agent-ui@6c929e5` 依次非快进合流 `codex/be-p4-05-part2@1ecd170`、`codex/cost-09-wave1-backend@d7a61f2`、`codex/cost-09-wave2-frontend@89fe8a8`、`codex/app-icon-and-hide-skins@e94671d`、`codex/be-p4-05-frontend@f204306` 与 `codex/be-p4-06-etax-readonly`，保留各特性分支作为回退点。未推送或合入 main |
+| 本地 N2 | `codex/n2-unified-integration@27a14b1`（领先 `main` 41 提交） | 由 `codex/n1-automation-agent-ui@6c929e5` 依次非快进合流 `codex/be-p4-05-part2@1ecd170`、`codex/cost-09-wave1-backend@d7a61f2`、`codex/cost-09-wave2-frontend@89fe8a8`、`codex/app-icon-and-hide-skins@e94671d`、`codex/be-p4-05-frontend@f204306` 与 `codex/be-p4-06-etax-readonly`，保留各特性分支作为回退点。尚不含 `codex/be-p4-06-etax-frontend@00b7693` 与 `codex/v1.2-closure`，未推送或合入 main |
 | 成本后端波次 1 | `codex/cost-09-wave1-backend@d7a61f2` | 已合入 `codex/n2-unified-integration@bda9d80`，父提交为 `3eb7b87` 和 `d7a61f2` |
-| 成本界面波次 2 | `codex/cost-09-wave2-frontend@89fe8a8` | 已合入 `codex/n2-unified-integration@d5c0139`，装饰皮肤样式权重与窄屏视觉微调记入 `BUG-09`。未推送或合入 main |
-| 皮肤隐藏与双端图标 | `codex/app-icon-and-hide-skins` 起点 `d5c0139` | 已通过独立复核与全套 Rust/Python/前端/Chrome 验收（隐藏双装饰皮肤 + 根治双端与工作区 App 图标更新），合流至 `codex/n2-unified-integration`。未推送或合入 main |
+| 成本界面波次 2 | `codex/cost-09-wave2-frontend@89fe8a8` | 已合入 `codex/n2-unified-integration@d5c0139`，装饰皮肤样式权重与窄屏视觉微调记入 `BUG-09`（代码修复与合成视觉 QA 签收在 `codex/v1.2-closure`，未合流 N2）。未推送或合入 main |
+| 皮肤隐藏与双端图标 | `codex/app-icon-and-hide-skins` 起点 `d5c0139` | 已通过独立复核与全套 Rust/Python/前端/Chrome 验收（隐藏双装饰皮肤 + 根治双端与工作区 App 图标更新），合流至 `codex/n2-unified-integration`（N2 仍维持暂隐，恢复启用在 `codex/v1.2-closure`）。未推送或合入 main |
 
 ## 已进入 N0 的提交
 

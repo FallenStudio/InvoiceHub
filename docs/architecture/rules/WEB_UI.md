@@ -56,7 +56,7 @@
 
 ## 皮肤系统
 
-- 2026-12-15：BUG-09 已修复，Ink Pulse 与 Animal Island 恢复经典页、嵌入页和 Vue 工作区可用；`HIDDEN_BUILTIN_SKINS` 已移除，旧偏好照常生效。工作区兜底规则不得再覆盖 `.rail-link.router-link-exact-active`、`.period-segment button[aria-pressed="true"]`、`.cost-link`、`.cost-cart-open` 或 `.ws-modal__x`，且 `animal-island` 的 `--ws-accent-ink` 与 `--accent` 对比度须 ≥4.5:1。验收矩阵恢复默认浅色、website-dark、ink-pulse、animal-island、`?no_skin=1` 五外观，并继续验导入；`cost_v2_e2e` 的 `cart-mobile` 必须是 390×844 满载 6 列拆票抽屉截图，工具栏日期标签与输入同基线，分页下拉与按钮等高。
+- 2026-12-15（`codex/v1.2-closure`，未合流 N2；N2 仍保持临时隐藏）：BUG-09 已完成合成收口与视觉 QA 签收，Ink Pulse 与 Animal Island 恢复经典页、嵌入页和 Vue 工作区可用；`HIDDEN_BUILTIN_SKINS` 已清空，旧偏好照常生效。两款皮肤全部经典裸元素与容器规则（含 `button`/`.btn`/`.panel`/`.banner`/`input`/`select`/`textarea`/`.tabs`/`.tab`/`.shell` 等）必须使用零特异度 `:where(body:not([data-page="workspace"]))` 隔离工作区，严禁用 `:not(...)` 抬高通用规则特异度压过应用语义态与 `WsModal`；`animal-island` 的 `--ws-accent-ink` 与 `--ws-primary-ink` 须均为 `#10111a`（对比度 ≥4.5:1），经典首页 `.watch-dir-history__label` 须用深棕 `#5a3b24`。验收矩阵恢复默认浅色、website-dark、ink-pulse、animal-island、`?no_skin=1` 五外观并继续验导入；`cost_v2_e2e` 须断言非激活导航透明、`.cost-link`/`.cost-cart-open`/`.ws-modal__x` 无经典阴影或胶囊圆角、两款装饰皮肤满载抽屉 `button.primary` 对比度 ≥4.5:1，截 `cart-{skin}-desktop` 与 390×844 满宽垂直堆叠且 6 列有界横滚的满载 `cart-mobile`；工具栏日期标签与输入同基线，分页下拉与按钮等高。
 - `#appIconLink` 独立于皮肤与恢复参数。工作区切换成功及 `app_icon.updated` 读回均通过通知 store 更新基础图片，清零和换图必须作废旧图片回调。不得把带角标的 data URL 当作下一次合成底图。
 
 - 皮肤系统默认必须是“无皮肤”且可恢复；普通页面可加载当前皮肤，`/backend` 不加载皮肤，必须保留 `?no_skin=1` 作为皮肤损坏时的恢复入口。
@@ -90,7 +90,7 @@
 - 2026-11-23 工作区活动目录重算与规则过期提示：`DirectoryPanel.vue` 与 `CompanyDirectories.vue` 对当前活动监控发票目录提供「重新汇总」按钮（调用 `POST /api/v1/bridge/rebuild`，保留 busy 态与迟到响应丢弃，完成后派发 `workspace:company-refreshed`）；非监控目录因解析器版本升级进入 `freshness.parser_stale` 时明确提示“识别规则已更新”，不显示“新增 0、改动 0、删除 0”。
 - 2026-11-23 目录发票列表列宽、居中与显隐：`DirectoryInvoices.vue` 外包 `.directory-invoices-wrap` 横向滚动容器并保持真实 `<table>` 与完整文本复制；`.invoice-party__text`（196px）与 `.invoice-project__text`（180px）以 `inline-block` 单行省略加完整 `title` 约束固有宽度，避免单条超长名称在 `销售方 / 购买方` 间拉出大段空白；`.directory-invoices-table` 全部显示列（含金额列，保留 `tabular-nums`）居中对齐；数据列显隐按 `dirKey` 存本机 `localStorage`（`stores/workspace.ts::hiddenInvoiceColumns`，至少保留 1 列，不写公司资料夹或后端），支持「显示列」菜单与表头右键切换及一键恢复，菜单层级 35 高于批量选择条且隐藏 KeepAlive 标签不拦截 Esc。
 - 2026-11-23 新版工作区交互补齐与排版守护：目录发票勾选操作条点击「合计详情 ›」通过宽 `WsModal` 完整展示 `selection-summary` 的 `cost_breakdown`（按开票项目+明细税率拆组、规格型号/单位/数量/算术与加权均价表、来源发票预览入口及关键字/税率筛选），筛选只缩窄明细列表、不改顶部总额；做账页分栏 `.voucher-list button` 必须保留 `flex: 0 0 auto`（禁止 `min-height: 0` 在纵向 Flex 滚动容器内压扁行高导致重叠）。登记已有资料夹成功后自动触发 `POST /api/v1/companies/{id}/refresh-data` 并在页面内提供“读取数据 / 更新数据”入口，实时监控、通知与源文件操作继续限定在当前监控目录。
-- （历史；2026-12-15 BUG-09 修复后已恢复）2026-11-14 用户确认的外观隔离：工作区（含 `workspace_embed=1` 经典页）暂停 Ink Pulse、Animal Island；首屏与后续 Vue / 经典读回共同遵循 `api/workspace.py` 的集中名单。不重置保存皮肤、不移除原资产，单独经典页面沿用原设置，浅色 / website-dark / no_skin 保留。下述历史两款皮肤适配与验收要求在重新启用时继续适用；本阶段验收“已隔离且偏好不变”，不得把它写成视觉方案已获用户认可。
+- （历史；2026-12-15 `codex/v1.2-closure` 已完成 BUG-09 合成收口并恢复，N2 合流前仍隐藏）2026-11-14 用户确认的外观隔离：工作区（含 `workspace_embed=1` 经典页）暂停 Ink Pulse、Animal Island；首屏与后续 Vue / 经典读回共同遵循 `api/workspace.py` 的集中名单。不重置保存皮肤、不移除原资产，单独经典页面沿用原设置，浅色 / website-dark / no_skin 保留。下述历史两款皮肤适配与验收要求在重新启用时继续适用；本阶段验收“已隔离且偏好不变”，不得把它写成视觉方案已获用户认可。
 
 - 新界面（多公司工作区及其后续模块）在 `frontend/`（Vue 3 + TypeScript + Pinia + Vue Router）实现；`web/templates` 与 `web/static/js` 的旧页面在对应模块迁移完成前保持原样，不在两套界面里重复实现同一业务规则，业务口径仍以后端 API 为准。
 - `web/static/app/` 是 `frontend` 的提交构建产物，不得手改；修改前端源码后必须 `pnpm run build` 并一起提交。产物固定为 `index.html`、`assets/app.js`、`assets/app.css`，缓存刷新由构建插件写入的 `?v=` 内容哈希完成；`/workspace/*` 外壳必须 no-store。CI 以 `--frozen-lockfile` 重建并要求与提交产物逐字节一致。
@@ -173,7 +173,7 @@ BE-P3-03 为后端可选分支，页面继续依据 `sync`、`error`、`stale`�
 
 WS-02 多候选下拉不得默认取第一项；每类明确选择并取得新检测计划后才允许登记，未选择项不发送空映射。WS-05 工资区域只展示后端核对结果，50 行分页、默认脱敏；关闭完整显示立即隐藏旧原值，请求失败也不残留。确认仅提交候选 ID、来源/税文件 revision 与明确费用科目，不提交可伪造的人员行；取消确认也携带 revision。409 刷新但不重放，网络/5xx 结果未知时锁定写入并显示读取结果入口。公司或映射改变时清掉旧工资/弹窗并丢弃迟到响应，工资和社保确认后刷新共享 revision。
 
-`scripts/dev/workspace_p3_e2e.mjs` 使用临时合成目录+真FastAPI/Chromium验收映射、结构保存和税费，不mock HTTP；可本机启动 Chrome，也可用 `P3_E2E_CDP` 连接外部 Chrome（只关闭自己的 context），两种方式的断言相同；默认产物位于 output/playwright/workspace-p3，收尾清理。浅/深/390px/no_skin检查不能代替真实默认配置、Windows BAT、正式入口前台、系统原生选择器或成品验收；工作区两款隔离皮肤不因本轮重新启用。
+`scripts/dev/workspace_p3_e2e.mjs` 使用临时合成目录+真FastAPI/Chromium验收映射、结构保存和税费，不mock HTTP；可本机启动 Chrome，也可用 `P3_E2E_CDP` 连接外部 Chrome（只关闭自己的 context），两种方式的断言相同；默认产物位于 output/playwright/workspace-p3，收尾清理。本脚本覆盖三外观（默认浅色、`website-dark`、`?no_skin=1`），不能代替真实默认配置、Windows BAT、正式入口前台、系统原生选择器或成品验收；五外观回归由 `cost_v2_e2e.mjs`、`wave4_native_skins_e2e.mjs` 与 `classic_home_e2e.mjs` 承担。
 
 ## 工作区预览缩放、顶部 2 秒 Toast、撤销 Snackbar 与 300ms Tooltip（2026-12-07）
 
@@ -181,4 +181,4 @@ WS-02 多候选下拉不得默认取第一项；每类明确选择并取得新�
 - 提示反馈由顶部居中 2000ms Toast 统一承载；删除发票、工作区文件、公司文件夹、公司登记或可撤销草稿时在底部浮出带「撤销」按钮的 Snackbar，回收站还原严格由不透明 `job_id`/`trash_id` 驱动，禁止传入物理路径、禁止覆盖现有文件且拒绝符号链接。
 - 图标按钮统一接入 300ms 延迟显示的 `v-tooltip`（移出即隐，不保留原生 `title` 气泡），复杂指导文案收敛为 `.ws-info-tip` 按需查看；所有本机监控、非监控与已绑定服务器发票目录均一致提供「增量更新」与「重新汇总」双入口。
 
-- 2026-12-15 UI 衔接：公司设置新增「公司税务画像」（地区码 / 会计准则 / 行业，均可选，留空为未知，服务「本公司适用政策」匹配且不回传公网）；解读笔记页签在有公司上下文时提供「全局解读笔记 / 本公司资料夹笔记」作用域切换；单票开票「可用额度」旁只读展示电税 `credit_quota` 暂存参考（期间 / 可用 / 总授信 / 版本，非同月标「非本期，仅参考」，不自动填入）；单票草稿工作台显示状态文件容量预警（≥80% `warning`，≥100% `blocked`），不静默删数据。
+- 2026-12-15 UI 衔接（`codex/v1.2-closure`，未合流 N2）：公司设置新增「公司税务画像」（地区码 / 会计准则 / 行业，均可选，留空为未知，服务「本公司适用政策」本地匹配且不回传公网）；解读笔记页签在有公司上下文时提供「全局解读笔记 / 本公司资料夹笔记」作用域切换，所有前端笔记动作必须显式传递 `noteCompanyId`（严禁依赖全局单例跨实例串域）、切域递增轮次清旧列表、编辑弹窗打开时快照 `draftCompanyId` 漂移即锁存防错写、对只读服务器来源或缺失目录公司禁用写删并明示原因，文案按当前域显示「本公司 / 全局」；单票开票「可用额度」旁只读展示电税 `credit_quota` 暂存参考（重载前清旧值、卸载防晚到、非同月加 `.overview-notice--warn` 标「非本期，仅参考」、遇 `ETAX_RECOVERY_REQUIRED` 给独立提醒，不自动填入 `available_credit`）；单票草稿工作台在写入/确认后自动刷新容量并区分 `warning`（≥80%）与 `blocked`（≥100%，`role="alert"`）及不可自动分卷文件，不静默删数据。
