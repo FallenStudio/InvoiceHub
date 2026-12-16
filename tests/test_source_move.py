@@ -9,7 +9,12 @@ from pathlib import Path
 
 import pytest
 
-from invoice_hub.services.source_move import SourceMoveError, SourceMoveService, folder_period, period_folder_check
+from invoice_hub.services.source_move import (
+    SourceMoveError,
+    SourceMoveService,
+    folder_period,
+    period_folder_check,
+)
 from test_company_deduction import N, row, write_list
 from test_company_views import _company, _tree, app, client  # noqa: F401  (fixtures)
 

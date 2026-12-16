@@ -175,7 +175,7 @@ body::after {
   box-shadow: inset 0 -4px 0 rgba(38, 124, 98, 0.12), 0 6px 0 rgba(38, 124, 98, 0.12);
 }
 
-.shell {
+:where(body:not([data-page="workspace"])) .shell {
   margin-top: 28px;
   animation: island-page-in 150ms ease-out both;
 }
@@ -202,12 +202,13 @@ body::after {
 }
 
 body[data-page="index"] .watch-dir-history__label {
-  color: #fff7ea;
-  text-shadow: 0 1px 0 rgba(90, 59, 36, 0.45);
+  color: #5a3b24;
+  text-shadow: none;
 }
 
-button,
-.btn {
+/* Classic pages only. Zero-specificity :where keeps classic cascade unchanged while
+   preventing bare button/input/panel/tab rules from bleeding into the Vue workspace. */
+:where(body:not([data-page="workspace"])) :is(button, .btn) {
   min-height: 44px;
   border: 2px solid #9d7c4a;
   border-radius: 999px;
@@ -218,8 +219,8 @@ button,
   transition: transform 150ms ease, box-shadow 150ms ease, background 150ms ease, border-color 150ms ease;
 }
 
-button:hover:not(:disabled),
-.btn:hover {
+:where(body:not([data-page="workspace"])) button:hover:not(:disabled),
+:where(body:not([data-page="workspace"])) .btn:hover {
   border-color: #2f9d83;
   background: linear-gradient(180deg, #fffde5, #f9e9b8);
   color: #1f735b;
@@ -227,20 +228,20 @@ button:hover:not(:disabled),
   box-shadow: 0 7px 0 #b08b4e, 0 14px 24px rgba(90, 59, 36, 0.18), inset 0 2px 0 rgba(255, 255, 255, 0.75);
 }
 
-button:active:not(:disabled),
-.btn:active {
+:where(body:not([data-page="workspace"])) button:active:not(:disabled),
+:where(body:not([data-page="workspace"])) .btn:active {
   transform: translateY(3px);
   box-shadow: 0 2px 0 #b08b4e, 0 8px 16px rgba(90, 59, 36, 0.13), inset 0 2px 0 rgba(255, 255, 255, 0.65);
 }
 
-button:disabled {
+:where(body:not([data-page="workspace"])) button:disabled {
   border-color: #d7c59b;
   background: #eadfbd;
   color: #a38f66;
   box-shadow: inset 0 -3px 0 rgba(90, 59, 36, 0.08);
 }
 
-button[data-busy="true"] {
+:where(body:not([data-page="workspace"])) button[data-busy="true"] {
   color: #6c4b2f;
   background: repeating-linear-gradient(-35deg, #fff0b5 0 12px, #f8db87 12px 24px);
 }
@@ -282,14 +283,7 @@ button[data-busy="true"] {
   font-size: 12px;
 }
 
-.panel,
-.banner,
-.stat-card,
-.inline-panel,
-.kv-grid div,
-.stack-item,
-.json-panel,
-pre.panel {
+:where(body:not([data-page="workspace"])) :is(.panel, .banner, .stat-card, .inline-panel, .kv-grid div, .stack-item, .json-panel, pre.panel) {
   position: relative;
   border: 3px solid rgba(169, 139, 85, 0.64);
   border-radius: var(--island-radius);
@@ -299,41 +293,41 @@ pre.panel {
   box-shadow: var(--shadow), var(--island-inner-shadow);
 }
 
-.panel {
+:where(body:not([data-page="workspace"])) .panel {
   padding: 19px;
   border-radius: 32px 28px 34px 26px;
 }
 
-.panel:nth-of-type(2n) {
+:where(body:not([data-page="workspace"])) .panel:nth-of-type(2n) {
   border-radius: 28px 34px 27px 33px;
 }
 
-.panel__head h3 {
+:where(body:not([data-page="workspace"])) .panel__head h3 {
   color: #5e3f25;
   font-size: 18px;
 }
 
-.banner {
+:where(body:not([data-page="workspace"])) .banner {
   border-left-width: 8px;
   box-shadow: 0 10px 0 rgba(131, 91, 49, 0.09), 0 18px 32px rgba(93, 68, 31, 0.13);
 }
 
-.banner--success {
+:where(body:not([data-page="workspace"])) .banner--success {
   border-color: #4f9e59;
   background: #e6f4c9;
 }
 
-.banner--warning {
+:where(body:not([data-page="workspace"])) .banner--warning {
   border-color: #e1a23a;
   background: #fff0b5;
 }
 
-.banner--danger {
+:where(body:not([data-page="workspace"])) .banner--danger {
   border-color: #d0605a;
   background: #ffe0d6;
 }
 
-.banner--muted {
+:where(body:not([data-page="workspace"])) .banner--muted {
   border-color: #72c6dd;
   background: #e0f3ed;
 }
@@ -375,14 +369,7 @@ pre.panel {
   text-shadow: 0 2px 0 rgba(255, 255, 255, 0.7);
 }
 
-.input,
-select,
-textarea,
-.batch-markup-input,
-.reference-markup-input,
-.reference-quantity-input,
-input[type="number"],
-input[type="file"] {
+:where(body:not([data-page="workspace"])) :is(.input, select, textarea, .batch-markup-input, .reference-markup-input, .reference-quantity-input, input[type="number"], input[type="file"]) {
   min-height: 44px;
   border: 2px solid #b99a60;
   border-radius: 18px;
@@ -393,12 +380,7 @@ input[type="file"] {
   box-shadow: inset 0 4px 0 rgba(128, 103, 71, 0.08), 0 3px 0 rgba(169, 139, 85, 0.14);
 }
 
-.input:focus,
-select:focus,
-textarea:focus,
-.batch-markup-input:focus,
-.reference-markup-input:focus,
-.reference-quantity-input:focus {
+:where(body:not([data-page="workspace"])) :is(.input:focus, select:focus, textarea:focus, .batch-markup-input:focus, .reference-markup-input:focus, .reference-quantity-input:focus) {
   border-color: #2f9d83;
   box-shadow: inset 0 4px 0 rgba(47, 157, 131, 0.08), 0 0 0 4px rgba(247, 200, 83, 0.25);
 }
@@ -547,17 +529,16 @@ body[data-page="costs"] .markup-rate-percent {
   box-shadow: inset 0 4px 0 rgba(255, 255, 255, 0.44), 0 12px 0 rgba(131, 91, 49, 0.08);
 }
 
-.tabs {
+:where(body:not([data-page="workspace"])) .tabs {
   gap: 10px;
 }
 
-.tab {
+:where(body:not([data-page="workspace"])) .tab {
   border-color: #9d7c4a;
   background: linear-gradient(180deg, #fff8d8, #f7e5b1);
 }
 
-.tab[aria-selected="true"],
-.tab.is-active {
+:where(body:not([data-page="workspace"])) :is(.tab[aria-selected="true"], .tab.is-active) {
   border-color: #1f735b;
   background: linear-gradient(180deg, #69d0aa, #2f9d83);
   color: #fffbe3;
@@ -846,8 +827,7 @@ body[data-page="costs"] .markup-rate-percent {
   border-color: #d0b06f;
 }
 
-.invoice-checkbox,
-input[type="checkbox"] {
+:where(body:not([data-page="workspace"])) :is(.invoice-checkbox, input[type="checkbox"]) {
   width: 22px;
   height: 22px;
   border: 2px solid #9d7c4a;
@@ -1304,10 +1284,7 @@ body[data-page] .document-preview-scroll .document-total-amount { color: #202020
     font-size: 24px;
   }
 
-  .panel,
-  .stat-card,
-  .banner,
-  .inline-panel {
+  :where(body:not([data-page="workspace"])) :is(.panel, .stat-card, .banner, .inline-panel) {
     border-radius: 24px;
   }
 
@@ -1336,8 +1313,12 @@ body[data-page] .document-preview-scroll .document-total-amount { color: #202020
 }
 
 /* Workspace harmonization (body[data-page="workspace"]):
-   Keep Animal Island's warm cream/mint palette tokens while keeping the prototype's
-   crisp layout geometry, sticky rail/sidebar, and clean 390px behavior. */
+   Keep Animal Island's warm cream/mint palette tokens while letting prototype.css & component CSS
+   drive workspace controls directly (classic bare rules above are isolated via :where). */
+html[data-active-skin="animal-island"]:has(body[data-page="workspace"]) {
+  overflow-x: clip;
+}
+
 html[data-active-skin="animal-island"] body[data-page="workspace"] {
   overflow-x: clip;
   overflow-y: hidden;
@@ -1350,87 +1331,8 @@ html[data-active-skin="animal-island"] body[data-page="workspace"]::after {
   display: none;
 }
 
-html[data-active-skin="animal-island"] :is(body[data-page="workspace"], .ws-modal) :is(.panel, .banner, .inline-panel) {
-  border-radius: 4px;
-  box-shadow: none;
-  transform: none;
-}
-
-html[data-active-skin="animal-island"] :is(body[data-page="workspace"], .ws-modal) .panel {
-  background: var(--surface);
-  border-color: var(--line);
-}
-
-html[data-active-skin="animal-island"] :is(body[data-page="workspace"], .ws-modal) .banner {
-  background: var(--surface-2);
-  border: 1px solid var(--line);
-  border-left-width: 3px;
-  color: var(--text);
-}
-
-html[data-active-skin="animal-island"] :is(body[data-page="workspace"], .ws-modal) .banner--error {
-  border-left-color: var(--red);
-  color: var(--red);
-}
-
-html[data-active-skin="animal-island"] :is(body[data-page="workspace"], .ws-modal) .banner--ok {
-  border-left-color: var(--green);
-  color: var(--green);
-}
-
-html[data-active-skin="animal-island"] :is(body[data-page="workspace"], .ws-modal) .banner--note {
-  border-left-color: var(--amber);
-}
-
-html[data-active-skin="animal-island"] :is(body[data-page="workspace"], .ws-modal) :is(button, .btn) {
-  background: var(--surface);
-  color: var(--text);
-  border: 1px solid var(--line-strong);
-  border-radius: 4px;
-  box-shadow: none;
-  font-family: inherit;
-  min-height: 36px;
-}
-
-html[data-active-skin="animal-island"] :is(body[data-page="workspace"], .ws-modal) :is(button, .btn).primary {
-  background: var(--ws-primary-bg);
-  color: var(--ws-primary-ink);
-  border-color: var(--ws-primary-bg);
-}
-
-html[data-active-skin="animal-island"] :is(body[data-page="workspace"], .ws-modal) :is(button, .btn).ghost,
-html[data-active-skin="animal-island"] body[data-page="workspace"] :is(.rail-link, .ws-brand, .ws-head-button, .ws-add, .ws-node, .ws-toggle, .ws-more, .ws-tab, .ws-tab__close, .tabs button[role="tab"]) {
-  background: transparent;
-  border-color: transparent;
-  box-shadow: none;
-}
-
-html[data-active-skin="animal-island"] body[data-page="workspace"] .tabs button[role="tab"][aria-selected="true"] {
-  color: var(--text);
-  border-bottom: 2px solid var(--ws-primary-bg);
-}
-
-html[data-active-skin="animal-island"] :is(body[data-page="workspace"], .ws-modal) :is(input, select, textarea) {
-  background: var(--surface);
-  color: var(--text);
-  border: 1px solid var(--line-strong);
-  border-radius: 4px;
-  box-shadow: none;
-}
-
-html[data-active-skin="animal-island"] body[data-page="workspace"] .tabs {
-  display: flex;
-  flex-wrap: wrap;
-  border: 0;
-  border-bottom: 1px solid var(--line);
-  background: transparent;
-  box-shadow: none;
-  padding: 0;
-}
-
-html[data-active-skin="animal-island"] body[data-page="workspace"] .ws-search input {
-  border: 0;
-  background: transparent;
+html[data-active-skin="animal-island"] body[data-page="workspace"] input:is([type="checkbox"], [type="radio"]) {
+  accent-color: var(--island-mint-dark);
 }
 
 html[data-active-skin="animal-island"] body[data-page="workspace"] .document-table,

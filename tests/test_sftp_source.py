@@ -7,7 +7,7 @@ import struct
 import pytest
 
 from invoice_hub.storage.source_adapters import SourceError
-from invoice_hub.storage.source_adapters.sftp import Cursor, SFTP, string, u32
+from invoice_hub.storage.source_adapters.sftp import SFTP, Cursor, string, u32
 
 
 def attrs(mode, size=0, mtime=100):
@@ -136,6 +136,7 @@ def test_sftp_rejects_truncated_or_large_packets():
 )
 def test_sftp_classifies_ssh_stderr_and_agent_states(tmp_path, monkeypatch, stderr_text, ssh_add_rc, expected_code, expected_text):
     import subprocess
+
     from invoice_hub.storage.source_adapters import sftp as sftp_mod
 
     class FailingProcess:
@@ -169,6 +170,7 @@ def test_sftp_classifies_ssh_stderr_and_agent_states(tmp_path, monkeypatch, stde
 def test_sftp_probe_accepts_key_lines_with_comment_and_validates_base64(monkeypatch):
     import base64
     import subprocess
+
     from invoice_hub.storage.source_adapters import sftp as sftp_mod
 
     key_b64 = base64.b64encode(b'synthetic-ed25519-key-material').decode('ascii')

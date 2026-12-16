@@ -13,16 +13,31 @@ from copy import deepcopy
 from datetime import date
 from decimal import Decimal, DecimalException
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    model_validator,
+)
 
 from invoice_hub.bank.salary import confirmed_details
 from invoice_hub.bookkeeping.repository import bookkeeping_write_lock
 from invoice_hub.services import company_payroll, company_tax, company_vouchers
 from invoice_hub.services.company_costs import _unique_object
-from invoice_hub.services.company_directory_guard import create_empty_subdir, directory_entry, subdir_snapshot
-from invoice_hub.services.company_files import DRAFT_WRITE_LOCK, read_relative, write_state
+from invoice_hub.services.company_directory_guard import (
+    create_empty_subdir,
+    directory_entry,
+    subdir_snapshot,
+)
+from invoice_hub.services.company_files import (
+    DRAFT_WRITE_LOCK,
+    read_relative,
+    write_state,
+)
 from invoice_hub.services.company_registry import CompanyRegistryError
 
 LIMIT = 2 * 1024 * 1024
@@ -36,7 +51,7 @@ FORBIDDEN = "发件邮箱设置 发件邮箱授权码 开用票授权管理 发�
 RED_MODULES = ("税费缴纳 出口免税 稽查案件管理 跨区域涉税事项管理 对外支付综合办税 "
                "互联网平台企业涉税信息报送 综合信息报告 其他事项申请 统计签字 发票额度调整申请 "
                "三方协议 税务文书送达确认 我要缴款 我要退税 注销勾选 海关缴款书双方确认").split()
-MATRIX = {
+MATRIX: dict[str, Any] = {
     "green": {
         "/loginb/": "信用、征期、提醒、待办前三列、政策公告",
         "/szzh/": "身份、信用、试算与属期文本",
@@ -89,7 +104,7 @@ def is_evidence(path):
     for pattern in EVIDENCE_PATHS:
         if len(relative) == len(pattern) and all(
                 (key in company_tax.TAX_TYPES) if expected == "<tax_type>" else expected == key
-                for expected, key in zip(pattern, relative)):
+                for expected, key in zip(pattern, relative, strict=True)):
             return True
     return False
 

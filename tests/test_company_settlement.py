@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from tests.test_bank_workpaper import OWN, SUPPLIER, statement_text, write_statement_pdf
 
 from invoice_hub.api.app import create_app
 from invoice_hub.bank.models import BankStatement, Counterparty, StatementRow
@@ -19,7 +20,6 @@ from invoice_hub.bank.workpaper import WorkpaperInput
 from invoice_hub.services.company_settlement import build_settlement_check
 from test_company_views import _company, _sync
 from test_summary_and_costs import _xml_invoice
-from tests.test_bank_workpaper import OWN, SUPPLIER, statement_text, write_statement_pdf
 
 OWN_NAME = "甲公司"
 SELLER = "丙丁建材有限公司"

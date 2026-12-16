@@ -6,7 +6,11 @@ from typing import Any
 
 from invoice_hub.bookkeeping.catalogs import LedgerCatalogSnapshot
 from invoice_hub.bookkeeping.repository import canonical_sha256
-from invoice_hub.bookkeeping.status import VoucherStatusStore, mutate_voucher_status, proposal_revision_hash
+from invoice_hub.bookkeeping.status import (
+    VoucherStatusStore,
+    mutate_voucher_status,
+    proposal_revision_hash,
+)
 from invoice_hub.domain.models import (
     VoucherDecisionPatch,
     VoucherDraft,

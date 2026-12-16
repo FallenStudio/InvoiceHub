@@ -1,14 +1,16 @@
 # InvoiceHub Agent 工程任务导航
 
+2026-12-15 收口（`codex/v1.2-closure`，未合流 N2）：成本参考状态/空白分组见 `test_summary_and_costs`；公司三字段与公司级解读笔记（共 20 条路由，含只读来源拦截、共享写锁、回收站禁永久删除与前端显式作用域/弹窗快照）见 `api/routes/tax_kb.py`；单票 `storage` fail-closed 容量与原子预检历史卷在 `services/invoicing_staging.py`；三类辅助模板（防公式注入与 `all_text` 读回）在 `invoicing/templates.py`；装饰皮肤 `:where` 隔离与五外观 Chrome 回归见 `scripts/dev/cost_v2_e2e.mjs` / `wave4_native_skins_e2e.mjs` / `classic_home_e2e.mjs`。最低跑相关 pytest、全量 Vitest、`vue-tsc`、`vite build`、`ruff check src tests scripts` 与 `mypy`（含 `check_untyped_defs = true`）。
+
 2026-12-14 [统一成本工作台](INTERFACES_AND_FLOWS.md#cost-wave2)先读[页面](rules/WEB_UI.md)、[成本](rules/COST_ANALYSIS.md)及[设计标准](../design/WORKSPACE_UI_STANDARD.md)。从 `CompanyCostsV2` 定位 `CostLedgers/CostEvidence/CostEdit/CostCart/CostRules`。核对版本、公司隔离、只读来源、双模板与未知写入回读。最低执行前端类型检查、全量 Vitest、构建、`test_workspace_frontend.py`、`test_frontend_contract.py`、`test_browser_e2e.py`、文档契约及 `scripts/dev/cost_v2_e2e.mjs` 五外观双尺寸。
 
 > **按当前状态导航**（历史开发日志已统一收拢至 [CHANGELOG.md](../../CHANGELOG.md)，本页按问题直接定位修改入口与最低验收）
 
 <a id="task-etax"></a>
 
-## 电税只读后端
+## 电税只读前后端（AUTO-04 / BE-P4-06）
 
-从 [etax 接口](INTERFACES_AND_FLOWS.md#etax-flow) 进入 `EtaxReadonlyService`。联动公司账簿、抵扣、凭证、B8、工资社保与 TAX-01 cache.search。最低执行 test_etax_readonly、test_workspace_p2、test_company_salary、test_tax_kb、test_appstate_service_wiring、test_api_contract、test_development_documentation 和 Ruff、compileall、差异检查。
+前端从 `AutomationEtaxReadonlyView`、`etax/EtaxDesk`、`etax/useEtax.ts` 与 `api/etaxReadonly.ts` 进入，核对公司隔离、服务器来源禁写、缺清单不冒零、异常红灯不可绕过、身份切换 409 熔断、预览失效与超时/冲突只读查 `applied_previews` 恢复。后端从 [etax 接口](INTERFACES_AND_FLOWS.md#etax-flow) 进入 `EtaxReadonlyService`，联动公司账簿、抵扣、凭证、B8、工资社保与 TAX-01 cache.search。最低执行前端类型检查、全量 Vitest（含 `etax-readonly.spec.ts`）、构建、`scripts/dev/etax_readonly_e2e.mjs`（三外观双尺寸）及 `test_etax_readonly`、`test_workspace_frontend`、`test_frontend_contract`、`test_browser_e2e`、`test_workspace_p2`、`test_company_salary`、`test_tax_kb`、`test_appstate_service_wiring`、`test_api_contract`、`test_development_documentation` 和 Ruff、compileall、差异检查。
 
 <a id="quick-lookup"></a>
 
@@ -18,7 +20,7 @@
 
 | 问题/改动关键词 | 必须读取的功能规则 | 代码、联动与验收入口 |
 |---|---|---|
-| 电税只读、预填分差、异常凭证与回写（AUTO-04） | [税务](rules/TAX_WORKBENCH.md)、[做账](rules/BOOKKEEPING.md) | [电税后端](#task-etax) |
+| 电税只读、预填分差、异常凭证与回写（AUTO-04） | [税务](rules/TAX_WORKBENCH.md)、[做账](rules/BOOKKEEPING.md) | [电税只读前后端](#task-etax) |
 | Agent MCP、CLI、配对/吊销、访问规则、授权等待、脱敏、客户端适配器、事件等待/订阅、审计与 Vue 管理/审批界面（BE-P4-01/02 + N1-2） | [Agent 接入](rules/AGENT_ACCESS.md)、[做账](rules/BOOKKEEPING.md)、[页面/API](rules/WEB_UI.md)、[发行](rules/RELEASE.md) | [本机 Agent 网关](#task-agent-access) |
 | 建议与反馈、Issue、中转、About 技术详情、关于页升级/隐私/致谢/诊断脱敏（`WS-14`） | [页面](rules/WEB_UI.md)、[反馈设计](../FEEDBACK_DESIGN.md)、[设置与关于架构设计](../SETTINGS_ARCHITECTURE_DESIGN.md#ws-14-about-design) | 本页“2026-11-19 应用内建议与反馈”、[8. 设置、偏好、诊断与 WebUI 关闭](#task-settings)、[13.1 About、更新 Feed 与平台安装](#task-release) |
 | 税务法规/笔记/画像 MCP 与人工确认提案（BE-P4-04 / TAX-02） | [税务](rules/TAX_WORKBENCH.md)、[Agent 接入](rules/AGENT_ACCESS.md)、[页面/API](rules/WEB_UI.md) | [TAX-02 MCP 工具组](#task-tax-mcp) |
@@ -74,7 +76,7 @@ BE-P3-03 的游标先读[服务器设计 §7、§11](../SERVER_CONNECTION_AND_CA
 
 ### 税务公开知识库 K1 / K1.5（TAX-01 / W0-4）
 
-先读[税务规则](rules/TAX_WORKBENCH.md)与[知识库设计 §2–§4、§6–§7](../TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md)。后端入口 `storage/tax_kb_cache.py`（表结构、LRU、钉选、机检）、`storage/tax_kb_notes.py`（全局 `.md` 笔记仓储，REST/MCP 双格式互通、CAS、路径安全与审批收据）、`services/tax_kb_providers.py`（7 根域 `:443` + 36 省 `znhd:8443` 精确白名单、2 MiB 流式 gzip 解压、`12366` 办税日历、XSS 清洗、出站防泄漏）、`services/tax_kb.py`（在线/缓存切换、笔记/导读编排、`stale_refs` 验鲜）、`api/routes/tax_kb.py`（15 条路由）；前端入口 `frontend/src/stores/taxKb.ts`、`taxKbMarkdown.ts`（零 `v-html` 与 `[依据：...]` AST）、`TaxKnowledgeBase.vue`（4 Tab 含全局笔记与待审批提案卡片）、`TaxKbReader.vue`（右栏双标签对照）、`TaxKbNoteViewer.vue`、`TaxKbNoteEditorModal.vue`、`TaxKbInsightModal.vue`、`TaxProposalApprovals.vue`、`SettingsTaxKbPanel.vue` 与 `WorkspaceModule.vue` 税费三子页签。新增官方主机或检索入口须先实站核验并补合成夹具，测试不得连公网；任何出站或全局笔记文本都要经过 `check_outbound_query`。最低验收 `test_tax_kb`、`test_tax_kb_notes`、`test_appstate_service_wiring`、`test_development_documentation`、`frontend/tests/{tax-kb,tax-proposal-approvals,settings}.spec.ts` 及 `scripts/dev/wave0_sources_taxkb_e2e.mjs`。TAX-02 后端状态见 [税务 MCP 工具组](#task-tax-mcp)。
+先读[税务规则](rules/TAX_WORKBENCH.md)与[知识库设计 §2–§4、§6–§7](../TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md)。后端入口 `storage/tax_kb_cache.py`（表结构、LRU、钉选、机检）、`storage/tax_kb_notes.py`（全局与公司级 `.md` 笔记仓储，REST/MCP 双格式互通、PUT/DELETE `?revision=` CAS、回收站禁降级永久 `unlink()`、悬空与祖先符号链接防护及审批收据）、`services/tax_kb_providers.py`（7 根域 `:443` + 36 省 `znhd:8443` 精确白名单、2 MiB 流式 gzip 解压、`12366` 办税日历、XSS 清洗、出站防泄漏）、`services/tax_kb.py`（在线/缓存切换、本地精确+本省 `XX0000`+全国 `000000` 匹配、公司级只读来源拦截 `require_local_source`、按目录共享 `RLock`、写后延迟 `pin_related_docs`、`stale_refs` 验鲜）、`api/routes/tax_kb.py`（20 条路由：15 条全局 + 5 条公司级笔记，拒 JSON 重复键）；前端入口 `frontend/src/stores/taxKb.ts`（显式 `noteCompanyId` 与轮次失效）、`taxKbMarkdown.ts`（零 `v-html` 与 `[依据：...]` AST）、`TaxKnowledgeBase.vue`（4 Tab 含全局/本公司笔记切换、只读来源禁写与待审批提案卡片）、`TaxKbReader.vue`（右栏双标签对照）、`TaxKbNoteViewer.vue`、`TaxKbNoteEditorModal.vue`（打开即快照 `draftCompanyId` 漂移锁存）、`TaxKbInsightModal.vue`、`TaxProposalApprovals.vue`、`SettingsTaxKbPanel.vue` 与 `WorkspaceModule.vue` 税费三子页签。新增官方主机或检索入口须先实站核验并补合成夹具，测试不得连公网；任何出站或全局笔记文本都要经过 `check_outbound_query`。最低验收 `test_tax_kb`、`test_tax_kb_notes`、`test_appstate_service_wiring`、`test_development_documentation`、`frontend/tests/{tax-kb,tax-proposal-approvals,settings}.spec.ts` 及 `scripts/dev/wave0_sources_taxkb_e2e.mjs`（三外观）。TAX-02 后端状态见 [税务 MCP 工具组](#task-tax-mcp)。
 
 <a id="task-tax-mcp"></a>
 
@@ -88,7 +90,7 @@ BE-P3-03 的游标先读[服务器设计 §7、§11](../SERVER_CONNECTION_AND_CA
 
 界面从 `AutomationInvoicingView`、`invoicing/DraftDesk` 与 `api/invoicingDrafts.ts` 进入。核对公司隔离、写后只读恢复、逐票改码及分批续开。除下列后端验收外，运行类型检查、全量 Vitest、构建、工作区和前端契约测试以及 [单票 Chrome 回归](../BROWSER_E2E.md)。
 
-先读[开票业务层设计](../INVOICE_BUSINESS_LAYER_DESIGN.md)、[模板化批量开票 Skill](../skills/etax-batch-invoice-template/SKILL.md)与[成本规则](rules/COST_ANALYSIS.md)。入口 `src/invoice_hub/invoicing/`、`services/invoicing_automation.py::verify_draft_exact_match` 与 `InvoicingAutomationService.prepare_cost_bound_selections`：草稿读回逐行严格全等；草稿选择从 COST-08 服务端重读并校验公司/来源 revision，身份和剩余量只从服务端视图回填（HTTP 入口 `api/routes/invoicing.py`，核准档案与计划见 `services/invoicing_plans.py`，读回、暂存和确认见 `services/invoicing_staging.py` 与 `services/cost_reconciliation.py`）；规则改 `rules.py` / `red_letter.py` / `usage_risk.py`（含 `INV-B01`–`B10` 与 7 类特定业务），新增或改写规则码须同步 `explanations.py::EXPLANATIONS`；模板改 `templates.py`（支持用户提供的空白 `pt:20260401` / `mx;20250501` 官方多表与单表动态定位，不内置官方二进制模板）。最低验收 `test_invoicing_rules`、`test_invoicing_templates`、`test_invoicing_staging`、`test_development_documentation`。税率、扣除率、编码简称等政策值须经[税务规则](rules/TAX_WORKBENCH.md)签署后由调用方传入。第 2 部分另跑 `test_invoicing_workflow`、`test_api_contract`、`test_cost_reconciliation`、`test_source_bindings` 和 `test_cost_invoicing_bridge`，覆盖分批核销、断线列表、税额逐行相等与 JSON 媒体类型。见[接口契约](INTERFACES_AND_FLOWS.md#invoice-draft-flow)。
+先读[开票业务层设计](../INVOICE_BUSINESS_LAYER_DESIGN.md)、[模板化批量开票 Skill](../skills/etax-batch-invoice-template/SKILL.md)与[成本规则](rules/COST_ANALYSIS.md)。入口 `src/invoice_hub/invoicing/`、`services/invoicing_automation.py::verify_draft_exact_match` 与 `InvoicingAutomationService.prepare_cost_bound_selections`：草稿读回逐行严格全等；草稿选择从 COST-08 服务端重读并校验公司/来源 revision，身份和剩余量只从服务端视图回填（HTTP 入口 `api/routes/invoicing.py` 共 12 条路由含 `GET .../storage`；核准档案与计划见 `services/invoicing_plans.py`；读回、暂存、2 MiB fail-closed 容量查询、原子预检历史分卷（根目录 `expected_identity` + 逐卷读回 + 终态 `draft_revision == 3`）和确认见 `services/invoicing_staging.py` 与 `services/cost_reconciliation.py`；`DraftPlan.vue` 另只读读取电税 `credit_quota` 参考并区分 `ETAX_RECOVERY_REQUIRED`，`DraftDesk.vue` 在写入/确认后刷新容量并区分 `warning`/`blocked`）；规则改 `rules.py` / `red_letter.py` / `usage_risk.py`（含 `INV-B01`–`B10` 与 7 类特定业务），新增或改写规则码须同步 `explanations.py::EXPLANATIONS`；模板改 `templates.py`（支持用户提供的空白 `pt:20260401`、`mx;20250501` 及 `invoice_booking`/`invoice_verification`/`customs_payment` 动态定位，防公式注入、`cell.data_type="s"`、`all_text` 读回、真实日历日期、`re.ASCII` 与拒 `-0.00`，不内置官方二进制模板）。最低验收 `test_invoicing_rules`、`test_invoicing_templates`、`test_invoicing_staging`、`test_development_documentation`。税率、扣除率、编码简称等政策值须经[税务规则](rules/TAX_WORKBENCH.md)签署后由调用方传入。第 2 部分另跑 `test_invoicing_workflow`、`test_api_contract`、`test_cost_reconciliation`、`test_source_bindings` 和 `test_cost_invoicing_bridge`，覆盖分批核销、断线列表、历史分卷、税额逐行相等与 JSON 媒体类型。见[接口契约](INTERFACES_AND_FLOWS.md#invoice-draft-flow)。
 
 <a id="task-browser-e2e"></a>
 
@@ -218,7 +220,7 @@ flowchart TD
 |---|---|
 | 首先阅读 | 数据算法第 8、9 节；接口流程第 3.3、6.6 节；[成本](rules/COST_ANALYSIS.md) |
 | 首要入口 | `projections/cost_analysis.py::parse_cost_rows_from_words`、`_cost_validation`、`_select_cost_analysis`、`project_spec_summary`、`_invoice_reference_summary`；`projections/costs.py::CostProjectionService`；`services/costs.py::CostService.cost_snapshot/save_cost_reference_status` |
-| 必须联动 | `cost_analysis.py` 与 `costs.py` 的公式/兼容键：状态别名（`normalize_status_fields`）、参考键、加价率与锁定判断已共用 `cost_analysis` 实现；`costs.py` 仍各自保留 `_decimal_text`（半偶舍入）、`_legacy_plain_reference_key`（保留内部不换行空格）与 `_locked_reference_part`，分组键和已保存状态的差异见 [BUG-07](../PRODUCT_BACKLOG.md#bug-07)/[BUG-08](../PRODUCT_BACKLOG.md#bug-08)；`domain/models.py`、成本 CSV/XLSX 五 sheet、状态 JSON、cost API、page-costs、单据入库来源；纳税人类型以公司清单为准，新增 `CostProjectionService`/`MonitorSynchronizer` 构造必须传入 `company_taxpayer`（`targets/companies.py`） |
+| 必须联动 | `cost_analysis.py` 与 `costs.py` 的公式/兼容键：状态别名（`normalize_status_fields`）、参考键（含 `codex/v1.2-closure` 统一 `_reference_key_values` 空白折叠分组键与 `_invoice_status()` 动态现算）、加价率与锁定判断已共用 `cost_analysis` 实现；`costs.py` 仍保留 `_decimal_text`（半偶舍入）、`¥100` 容错、`_legacy_plain_reference_key`（保留内部不换行空格）与 `_locked_reference_part`（背景见 [BUG-07](../PRODUCT_BACKLOG.md#bug-07)/[BUG-08](../PRODUCT_BACKLOG.md#bug-08)）；`domain/models.py`、成本 CSV/XLSX 五 sheet、状态 JSON、cost API、page-costs、单据入库来源；纳税人类型以公司清单为准，新增 `CostProjectionService`/`MonitorSynchronizer` 构造必须传入 `company_taxpayer`（`targets/companies.py`） |
 | 产物与消费者 | `watch_dir/成本发票明细.csv`、`成本发票汇总.xlsx`、`成本开票状态.json`、详情/选择成本拆分、单据 |
 | 最低自动化 | 完整 `tests/test_summary_and_costs.py`，成本相关 `tests/test_invoice_classification.py` 和 `tests/test_api_contract.py`；页面字段变化再跑 `test_frontend_contract.py` |
 | 真实验收 | 页面四标签互斥、TSV 复制、行级加价草稿/保存/刷新、实际工作簿五 sheet；真实业务版式检查校验差异 |
@@ -310,7 +312,7 @@ flowchart TD
 
 ## 9.2 Vue 工作区前端
 
-当前工作区已将 `Ink Pulse` / `Animal Island` 通过 `skin.css` 的 `body[data-page="workspace"]` 协调规则及 `frontend/src/prototype.css` 的 `html[data-active-skin=...]` 令牌适配工作区布局，`api/workspace.py` 中集中隔离名单 `WORKSPACE_ISOLATED_SKINS` 已置空（开关机制及 `?no_skin=1` 降级恢复入口保留），且除 `costs`「经典成本表（v1）」过渡页签外其余模块均已原生 Vue 化。对应 HTTP / Vitest / Node 回归与五外观（默认浅色 / `website-dark` / `ink-pulse` / `animal-island` / `?no_skin=1`）在 `1280×800` 与 `390×844` 下的浏览器实跑（`scripts/dev/wave4_native_skins_e2e.mjs`）必须同时通过。
+当前工作区所有业务模块均已原生 Vue 化（统一成本分析波次 2 已移除 `costs` 经典过渡 iframe），`Ink Pulse` / `Animal Island` 在 `codex/v1.2-closure`（未合流 N2）中通过 `skin.css` 的零特异度 `:where(body:not([data-page="workspace"]))` 经典规则隔离、`html[data-active-skin=...]` 令牌与 `frontend/src/prototype.css` 工作区变量协调布局，`WORKSPACE_ISOLATED_SKINS` 与 `HIDDEN_BUILTIN_SKINS` 均已置空（降级与 `?no_skin=1` 恢复入口保留）。对应 HTTP / Vitest / Node 回归与五外观（默认浅色 / `website-dark` / `ink-pulse` / `animal-island` / `?no_skin=1`）浏览器实跑（`scripts/dev/cost_v2_e2e.mjs`、`wave4_native_skins_e2e.mjs`、`classic_home_e2e.mjs`）必须同时通过。
 
 必读功能规则：[页面/单据/预览/皮肤](rules/WEB_UI.md) 的“Vue 工作区前端”。
 
@@ -422,7 +424,7 @@ WS-01—07 核对先看[当前实现与开发余项](../../IMPLEMENTATION_STATUS
 
 ## 11. 皮肤系统
 
-2026-12-14 起按 [BUG-09](../PRODUCT_BACKLOG.md#bug-09) 暂停两款装饰皮肤的运行验收，保留资产契约。默认浅色、website-dark、恢复入口跑 `cost_v2_e2e.mjs` 和 `wave4_native_skins_e2e.mjs`。图标另读[宿主规则](rules/TAURI_HOST.md)，联动 `AppIconState`、通知 store、SSE 和工作区首屏，增加 `test_notifications_and_badge.py`、Rust 回滚与缩放、双标签页未读换图回归。
+2026-12-15 在 `codex/v1.2-closure`（未合流 N2；N2 仍保持临时隐藏）按 [BUG-09](../PRODUCT_BACKLOG.md#bug-09) 完成两款装饰皮肤修复并清空 `HIDDEN_BUILTIN_SKINS`：两份 `skin.css` 经典裸元素与 `.shell` 统一改为 `:where(body:not([data-page="workspace"]))` 零特异度隔离并移除高特异度按钮覆写，`animal-island` 的 `--ws-accent-ink` 与 `--ws-primary-ink` 均设为 `#10111a`（≥4.5:1），经典首页 `.watch-dir-history__label` 调为 `#5a3b24`。五外观（默认浅色、`website-dark`、`ink-pulse`、`animal-island`、`?no_skin=1`）须跑通 `cost_v2_e2e.mjs`、`wave4_native_skins_e2e.mjs` 与 `classic_home_e2e.mjs` 并经视觉 QA 复核。图标另读[宿主规则](rules/TAURI_HOST.md)，联动 `AppIconState`、通知 store、SSE 和工作区首屏，增加 `test_notifications_and_badge.py`、Rust 回滚与缩放、双标签页未读换图回归。
 
 必读功能规则：[页面/单据/预览/皮肤](rules/WEB_UI.md)。
 
@@ -549,7 +551,7 @@ L6-RRRRR 追加门禁：hosted check 锁竞争必须在 busy 后直接返回，�
 | 必须联动 | 新文件 -> FILE_MAP；接口/流程 -> INTERFACES；算法/schema -> DATA；任务影响 -> 本页；复杂原因及跨功能衔接注释 -> COMMENT_RATIONALE；`CHANGELOG.md` 新增记录 -> 中文；旧记录回溯 -> 脱敏索引 |
 | 最低自动化 | 文档契约测试、所有本地 Markdown 链接、`git diff --check`；代码任务按风险加业务测试与 compileall |
 | 真实验收 | 文档任务不冒充运行验收；测试任务也不能凭单测宣称 BAT/浏览器/选择器/包已通过 |
-| 高风险提醒 | ruff 门禁为 E9/F、E7 与 B（暂不含 B904/B905，见 [ENG-06](../PRODUCT_BACKLOG.md#eng-06)）；`noqa: B023` 只用于本轮循环内同步调用的闭包，并在行尾写明原因，会被保存或延后调用的闭包须显式绑定变量。不维护固定测试总数或易漂移行数；CHANGELOG 历史记录可以保留当时数字，但快速入口不能把旧数字当当前事实。代码变更必须识别不由局部代码自明的衔接；跨功能交接处的注释要说明上游、下游、顺序/不变量与失败后果，而非逐字复述代码。原始非公开 Changelog 只能在私有归档人工查证，禁止复制、链接、暂存、提交或写入公开工作树。 |
+| 高风险提醒 | ruff 门禁在 `codex/v1.2-closure` 已覆盖 `E9/F/E7/B/E4/I`（全量含 `B904`/`B905`，见 [ENG-06](../PRODUCT_BACKLOG.md#eng-06)），并新增 5 个服务模块的 `mypy` 门禁（`follow_imports=skip`、`check_untyped_defs=true`）；`noqa: B023` 只用于本轮循环内同步调用的闭包，并在行尾写明原因，会被保存或延后调用的闭包须显式绑定变量。不维护固定测试总数或易漂移行数；CHANGELOG 历史记录可以保留当时数字，但快速入口不能把旧数字当当前事实。代码变更必须识别不由局部代码自明的衔接；跨功能交接处的注释要说明上游、下游、顺序/不变量与失败后果，而非逐字复述代码。原始非公开 Changelog 只能在私有归档人工查证，禁止复制、链接、暂存、提交或写入公开工作树。 |
 
 <a id="task-handoff"></a>
 
@@ -586,6 +588,7 @@ Windows 项目环境：
 ```bash
 .venv/bin/python -m pip install --require-hashes --only-binary=:all: -r requirements/lint-tools-py314.lock
 .venv/bin/ruff check src tests scripts
+.venv/bin/mypy
 (cd src-tauri && cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked)
 (cd frontend && pnpm install --frozen-lockfile && pnpm run typecheck && pnpm test && pnpm run build)
 node --test tests/*.test.cjs

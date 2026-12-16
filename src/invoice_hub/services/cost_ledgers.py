@@ -5,12 +5,30 @@ from pathlib import Path
 from unicodedata import normalize
 
 from invoice_hub.projections.cost_analysis import (
-    CHECK_HEADERS, DETAIL_HEADERS, canonical_reference_rows, reference_invoice_id, resolve_item,
-    purchase_reference_average_unit_price_with_tax, stock_average_unit_price, stock_average_unit_price_with_tax,
+    CHECK_HEADERS,
+    DETAIL_HEADERS,
+    canonical_reference_rows,
+    purchase_reference_average_unit_price_with_tax,
+    reference_invoice_id,
+    resolve_item,
+    stock_average_unit_price,
+    stock_average_unit_price_with_tax,
 )
 from invoice_hub.projections.costs import _reference_key
-from invoice_hub.services.company_costs import PRICING_LOCK, _conflict, _date, _hash, _number
-from invoice_hub.services.cost_pricing import calculate_price, decimal_text, money, pricing_date, select_rule
+from invoice_hub.services.company_costs import (
+    PRICING_LOCK,
+    _conflict,
+    _date,
+    _hash,
+    _number,
+)
+from invoice_hub.services.cost_pricing import (
+    calculate_price,
+    decimal_text,
+    money,
+    pricing_date,
+    select_rule,
+)
 from invoice_hub.services.invoicing_plans import read_profile
 
 

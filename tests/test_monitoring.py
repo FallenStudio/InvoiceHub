@@ -1,10 +1,10 @@
 import errno
-import os
 import multiprocessing
-from pathlib import Path
+import os
 import sys
 import threading
 import time
+from pathlib import Path
 
 from openpyxl import Workbook
 
@@ -13,7 +13,10 @@ from invoice_hub.domain.models import TargetProfile
 from invoice_hub.monitoring.daemon import _update_daemon_status
 from invoice_hub.monitoring.state import LOCK_FILE_NAME, MonitorState, is_pid_alive
 from invoice_hub.monitoring.sync import MonitorSynchronizer
-from invoice_hub.projections.summary import SUMMARY_HEADERS, summary_schema_needs_refresh
+from invoice_hub.projections.summary import (
+    SUMMARY_HEADERS,
+    summary_schema_needs_refresh,
+)
 from invoice_hub.services.monitor_bridge import MonitorBridge
 from invoice_hub.storage import SQLiteRepository, read_csv_rows, write_csv_rows
 from invoice_hub.targets import ensure_runtime_layout, load_config, target_profile_for
@@ -516,6 +519,7 @@ def test_monitor_sync_auto_rebuilds_when_parser_version_changes_or_manifest_miss
     tmp_path: Path, monkeypatch
 ) -> None:
     import json
+
     from invoice_hub.projections import summary as summary_module
 
     config = load_config(tmp_path)

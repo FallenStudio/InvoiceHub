@@ -1,9 +1,41 @@
 from __future__ import annotations
 
+import hashlib
+import json
+import zipfile
+from pathlib import Path
+
+import pytest
+
+from invoice_hub.release.build_manifest import write_build_manifest
+from invoice_hub.release.package_manifest import build_package_manifest_payload
+from invoice_hub.release.runtime_manifest import write_runtime_manifest
+from invoice_hub.release.sbom import write_sbom
+from invoice_hub.release.verify_tauri_windows_portable import (
+    ARCHIVE_NAME,
+    CORE_DIRECTORY_NAME,
+    FILES_MANIFEST_NAME,
+    HOST_MANIFEST_NAME,
+    HOST_NAME,
+    RECEIPT_VERIFIER,
+    SBOM_PATH,
+    TauriWindowsPortableVerificationError,
+    validate_tauri_windows_receipt,
+    verify_tauri_windows_portable,
+)
+from invoice_hub.services.ofd_rendering import COMPONENT_SOURCE_FINGERPRINT
+from invoice_hub.version import (
+    PRODUCT_VERSION,
+    RELEASE_PYTHON_VERSION,
+    WINDOWS_PACKAGE_ID,
+)
+from invoice_hub.website import WEBSITE_BUILD_INPUTS, copy_website
+
 
 def test_stage_publish_retries_only_bounded_windows_sharing_errors(monkeypatch, tmp_path):
     import runpy
     from pathlib import Path
+
     import pytest
 
     module = runpy.run_path(str(Path(__file__).resolve().parents[1] / "scripts/dev/tauri_windows_portable.py"))
@@ -45,34 +77,6 @@ def test_stage_publish_retries_only_bounded_windows_sharing_errors(monkeypatch, 
             publish(tmp_path / (str(code) + "-stage"), source)
         assert len(calls) == expected
         assert source.is_dir()
-
-import hashlib
-import json
-import zipfile
-from pathlib import Path
-
-import pytest
-
-from invoice_hub.release.build_manifest import write_build_manifest
-from invoice_hub.release.package_manifest import build_package_manifest_payload
-from invoice_hub.release.runtime_manifest import write_runtime_manifest
-from invoice_hub.release.sbom import write_sbom
-from invoice_hub.release.verify_tauri_windows_portable import (
-    ARCHIVE_NAME,
-    CORE_DIRECTORY_NAME,
-    FILES_MANIFEST_NAME,
-    HOST_MANIFEST_NAME,
-    HOST_NAME,
-    RECEIPT_VERIFIER,
-    SBOM_PATH,
-    TauriWindowsPortableVerificationError,
-    validate_tauri_windows_receipt,
-    verify_tauri_windows_portable,
-)
-from invoice_hub.services.ofd_rendering import COMPONENT_SOURCE_FINGERPRINT
-from invoice_hub.version import PRODUCT_VERSION, RELEASE_PYTHON_VERSION, WINDOWS_PACKAGE_ID
-from invoice_hub.website import WEBSITE_BUILD_INPUTS, copy_website
-
 
 SOURCE_COMMIT = "a" * 40
 

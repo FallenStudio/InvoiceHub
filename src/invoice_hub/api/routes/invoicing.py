@@ -7,7 +7,10 @@ from invoice_hub.api.routes.costs import _v2_body, _v2_call
 from invoice_hub.services.company_costs import CompanyCostService, _conflict
 from invoice_hub.services.cost_pricing import pricing_date
 from invoice_hub.services.cost_reconciliation import CostStockInvoicingService
-from invoice_hub.services.invoicing_automation import DraftSourceConflict, InvoicingAutomationService
+from invoice_hub.services.invoicing_automation import (
+    DraftSourceConflict,
+    InvoicingAutomationService,
+)
 from invoice_hub.services.invoicing_staging import InvoiceDraftService
 
 
@@ -129,5 +132,9 @@ def router() -> APIRouter:
     async def confirm_draft(request: Request, company_id: str):
         body = await payload(request)
         return await call(request, lambda service: service.advance(company_id, "confirm", body))
+
+    @routes.get("/api/v1/companies/{company_id}/invoicing/storage")
+    async def invoicing_storage(request: Request, company_id: str):
+        return await call(request, lambda service: service.storage(company_id))
 
     return routes

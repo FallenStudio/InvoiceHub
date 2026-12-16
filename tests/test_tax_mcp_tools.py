@@ -4,7 +4,11 @@ from datetime import UTC, datetime
 import pytest
 
 from invoice_hub.mcp.tools import MODELS, catalogue
-from invoice_hub.storage.tax_kb_cache import TaxKnowledgeCache, TaxKnowledgeCacheError, clean_insight
+from invoice_hub.storage.tax_kb_cache import (
+    TaxKnowledgeCache,
+    TaxKnowledgeCacheError,
+    clean_insight,
+)
 from invoice_hub.storage.tax_kb_notes import TaxKnowledgeNotes, TaxNoteError
 
 

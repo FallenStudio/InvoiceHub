@@ -64,6 +64,7 @@ def test_sftp_credential_api_keeps_secret_out_of_responses_registry_and_support(
     from zipfile import ZipFile
 
     from fastapi.testclient import TestClient
+
     from invoice_hub.api.app import create_app
 
     app = create_app(tmp_path / "app")
@@ -392,6 +393,7 @@ def test_mounted_copy_rejects_changed_file(service, tmp_path):
 
 def test_source_http_origin_limits_no_monitor_switch_or_local_preview_escape(tmp_path):
     from fastapi.testclient import TestClient
+
     from invoice_hub.api.app import create_app
     app = create_app(tmp_path / 'app')
     with TestClient(app) as client:
@@ -485,6 +487,7 @@ def test_scoped_summary_filters_sort_selection_and_batch_preview(service, tmp_pa
 
 def test_batch_download_and_mounted_shares_http_routes(tmp_path):
     from fastapi.testclient import TestClient
+
     from invoice_hub.api.app import create_app
 
     app = create_app(tmp_path / 'app')

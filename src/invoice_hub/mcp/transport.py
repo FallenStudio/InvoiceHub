@@ -88,6 +88,7 @@ def connect(root: Path) -> Channel:
     if os.name == "nt":
         import _winapi
         from multiprocessing.connection import PipeConnection
+
         from invoice_hub.platform.agent_pipe import address
         name = address(root)
         _winapi.WaitNamedPipe(name, 1000)

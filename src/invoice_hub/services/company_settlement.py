@@ -24,16 +24,22 @@ Opening is zero before the first invoice or flow (no ledger read-back yet), and 
 from __future__ import annotations
 
 import calendar
-from datetime import date
-
 import itertools
 import re
 from collections import defaultdict
+from datetime import date
 from decimal import Decimal
 
 from invoice_hub.bank.checks import check_continuity, check_statement
 from invoice_hub.bank.workpaper import WorkpaperInput
-from invoice_hub.services.company_ledger import _families, _family_amounts, _money, _single, invoice_month, normalize_party
+from invoice_hub.services.company_ledger import (
+    _families,
+    _family_amounts,
+    _money,
+    _single,
+    invoice_month,
+    normalize_party,
+)
 
 SIDES = {
     "payable": {"label": "应付", "party_field": "seller", "flow": "outflow", "reverse": "inflow", "verb": "付款"},

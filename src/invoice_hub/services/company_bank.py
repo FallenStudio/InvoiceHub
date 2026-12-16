@@ -23,7 +23,11 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Callable, Generic, TypeVar
 
-from invoice_hub.bank.checks import check_continuity, check_statement, find_duplicate_rows
+from invoice_hub.bank.checks import (
+    check_continuity,
+    check_statement,
+    find_duplicate_rows,
+)
 from invoice_hub.bank.models import BankStatement
 from invoice_hub.bank.workpaper import WorkpaperInput, discover
 from invoice_hub.services.company_ledger import GRANULARITIES, _money, period_of

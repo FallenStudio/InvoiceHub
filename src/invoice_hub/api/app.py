@@ -15,30 +15,6 @@ from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
-from invoice_hub.api.routes.agents import router as agents_router
-from invoice_hub.services.agent_gateway import AgentGateway
-from invoice_hub.services.agent_adapters import AgentAdapters
-from invoice_hub.api.temporary_recognition import router as temporary_router
-from invoice_hub.api.routes.sources import router as sources_router
-from invoice_hub.services.sources import SourceService
-from invoice_hub.api.routes.feedback import router as feedback_router
-from invoice_hub.services.feedback import FeedbackService
-from invoice_hub.api.routes.tax_kb import router as tax_kb_router
-from invoice_hub.services.tax_kb import TaxKnowledgeService
-from invoice_hub.storage.tax_kb_notes import TaxKnowledgeNotes
-from invoice_hub.services.file_preview import FilePreviewService
-from invoice_hub.api.workspace import embed_workspace_page, workspace_appearance_policy, workspace_skin_isolated
-from invoice_hub.services.temporary_recognition import TemporaryRecognitionService
-from invoice_hub.platform import host_rpc
-from invoice_hub.services import (
-    AppState,
-    InvoicePrintError,
-    create_state,
-)
-from invoice_hub.services.app_icons import DEFAULT_APP_ICON_ID, AppIconService
-from invoice_hub.version import LOCAL_WEBSITE_PATH, PRODUCT_VERSION
-from invoice_hub.website import website_asset_path
-
 from invoice_hub.api.common import (
     _consume_desktop_host_secret,
     _desktop_host_challenge_response,
@@ -46,28 +22,59 @@ from invoice_hub.api.common import (
     _require_same_origin_write,
     _state,
 )
+
 # Re-exported for callers that imported it from this module before the route split.
-from invoice_hub.api.common import _resolve_event_stream_cursor as _resolve_event_stream_cursor  # noqa: F401
-from invoice_hub.api.routes import settings as settings_routes
-from invoice_hub.api.routes import invoices as invoices_routes
-from invoice_hub.api.routes import costs as costs_routes
-from invoice_hub.api.routes import cost_workbench
-from invoice_hub.api.routes import etax as etax_routes
-from invoice_hub.api.routes import invoicing as invoicing_routes
-from invoice_hub.api.routes import documents as documents_routes
-from invoice_hub.api.routes import dossier as dossier_routes
+from invoice_hub.api.common import (
+    _resolve_event_stream_cursor as _resolve_event_stream_cursor,  # noqa: F401
+)
+from invoice_hub.api.routes import appearance as appearance_routes
+from invoice_hub.api.routes import bookkeeping as bookkeeping_routes
 from invoice_hub.api.routes import companies as companies_routes
 from invoice_hub.api.routes import company_folders as company_folders_routes
 from invoice_hub.api.routes import company_workspace as company_workspace_routes
-from invoice_hub.api.routes import workspace_files as workspace_files_routes
-from invoice_hub.api.routes import workspace_search as workspace_search_routes
-from invoice_hub.api.routes import appearance as appearance_routes
+from invoice_hub.api.routes import cost_workbench
+from invoice_hub.api.routes import costs as costs_routes
+from invoice_hub.api.routes import documents as documents_routes
+from invoice_hub.api.routes import dossier as dossier_routes
+from invoice_hub.api.routes import etax as etax_routes
+from invoice_hub.api.routes import invoices as invoices_routes
+from invoice_hub.api.routes import invoicing as invoicing_routes
 from invoice_hub.api.routes import monitor as monitor_routes
-from invoice_hub.api.routes import bookkeeping as bookkeeping_routes
 from invoice_hub.api.routes import notifications as notifications_routes
 from invoice_hub.api.routes import ocr as ocr_routes
+from invoice_hub.api.routes import settings as settings_routes
 from invoice_hub.api.routes import system as system_routes
+from invoice_hub.api.routes import workspace_files as workspace_files_routes
+from invoice_hub.api.routes import workspace_search as workspace_search_routes
+from invoice_hub.api.routes.agents import router as agents_router
+from invoice_hub.api.routes.feedback import router as feedback_router
+from invoice_hub.api.routes.sources import router as sources_router
+from invoice_hub.api.routes.tax_kb import router as tax_kb_router
+from invoice_hub.api.temporary_recognition import router as temporary_router
+from invoice_hub.api.workspace import (
+    embed_workspace_page,
+    workspace_appearance_policy,
+    workspace_skin_isolated,
+)
+from invoice_hub.platform import host_rpc
+from invoice_hub.services import (
+    AppState,
+    InvoicePrintError,
+    create_state,
+)
+from invoice_hub.services.agent_adapters import AgentAdapters
+from invoice_hub.services.agent_gateway import AgentGateway
+from invoice_hub.services.app_icons import DEFAULT_APP_ICON_ID, AppIconService
+from invoice_hub.services.feedback import FeedbackService
+from invoice_hub.services.file_preview import FilePreviewService
 from invoice_hub.services.notifications import NotificationService
+from invoice_hub.services.sources import SourceService
+from invoice_hub.services.tax_kb import TaxKnowledgeService
+from invoice_hub.services.temporary_recognition import TemporaryRecognitionService
+from invoice_hub.storage.tax_kb_notes import TaxKnowledgeNotes
+from invoice_hub.version import LOCAL_WEBSITE_PATH, PRODUCT_VERSION
+from invoice_hub.website import website_asset_path
+
 ROOT_DIR = Path(os.environ.get("INVOICE_HUB_ROOT") or Path(__file__).resolve().parents[3]).resolve()
 WEB_DIR = ROOT_DIR / "web"
 
@@ -172,8 +179,13 @@ def create_app(
     app.include_router(sources_router(sources, _require_same_origin_write, _require_native_picker_origin))
     feedback = FeedbackService(state.layout.runtime_dir / "local_state" / "feedback.sqlite3", os.environ.get("INVOICE_HUB_FEEDBACK_URL", ""), state.about.about)
     app.include_router(feedback_router(feedback))
-    # Independent subsystem: the registry is read only for the outbound no-PII guard and local matching.
-    tax_kb = TaxKnowledgeService(state.layout.runtime_dir / "local_state" / "tax_kb" / "cache.sqlite", companies=state.companies)
+    # Independent subsystem: the registry is read only for the outbound no-PII guard and local matching;
+    # company_views enforces the local-source-only write boundary for company-scoped notes.
+    tax_kb = TaxKnowledgeService(
+        state.layout.runtime_dir / "local_state" / "tax_kb" / "cache.sqlite",
+        companies=state.companies,
+        company_views=state.company_views,
+    )
     app.include_router(tax_kb_router(tax_kb, _require_same_origin_write))
     gateway.tax_kb = tax_kb
     gateway.tax_notes = TaxKnowledgeNotes(state.layout.runtime_dir / "local_state" / "tax_kb" / "notes",
@@ -326,7 +338,7 @@ def create_app(
         try:
             payload = _state(request).preview_print.invoice_print_job(job_id, record_open=True)
         except InvoicePrintError as exc:
-            raise HTTPException(status_code=exc.status_code, detail=str(exc))
+            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from None
         content = _template(
             "invoice_print.html",
             {"PRINT_JOB_JSON": payload},

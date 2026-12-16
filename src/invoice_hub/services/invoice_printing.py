@@ -15,7 +15,6 @@ from invoice_hub.services.document_rendering import (
     render_mupdf_page,
 )
 
-
 PRINT_DPI = 150
 PRINT_JOB_TTL_SECONDS = 15 * 60
 MAX_PRINT_SELECTION_RECORDS = 100

@@ -8,7 +8,6 @@ from invoice_hub.domain.models import utc_now_text
 from invoice_hub.storage import atomic_write_json, read_json_object
 from invoice_hub.targets.paths import Layout
 
-
 DEFAULT_APP_ICON_ID = "website"
 APP_ICON_ASSET_VERSION = "20260907-app-icon-v3"
 STATE_FILE_NAME = "app_icon_state.json"

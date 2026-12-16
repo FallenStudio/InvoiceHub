@@ -1,20 +1,22 @@
 """Synthetic wave 1 integration. No real company, portal or template files."""
 import base64
+import json
 from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
 from io import BytesIO
-import json
 
-from openpyxl import load_workbook
 import pytest
+from openpyxl import load_workbook
 
 from invoice_hub.services.cost_ledgers import sales_history
 from invoice_hub.services.cost_reconciliation import STOCK_INVOICING_FILE
 from invoice_hub.services.invoicing_plans import PROFILE_FILE
 from test_company_views import _company, _tree
-from test_cost_reconciliation import env as env, _read_stock, _save_estimates, _sync, _write_invoice
+from test_cost_reconciliation import _read_stock, _save_estimates, _sync, _write_invoice
+from test_cost_reconciliation import env as env
 from test_invoicing_templates import synthetic_official_batch_template
-from test_invoicing_workflow import BUYER, MAPPING, OTHER, approve, flow as flow, stage
+from test_invoicing_workflow import BUYER, MAPPING, OTHER, approve, stage
+from test_invoicing_workflow import flow as flow
 
 
 def proposal(client, base):

@@ -4,6 +4,8 @@
 
 `etax_readonly.py` 在建锁目录前先验主体，锁内重读公司。WS-07 小计跳过未知值，比较前必须检查清单证据。TAX-01 只读模式绕开建库和迁移。`guard()` 分层：凭据与红区完整模块名全局递归硬拒，短动作词拦截键名、控制字段与独立动词值，仅对顶层 `snapshots` 下精确只读证据路径（含合法 `TAX_TYPES`）放行正常业务描述，防止控制字段嵌套同名后缀绕过。税费与申报分属两个文件，写税费前把原字节原子备份为普通文件，第二步失败用备份回滚；进程中断保留标志并阻止重放，不能承诺跨文件断电原子性。仅社保回写不改税费记录与 revision。守护见 `test_etax_readonly.py`。
 
+前端 `api/etaxReadonly.ts` 与 `etax/useEtax.ts` 保持同等只读恢复与防误写边界：离线 JSON 粘贴在 `JSON.parse` 前独立扫描重复键并拒绝裸 JS 数字（不强转十进制文本），错误映射只读 `error.code` 绝不回显载荷；公司切换按 `companySourceKey` 重建组件且经会话级 `WeakMap` 等待在途写入，超时/5xx/409 冲突锁定全部写入并只读 `GET /state` 核对 `applied_previews`，经人工确认才解锁；`ETAX_RECOVERY_REQUIRED` 硬锁至人工核对残留文件。`EtaxDesk.vue` 对步骤标签、红/琥珀警戒卡与禁用态主按钮使用显式选择器与语义令牌，防止在合并后的 `app.css` 中被后序 `prototype.css` 规则覆写或因 `opacity` 叠乘变虚。守护见 `frontend/tests/etax-readonly.spec.ts` 与 `scripts/dev/etax_readonly_e2e.mjs`。
+
 ## 2026-12-14 成本工作台的版本与草稿
 
 - `CostLedgers` 快速切入经营工具时仍需取得公司来源类型。首读完成前隐藏写入口，防止误放行服务器来源。选行按公司持有，关闭弹窗时拒收失效的预检。
@@ -108,7 +110,7 @@
 | 文件与符号 | 原因与不变量 | 守护 |
 |---|---|---|
 | `projections/cost_analysis.py::normalize_status_fields`、`STATUS_FIELD_ALIASES` | 工作簿重建与 `/costs` 页面读取同一份 `成本开票状态.json`，旧字段名（`locked_*`、`markup_rate`）只在当前字段为空时补入；两处各写一份时容易只改一边，导致页面与工作簿对同一旧文件读出不同快照。 | `test_summary_and_costs` 旧 SHA1 键、旧快照字段与工作簿回退用例 |
-| `projections/costs.py::_decimal_text`、`_legacy_plain_reference_key` | 与 `cost_analysis` 同名函数并不等价：前者按上下文默认半偶舍入，已保存的已开快照用它写出；后者保留值内部的不换行空格，用于命中旧拼写保存的状态。合并会改变既有快照文本或漏读旧状态，差异登记为 [BUG-08](../PRODUCT_BACKLOG.md#bug-08)。 | 成本状态读写与别名回归 |
+| `projections/costs.py::_decimal_text`、`_legacy_plain_reference_key` | 2026-12-15 在 `codex/v1.2-closure` 已将空白折叠分组键与 `_invoice_status()` 与 `cost_analysis.py` 统一（见 [BUG-07](../PRODUCT_BACKLOG.md#bug-07)/[BUG-08](../PRODUCT_BACKLOG.md#bug-08)），但 `_decimal_text`（默认半偶舍入，用于已保存快照文本）与 `_legacy_plain_reference_key`（保留内部不换行空格以命中旧拼写状态）仍刻意保留独立语义，避免破坏历史快照字节与旧文件读回。 | 成本状态读写与别名回归 |
 
 ## 2026-12-03 本机排障与对外支持包脱敏职责分离及随包离线文档源（WS-14）
 
@@ -1020,3 +1022,20 @@ Windows验包测试中的假凭据在运行时拼接：保持生成文件的扫�
 服务器原型 `docs/design/server-connection-prototype.js` 以 Shadow DOM/独立状态保护原有模块；最新修订移除独立服务器工作区及模块捕获拦截，只打开右侧文件面板。当前目录标签/下拉选择只改变根内缓存视图，不修改连接根或 monitor；目录边界匹配防相邻目录串统计，空目录与无缓存/错误区分。updatePanelBoundary 测量原主内容区左缘，窗口 resize 与 ResizeObserver 跟随公司栏宽度，普通和放大面板都不覆盖左栏；网页全屏已移除。epoch 拒绝迟到任务，完整任务后才发布代际；缓存按协议/服务器/账号/根隔离，同来源重连复用，严格合成样本可持久化，自填配置只留内存。离线 DOM 检查覆盖目录、边界、来源、缓存与异常；真实浏览器视觉仍待验。生产 cursor 与代际同提交的原因及故障矩阵见[设计 §11—12](../SERVER_CONNECTION_AND_CACHE_DESIGN.md)。
 
 macOS 单实例插件 2.4.3 按 Bundle ID 在系统临时目录寻址，跨 HOME 共享。烟测仅检查套接字目录项；连接可能激活现有窗口，删除可能破坏正在运行的实例。回归见 `tests/test_tauri_public_preview_smoke.py`。
+
+## 2026-12-15 收口原因与守护
+
+| 位置 | 原因 / 不变量 | 守护 |
+|---|---|---|
+| `projections/costs.py::project_reference_rows` | 保存的 `invoice_status` 是旧快照，若优先读取会与当前数量、工作簿矛盾；必须现算。 | `test_cost_reference_status_is_recomputed_from_current_quantities` |
+| `projections/cost_analysis.py::_invoice_reference_summary` | 页面按白空折叠后的哈希分组而工作簿曾按原样分组，同一状态键被两行套用；两侧必须用同一规范化分组元组。 | `test_workbook_reference_groups_internal_whitespace_variants_like_page` |
+| `api/routes/*.py`、`services/invoice_list.py`、`pyproject.toml` | 边界 HTTP 异常按现场用 `from None` 截断或保留 `from exc`（`api/routes/system.py` 500 兜底保留 `from exc` 防吞根因）；`invoice_list.py` 收窄解析异常捕获；5 个核心服务模块的 `mypy` 必须开启 `check_untyped_defs = true`，避免未标返回类型的函数体被静默跳过。 | `ruff check src tests scripts`（E9/F/E7/B/E4/I）+ `.venv/bin/mypy` |
+| `invoicing_staging.py` 的分卷、`storage()` 与 `DraftDesk.vue` | 2 MiB 裁剪前必须在内存中先校验裁剪后活动文件 ≤2 MiB 并预规划所有分卷，随后按根目录 `expected_identity` 与 junction 检查建目录写卷并逐卷读回（失败仅回滚本次新建卷），防止写出脏卷或跨链接越界；历史卷仅允许终态 `draft_revision == 3` 且校验与活动记录重叠内容完全一致；`storage()` 对符号链接/非普通文件 fail-closed 拒读；前端写入/确认解锁后须刷新容量条并区分 `warning`/`blocked`（`role="alert"`）及不可自动分卷文件。 | `test_invoicing_workflow.py`（分卷、预检无脏盘、非终态/符号链接拒绝）、`invoicing-drafts.spec.ts` |
+| `tax_kb.py::_company_notes_store`、`storage/tax_kb_notes.py`、`api/routes/tax_kb.py` | 公司笔记必须拦截只读服务器来源（`company_views.require_local_source` → `409 TAX_KB_COMPANY_SOURCE_READONLY`）、按规范目录缓存共享 `RLock` 防并发 CAS 失效、回收站失败拒降级永久 `unlink()`（`409 TAX_KB_NOTE_TRASH_UNAVAILABLE`）、在 `exists()` 前检查悬空及祖先符号链接、拒空串 `company_id=""`（防绕过全局零 PII）、写接口拒 JSON 重复键（400）、支持可选 `DELETE ?revision=` CAS，且 `pin_related_docs` 延迟至持久写入成功后执行；全局笔记零 PII 校验绝不放宽。 | `test_tax_kb_notes.py`（隔离、只读来源、共享锁、禁永久删除、悬空链接、重复键、DELETE CAS、延迟 pin） |
+| `tax_kb.py::company_matches`、`company_registry.py`、`company_detection.py` | 地区码（ASCII 6 位数字字符串）、会计准则、行业在创建/检测预校验（建目录前）/更新/读回全链路拒收非字符串与控制字符；本地匹配仅按精确地区码 + 本省 `XX0000` + 全国 `000000` 与字面文档标签命中，缺项如实列 `unavailable_dimensions`，不做推断。 | `test_tax_kb.py`（三字段匹配、市级回退省码、非字符串/全角数字拒收） |
+| `frontend/src/components/invoicing/DraftPlan.vue` | 电税 `credit_quota` 仅只读参考，不进 `PlanRequest`；重载前清旧值、卸载递增轮次防晚到覆写、非本期加 `.overview-notice--warn`、遇 `ETAX_RECOVERY_REQUIRED` 给独立提醒。 | `frontend/tests/invoicing-drafts.spec.ts` |
+| `frontend/src/styles.css` 与 `prototype.css` 的 `animal-island` 令牌 | 原 `--ws-accent-ink` 与 `--ws-primary-ink` 浅米色配主色实测对比度约 3.16:1，未达 WCAG 4.5:1；两处均改为 `#10111a`（5.68:1）后五外观含满载抽屉主按钮断言通过。 | `cost_v2_e2e.mjs::assertDecorativeSkinSemantics` |
+| `web/static/skins/{ink-pulse,animal-island}/skin.css` | 经典裸元素（`button`/`.btn`/`.panel`/`.banner`/`input`/`select`/`textarea`/`.tabs`/`.tab`/`.shell` 等）若不加 `:where(body:not([data-page="workspace"]))` 零特异度隔离，会在工作区与 `WsModal` 中压死语义态规则或将桌面高度撑出 28–30px；严禁用 `:not(...)` 叠高通用规则特异度。`animal-island` 经典首页 `.watch-dir-history__label` 须用深棕 `#5a3b24` 保对比度。 | `cost_v2_e2e.mjs`、`wave4_native_skins_e2e.mjs`、`classic_home_e2e.mjs` 与视觉 QA |
+| `frontend/src/costWorkbench.css`、`CostCart.vue` | 390px 窄屏抽屉必须 `100vw` 满宽、模板/文件字段单列垂直堆叠、6 列拆票表有界横滚并配滑屏提示，避免表单与数据列截断溢出。 | `cost_v2_e2e.mjs` 390×844 满载 `cart-mobile` 与视觉 QA |
+| `frontend/src/stores/taxKb.ts`、`TaxKnowledgeBase.vue`、`TaxKbNoteEditorModal.vue` | `useTaxKbStore` 多实例挂载若靠单一全局 `notesCompanyId` 会导致切视图/切公司串域或错写公司隐私到全局；所有笔记动作显式传 `noteCompanyId`、切换即递增轮次清旧列表、编辑弹窗打开时快照 `draftCompanyId`（漂移即锁存）、服务器只读/缺失目录禁写。 | `frontend/tests/tax-kb.spec.ts` |
+| `src/invoice_hub/invoicing/templates.py` | 三类辅助模板与原双模板均须在单元格写入前拒绝 Excel 公式前缀（`= + - @ \t \r` 及去前导空白 `=`）并显式设 `cell.data_type = "s"`；`fill_template` 必须将 `all_text` 透传给 `_verify_round_trip`（始终拒 `data_type == "f"`，全文本模式校验 `data_type == "s"` 与 `@`）；正则加 `re.ASCII`、日期用 `datetime.strptime` 校验真实日历、金额拒 `Decimal("-0.00")`。 | `tests/test_invoicing_templates.py` |

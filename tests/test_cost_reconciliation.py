@@ -13,7 +13,10 @@ from invoice_hub.api.app import create_app
 from invoice_hub.services.company_costs import CompanyCostService
 from invoice_hub.services.company_registry import CompanyRegistryError
 from invoice_hub.services.cost_pricing import calculate_price, normalize_rule
-from invoice_hub.services.cost_reconciliation import CostStockInvoicingService, STOCK_INVOICING_FILE
+from invoice_hub.services.cost_reconciliation import (
+    STOCK_INVOICING_FILE,
+    CostStockInvoicingService,
+)
 from test_company_views import _company, _sync
 from test_summary_and_costs import _xml_invoice
 

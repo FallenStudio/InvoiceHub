@@ -5,7 +5,8 @@ from decimal import Decimal
 import pytest
 
 from invoice_hub.services.cost_service_costs import SERVICE_COST_FILE
-from test_company_costs import env as env, invoice, snapshot
+from test_company_costs import env as env
+from test_company_costs import invoice, snapshot
 from test_company_views import _sync, _tree
 
 

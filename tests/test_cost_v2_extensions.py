@@ -9,11 +9,18 @@ import pytest
 from openpyxl import load_workbook
 
 from invoice_hub.bank.ledger import Account, Ledger
-from invoice_hub.bank.stock_mapping import MAPPING_FILE, journal_stock, ledger_hash, normalize_setup, resolve_stock
+from invoice_hub.bank.stock_mapping import (
+    MAPPING_FILE,
+    journal_stock,
+    ledger_hash,
+    normalize_setup,
+    resolve_stock,
+)
 from invoice_hub.bank.vouchers import BookedLine, goods_family
 from invoice_hub.services.cost_records import RECORDS_FILE
 from invoice_hub.services.cost_service_costs import SERVICE_COST_FILE
-from test_company_costs import env as env, invoice, snapshot
+from test_company_costs import env as env
+from test_company_costs import invoice, snapshot
 from test_company_views import _sync, _tree
 
 
@@ -258,6 +265,7 @@ def test_shared_mapping_and_baseline_reject_ambiguous_units():
 
 def test_draft_core_and_company_comparison_share_confirmed_accounts(tmp_path, env):
     import csv
+
     from invoice_hub.bank.vouchers import CompanyPaths, prepare
     from test_bank_vouchers import OWN, PURCHASE, SALE, _company
 

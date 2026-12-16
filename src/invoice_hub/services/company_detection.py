@@ -8,7 +8,11 @@ import re
 import time
 from pathlib import Path
 
-from invoice_hub.services.company_directory_guard import create_empty_subdir, directory_entry, subdir_snapshot
+from invoice_hub.services.company_directory_guard import (
+    create_empty_subdir,
+    directory_entry,
+    subdir_snapshot,
+)
 from invoice_hub.services.company_folders import (
     _DISCOVERY_SKIP_NAMES,
     MAX_CUSTOM_FOLDERS,
@@ -16,7 +20,11 @@ from invoice_hub.services.company_folders import (
     clean_folder_label,
     clean_folder_role,
 )
-from invoice_hub.services.company_registry import STANDARD_SUBDIRS, CompanyRegistryError, detect_subdir_options
+from invoice_hub.services.company_registry import (
+    STANDARD_SUBDIRS,
+    CompanyRegistryError,
+    detect_subdir_options,
+)
 from invoice_hub.storage import atomic_write_json
 
 
@@ -224,8 +232,17 @@ class CompanyDetectionService:
             # Validate all registration fields before the first filesystem effect.
             self.registry._clean_name(payload.get("name"), registry, None)
             self.registry._clean_root(payload["root_dir"], registry, None)
-            from invoice_hub.services.company_registry import MAX_COMPANIES, clean_taxpayer_periods
+            from invoice_hub.services.company_registry import (
+                MAX_COMPANIES,
+                clean_accounting_standard,
+                clean_industry,
+                clean_region_code,
+                clean_taxpayer_periods,
+            )
             clean_taxpayer_periods(payload.get("taxpayer_periods"))
+            clean_region_code(payload.get("region_code"))
+            clean_accounting_standard(payload.get("accounting_standard"))
+            clean_industry(payload.get("industry"))
             if len(registry["companies"]) >= MAX_COMPANIES:
                 raise _error("公司清单已达到数量上限。")
             self.directory.mkdir(parents=True, exist_ok=True)

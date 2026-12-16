@@ -14,11 +14,17 @@ import { toast } from "../toast";
 import TaxKbMarkdownView from "./TaxKbMarkdownView.vue";
 import WsModal from "./WsModal.vue";
 
-const props = defineProps<{
-  note: TaxKbNoteItem | null;
-  loading: boolean;
-  error: string;
-}>();
+const props = withDefaults(
+  defineProps<{
+    note: TaxKbNoteItem | null;
+    loading: boolean;
+    error: string;
+    noteCompanyId?: string | null;
+    noteCompanyName?: string | null;
+    readonlyReason?: string;
+  }>(),
+  { noteCompanyId: null, noteCompanyName: null, readonlyReason: "" },
+);
 
 const emit = defineEmits<{
   back: [];
@@ -32,17 +38,24 @@ const store = useTaxKbStore();
 const deleteModalOpen = ref(false);
 const actionError = ref("");
 
+const isCompanyScope = computed(() => Boolean(props.noteCompanyId));
+const scopeLabel = computed(() => (isCompanyScope.value ? "本公司" : "全局"));
+const writeDisabled = computed(() => store.noteSaving || Boolean(props.readonlyReason));
 const blocks = computed(() => parseTaxKbMarkdown(props.note?.body_md ?? ""));
 
 async function markReviewed(): Promise<void> {
-  if (!props.note || store.noteSaving) return;
+  if (!props.note || writeDisabled.value) return;
   actionError.value = "";
   const nextStatus = props.note.review_status === "human_reviewed" ? "ai_draft" : "human_reviewed";
   try {
-    await store.updateNote(props.note.note_id, {
-      revision: props.note.revision,
-      review_status: nextStatus,
-    });
+    await store.updateNote(
+      props.note.note_id,
+      {
+        revision: props.note.revision,
+        review_status: nextStatus,
+      },
+      props.noteCompanyId,
+    );
     toast(nextStatus === "human_reviewed" ? "已标为人工复核" : "已切回 AI 草稿态");
   } catch (cause) {
     actionError.value = extractTaxKbError(cause).message;
@@ -62,12 +75,12 @@ function exportNoteMd(): void {
 }
 
 async function confirmDelete(): Promise<void> {
-  if (!props.note || store.noteSaving) return;
+  if (!props.note || writeDisabled.value) return;
   actionError.value = "";
   try {
-    await store.deleteNote(props.note.note_id);
+    await store.deleteNote(props.note.note_id, props.noteCompanyId, props.note.revision);
     deleteModalOpen.value = false;
-    toast("已移除该全局解读笔记");
+    toast(`已移除该${scopeLabel.value}解读笔记`);
     emit("deleted");
   } catch (cause) {
     actionError.value = extractTaxKbError(cause).message;
@@ -76,7 +89,7 @@ async function confirmDelete(): Promise<void> {
 </script>
 
 <template>
-  <section class="tax-kb-reader" aria-label="全局解读笔记阅读器">
+  <section class="tax-kb-reader" :aria-label="`${scopeLabel}解读笔记阅读器`">
     <div class="tax-kb-reader__bar">
       <div class="tax-kb-reader__bar-left">
         <button type="button" class="ghost" @click="emit('back')">← 返回笔记列表</button>
@@ -85,22 +98,22 @@ async function confirmDelete(): Promise<void> {
         <button
           type="button"
           class="ghost"
-          :disabled="store.noteSaving"
+          :disabled="writeDisabled"
           @click="markReviewed"
         >{{ note.review_status === "human_reviewed" ? "改回 AI 草稿" : "标为已人工复核" }}</button>
-        <button type="button" class="ghost" @click="emit('edit', note)">编辑笔记</button>
+        <button type="button" class="ghost" :disabled="writeDisabled" @click="emit('edit', note)">编辑笔记</button>
         <button type="button" class="ghost" @click="exportNoteMd">导出 .md</button>
         <button
           type="button"
           class="ghost danger"
-          :disabled="store.noteSaving"
+          :disabled="writeDisabled"
           @click="deleteModalOpen = true"
         >删除笔记…</button>
       </div>
     </div>
 
     <div v-if="loading" class="tax-kb-reader__state" aria-busy="true">
-      <p class="muted">正在读取全局解读笔记并核对引用法规新鲜度…</p>
+      <p class="muted">正在读取{{ scopeLabel }}解读笔记并核对引用法规新鲜度…</p>
     </div>
 
     <div v-else-if="error" class="tax-kb-reader__state">
@@ -132,11 +145,11 @@ async function confirmDelete(): Promise<void> {
       </div>
 
       <div class="tax-kb-split">
-        <article class="tax-kb-original" aria-label="全局解读笔记正文">
+        <article class="tax-kb-original" :aria-label="`${scopeLabel}解读笔记正文`">
           <header class="tax-kb-doc-head">
             <div class="tax-kb-doc-head__badges">
               <span class="tag" :class="note.review_status === 'human_reviewed' ? 'pill-ok' : 'pill-warn'">
-                {{ note.review_status === "human_reviewed" ? "全局笔记 · 已人工复核" : "全局笔记 · AI 解读草稿" }}
+                {{ scopeLabel }}笔记 · {{ note.review_status === "human_reviewed" ? "已人工复核" : "AI 解读草稿" }}
               </span>
               <span class="tag">{{ AGENT_SOURCE_LABELS[note.agent_source] ?? note.agent_source }}</span>
               <span class="tag">{{ regionLabel(note.region_code) }}</span>
@@ -187,7 +200,7 @@ async function confirmDelete(): Promise<void> {
           </ul>
 
           <p class="tax-kb-compliance-footer">
-            合规声明：全局解读笔记仅作辅助梳理参考，永不作为自动算税规则；具体口径以税务机关官方原文及主管税务机关意见为准。
+            合规声明：{{ scopeLabel }}解读笔记仅作辅助梳理参考，永不作为自动算税规则；具体口径以税务机关官方原文及主管税务机关意见为准。
           </p>
         </aside>
       </div>
@@ -195,8 +208,10 @@ async function confirmDelete(): Promise<void> {
 
     <WsModal
       :open="deleteModalOpen"
-      title="删除全局解读笔记"
-      subtitle="删除操作仅移除该笔记文件（优先移入系统回收站/废纸篓），不会删除已缓存的官方政策原文。"
+      :title="`删除${scopeLabel}解读笔记`"
+      :subtitle="isCompanyScope
+        ? '删除操作仅将该公司资料夹内的笔记文件移入系统回收站（回收站不可用时拒绝永久删除），不会删除已缓存的官方政策原文。'
+        : '删除操作仅移除该笔记文件（优先移入系统回收站/废纸篓），不会删除已缓存的官方政策原文。'"
       :closable="!store.noteSaving"
       @close="deleteModalOpen = false"
     >

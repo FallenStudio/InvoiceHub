@@ -5,8 +5,11 @@ from typing import Any, Callable
 
 from invoice_hub.domain.models import utc_now_text
 from invoice_hub.projections.costs import CostProjectionService
+from invoice_hub.projections.incremental import (
+    current_parser_versions,
+    rebuild_generation,
+)
 from invoice_hub.projections.summary import build_summary, summary_schema_needs_refresh
-from invoice_hub.projections.incremental import current_parser_versions, rebuild_generation
 from invoice_hub.storage import SQLiteRepository, generations
 
 from .state import MonitorState, SyncProgress

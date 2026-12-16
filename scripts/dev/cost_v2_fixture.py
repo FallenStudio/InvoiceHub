@@ -11,8 +11,8 @@ import uvicorn
 from fastapi.responses import JSONResponse
 
 from invoice_hub.api.app import create_app
-from invoice_hub.monitoring.sync import MonitorSynchronizer
 from invoice_hub.monitoring.state import MonitorState
+from invoice_hub.monitoring.sync import MonitorSynchronizer
 from invoice_hub.services.background_sync import BackgroundSyncService
 from invoice_hub.targets import target_profile_for
 

@@ -21,9 +21,19 @@ from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
-from invoice_hub.extraction.classification import INVOICE_TYPE_ORDINARY, INVOICE_TYPE_SPECIAL
+from invoice_hub.extraction.classification import (
+    INVOICE_TYPE_ORDINARY,
+    INVOICE_TYPE_SPECIAL,
+)
 from invoice_hub.services.company_bank import CachedFolderReader
-from invoice_hub.services.company_ledger import CENT, TOLERANCE, _families, _money, _single, invoice_month
+from invoice_hub.services.company_ledger import (
+    CENT,
+    TOLERANCE,
+    _families,
+    _money,
+    _single,
+    invoice_month,
+)
 from invoice_hub.services.invoice_selection import selection_money_value
 
 LIST_SHEET = "发票"

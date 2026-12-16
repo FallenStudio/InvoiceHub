@@ -13,7 +13,12 @@ from decimal import Decimal
 from pathlib import Path
 
 from .redaction import RedactionLeak
-from .workpaper import BuildOptions, customers_from_sales_dir, parties_from_invoice_csv, run
+from .workpaper import (
+    BuildOptions,
+    customers_from_sales_dir,
+    parties_from_invoice_csv,
+    run,
+)
 
 DEFAULT_OUT_NAME = "银行流水整理"
 

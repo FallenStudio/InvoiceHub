@@ -323,6 +323,38 @@ def test_company_matches_use_abstract_labels_locally_and_never_go_online(tmp_pat
     assert missing.value.status_code == 404
 
 
+def test_company_matches_use_region_accounting_standard_and_industry(tmp_path):
+    class DimensionCompanies(Companies):
+        def get_company(self, company_id):
+            company = super().get_company(company_id)["company"]
+            return {"company": {**company, "region_code": "320000", "accounting_standard": "small_business",
+                                "accounting_standard_label": "小企业会计准则", "industry": "制造业"}}
+
+    service, site, _clock = build(tmp_path, companies=DimensionCompanies())
+    service.import_seed(seed(
+        doc("small", tax_tags=["小规模纳税人"]),
+        doc("standard", tax_tags=["小企业会计准则"], region_code="320000"),
+        doc("outside", tax_tags=["小企业会计准则"], region_code="110000"),
+        doc("industry", tax_tags=["制造业"]),
+        doc("unrelated", tax_tags=["增值税"]),
+    ))
+
+    result = service.company_matches("c1")
+    by_title = {item["title"]: item for item in result["items"]}
+
+    assert {"合成法规 small", "合成法规 standard", "合成法规 industry"} <= set(by_title)
+    assert "合成法规 outside" not in by_title and "合成法规 unrelated" not in by_title
+    assert result["dimensions"]["region_code"] == "320000"
+    assert result["dimensions"]["accounting_standard"] == "small_business"
+    assert result["dimensions"]["industry"] == "制造业"
+    assert {"地区码", "会计准则", "行业"} & set(result["unavailable_dimensions"]) == set()
+    assert any("小企业会计准则" in reason for reason in by_title["合成法规 standard"]["match_reasons"])
+    assert any("本省（320000）" in reason for reason in by_title["合成法规 standard"]["match_reasons"])
+    assert any("制造业" in reason for reason in by_title["合成法规 industry"]["match_reasons"])
+    assert any("全国" in reason for reason in by_title["合成法规 small"]["match_reasons"])
+    assert site.calls == []
+
+
 def test_http_routes_same_origin_cas_bounds_and_no_unattended_network(tmp_path, monkeypatch):
     monkeypatch.setattr(BackgroundSyncService, "run_background_diagnostics", lambda *a, **k: None)
     config = tmp_path / "fixture.json"
@@ -377,7 +409,10 @@ def test_http_routes_same_origin_cas_bounds_and_no_unattended_network(tmp_path, 
 def test_znhd_36_province_allowlist_ports_and_gzip_bomb_guard():
     import gzip
 
-    from invoice_hub.services.tax_kb_providers import ZNHD_HOSTS, decompress_response_body
+    from invoice_hub.services.tax_kb_providers import (
+        ZNHD_HOSTS,
+        decompress_response_body,
+    )
 
     assert len(ZNHD_HOSTS) == 36
     assert validate_url("https://znhd.jiangsu.chinatax.gov.cn:8443/znhdzsknsrd/?id=1") == (
@@ -552,3 +587,50 @@ def test_znhd_online_search_detail_relations_and_12366_calendar(tmp_path):
     cal_empty = service.calendar("2099-12", "320000")
     assert cal_empty["status"] == "unannounced" and "不可视作无需申报" in cal_empty["notice"]
     assert any("getCalendarListForMonth" in c[0] for c in calls)
+
+
+def test_company_profile_dimensions_strict_validation_and_provincial_fallback(tmp_path):
+    from invoice_hub.services.company_registry import (
+        CompanyRegistryError,
+        clean_accounting_standard,
+        clean_industry,
+        clean_region_code,
+    )
+
+    with pytest.raises(CompanyRegistryError):
+        clean_region_code("３２００００")  # fullwidth digits rejected
+    with pytest.raises(CompanyRegistryError):
+        clean_region_code(320000)
+    with pytest.raises(CompanyRegistryError):
+        clean_accounting_standard(123)
+    with pytest.raises(CompanyRegistryError):
+        clean_industry(["制造业"])
+    with pytest.raises(CompanyRegistryError):
+        clean_industry("制造业\x7f")
+
+    class MunicipalCompany:
+        def list_companies(self):
+            return {"companies": [{"id": "c_city", "name": "合成市级公司"}]}
+
+        def get_company(self, company_id):
+            return {
+                "company": {
+                    "id": company_id,
+                    "name": "合成市级公司",
+                    "current_taxpayer_type": "general",
+                    "current_taxpayer_label": "一般纳税人",
+                    "region_code": "320500",
+                    "accounting_standard": "small_business",
+                    "industry": "制造业",
+                }
+            }
+
+    service = TaxKnowledgeService(tmp_path / "tax_kb" / "cache.sqlite", MunicipalCompany())
+    service.import_seed(seed(
+        doc("prov", region_code="320000", tax_tags=["一般纳税人"]),
+        doc("city", region_code="320500", tax_tags=["一般纳税人"]),
+        doc("other", region_code="310000", tax_tags=["一般纳税人"]),
+    ))
+    matched = service.company_matches("c_city")
+    regions = {item["region_code"] for item in matched["items"]}
+    assert regions == {"320000", "320500"}

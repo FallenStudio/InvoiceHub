@@ -16,21 +16,37 @@ from datetime import date
 from decimal import Decimal, InvalidOperation, localcontext
 from pathlib import Path
 
-from invoice_hub.bank.vouchers import goods_family
 from invoice_hub.bank.stock_mapping import MAPPING_FILE, resolve_stock
+from invoice_hub.bank.vouchers import goods_family
 from invoice_hub.bookkeeping.repository import bookkeeping_write_lock
 from invoice_hub.projections.cost_analysis import (
-    canonical_reference_rows, input_tax_index, normalize_reference_markup_rate,
-    reference_cost_basis, reference_markup_percent_text,
+    canonical_reference_rows,
+    input_tax_index,
+    normalize_reference_markup_rate,
+    reference_cost_basis,
+    reference_markup_percent_text,
 )
 from invoice_hub.projections.costs import CostProjectionService, _reference_key
-from invoice_hub.services.company_directory_guard import directory_entry, subdir_snapshot
+from invoice_hub.services.company_directory_guard import (
+    directory_entry,
+    subdir_snapshot,
+)
 from invoice_hub.services.company_files import read_relative, write_state
-from invoice_hub.services.company_inventory import KEY_SEPARATOR, build_inventory_check, read_book_inputs
+from invoice_hub.services.company_inventory import (
+    KEY_SEPARATOR,
+    build_inventory_check,
+    read_book_inputs,
+)
 from invoice_hub.services.company_registry import CompanyRegistryError
 from invoice_hub.services.company_views import FRESHNESS_MESSAGES, directory_freshness
 from invoice_hub.services.cost_pricing import (
-    calculate_price, customer_name, decimal_text, money, normalize_rules, pricing_date, select_rule,
+    calculate_price,
+    customer_name,
+    decimal_text,
+    money,
+    normalize_rules,
+    pricing_date,
+    select_rule,
 )
 
 RULE_FILE = "成本定价规则.json"

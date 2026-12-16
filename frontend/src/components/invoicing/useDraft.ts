@@ -9,7 +9,7 @@ import { toast } from "../../toast";
 interface Pending { key:string; done:Promise<void>; patch?:Patch; creating:boolean }
 const sessions = new WeakMap<object,Map<string,Pending>>();
 
-export function createDraft(id:string) {
+export function createDraft(id:string, onAfterWrite?:()=>Promise<void>|void) {
   const api = drafts(id);
   const workspace = useModulesStore();
   if (!sessions.has(workspace)) sessions.set(workspace,new Map());
@@ -109,6 +109,7 @@ export function createDraft(id:string) {
       toast(key === "profile" ? "核准档案已保存" : "已读取最新计划状态");
       state.filter = "";
       await list();
+      if (alive && onAfterWrite) await onAfterWrite();
     });
   }
   function save(patch:Patch, hash:string) {

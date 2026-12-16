@@ -23,9 +23,13 @@ from invoice_hub.mcp.tools import EVENT_TYPES, MODELS, MODULES
 from invoice_hub.mcp.transport import Channel, encode, verify_peer
 from invoice_hub.services.agent_policy import AgentError, Rule, evaluate
 from invoice_hub.services.agent_redaction import AgentRedactor
-from invoice_hub.services.agent_store import AgentStore, check_path, private_directory, read_private
+from invoice_hub.services.agent_store import (
+    AgentStore,
+    check_path,
+    private_directory,
+    read_private,
+)
 from invoice_hub.services.errors import StaleInvoiceSelectionError
-
 
 WAIT_TOOL = "invoicehub.wait_for_events"
 AUDIT_TYPES = ("agent.session_opened", "agent.session_closed", "agent.tool_called",
@@ -120,7 +124,9 @@ class AgentGateway:
                     connection.settimeout(610)
                 try:
                     if os.name == "nt":
-                        from invoice_hub.platform.agent_pipe import verify_peer as verify_pipe_peer
+                        from invoice_hub.platform.agent_pipe import (
+                            verify_peer as verify_pipe_peer,
+                        )
                         verify_pipe_peer(connection, server=False)
                     else:
                         verify_peer(connection)

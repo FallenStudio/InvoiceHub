@@ -11,8 +11,12 @@ from urllib.parse import quote
 
 from packaging.utils import canonicalize_name
 
-from invoice_hub.version import PRODUCT_NAME, PRODUCT_VERSION, PUBLIC_SOURCE_URL, PYTHON_PACKAGE_VERSION
-
+from invoice_hub.version import (
+    PRODUCT_NAME,
+    PRODUCT_VERSION,
+    PUBLIC_SOURCE_URL,
+    PYTHON_PACKAGE_VERSION,
+)
 
 CYCLONEDX_SPEC_VERSION = "1.6"
 LOCK_ENTRY_PATTERN = re.compile(r"^(?P<name>[A-Za-z0-9][A-Za-z0-9._-]*)==(?P<version>[^\s\\]+)\s*\\?$")

@@ -7,18 +7,17 @@ import fitz
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from ofd_preview_fixture import write_ofd as _write_renderable_ofd
-
 from invoice_hub.api.app import create_app
 from invoice_hub.projections.summary import SUMMARY_HEADERS
 from invoice_hub.services.file_preview import (
     MAX_PREVIEW_XML_BYTES,
-    MuPDFRendererUnavailableError,
     FilePreviewError,
     FilePreviewService,
     FilePreviewSource,
+    MuPDFRendererUnavailableError,
 )
 from invoice_hub.storage.files import write_csv_rows
+from ofd_preview_fixture import write_ofd as _write_renderable_ofd
 
 
 def _summary_row(source: Path, invoice_number: str) -> dict[str, str]:

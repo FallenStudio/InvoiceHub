@@ -197,10 +197,12 @@ def test_source_links_are_not_read_and_external_tax_edit_is_kept(env, app, monke
 
 def test_confirmed_salary_generates_gross_accrual_and_rejects_changed_evidence(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
+
     from invoice_hub.api.app import create_app
     from invoice_hub.bank.voucher_cli import main as cli
     from invoice_hub.services.company_vouchers import generate_draft
-    from test_bank_vouchers import PURCHASE, SALE, _company as bank_company, _review
+    from test_bank_vouchers import PURCHASE, SALE, _review
+    from test_bank_vouchers import _company as bank_company
 
     monkeypatch.setattr("invoice_hub.services.background_sync.BackgroundSyncService.run_background_diagnostics", lambda *a, **k: None)
     root = bank_company(tmp_path, invoices=[PURCHASE, SALE])
@@ -246,6 +248,7 @@ def test_zip_bomb_bounds_before_workbook_parse():
 
 def test_salary_confirmation_rejects_cross_origin_and_concurrent_revision(env, app):  # noqa: F811
     from concurrent.futures import ThreadPoolExecutor
+
     from invoice_hub.services.company_registry import CompanyRegistryError
     client, _, tax, _, url, company = env
     body = confirmation(client.get(url).json())
@@ -297,11 +300,13 @@ def test_directory_replacement_invalidates_salary_candidate(env):
 def test_salary_accrual_missing_accounts_booked_month_and_social_do_not_double_deduct(tmp_path, monkeypatch):
     from datetime import date
     from decimal import Decimal
+
     import invoice_hub.bank.vouchers as vouchers
-    from invoice_hub.bank.ledger import Ledger
     from invoice_hub.bank.jierui import read_review_xlsx, validate
+    from invoice_hub.bank.ledger import Ledger
     from invoice_hub.services.company_vouchers import generate_draft
-    from test_bank_vouchers import PURCHASE, SALE, _company as bank_company
+    from test_bank_vouchers import PURCHASE, SALE
+    from test_bank_vouchers import _company as bank_company
     root = bank_company(tmp_path, invoices=[PURCHASE, SALE])
     source = workbook(root / "工资社保" / "工资.xlsx")
     generate_draft(root, {"from": "2026-07", "to": "2026-08", "confirm": True})

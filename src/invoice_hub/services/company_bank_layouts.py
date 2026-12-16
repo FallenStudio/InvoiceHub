@@ -4,19 +4,34 @@ from __future__ import annotations
 import hashlib
 import json
 import secrets
-import time
 import threading
+import time
 from collections import OrderedDict
 from pathlib import Path
 
-from invoice_hub.bank.layouts import FIELDS, Table, account_fixed, validate_mapping, evaluate, fingerprint, guess_mapping, read_table, statement
+from invoice_hub.bank.layouts import (
+    FIELDS,
+    Table,
+    account_fixed,
+    evaluate,
+    fingerprint,
+    guess_mapping,
+    read_table,
+    statement,
+    validate_mapping,
+)
 from invoice_hub.bank.workpaper import discover
 from invoice_hub.bookkeeping.repository import bookkeeping_write_lock
 from invoice_hub.services.company_bank import list_files
-from invoice_hub.services.company_directory_guard import directory_entry
-from invoice_hub.services.company_files import check_revision, read_relative, read_state, write_state
-from invoice_hub.services.company_registry import CompanyRegistryError
 from invoice_hub.services.company_bank_recognition import recognize_batch, unavailable
+from invoice_hub.services.company_directory_guard import directory_entry
+from invoice_hub.services.company_files import (
+    check_revision,
+    read_relative,
+    read_state,
+    write_state,
+)
+from invoice_hub.services.company_registry import CompanyRegistryError
 
 LAYOUT_FILE = "银行版式.json"
 SUFFIXES = (".csv", ".xlsx", ".pdf")

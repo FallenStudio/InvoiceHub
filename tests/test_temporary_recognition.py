@@ -4,8 +4,11 @@ import time
 
 import pytest
 
-from invoice_hub.services.temporary_recognition import TemporaryRecognitionError, TemporaryRecognitionService
 from invoice_hub.platform import host_rpc
+from invoice_hub.services.temporary_recognition import (
+    TemporaryRecognitionError,
+    TemporaryRecognitionService,
+)
 from test_documents import _client, _cost_xml_text
 
 
@@ -145,6 +148,7 @@ def test_duplicate_source_grants_rejected(tmp_path):
 
 def test_worker_publishes_first_result_before_second_finishes(tmp_path, monkeypatch):
     import threading
+
     import invoice_hub.services.temporary_recognition as module
     from invoice_hub.storage.files import atomic_write_json
     paths = [source(tmp_path), source(tmp_path, "second.xml")]

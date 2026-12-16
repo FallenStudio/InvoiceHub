@@ -10,7 +10,6 @@ from pathlib import Path
 from invoice_hub.version import API_CONTRACT_VERSION
 from invoice_hub.website import WEBSITE_BUILD_INPUTS
 
-
 BUILD_MANIFEST_NAME = "invoice-hub-build.json"
 BOOKKEEPING_PROTOCOL_VERSION = "w9-ledger-review-v1"
 API_CAPABILITIES = (

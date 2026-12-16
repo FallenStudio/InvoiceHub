@@ -13,8 +13,8 @@ import subprocess
 import sys
 import tempfile
 import threading
-import zipfile
 import xml.etree.ElementTree as ET
+import zipfile
 from pathlib import Path, PurePosixPath
 
 from invoice_hub.services.document_rendering import MuPDFPageImage

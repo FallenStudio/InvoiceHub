@@ -3,6 +3,7 @@ import { createPinia } from "pinia";
 import { afterEach, expect, it, vi } from "vitest";
 import type { Company } from "../src/api/types";
 import View from "../src/components/AutomationInvoicingView.vue";
+import { today } from "../src/api/costV2";
 
 const buyer_tax_id = "91320000000000001X", buyer_name = "合成购方";
 const map = {tax_code:"1060201070000000000",official_short_cat:"材料",tax_rate:"0.13"};
@@ -19,11 +20,19 @@ function setup(id="",start=0) {
   let profile = {revision:0,buyers:{},items:{}};
   const calls:{path:string;method:string;body:any}[] = [];
   const faults = new Map<string,()=>Promise<Response>>();
+  let creditQuota: unknown = null;
+  let storagePayload: unknown = {ok:true,company_id:id,limit_bytes:2097152,warning_ratio:0.8,max_level:"normal",
+    files:[],draft_volume_count:0};
   const fetch = vi.fn(async(url:string,opts:RequestInit)=>{
+    if (url.includes("/etax/state")) {
+      return json({version:1,revision:7,subject_fingerprint:null,
+        snapshots:creditQuota ? {credit_quota:creditQuota} : {},applied_previews:[]});
+    }
     const path = url.split("/invoicing/")[1] || "stock";
     const method = opts.method!;
     const body = opts.body && JSON.parse(String(opts.body));
     calls.push({path,method,body});
+    if (path === "storage") return json(storagePayload);
     const fault = faults.get(method+" "+path);
     if (fault) return fault();
     const company_id = url.split("/")[4]!;
@@ -58,7 +67,7 @@ function setup(id="",start=0) {
     await w.get("textarea").setValue(JSON.stringify(actual));
     await click("填入表单");
   }
-  return {w,btn,click,fill,paste,faults,calls};
+  return {w,btn,click,fill,paste,faults,calls,setQuota(value:unknown){creditQuota=value;},setStorage(value:unknown){storagePayload=value;}};
 }
 
 it("isolates companies, ignores late responses and excludes remote bindings and profile conflicts",async()=>{
@@ -219,5 +228,80 @@ it("uses the approved buyer and explicitly replaces all three code fields only f
   expect(input.buyer_name).toBeUndefined();
   expect(input.lines[0]).toMatchObject({...replacement,override_tax_code:true});
   expect(calls.some(c=>c.method==="PUT")).toBe(false);
+  w.unmount();
+});
+
+it("shows the e-tax credit quota read-only beside the draft credit without writing it into the request",async()=>{
+  const {w,calls,click,fill,setQuota}=setup("a");
+  await flushPromises();
+  setQuota({period:today().slice(0,7),available:"5000.00",total:"20000.00"});
+  await w.get('table input[type="checkbox"]').setValue(true);
+  await w.get("input[placeholder='上限 7.5']").setValue("3");
+  await click("校验选行");
+  await flushPromises();
+
+  const creditBlock = w.get('[data-testid="etax-credit-quota"]').text();
+  expect(creditBlock).toContain("电税只读暂存参考");
+  expect(creditBlock).toContain("5000.00");
+  expect(creditBlock).toContain("20000.00");
+  expect(creditBlock).toContain("版本 7");
+  expect(creditBlock).toContain("与计划开票日同月");
+  const credit = w.findAll("label").find(l=>l.text()==="可用额度")!.get("input").element as HTMLInputElement;
+  expect(credit.value).toBe("");
+
+  await fill("购方税号",buyer_tax_id);
+  await fill("购方名称",buyer_name);
+  await fill("可用额度","4321");
+  await fill("单价","100");
+  for(const [i,v] of Object.values(map).entries()) await w.findAll(".draft-row input")[i+1]!.setValue(v);
+  await click("预演单票计划");
+  expect(calls.at(-1)?.body.available_credit).toBe("4321");
+  w.unmount();
+
+  const missing = setup("b");
+  await flushPromises();
+  await missing.w.get('table input[type="checkbox"]').setValue(true);
+  await missing.w.get("input[placeholder='上限 7.5']").setValue("3");
+  await missing.click("校验选行");
+  await flushPromises();
+  expect(missing.w.text()).toContain("暂无电税只读暂存可用额度，可手动填写");
+  missing.w.unmount();
+});
+
+it("shows the invoicing state-file capacity warning from the storage report",async()=>{
+  const {w,click,setStorage}=setup("a");
+  await flushPromises();
+  expect(w.text()).not.toContain("容量预警");
+  setStorage({ok:true,company_id:"a",limit_bytes:2097152,warning_ratio:0.8,max_level:"warning",
+    files:[{key:"draft",label:"开票草稿暂存",name:"开票草稿暂存.json",used_bytes:1782579,limit_bytes:2097152,
+      ratio:0.85,level:"warning"}],draft_volume_count:1});
+  await click("新建单票 / 重读数据");
+  expect(w.text()).toContain("容量预警");
+  expect(w.text()).toContain("开票草稿暂存 85%");
+  expect(w.text()).toContain("已确认草稿可自动归档至历史分卷");
+
+  setStorage({ok:true,company_id:"a",limit_bytes:2097152,warning_ratio:0.8,max_level:"blocked",
+    files:[{key:"profile",label:"开票核准档案",name:"开票核准档案.json",used_bytes:2097152,limit_bytes:2097152,
+      ratio:1,level:"blocked"}],draft_volume_count:1});
+  await click("新建单票 / 重读数据");
+  const alertEl = w.get('[data-testid="invoicing-storage-notice"]');
+  expect(alertEl.attributes("role")).toBe("alert");
+  expect(alertEl.text()).toContain("已达 2 MiB 上限，写入已被拒绝");
+  expect(alertEl.text()).toContain("不支持自动分卷");
+  w.unmount();
+});
+
+it("shows non-current credit quota warning and null amounts without failing manual entry",async()=>{
+  const {w,click,setQuota}=setup("a");
+  await flushPromises();
+  setQuota({period:"2025-01",available:null,total:null});
+  await w.get('table input[type="checkbox"]').setValue(true);
+  await w.get("input[placeholder='上限 7.5']").setValue("3");
+  await click("校验选行");
+  await flushPromises();
+  const block = w.get('[data-testid="etax-credit-quota"]');
+  expect(block.classes()).toContain("overview-notice--warn");
+  expect(block.text()).toContain("可用额度 未知 / 授信总额度 未知");
+  expect(block.text()).toContain("非本期，仅参考");
   w.unmount();
 });

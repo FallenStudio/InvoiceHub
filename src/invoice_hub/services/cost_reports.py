@@ -5,15 +5,23 @@ import calendar
 import json
 from collections import defaultdict
 from datetime import date
-from decimal import Decimal, ROUND_HALF_UP, localcontext
+from decimal import ROUND_HALF_UP, Decimal, localcontext
 from difflib import SequenceMatcher
 
 from invoice_hub.bank.stock_mapping import MONTH, resolve_stock, unique_object
 from invoice_hub.bank.vouchers import goods_family
-from invoice_hub.projections.cost_analysis import canonical_reference_rows, normalize_spec_text, resolve_item
+from invoice_hub.projections.cost_analysis import (
+    canonical_reference_rows,
+    normalize_spec_text,
+    resolve_item,
+)
 from invoice_hub.services.company_costs import PRICING_LOCK, _conflict, _number
 from invoice_hub.services.company_files import read_relative
-from invoice_hub.services.company_projects import project_fields, remark_projects, validate_aliases
+from invoice_hub.services.company_projects import (
+    project_fields,
+    remark_projects,
+    validate_aliases,
+)
 from invoice_hub.services.cost_pricing import decimal_value
 from invoice_hub.services.cost_service_costs import ServiceCostService
 

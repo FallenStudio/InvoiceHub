@@ -11,8 +11,8 @@ import sys
 from pathlib import Path
 
 import pytest
-from invoice_hub.website import WEBSITE_BUILD_INPUTS, copy_website
 
+from invoice_hub.website import WEBSITE_BUILD_INPUTS, copy_website
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts/dev/tauri_dev_app.py"

@@ -9,12 +9,30 @@ import stat
 import threading
 from pathlib import Path
 
-from invoice_hub.services.company_directory_guard import directory_entry, subdir_snapshot
+from invoice_hub.services.company_directory_guard import (
+    directory_entry,
+    subdir_snapshot,
+)
 from invoice_hub.services.company_registry import CompanyRegistryError
 
 # Payroll confirmation rewrites the tax input consumed by draft generation.
 # Keep its revision check and replacement in the same process-wide write order.
 DRAFT_WRITE_LOCK = threading.Lock()
+STATE_LIMIT_BYTES = 2 * 1024 * 1024
+STATE_WARNING_RATIO = 0.8
+
+
+def state_size(data: dict) -> int:
+    """The exact byte count `write_state` will check before replacing a file."""
+    return len(json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8"))
+
+
+def capacity_level(used_bytes: int) -> str:
+    if used_bytes >= STATE_LIMIT_BYTES:
+        return "blocked"
+    if used_bytes >= int(STATE_LIMIT_BYTES * STATE_WARNING_RATIO):
+        return "warning"
+    return "normal"
 
 
 def read_relative(root: Path, relative: str, limit: int = 20 * 1024 * 1024) -> bytes:
@@ -81,7 +99,7 @@ def write_state(root: Path, name: str, data: dict, *, expected_identity: list | 
     if identity[0] != "present" or Path(name).name != name or (expected_identity is not None and identity != expected_identity):
         raise ValueError("公司目录不可用。")
     raw = json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8")
-    if len(raw) > 2 * 1024 * 1024:
+    if len(raw) > STATE_LIMIT_BYTES:
         raise ValueError("状态文件超过上限。")
     temporary = f".{name}.{secrets.token_hex(8)}.tmp"
     descriptor = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW) if os.open in os.supports_dir_fd else None

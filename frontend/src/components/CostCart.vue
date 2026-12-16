@@ -307,6 +307,7 @@ async function download() {
         <article v-for="inv in result.pack.invoices" :key="inv.serial">
           <h4>{{ inv.serial }} · {{ inv.buyer_name }} · {{ inv.invoice_type === 'special' ? '专票' : '普票' }}</h4>
           <p v-for="(f,i) in [...inv.gate.findings, ...inv.batch_findings]" :key="i" :class="f.severity === 'block' ? 'cost-danger' : 'cost-warn'">{{ f.code }} · {{ f.message }}</p>
+          <p class="cost-cart__scroll-hint">表格共 6 列，窄屏可左右滑动查看完整税率、金额与税额。</p>
           <div class="overview-table-wrap"><table class="grid"><thead><tr><th>品目</th><th>数量</th><th>单价</th><th>税率</th><th>金额</th><th>税额</th></tr></thead>
             <tbody><tr v-for="(line,i) in inv.lines" :key="i"><td>{{ line.item_name }} {{ line.spec }}</td><td>{{ line.quantity }} {{ line.unit }}</td>
               <td>{{ money(line.unit_price) }}</td><td>{{ ratePercent(line.tax_rate) }}</td><td>{{ money(line.amount) }}</td><td>{{ money(line.tax_amount) }}</td></tr></tbody>
@@ -315,7 +316,7 @@ async function download() {
         </article>
         <template v-if="ready">
           <div class="cost-fields">
-            <label class="field">导出模板<select v-model="channel"><option value="batch">多票 pt:20260401</option><option v-if="result.pack.invoices.length === 1" value="detail">单票 mx;20250501</option></select></label>
+            <label class="field">导出模板<select v-model="channel"><option value="batch">批量开票导入模板（pt:20260401）</option><option v-if="result.pack.invoices.length === 1" value="detail">项目明细导入模板（mx;20250501）</option></select></label>
             <label class="field">官方空白模板<input type="file" accept=".xlsx" @change="template = ($event.target as HTMLInputElement).files?.[0]"></label>
           </div>
           <div class="actions"><button :disabled="!template || locked" :aria-busy="exporting" @click="download">{{ exporting ? "导出中…" : "确认导出模板" }}</button>

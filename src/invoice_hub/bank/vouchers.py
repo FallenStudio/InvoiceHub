@@ -18,12 +18,25 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+from invoice_hub.projections.cost_analysis import (
+    ITEM_TYPE_GOODS,
+    ITEM_TYPE_LABELS,
+    resolve_item,
+)
+
 from .ledger import Ledger, load_aux_values, load_mapping_rules
+from .models import StatementRow, money
 from .stock_mapping import journal_stock, read_setup, resolve_stock
 from .voucher_items import STATUS_FILE, non_stock_account, read_catalog
-from .models import StatementRow, money
-from .workpaper import Analysis, BuildOptions, WorkpaperInput, analyze, discover, load_directory, parties_from_invoice_csv
-from invoice_hub.projections.cost_analysis import ITEM_TYPE_GOODS, ITEM_TYPE_LABELS, resolve_item
+from .workpaper import (
+    Analysis,
+    BuildOptions,
+    WorkpaperInput,
+    analyze,
+    discover,
+    load_directory,
+    parties_from_invoice_csv,
+)
 
 ZERO = Decimal("0.00")
 TAX_PATHS = {

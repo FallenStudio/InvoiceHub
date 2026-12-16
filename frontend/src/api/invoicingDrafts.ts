@@ -44,6 +44,14 @@ export interface Detail extends Preview {
   stage: (Issued & { gross_unit_prices: string[] }) | null;
   receipt: { quantities: Record<string,string>; stage_hash: string; invoice_number: string } | null;
 }
+export interface InvoicingStorageFile {
+  key: "profile" | "draft" | "stock_estimate"; label: string; name: string;
+  used_bytes: number; limit_bytes: number; ratio: number; level: "normal" | "warning" | "blocked";
+}
+export interface InvoicingStorage {
+  ok: true; company_id: string; limit_bytes: number; warning_ratio: number;
+  max_level: "normal" | "warning" | "blocked"; files: InvoicingStorageFile[]; draft_volume_count: number;
+}
 export type Command =
   | { action:"plan"; request:PlanRequest; confirm:true; confirm_supplements?:true }
   | { action:"verify"; actual:Actual }
@@ -82,6 +90,12 @@ export function drafts(id: string) {
       const result = await request<{company_id:string;plans:Summary[]}>(plans+(status ? "?status="+status : ""));
       if (result?.company_id !== id || !Array.isArray(result.plans)) throw Error("计划列表响应异常");
       return result.plans;
+    },
+    storage: async () => {
+      const data = await request<InvoicingStorage>(base + "/storage");
+      if (!data || data.company_id !== id || !Array.isArray(data.files) || !["normal", "warning", "blocked"].includes(data.max_level))
+        throw Error("容量响应不完整");
+      return data;
     },
     read: async (hash:string) => detail(hash,await request<Detail>(plans+"/"+encodeURIComponent(hash))),
     async advance(plan_hash:string, {action,...payload}:Command) {

@@ -27,10 +27,18 @@ const props = withDefaults(
     companyId?: string | null;
     companyName?: string | null;
     companyTaxpayerLabel?: string | null;
+    companyNotesReadonlyReason?: string;
     embedded?: boolean;
     initialMode?: "library" | "matches";
   }>(),
-  { companyId: null, companyName: null, companyTaxpayerLabel: null, embedded: false, initialMode: "library" },
+  {
+    companyId: null,
+    companyName: null,
+    companyTaxpayerLabel: null,
+    companyNotesReadonlyReason: "",
+    embedded: false,
+    initialMode: "library",
+  },
 );
 
 const emit = defineEmits<{ openSettings: [] }>();
@@ -50,6 +58,7 @@ const noteQuery = ref("");
 const noteTag = ref("");
 const noteReviewStatus = ref<"" | "ai_draft" | "human_reviewed">("");
 const noteStaleOnly = ref(false);
+const noteScope = ref<"global" | "company">("global");
 const notePage = ref(1);
 const noteModalOpen = ref(false);
 const editingNote = ref<TaxKbNoteItem | null>(null);
@@ -61,6 +70,10 @@ const actionError = ref("");
 const PAGE_SIZE = 20;
 const pageCount = computed(() => Math.max(1, Math.ceil((store.searchResult?.total ?? 0) / PAGE_SIZE)));
 const notePageCount = computed(() => Math.max(1, Math.ceil((store.notesResult?.total ?? 0) / PAGE_SIZE)));
+const activeNoteCompanyId = computed(() => (noteScope.value === "company" && props.companyId ? props.companyId : null));
+const isCompanyNoteScope = computed(() => Boolean(activeNoteCompanyId.value));
+const activeNotesReadonlyReason = computed(() => (isCompanyNoteScope.value ? props.companyNotesReadonlyReason : ""));
+const scopeNoteLabel = computed(() => (isCompanyNoteScope.value ? "本公司" : "全局"));
 
 async function runSearch(targetPage = 1): Promise<void> {
   page.value = targetPage;
@@ -84,14 +97,22 @@ async function runSearch(targetPage = 1): Promise<void> {
 async function runNotesSearch(targetPage = 1): Promise<void> {
   notePage.value = targetPage;
   actionError.value = "";
-  await store.loadNotes({
-    q: noteQuery.value,
-    tax_tag: noteTag.value,
-    review_status: noteReviewStatus.value,
-    stale_only: noteStaleOnly.value,
-    page: targetPage,
-    page_size: PAGE_SIZE,
-  });
+  const targetCompanyId = activeNoteCompanyId.value;
+  store.setNotesCompany(targetCompanyId);
+  if (activeNotesReadonlyReason.value) {
+    return;
+  }
+  await store.loadNotes(
+    {
+      q: noteQuery.value,
+      tax_tag: noteTag.value,
+      review_status: noteReviewStatus.value,
+      stale_only: noteStaleOnly.value,
+      page: targetPage,
+      page_size: PAGE_SIZE,
+    },
+    targetCompanyId,
+  );
 }
 
 function resetFilters(): void {
@@ -108,6 +129,16 @@ function resetNoteFilters(): void {
   noteTag.value = "";
   noteReviewStatus.value = "";
   noteStaleOnly.value = false;
+  void runNotesSearch(1);
+}
+
+function switchNoteScope(scope: "global" | "company"): void {
+  if (scope === "company" && !props.companyId) return;
+  noteScope.value = scope;
+  noteModalOpen.value = false;
+  editingNote.value = null;
+  store.setNotesCompany(scope === "company" ? props.companyId ?? null : null);
+  store.clearNote();
   void runNotesSearch(1);
 }
 
@@ -132,11 +163,13 @@ async function openCompareFromNote(docId: string, noteId: string): Promise<void>
 }
 
 function openCreateGlobalNote(): void {
+  if (activeNotesReadonlyReason.value) return;
   editingNote.value = null;
   noteModalOpen.value = true;
 }
 
 function openEditGlobalNote(note: TaxKbNoteItem): void {
+  if (activeNotesReadonlyReason.value) return;
   editingNote.value = note;
   noteModalOpen.value = true;
 }
@@ -145,7 +178,7 @@ async function onGlobalNoteSaved(saved: TaxKbNoteItem): Promise<void> {
   authorityTab.value = "NOTES";
   await runNotesSearch(1);
   if (store.activeNoteId === saved.note_id) {
-    await store.openNote(saved.note_id);
+    await store.openNote(saved.note_id, activeNoteCompanyId.value);
   }
 }
 
@@ -173,6 +206,25 @@ watch(
 );
 
 watch(
+  () => props.companyId,
+  (id) => {
+    // Switching companies must immediately close open note drafts and clear viewed notes
+    // so content drafted for Company A can never be saved or deleted against Company B.
+    noteModalOpen.value = false;
+    editingNote.value = null;
+    if (noteScope.value !== "company") return;
+    store.clearNote();
+    if (!id) {
+      noteScope.value = "global";
+      store.setNotesCompany(null);
+    } else {
+      store.setNotesCompany(id);
+    }
+    if (authorityTab.value === "NOTES") void runNotesSearch(1);
+  },
+);
+
+watch(
   () => props.initialMode,
   (mode) => {
     store.clearDocument();
@@ -187,6 +239,8 @@ watch(
 );
 
 onMounted(() => {
+  store.setNotesCompany(null);
+  noteScope.value = "global";
   if (props.embedded) {
     store.clearDocument();
     store.clearNote();
@@ -262,6 +316,9 @@ onMounted(() => {
       :pin-busy="Boolean(store.pinBusyId)"
       :company-name="companyName"
       :company-taxpayer-label="companyTaxpayerLabel"
+      :note-company-id="activeNoteCompanyId"
+      :note-company-name="isCompanyNoteScope ? companyName : null"
+      :notes-readonly-reason="activeNotesReadonlyReason"
       :initial-right-tab="readerInitialRightTab"
       :initial-note-id="readerInitialNoteId"
       @back="store.clearDocument(); store.clearNote(); readerInitialRightTab = 'insight'; readerInitialNoteId = ''"
@@ -275,11 +332,14 @@ onMounted(() => {
       :note="store.noteDetail"
       :loading="store.noteLoading"
       :error="store.noteError"
+      :note-company-id="activeNoteCompanyId"
+      :note-company-name="isCompanyNoteScope ? companyName : null"
+      :readonly-reason="activeNotesReadonlyReason"
       @back="store.clearNote()"
       @edit="openEditGlobalNote"
       @open-compare="openCompareFromNote"
       @deleted="runNotesSearch(notePage)"
-      @retry="store.activeNoteId && store.openNote(store.activeNoteId)"
+      @retry="store.activeNoteId && store.openNote(store.activeNoteId, activeNoteCompanyId)"
     />
 
     <template v-else>
@@ -323,13 +383,31 @@ onMounted(() => {
             role="tab"
             :aria-selected="authorityTab === 'NOTES'"
             @click="selectTab('NOTES')"
-          >解读笔记（全局）</button>
+          >解读笔记（{{ scopeNoteLabel }}）</button>
         </div>
 
         <template v-if="authorityTab === 'NOTES'">
+          <div v-if="companyId" class="period-segment" role="group" aria-label="解读笔记归档范围">
+            <button
+              type="button"
+              :aria-pressed="noteScope === 'global'"
+              @click="switchNoteScope('global')"
+            >全局解读笔记</button>
+            <button
+              type="button"
+              :aria-pressed="noteScope === 'company'"
+              @click="switchNoteScope('company')"
+            >本公司资料夹笔记</button>
+          </div>
+          <p v-if="activeNotesReadonlyReason" class="overview-notice overview-notice--warn" role="status">
+            {{ activeNotesReadonlyReason }}
+          </p>
+          <p v-else-if="isCompanyNoteScope" class="muted">
+            公司级笔记保存在本公司资料夹「税务解读笔记」内，可写本公司名称与税号；不会进入全局笔记或公共知识库。
+          </p>
           <form class="filters tax-kb-filters" @submit.prevent="runNotesSearch(1)">
             <label class="field tax-kb-filters__search">
-              <span>检索全局解读笔记（标题 / 正文 / 文号）</span>
+              <span>检索{{ scopeNoteLabel }}解读笔记（标题 / 正文 / 文号）</span>
               <input
                 v-model="noteQuery"
                 maxlength="100"
@@ -356,24 +434,25 @@ onMounted(() => {
               <span>仅看引用已变更</span>
             </label>
             <div class="actions">
-              <button type="submit" class="primary" :disabled="store.notesLoading">筛选</button>
-              <button type="button" class="ghost" :disabled="store.notesLoading" @click="resetNoteFilters">清空</button>
-              <button type="button" class="primary" @click="openCreateGlobalNote">新建 / 粘贴解读笔记</button>
+              <button type="submit" class="primary" :disabled="store.notesLoading || Boolean(activeNotesReadonlyReason)">筛选</button>
+              <button type="button" class="ghost" :disabled="store.notesLoading || Boolean(activeNotesReadonlyReason)" @click="resetNoteFilters">清空</button>
+              <button type="button" class="primary" :disabled="Boolean(activeNotesReadonlyReason)" @click="openCreateGlobalNote">新建 / 粘贴解读笔记</button>
             </div>
           </form>
 
           <p v-if="store.notesError" class="banner banner--error" role="alert">{{ store.notesError }}</p>
-          <div v-if="store.notesLoading" class="tax-kb-loading muted" aria-busy="true">正在读取全局解读笔记…</div>
-          <div v-else-if="!store.notesResult?.items.length" class="empty-state">
-            <b>暂无符合条件的全局解读笔记</b>
-            <span>全局解读笔记独立于政策缓存目录保存（清缓存不会删除）。可点击上方「新建 / 粘贴解读笔记」导入外部 Agent 的解答。</span>
+          <div v-if="store.notesLoading" class="tax-kb-loading muted" aria-busy="true">正在读取{{ scopeNoteLabel }}解读笔记…</div>
+          <div v-else-if="!activeNotesReadonlyReason && !store.notesResult?.items.length" class="empty-state">
+            <b>暂无符合条件的{{ scopeNoteLabel }}解读笔记</b>
+            <span v-if="isCompanyNoteScope">公司级笔记保存在本公司资料夹「税务解读笔记」内，独立于政策缓存。可点击上方「新建 / 粘贴解读笔记」归档外部 Agent 的解答。</span>
+            <span v-else>全局解读笔记独立于政策缓存目录保存（清缓存不会删除）。可点击上方「新建 / 粘贴解读笔记」导入外部 Agent 的解答。</span>
           </div>
-          <ul v-else class="tax-kb-doc-list">
+          <ul v-else-if="!activeNotesReadonlyReason && store.notesResult?.items.length" class="tax-kb-doc-list">
             <li v-for="note in store.notesResult.items" :key="note.note_id" class="tax-kb-doc-card">
               <div class="tax-kb-doc-card__main">
                 <div class="tax-kb-doc-card__tags">
                   <span class="tag" :class="note.review_status === 'human_reviewed' ? 'pill-ok' : 'pill-warn'">
-                    {{ note.review_status === "human_reviewed" ? "全局笔记 · 已人工复核" : "全局笔记 · AI 草稿" }}
+                    {{ scopeNoteLabel }}笔记 · {{ note.review_status === "human_reviewed" ? "已人工复核" : "AI 草稿" }}
                   </span>
                   <span class="tag">{{ AGENT_SOURCE_LABELS[note.agent_source] ?? note.agent_source }}</span>
                   <span v-if="note.stale_count > 0" class="tag pill-danger">所引法规已变化（{{ note.stale_count }}）</span>
@@ -382,7 +461,7 @@ onMounted(() => {
                 <button
                   type="button"
                   class="tax-kb-doc-card__title"
-                  @click="store.openNote(note.note_id)"
+                  @click="store.openNote(note.note_id, activeNoteCompanyId)"
                 >{{ note.title }}</button>
                 <p class="muted tax-kb-doc-card__meta">
                   <span>{{ note.updated_at }} · {{ regionLabel(note.region_code) }} · r{{ note.revision }}</span>
@@ -393,7 +472,7 @@ onMounted(() => {
                 </div>
               </div>
               <div class="actions">
-                <button type="button" class="primary" @click="store.openNote(note.note_id)">阅读笔记</button>
+                <button type="button" class="primary" @click="store.openNote(note.note_id, activeNoteCompanyId)">阅读笔记</button>
                 <button
                   v-if="note.related_docs[0]?.doc_id"
                   type="button"
@@ -534,7 +613,7 @@ onMounted(() => {
           </p>
           <div v-if="!store.companyMatches.items.length" class="empty-state">
             <b>当前本机缓存中暂无匹配的适用政策</b>
-            <span>请确认已在公司档案设置纳税人身份，或在全部知识库标签下浏览/导入政策文档。</span>
+            <span>请确认已在公司档案设置纳税人身份、地区码、会计准则或行业，或在全部知识库标签下浏览/导入政策文档。</span>
           </div>
           <ul v-else class="tax-kb-doc-list">
             <li v-for="item in store.companyMatches.items" :key="item.doc_id" class="tax-kb-doc-card">
@@ -565,6 +644,9 @@ onMounted(() => {
     <TaxKbNoteEditorModal
       :open="noteModalOpen"
       :editing-note="editingNote"
+      :note-company-id="activeNoteCompanyId"
+      :note-company-name="isCompanyNoteScope ? companyName : null"
+      :readonly-reason="activeNotesReadonlyReason"
       @close="noteModalOpen = false"
       @saved="onGlobalNoteSaved"
     />

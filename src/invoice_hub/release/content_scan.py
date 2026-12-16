@@ -6,7 +6,6 @@ import re
 from pathlib import Path, PurePosixPath
 from typing import Literal, Sequence
 
-
 TEXT_SUFFIXES = {
     ".bat",
     ".cfg",

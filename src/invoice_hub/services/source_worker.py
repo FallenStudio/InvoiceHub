@@ -11,7 +11,12 @@ from invoice_hub.extraction import is_valid_money
 from invoice_hub.extraction.classification import CLASSIFICATION_STATUS_OK
 from invoice_hub.platform.host_rpc import MAX_CREDENTIAL_BYTES
 from invoice_hub.storage.files import atomic_write_json, read_csv_rows
-from invoice_hub.storage.source_adapters import ChangeCursorInvalid, ChangeCursorProtocol, SourceError, adapter
+from invoice_hub.storage.source_adapters import (
+    ChangeCursorInvalid,
+    ChangeCursorProtocol,
+    SourceError,
+    adapter,
+)
 from invoice_hub.storage.source_cache import obtain
 from invoice_hub.storage.source_journal import checked_cursor, load_cursor, replay
 
@@ -189,8 +194,8 @@ def synchronize_cursor(connection, root, profile, kind, data, report):
 
 
 def summarize(connection, root, profile, data, report, *, cursor_verified=False):
-    from invoice_hub.projections.summary import build_summary
     from invoice_hub.projections.cost_analysis import build_cost_analysis_outputs
+    from invoice_hub.projections.summary import build_summary
     from invoice_hub.services.company_ledger import build_invoice_ledger
     from invoice_hub.storage.parse_cache import ParseCache
 

@@ -16,7 +16,12 @@ import pytest
 
 from invoice_hub.bank import boc
 from invoice_hub.bank.__main__ import main as cli_main
-from invoice_hub.bank.checks import check_book_opening, check_continuity, check_statement, find_duplicate_rows
+from invoice_hub.bank.checks import (
+    check_book_opening,
+    check_continuity,
+    check_statement,
+    find_duplicate_rows,
+)
 from invoice_hub.bank.matching import match_receipts
 from invoice_hub.bank.redaction import RedactedView, RedactionLeak, core_name
 from invoice_hub.bank.workpaper import BuildOptions, run

@@ -7,11 +7,23 @@ from datetime import date
 from decimal import Decimal, localcontext
 
 from invoice_hub.invoicing.rules import line_total, money
-from invoice_hub.invoicing.templates import detect_template_version, export_batch_issue, _load
+from invoice_hub.invoicing.templates import (
+    _load,
+    detect_template_version,
+    export_batch_issue,
+)
 from invoice_hub.services.company_costs import PRICING_LOCK, _conflict, _hash
-from invoice_hub.services.cost_invoicing_bridge import CostInvoicingBridgeService, SAFETY_BOUNDARY
+from invoice_hub.services.cost_invoicing_bridge import (
+    SAFETY_BOUNDARY,
+    CostInvoicingBridgeService,
+)
 from invoice_hub.services.cost_ledgers import price_signals
-from invoice_hub.services.cost_pending import batch_views, pending_batches, sales_by_buyer, seal
+from invoice_hub.services.cost_pending import (
+    batch_views,
+    pending_batches,
+    sales_by_buyer,
+    seal,
+)
 from invoice_hub.services.cost_pricing import decimal_text, decimal_value, pricing_date
 from invoice_hub.services.cost_reconciliation import normalize_estimates
 from invoice_hub.services.invoicing_plans import fields, text

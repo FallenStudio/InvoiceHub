@@ -1,12 +1,11 @@
 """Company-facing identities and data from one published read-only projection."""
 
-from dataclasses import dataclass, field
 import re
+from dataclasses import dataclass, field
 from typing import Literal
 
 from invoice_hub.services.company_registry import CompanyRegistryError
 from invoice_hub.storage.source_adapters import SourceError
-
 
 BINDING_ROLES = frozenset({"cost_invoice_dir", "issued_invoice_dir"})
 SOURCE_ID = re.compile(r"[0-9a-f]{32}")

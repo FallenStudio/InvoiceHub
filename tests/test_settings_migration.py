@@ -3,7 +3,10 @@ from pathlib import Path
 
 import pytest
 
-from invoice_hub.release.settings_migration import SettingsMigrationError, import_settings
+from invoice_hub.release.settings_migration import (
+    SettingsMigrationError,
+    import_settings,
+)
 
 
 def _write_json(path: Path, payload: object) -> None:

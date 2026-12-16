@@ -21,7 +21,11 @@ from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from pathlib import Path
 
 from invoice_hub.services.company_directory_guard import subdir_snapshot
-from invoice_hub.services.company_files import DRAFT_WRITE_LOCK, read_relative, write_state
+from invoice_hub.services.company_files import (
+    DRAFT_WRITE_LOCK,
+    read_relative,
+    write_state,
+)
 from invoice_hub.services.company_registry import CompanyRegistryError
 
 CENT = Decimal("0.01")
@@ -103,7 +107,7 @@ def _header_columns(rows: list[list]) -> tuple[int, dict] | None:
         below = [_text(cell) for cell in rows[index + 1]]
         columns: dict = {}
         group = ""
-        for column, (top, sub) in enumerate(zip(cells, below + [""] * (len(cells) - len(below)))):
+        for column, (top, sub) in enumerate(zip(cells, below + [""] * (len(cells) - len(below)), strict=False)):
             if top in ("单位部分", "个人部分"):
                 group = "unit" if top == "单位部分" else "personal"
             elif top:
@@ -184,7 +188,7 @@ def parse_payroll_text(text: str) -> list[dict]:
         month, insurance, values = tokens[index], tokens[index + 1], tokens[index + 2:index + 13]
         if (_PDF_MONTH.match(month) and not _PDF_VALUE.match(insurance) and all(_PDF_VALUE.match(value) for value in values)
                 and (index + 13 >= len(tokens) or not _PDF_VALUE.match(tokens[index + 13]))):
-            rows.append(_row(month, insurance, values[0], dict(zip(FIELDS, values[1:6])), dict(zip(FIELDS, values[6:11]))))
+            rows.append(_row(month, insurance, values[0], dict(zip(FIELDS, values[1:6], strict=True)), dict(zip(FIELDS, values[6:11], strict=True))))
             index += 13
         else:
             index += 1

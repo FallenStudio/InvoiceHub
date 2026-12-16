@@ -342,7 +342,9 @@ button.link { border: 0; background: none; padding: 0 2px; color: inherit; curso
 .temporary-preview__content[data-zoom="large"] img { min-width: 1000px; }
 .temporary-preview__content pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: 12px; margin: 0; }
 
-html[data-active-skin="animal-island"] { --ws-accent-ink: #fff8db; }
+/* BUG-09: the cream accent ink on animal-island's teal accent was 3.1:1. Use the
+   theme's ink night so active navigation/selected states clear 4.5:1. */
+html[data-active-skin="animal-island"] { --ws-accent-ink: #10111a; }
 /* These Vue badges have different names from the classic templates. Use the skin
    palette for their status meaning while leaving invoice images and paper white. */
 html[data-active-skin] #app .invoice-type--special { color: var(--teal, var(--primary)); background: color-mix(in srgb, var(--teal, var(--primary)) 12%, var(--surface)); border-color: var(--line); }

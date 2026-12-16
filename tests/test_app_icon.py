@@ -9,7 +9,6 @@ from fastapi.testclient import TestClient
 from invoice_hub.api.app import _template, create_app
 from invoice_hub.platform import host_rpc
 
-
 APP_ICON_ASSET_VERSION = "20260907-app-icon-v3"
 
 

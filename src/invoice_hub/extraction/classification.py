@@ -5,7 +5,6 @@ import unicodedata
 from dataclasses import dataclass
 from typing import Iterable
 
-
 INVOICE_TYPE_SPECIAL = "增值税专用发票"
 INVOICE_TYPE_ORDINARY = "增值税普通发票"
 INVOICE_TYPES = (INVOICE_TYPE_SPECIAL, INVOICE_TYPE_ORDINARY)

@@ -16,7 +16,10 @@ from collections import defaultdict
 from decimal import Decimal
 
 from invoice_hub.services.company_ledger import _money, normalize_party
-from invoice_hub.services.invoice_selection import selection_family_key, selection_money_value
+from invoice_hub.services.invoice_selection import (
+    selection_family_key,
+    selection_money_value,
+)
 
 INVOICE_DIR_KEYS = ("cost_invoice_dir", "issued_invoice_dir", "expense_reimbursement_dir")
 # Which way the invoice went for the folder's company: issued by it, or received by it.

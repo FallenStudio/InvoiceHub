@@ -9,10 +9,14 @@ from typing import Callable
 from openpyxl import Workbook, load_workbook
 
 from invoice_hub.domain import InvoiceRecord
-from invoice_hub.extraction import apply_invoice_family_corrections, extract_invoice_record, supported_invoice_files
+from invoice_hub.extraction import (
+    apply_invoice_family_corrections,
+    extract_invoice_record,
+    supported_invoice_files,
+)
 from invoice_hub.storage.files import write_csv_rows
-from invoice_hub.storage.read_views import ProgressiveRows
 from invoice_hub.storage.parse_cache import scan_files
+from invoice_hub.storage.read_views import ProgressiveRows
 
 PARSER_VERSION = "invoice-raw-1:" + hashlib.sha256((Path(__file__).parents[1] / "extraction/parsers.py").read_bytes() +
                                                         (Path(__file__).parents[1] / "extraction/classification.py").read_bytes()).hexdigest()

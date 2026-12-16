@@ -1,8 +1,8 @@
 """Version-bound V2 workbook downloads, generated in memory without rewriting v1."""
 from __future__ import annotations
 
-from io import BytesIO
 import json
+from io import BytesIO
 
 from openpyxl import Workbook
 from openpyxl.styles import Font
@@ -60,7 +60,7 @@ def quote_workbook(record: dict) -> bytes:
     if content["kind"] == "simulation":
         _sheet(workbook, "试算对照", ["品名", "原除税单价", "新除税单价", "原价税合计", "新价税合计"],
                [[a.get("name"), a.get("net_unit_price"), b.get("net_unit_price"), a.get("gross_amount"), b.get("gross_amount")]
-                for a, b in zip(result["before"], result["after"])])
+                for a, b in zip(result["before"], result["after"], strict=True)])
     _sheet(workbook, "版本与口径", ["字段", "值"], [["记录标识", record["id"]], ["内容校验", record["content_hash"]],
            ["归档时间", record["created_at"]], ["计划开票日", content["pricing_date"]], ["客户", content["request"].get("customer", "")],
            ["成本修订", content["cost_revision"]], ["规则修订", content["rules_revision"]], ["成本口径", content["basis_label"]],

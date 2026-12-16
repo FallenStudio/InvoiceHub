@@ -432,6 +432,7 @@ else:
 @pytest.mark.skipif(os.name == "nt", reason="Unix socket lifecycle; Windows uses the pipe integration paths")
 def test_active_endpoint_is_preserved_and_crash_leftovers_are_diagnosed(hub):
     import socket
+
     from invoice_hub.services.agent_gateway import AgentGateway
     gateway, _, state = hub
     state.repo.create_task("orphan", "agent_approval", "pending_approval", {"target_id": state.active_profile.id})

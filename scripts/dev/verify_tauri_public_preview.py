@@ -14,7 +14,6 @@ import tempfile
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-
 PRODUCT_VERSION = "1.0.0"
 PACKAGE_ID = "com.invoicehub.macos.arm64.preview-dmg"
 RECEIPT_SCHEMA_VERSION = 4

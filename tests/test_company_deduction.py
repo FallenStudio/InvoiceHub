@@ -14,7 +14,12 @@ from fastapi.testclient import TestClient
 from openpyxl import Workbook
 
 from invoice_hub.api.app import create_app
-from invoice_hub.services.company_deduction import DeductionInput, build_deduction_check, parse_deduction_workbook, read_deduction_lists
+from invoice_hub.services.company_deduction import (
+    DeductionInput,
+    build_deduction_check,
+    parse_deduction_workbook,
+    read_deduction_lists,
+)
 from test_company_views import _company, _sync
 from test_summary_and_costs import _xml_invoice
 

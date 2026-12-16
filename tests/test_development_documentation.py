@@ -5,7 +5,6 @@ import subprocess
 from pathlib import Path
 from urllib.parse import unquote
 
-
 ROOT = Path(__file__).resolve().parents[1]
 FILE_MAP = ROOT / "docs" / "architecture" / "FILE_MAP.md"
 ARCHITECTURE_ENTRY = ROOT / "docs" / "DEVELOPMENT_ARCHITECTURE.md"

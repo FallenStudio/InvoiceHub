@@ -12,7 +12,6 @@ from unittest.mock import patch
 
 from invoice_hub.version import PRODUCT_NAME, PRODUCT_VERSION, TAURI_BUNDLE_IDENTIFIER
 
-
 ROOT = Path(__file__).resolve().parents[1]
 VERSION_SYNC = ROOT / "scripts" / "dev" / "tauri_version_sync.py"
 DOCTOR = ROOT / "scripts" / "dev" / "tauri_doctor.py"

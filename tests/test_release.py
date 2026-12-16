@@ -11,6 +11,7 @@ from zipfile import ZipFile
 
 import pytest
 
+from invoice_hub.extraction import extract_invoice_record, parsers
 from invoice_hub.release.build_core import (
     CORE_PROVENANCE_INPUTS,
     INCLUDE_DIRS,
@@ -32,11 +33,15 @@ from invoice_hub.release.runtime_manifest import (
     normalize_windows_runtime,
     write_runtime_manifest,
 )
-from invoice_hub.release.verify_portable import PortableVerificationError, verify_windows_portable
-from invoice_hub.extraction import extract_invoice_record
-from invoice_hub.extraction import parsers
-from invoice_hub.version import PRODUCT_VERSION, RELEASE_PYTHON_VERSION, WINDOWS_PACKAGE_ID
-
+from invoice_hub.release.verify_portable import (
+    PortableVerificationError,
+    verify_windows_portable,
+)
+from invoice_hub.version import (
+    PRODUCT_VERSION,
+    RELEASE_PYTHON_VERSION,
+    WINDOWS_PACKAGE_ID,
+)
 
 COMMIT = "a" * 40
 SOURCE_TIMESTAMP = "2026-08-02T12:34:56Z"

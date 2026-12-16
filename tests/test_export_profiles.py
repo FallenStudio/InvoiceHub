@@ -65,7 +65,7 @@ def test_ningmeng_profile_uses_its_35_columns_and_word_number(tmp_path: Path):
     rows = _cells(result.files[0])
     header = rows[0]
     assert len(header) == 35 and header[:6] == ("日期", "凭证号", "行号", "摘要", "科目编码", "科目名称")
-    data = [dict(zip(header, row)) for row in rows[1:]]
+    data = [dict(zip(header, row, strict=False)) for row in rows[1:]]
     assert {row["凭证号"] for row in data} == {"记-1", "记-2"} and [row["行号"] for row in data[:2]] == [1, 2]
     first = data[0]
     assert (first["借方本币"], first["贷方本币"], first["科目名称"], first["制单人"]) == (1000.0, 0, "库存商品_螺纹钢", "张三")
@@ -116,7 +116,12 @@ def test_an_uploaded_template_maps_known_headers_and_lists_the_rest(tmp_path: Pa
 
 
 def test_the_page_export_picks_a_format_and_lists_uploaded_templates(tmp_path: Path):
-    from invoice_hub.services.company_vouchers import VoucherDraftError, export_draft, export_formats, read_draft
+    from invoice_hub.services.company_vouchers import (
+        VoucherDraftError,
+        export_draft,
+        export_formats,
+        read_draft,
+    )
 
     root, _ledger, _aux = _setup(tmp_path)
     folder = root / "做账草稿" / "导出模板"

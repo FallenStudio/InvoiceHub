@@ -7,12 +7,23 @@ from collections import Counter
 from datetime import date
 from decimal import Decimal
 
-from invoice_hub.bank.stock_mapping import MAPPING_FILE, journal_stock, ledger_hash, normalize_setup, stock_account, unique_object
+from invoice_hub.bank.stock_mapping import (
+    MAPPING_FILE,
+    journal_stock,
+    ledger_hash,
+    normalize_setup,
+    stock_account,
+    unique_object,
+)
 from invoice_hub.projections.cost_analysis import resolve_item
 from invoice_hub.services.company_bank import _months_between
-from invoice_hub.services.company_files import DRAFT_WRITE_LOCK, read_relative, write_state
-from invoice_hub.services.company_inventory import read_book_inputs
 from invoice_hub.services.company_costs import PRICING_LOCK, _body, _conflict, _hash
+from invoice_hub.services.company_files import (
+    DRAFT_WRITE_LOCK,
+    read_relative,
+    write_state,
+)
+from invoice_hub.services.company_inventory import read_book_inputs
 
 
 class CostInventoryService:

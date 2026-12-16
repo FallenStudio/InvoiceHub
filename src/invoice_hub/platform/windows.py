@@ -9,7 +9,6 @@ from urllib.parse import urlsplit
 
 from invoice_hub.platform import host_rpc
 
-
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff", ".webp"}
 OCR_EXTENSIONS = {".pdf", ".ofd", *IMAGE_EXTENSIONS}
 LOCAL_BROWSER_PAGES = {

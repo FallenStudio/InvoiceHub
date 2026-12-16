@@ -90,6 +90,8 @@
 
 ## P2 组件接入（2026-11-17）
 
+2026-12-14 本地电税只读工作台（`AutomationEtaxReadonlyView` / `etax/EtaxDesk`）复用 `overview-kpi--key`、下划线 `tabs`（390px 横向不折行滚动）、`settings-card__head--split`、`grid`（数值列 `th.num` / `td.num` 统一右对齐且与相邻文本列保留分隔间距）、`overview-table-wrap` 与 `WsModal` 二次勾选确认；主按钮禁用态改用 `--surface-2` / `--muted` / `--line` 显式令牌保证浅/深双外观对比度，未新增颜色令牌。
+
 2026-12-14 单票工作台复用 `settings-card`、`grid`、`overview-table-wrap` 和 `WsModal`。计划与实开分开标识，宽表局部滚动，暂存标识和票号允许换行，档案与成本回写分别确认。
 
 成本V2（2026-11-21 后续）：`CostItemTypes.vue` 复用宽 WsModal/field/grid/actions 展示类型变更预览；`CostAnalysis.vue` 的服务项目毛利和价格证据复用现有 grid、details 与警告/待核对状态。没有新增视觉令牌；390px只在表格容器内横向滚动，数据来源与未知值完全由后端给出。

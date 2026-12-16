@@ -11,6 +11,7 @@ from __future__ import annotations
 import os
 import threading
 from pathlib import Path
+
 from invoice_hub.domain.models import utc_now_text
 from invoice_hub.monitoring.state import MonitorState
 from invoice_hub.platform import host_rpc
@@ -40,10 +41,16 @@ from invoice_hub.services.server_shutdown import ServerShutdownService
 from invoice_hub.services.settings import SettingsService
 from invoice_hub.services.update_service import UpdateService
 from invoice_hub.storage import SQLiteRepository, atomic_write_json
-from invoice_hub.targets import AppConfig, ensure_runtime_layout, load_config, target_profile_for
+from invoice_hub.targets import (
+    AppConfig,
+    ensure_runtime_layout,
+    load_config,
+    target_profile_for,
+)
 from invoice_hub.targets.companies import company_registry_path
 from invoice_hub.targets.paths import Layout
 from invoice_hub.targets.paths import profile_identity as _background_profile_identity
+
 
 class AppState:
     def __init__(self, config: AppConfig, layout: Layout):

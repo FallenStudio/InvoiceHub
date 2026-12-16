@@ -162,6 +162,39 @@ def test_patch_merges_subdirs_and_replaces_taxpayer_periods(client, tmp_path):
     assert unchanged.json()["revision"] == 2  # same values: no write, no revision bump
 
 
+def test_company_tax_profile_dimensions_roundtrip_and_validation(client, tmp_path):
+    (tmp_path / "甲").mkdir()
+    created = _create(client, tmp_path / "甲", region_code="320000", accounting_standard="small_business", industry="制造业")
+    company = created["company"]
+
+    assert company["region_code"] == "320000"
+    assert company["accounting_standard"] == "small_business"
+    assert company["accounting_standard_label"] == "小企业会计准则"
+    assert company["industry"] == "制造业"
+
+    company_id, revision = company["id"], created["revision"]
+    cleared = client.patch(
+        f"/api/v1/companies/{company_id}",
+        json={"revision": revision, "region_code": "", "accounting_standard": "", "industry": ""},
+    )
+    assert cleared.status_code == 200, cleared.text
+    body = cleared.json()["company"]
+    assert (body["region_code"], body["accounting_standard"], body["industry"]) == ("", "", "")
+    assert body["accounting_standard_label"] == ""
+
+    for field, value in (
+        ("region_code", "32000"),
+        ("region_code", "32A000"),
+        ("accounting_standard", "ifrs"),
+        ("industry", "行" * 61),
+    ):
+        response = client.patch(
+            f"/api/v1/companies/{company_id}", json={"revision": cleared.json()["revision"], field: value},
+        )
+        assert response.status_code == 422, (field, response.text)
+        assert response.json()["error"]["field"] == field
+
+
 @pytest.mark.parametrize(
     "periods",
     [

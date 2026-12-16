@@ -12,7 +12,12 @@ from invoice_hub.api.app import create_app
 from invoice_hub.services.background_sync import BackgroundSyncService
 from invoice_hub.services.tax_kb import TaxKnowledgeError, TaxKnowledgeService
 from invoice_hub.services.tax_kb_providers import OfficialWhitelistProvider
-from invoice_hub.storage.tax_kb_notes import NOTE_SCHEMA, TaxKnowledgeNoteError, TaxKnowledgeNotesStore, parse_note_markdown
+from invoice_hub.storage.tax_kb_notes import (
+    NOTE_SCHEMA,
+    TaxKnowledgeNoteError,
+    TaxKnowledgeNotesStore,
+    parse_note_markdown,
+)
 
 FGK = "https://fgk.chinatax.gov.cn"
 
@@ -294,3 +299,190 @@ def test_rest_yaml_and_mcp_json_notes_are_mutually_interoperable_and_keep_receip
     assert fetched["metadata"]["title"] == "页面手建笔记"
     assert fetched["stale_refs"] == []
     assert any(item["note_id"] == "interop-ui-note" for item in mcp_notes.list(doc_id=doc_id)["items"])
+
+
+def test_company_notes_are_archived_in_company_folder_and_isolated(tmp_path):
+    roots = {"a": tmp_path / "公司甲", "b": tmp_path / "公司乙"}
+    for root in roots.values():
+        root.mkdir()
+
+    class CompanyRoots:
+        def list_companies(self):
+            return {"companies": [{"name": "甲公司"}, {"name": "乙公司"}]}
+
+        def get_company(self, company_id):
+            if company_id not in roots:
+                raise ValueError("missing")
+            return {"company": {"id": company_id, "name": "甲公司" if company_id == "a" else "乙公司",
+                                "root_path": str(roots[company_id]), "root_status": "present"}}
+
+    service = TaxKnowledgeService(
+        tmp_path / "tax_kb" / "cache.sqlite", CompanyRoots(),
+        now=lambda: datetime(2099, 1, 10, tzinfo=UTC),
+        note_trash_fn=lambda path: path.unlink() or "deleted",
+    )
+    doc_id = _seed_doc(service)
+
+    # Company notes may carry that company's own name/tax id/amount; the global guard
+    # must still reject the same text for the global notes directory.
+    created = service.create_note({
+        "note_id": "company-vat-rule",
+        "title": "甲公司增值税口径备忘",
+        "body_md": "甲公司税号 91310000MA1FL0000X，月收入 ¥150000.00 [依据：第一条]",
+        "related_docs": [{"doc_id": doc_id}],
+    }, company_id="a")
+    assert created["note_id"] == "company-vat-rule" and created["related_docs"][0]["doc_id"] == doc_id
+    assert (roots["a"] / "税务解读笔记" / "company-vat-rule.md").is_file()
+    assert not (tmp_path / "tax_kb" / "notes" / "company-vat-rule.md").exists()
+    assert service.list_notes(company_id="a")["total"] == 1
+    assert service.list_notes()["total"] == 0
+
+    with pytest.raises(TaxKnowledgeError) as other_company:
+        service.get_note("company-vat-rule", company_id="b")
+    assert other_company.value.status_code == 404
+    with pytest.raises(TaxKnowledgeError) as pii:
+        service.create_note({"title": "全局笔记", "body_md": "甲公司税号 91310000MA1FL0000X"})
+    assert pii.value.code == "TAX_KB_QUERY_PII"
+
+    updated = service.update_note("company-vat-rule", {"revision": 1, "review_status": "human_reviewed"}, company_id="a")
+    assert updated["revision"] == 2
+    with pytest.raises(TaxKnowledgeError) as conflict:
+        service.update_note("company-vat-rule", {"revision": 1}, company_id="a")
+    assert conflict.value.status_code == 409
+
+    service.clear(keep_pinned=False)
+    assert service.get_note("company-vat-rule", company_id="a")["review_status"] == "human_reviewed"
+
+    with pytest.raises(TaxKnowledgeError):
+        service.create_note({"note_id": "../escape", "title": "x", "body_md": "y"}, company_id="a")
+
+    deleted = service.delete_note("company-vat-rule", company_id="a")
+    assert deleted["note_id"] == "company-vat-rule"
+    assert not (roots["a"] / "税务解读笔记" / "company-vat-rule.md").exists()
+
+
+def test_company_notes_http_routes_are_company_scoped(tmp_path, monkeypatch):
+    monkeypatch.setattr(BackgroundSyncService, "run_background_diagnostics", lambda *a, **k: None)
+    config = tmp_path / "fixture.json"
+    config.write_text(json.dumps({"watch_dir": "empty", "runtime_dir": "runtime"}), encoding="utf-8")
+    app = create_app(tmp_path, config_path=str(config))
+
+    company_dir = tmp_path / "公司甲"
+    company_dir.mkdir()
+    with TestClient(app) as client:
+        created = client.post("/api/v1/companies", json={"name": "公司甲", "root_dir": str(company_dir), "revision": 0})
+        assert created.status_code == 200, created.text
+        company_id = created.json()["company"]["id"]
+        base = f"/api/v1/companies/{company_id}/tax-kb/notes"
+        response = client.post(base, json={"note_id": "co-http-1", "title": "公司甲笔记", "body_md": "公司甲税号 91310000MA1FL0000X"})
+        assert response.status_code == 200, response.text
+        assert response.json()["note_id"] == "co-http-1"
+        assert (company_dir / "税务解读笔记" / "co-http-1.md").is_file()
+        assert client.get(base).json()["total"] == 1
+        assert client.get(f"{base}/co-http-1").json()["title"] == "公司甲笔记"
+        # The global notes list remains isolated from the company folder.
+        assert client.get("/api/v1/tax-kb/notes").json()["total"] == 0
+        assert client.post("/api/v1/companies/co_missing/tax-kb/notes", json={"title": "x", "body_md": "y"}).status_code == 404
+        # Duplicate JSON keys are rejected on note write routes.
+        dup = client.post(
+            base,
+            content=b'{"title":"a","title":"b","body_md":"ok"}',
+            headers={"content-type": "application/json"},
+        )
+        assert dup.status_code == 400
+
+
+def test_company_notes_block_readonly_source_share_lock_and_forbid_unlink_fallback(tmp_path, monkeypatch):
+    from invoice_hub.services.company_registry import CompanyRegistryError
+
+    root = tmp_path / "公司甲"
+    root.mkdir()
+
+    class Companies:
+        def list_companies(self):
+            return {"companies": [{"id": "a", "name": "甲公司"}]}
+
+        def get_company(self, company_id):
+            if company_id != "a":
+                raise ValueError("missing")
+            return {"company": {"id": "a", "name": "甲公司", "root_path": str(root), "root_status": "present"}}
+
+    class ReadonlyViews:
+        def __init__(self):
+            self.remote = True
+
+        def require_local_source(self, company_id):
+            if self.remote:
+                raise CompanyRegistryError("COMPANY_SOURCE_READ_ONLY", "只读服务器来源禁止写入。", status_code=409)
+
+    views = ReadonlyViews()
+    service = TaxKnowledgeService(
+        tmp_path / "tax_kb" / "cache.sqlite",
+        Companies(),
+        company_views=views,
+        now=lambda: datetime(2099, 1, 10, tzinfo=UTC),
+    )
+    doc_id = _seed_doc(service)
+
+    # Server read-only bound company must be rejected even when local root_status == present.
+    with pytest.raises(TaxKnowledgeError) as ro:
+        service.create_note({"title": "t", "body_md": "b", "related_docs": [{"doc_id": doc_id}], "pin_related_docs": True}, company_id="a")
+    assert ro.value.status_code == 409 and ro.value.code == "TAX_KB_COMPANY_SOURCE_READONLY"
+    assert not (root / "税务解读笔记").exists()
+    # Failed write must not prematurely pin related_docs in global cache.
+    assert not service.cache.by_doc_keys([doc_id])[doc_id]["cache_pinned"]
+
+    # Empty string company_id must never fall back to global while skipping PII checks.
+    with pytest.raises(TaxKnowledgeError) as empty_cid:
+        service.create_note({"title": "甲公司", "body_md": "甲公司税号 91310000MA1FL0000X"}, company_id="")
+    assert empty_cid.value.status_code == 404
+
+    views.remote = False
+    # Repeated lookups reuse the same store instance (shared RLock).
+    assert service._company_notes_store("a") is service._company_notes_store("a")
+
+    created = service.create_note({
+        "note_id": "co-lock-note",
+        "title": "甲公司笔记",
+        "body_md": "甲公司内部记录",
+        "review_status": "human_reviewed",
+        "related_docs": [{"doc_id": doc_id}],
+        "pin_related_docs": True,
+    }, company_id="a")
+    assert "本公司解读笔记" in created["review_label"]
+    assert service.cache.by_doc_keys([doc_id])[doc_id]["cache_pinned"]
+
+    # Delete CAS rejects stale revision.
+    with pytest.raises(TaxKnowledgeError) as stale_del:
+        service.delete_note("co-lock-note", company_id="a", expected_revision=99)
+    assert stale_del.value.status_code == 409 and stale_del.value.code == "TAX_KB_NOTE_REVISION_CONFLICT"
+
+    # Company-folder deletion must refuse permanent unlink fallback when OS trash fails.
+    import invoice_hub.storage.tax_kb_notes as notes_mod
+
+    monkeypatch.setattr(notes_mod, "move_to_trash", lambda _p: (_ for _ in ()).throw(OSError("no trash")))
+    with pytest.raises(TaxKnowledgeError) as no_trash:
+        service.delete_note("co-lock-note", company_id="a", expected_revision=1)
+    assert no_trash.value.status_code == 409 and no_trash.value.code == "TAX_KB_NOTE_TRASH_UNAVAILABLE"
+    assert (root / "税务解读笔记" / "co-lock-note.md").is_file()
+
+
+def test_company_notes_reject_dangling_symlink_dir(tmp_path):
+    root = tmp_path / "公司乙"
+    root.mkdir()
+    (root / "税务解读笔记").symlink_to(tmp_path / "nonexistent-target")
+
+    class Companies:
+        def list_companies(self):
+            return {"companies": [{"id": "b", "name": "乙公司"}]}
+
+        def get_company(self, company_id):
+            return {"company": {"id": company_id, "name": "乙公司", "root_path": str(root), "root_status": "present"}}
+
+    service = TaxKnowledgeService(tmp_path / "tax_kb" / "cache.sqlite", Companies())
+    with pytest.raises(TaxKnowledgeError) as read_err:
+        service.list_notes(company_id="b")
+    assert read_err.value.code == "TAX_KB_NOTE_PATH_UNSAFE"
+    with pytest.raises(TaxKnowledgeError) as write_err:
+        service.create_note({"title": "x", "body_md": "y"}, company_id="b")
+    assert write_err.value.code == "TAX_KB_NOTE_PATH_UNSAFE"

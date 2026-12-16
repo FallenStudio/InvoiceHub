@@ -442,3 +442,140 @@ def test_plan_is_company_scoped_and_profile_save_requires_explicit_review(flow, 
     (other / DRAFT_FILE).write_bytes((root / DRAFT_FILE).read_bytes())
     assert env[1].get(url + "/draft/plans/" + key).status_code == 422
     assert env[1].get(url + "/draft/plans").status_code == 422
+
+
+def test_confirmed_draft_archives_to_bounded_volume_and_stays_readable(flow, env):
+    from invoice_hub.services.company_files import state_size, write_state
+    from invoice_hub.services.invoicing_staging import (
+        VOLUME_DIR,
+        _read_archived_records,
+        _read_records,
+        _trim_draft_state_for_limit,
+    )
+
+    _app, _client, root, cid, _base = env
+    send = flow[0]
+    confirm = stage(flow, number="12345678901234567890")
+    result = send("draft/confirm", confirm)
+    receipt = result["receipt"]
+    state = _read_records(root, cid)
+
+    assert state["revision"] == 3 and len(state["records"]) == 1
+    trimmed = _trim_draft_state_for_limit(root, cid, state, {confirm["plan_hash"]: receipt})
+    assert trimmed["records"] == {} and trimmed["revision"] == 0
+    assert state_size(trimmed) < 2 * 1024 * 1024
+    assert [item.name for item in (root / VOLUME_DIR).iterdir()] == ["卷-0001.json"]
+    archived = _read_archived_records(root, cid)
+    assert archived[confirm["plan_hash"]]["draft_revision"] == 3
+    write_state(root, DRAFT_FILE, trimmed)
+
+    read_back = send("draft/plans/" + confirm["plan_hash"])
+    assert read_back["status"] == "confirmed" and read_back["receipt"]["stage_hash"] == receipt["stage_hash"]
+    assert send("draft/plans?status=confirmed")["plans"][0]["plan_hash"] == confirm["plan_hash"]
+    storage = send("storage")
+    draft = next(item for item in storage["files"] if item["key"] == "draft")
+    assert draft["level"] == "normal" and storage["draft_volume_count"] == 1
+
+
+def test_storage_capacity_reports_warning_and_blocked_levels(flow, env):
+    from invoice_hub.services.company_files import STATE_LIMIT_BYTES
+
+    _app, _client, root, _cid, _base = env
+    send = flow[0]
+    profile_path = root / PROFILE_FILE
+
+    profile_path.write_bytes(b"x" * int(STATE_LIMIT_BYTES * 0.85))
+    warning = send("storage")
+    profile = next(item for item in warning["files"] if item["key"] == "profile")
+    assert warning["max_level"] == "warning" and profile["level"] == "warning"
+    assert profile["ratio"] >= 0.8
+
+    profile_path.write_bytes(b"x" * STATE_LIMIT_BYTES)
+    blocked = send("storage")
+    assert blocked["max_level"] == "blocked"
+    assert next(item for item in blocked["files"] if item["key"] == "profile")["level"] == "blocked"
+
+
+def test_advance_archives_confirmed_records_when_next_state_would_exceed_limit(flow, env, monkeypatch):
+    import invoice_hub.services.invoicing_staging as staging
+
+    app, client, root, _cid, base = env
+    send, _, req, _ = flow
+    real_state_size = staging.state_size
+
+    def fake_state_size(data):
+        revisions = {row.get("draft_revision") for row in data.get("records", {}).values()}
+        if revisions == {1, 3}:
+            return staging.STATE_LIMIT_BYTES + 1
+        return real_state_size(data)
+
+    first = stage(flow, number="1" * 20)
+    receipt1 = send("draft/confirm", first)["receipt"]
+    _write_invoice(root, "开具发票", receipt1["invoice_number"], "2026-07-31", "2.5", "500", "65", spec="14E")
+    _sync(app, root / "开具发票")
+    view = _read_stock(client, base)
+    req.update(revision=view["revision"], source_revision=view["source_revision"])
+    req["lines"][0]["quantity"] = "3.0"
+
+    monkeypatch.setattr(staging, "state_size", fake_state_size)
+    second_plan = send("draft/plan/preview", req)["plan_hash"]
+    response = send("draft/plan", {"plan_hash": second_plan, "request": req, "confirm": True, "draft_revision": 0})
+    assert response["status"] == "planned"
+
+    assert [item.name for item in (root / staging.VOLUME_DIR).iterdir()] == ["卷-0001.json"]
+    assert staging._read_archived_records(root, _cid)[first["plan_hash"]]["draft_revision"] == 3
+    assert staging._read_records(root, _cid)["revision"] == 1
+    assert send("draft/plans/" + first["plan_hash"])["status"] == "confirmed"
+    assert {item["plan_hash"] for item in send("draft/plans")["plans"]} == {first["plan_hash"], second_plan}
+
+
+def test_archive_precheck_leaves_no_dirty_volumes_and_rejects_nonterminal_and_symlink_storage(flow, env, monkeypatch):
+    import invoice_hub.services.invoicing_staging as staging
+    from invoice_hub.services.company_files import write_state
+
+    _app, _client, root, cid, _base = env
+    send = flow[0]
+    confirm = stage(flow, number="2" * 20)
+    receipt = send("draft/confirm", confirm)["receipt"]
+    state = staging._read_records(root, cid)
+
+    # If remaining unconfirmed records still exceed 2 MiB, _trim_draft_state_for_limit must
+    # fail BEFORE creating VOLUME_DIR or writing any archive volume.
+    monkeypatch.setattr(staging, "state_size", lambda _d: staging.STATE_LIMIT_BYTES + 1)
+    with pytest.raises(ValueError, match="仍超过 2 MiB"):
+        staging._trim_draft_state_for_limit(root, cid, state, {confirm["plan_hash"]: receipt})
+    assert not (root / staging.VOLUME_DIR).exists()
+
+    # Mismatched expected_identity must refuse before creating VOLUME_DIR.
+    monkeypatch.undo()
+    with pytest.raises(ValueError, match="目录身份已变化"):
+        staging._trim_draft_state_for_limit(
+            root, cid, state, {confirm["plan_hash"]: receipt}, expected_identity=["present", [0, 0]]
+        )
+    assert not (root / staging.VOLUME_DIR).exists()
+
+    # Non-terminal record inside a history volume must be refused.
+    vol_dir = root / staging.VOLUME_DIR
+    vol_dir.mkdir()
+    non_terminal = dict(state["records"][confirm["plan_hash"]])
+    non_terminal["draft_revision"] = 1
+    non_terminal["requests"] = non_terminal["requests"][:1]
+    non_terminal.pop("verified_hash", None)
+    non_terminal.pop("stage", None)
+    non_terminal.pop("stage_hash", None)
+    non_terminal.pop("checksum", None)
+    non_terminal["checksum"] = staging._hash(non_terminal)
+    write_state(vol_dir, "卷-0001.json", {
+        "version": 1, "revision": 1, "company_id": cid, "records": {confirm["plan_hash"]: non_terminal},
+    })
+    with pytest.raises(ValueError, match="未终态记录"):
+        staging._read_archived_records(root, cid)
+
+    # Storage report must refuse a symlinked state file instead of silently reporting 0 bytes.
+    (vol_dir / "卷-0001.json").unlink()
+    vol_dir.rmdir()
+    outside = root.parent / "outside.json"
+    outside.write_text("{}", encoding="utf-8")
+    (root / PROFILE_FILE).unlink(missing_ok=True)
+    (root / PROFILE_FILE).symlink_to(outside)
+    send("storage", status=422)

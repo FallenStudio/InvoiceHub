@@ -7,6 +7,12 @@ from pathlib import Path
 
 import pytest
 
+from invoice_hub.release.provenance import (
+    MacOSReleaseTrust,
+    ReleaseArtifact,
+    ReleaseProvenance,
+    ReleaseProvenanceError,
+)
 from invoice_hub.release.update_metadata import (
     INVOICEHUB_NAMESPACE,
     UpdateMetadataError,
@@ -18,9 +24,11 @@ from invoice_hub.release.update_metadata import (
     validate_appcast_parity,
     validate_update_feed,
 )
-from invoice_hub.release.provenance import MacOSReleaseTrust, ReleaseArtifact, ReleaseProvenance, ReleaseProvenanceError
-from invoice_hub.version import MACOS_SPARKLE_PACKAGE_ID, PRODUCT_VERSION, WINDOWS_PACKAGE_ID
-
+from invoice_hub.version import (
+    MACOS_SPARKLE_PACKAGE_ID,
+    PRODUCT_VERSION,
+    WINDOWS_PACKAGE_ID,
+)
 
 CORE_BUILD_ID = "a" * 64
 SOURCE_COMMIT = "b" * 40

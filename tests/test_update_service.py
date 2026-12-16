@@ -31,7 +31,6 @@ from invoice_hub.version import (
     WINDOWS_PACKAGE_ID,
 )
 
-
 SHA = "a" * 64
 SOURCE_COMMIT = "b" * 40
 SPARKLE_SIGNATURE = base64.b64encode(b"s" * 64).decode("ascii")

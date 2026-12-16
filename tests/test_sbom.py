@@ -5,9 +5,13 @@ from pathlib import Path
 
 import pytest
 
-from invoice_hub.release.sbom import SbomError, build_sbom_payload, parse_hash_lock, write_sbom
+from invoice_hub.release.sbom import (
+    SbomError,
+    build_sbom_payload,
+    parse_hash_lock,
+    write_sbom,
+)
 from invoice_hub.version import PRODUCT_VERSION
-
 
 ROOT = Path(__file__).resolve().parents[1]
 

@@ -3,7 +3,6 @@
 from pathlib import Path
 from shutil import copy2
 
-
 WEBSITE_ASSETS = (
     "index.html",
     "style.css",

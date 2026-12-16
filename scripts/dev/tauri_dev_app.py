@@ -28,7 +28,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-
 DEFAULT_ROOT = Path(__file__).resolve().parents[2]
 STAGING_RELATIVE_PATH = Path("src-tauri/.dev-staging")
 DEV_CONFIG_RELATIVE_PATH = Path("src-tauri/tauri.dev.conf.json")

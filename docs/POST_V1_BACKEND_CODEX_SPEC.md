@@ -1,15 +1,15 @@
 # v1.0.0 后端分阶段开发规格
 
-## 一、接续入口（2026-12-13）
+## 一、接续入口（2026-12-15）
 
 [产品顺序](PRODUCT_BACKLOG.md#next-delivery)决定先后，[分支状态](BRANCH_STATUS.md)记录提交归属，[实现状态](../IMPLEMENTATION_STATUS.md)界定现有能力。下文保留各票技术目标和最低验收。已有实现先核查差距，不能照旧规格重复建模块或从早期分支重新起步。
 
-**[BE-P4-05 第 2 部分](#draft-next) 本地公司 HTTP 工作流已提交 `1ecd170` 并合流至 `codex/n2-unified-integration`**。**第 4 项 `COST-09 / AUTO-05`** 的[波次 1 后端](architecture/INTERFACES_AND_FLOWS.md#cost-wave1)（`d7a61f2`）与[波次 2 工作台](architecture/INTERFACES_AND_FLOWS.md#cost-wave2)均已通过独立复核并合流 N2（见 [统一成本分析重设计 §四](COST_ANALYSIS_UNIFIED_REDESIGN.md) 与 [开发顺序](PRODUCT_BACKLOG.md#next-delivery)，装饰皮肤样式权重与窄屏视觉微调记入 [BUG-09](PRODUCT_BACKLOG.md#bug-09)），待真实验收与后续任务排期。不要照旧记录重开 BE-P4-01。
+**[BE-P4-05 第 2 部分](#draft-next) 本地公司 HTTP 工作流已提交 `1ecd170` 并合流至 `codex/n2-unified-integration`**；**第 4 项 `COST-09 / AUTO-05`** 的[波次 1 后端](architecture/INTERFACES_AND_FLOWS.md#cost-wave1)（`d7a61f2`）与[波次 2 工作台](architecture/INTERFACES_AND_FLOWS.md#cost-wave2)及 **`BE-P4-06` 电税只读本地后端**均已独立复核并合流 N2。其上尚有两支未合流 N2 的特性分支：`codex/be-p4-06-etax-frontend@00b7693`（电税只读前端工作台）与 `codex/v1.2-closure`（9 项缺陷与衔接收口及独立复核加固，见 [PRODUCT_BACKLOG.md](PRODUCT_BACKLOG.md#v12-closure-20261215)）。不要照旧记录重开 BE-P4-01。
 
 ### 不重复派发的事项
 
-- **已完成编码、待真机/真实副本验收的清单**：`BUG-01`、`BUG-03`、`BUG-04`、`BUG-05`（核心已修，销售方科目映射待取得授权样本）、`BUG-06`、`ENG-10` 以及[迁移缺口清单](MIGRATION_GAP_CHECKLIST.md#ws-real-acceptance)剩余 22/37 项真实业务核验，**不作为重复编码修复任务派发**。
-- **继续暂缓项**：`AGENT-03`（Agent L1/L2 写工具及应用内审批）、`BE-P2-02`（新版稳定后再评估）、`BUG-07/08`（仅登记）与 `FEEDBACK-01`（公网反馈中转服务上线与实网验收）维持暂缓，待只读与核心流程稳定后再另行排期。
+- **已完成编码、待真机/真实副本验收的清单**：`BUG-01`、`BUG-03`、`BUG-04`、`BUG-05`（核心已修，销售方科目映射待取得授权样本）、`BUG-06`、`ENG-10` 以及[迁移缺口清单](MIGRATION_GAP_CHECKLIST.md#ws-real-acceptance)剩余 22/37 项真实业务核验，**不作为重复编码修复任务派发**。`BUG-07/08/09` 及 2026-12-15 收口批次已在 `codex/v1.2-closure` 完成合成收口（未合流 N2），不再重复编码。
+- **继续暂缓项**：`AGENT-03`（Agent L1/L2 写工具及应用内审批）、`BE-P2-02`（新版稳定后再评估）与 `FEEDBACK-01`（公网反馈中转服务上线与实网验收）维持暂缓，待只读与核心流程稳定后再另行排期。
 
 ---
 
@@ -37,9 +37,9 @@
 
 | 阶段 | 已有依据 | 待接续 |
 |---|---|---|
-| A · 质量 | BE-P2-01 已补隔离启动诊断。BE-P2-03 已做首批 ruff 检查和等价成本函数提取 | 隔离 DMG 生命周期实测、ENG-06 后续检查。BE-P2-02 暂缓 |
+| A · 质量 | BE-P2-01 已补隔离启动诊断。BE-P2-03 首批 ruff 与成本收敛已入 N0；ENG-06 剩余 ruff（B904/B905/E4/I）与 5 服务模块 mypy（`check_untyped_defs = true`）已在 `codex/v1.2-closure` 落地 | 隔离 DMG 生命周期实测、远端 Linux CI 实跑。BE-P2-02 暂缓 |
 | B · 来源 | BE-P3-01 → 02 → 03 已进 N0 | 系统凭据库、公司绑定与实服复验。游标免枚举仅有合成证据 |
-| C · 只读与草稿 | BE-P4-01 → 02，01 + 03 → 04 均已集成 | 05 前后端与 06 本地后端均已入 N2，06 前端视图另票 |
+| C · 只读与草稿 | BE-P4-01 → 02，01 + 03 → 04 均已集成；05 前后端与 06 本地后端已入 N2 | 06 前端在 `codex/be-p4-06-etax-frontend`，三类辅助模板/2 MiB 分卷/公司级笔记/额度参考在 `codex/v1.2-closure`（均待合流 N2 与真实验收） |
 | D · 税务与实务 | BE-P5A-01 依赖政策签署，02 依赖 K1。BE-P5B-03 复用凭据库，04 接 P4-05，05 接银行版式及 P4-01/02 | 按已验证样本分票。辅助纠错先有银行版式与只读审计，不开放通用写工具 |
 
 ## 四、Wave A（Phase 2 收尾）详细开工规格
@@ -165,11 +165,11 @@
      - `GET /api/v1/tax-kb/status`：返回运行模式（`online_first`）、各白名单源最近探测状态、本地缓存字节占用/上限/篇数/钉选数；
      - `GET /api/v1/tax-kb/documents`：优先联网检索（带短 TTL 缓存），断网或超时自动平滑降级为本地已缓存子集并显式返回 `mode: "offline_cache"` 与未全网覆盖提示；
      - `GET /api/v1/tax-kb/documents/{doc_id}`：缓存未命中/过期时联网按需拉取完整 `content_md`、上游/下游 `relations` 与关联 12366 问答并写回缓存（触发 LRU 回收）；断网且未缓存时明确返回 `offline_uncached`（不返回空内容冒充成功）；
-     - `GET /api/v1/tax-kb/companies/{company_id}/matches`：仅用本公司脱敏维度的**地区码 + 纳税人身份 + 会计准则 + 税费种标签**在本地缓存或白名单通用列表匹配（**绝不把公司档案外发公网**），必附 `match_reasons`；
+     - `GET /api/v1/tax-kb/companies/{company_id}/matches`：仅用本公司脱敏维度的**地区码 + 纳税人身份 + 会计准则 + 行业**（税费种标签待后续补齐）在本地缓存或白名单通用列表匹配（**绝不把公司档案外发公网**），必附 `match_reasons`（`codex/v1.2-closure` 已补齐公司三字段与本地精确+本省 `XX0000`+全国 `000000` 匹配）；
      - `PUT /api/v1/tax-kb/cache/settings`、`POST /api/v1/tax-kb/documents/{doc_id}/pin`、`POST /api/v1/tax-kb/cache/clear`、`POST /api/v1/tax-kb/seed/import`（支持导入极小体积精选官方种子包，受缓存上限约束）。
-  4. **K1.5 增量扩展（2026-12-08 确认：先全局外部 Agent 解读留存）**：
-     - **全局 `.md` 笔记仓储（新建 `src/invoice_hub/storage/tax_kb_notes.py`）**：将带 YAML Frontmatter（`invoicehub.tax_kb.note/1`）的解读笔记保存至 `runtime/local_state/tax_kb/notes/<note_id>.md`（与 `cache.sqlite` 物理隔离，清缓存不删笔记，不写入 `watch_dir` 与 `<company_root>/`）；严格限制安全 `note_id` 防路径穿越、强制过 `check_outbound_query` 同级零公司 PII 校验、`PUT` 使用 `revision` CAS 乐观锁，并在读取列表/详情时实时核对所引 `related_docs` 的 `content_hash` 与修订/废止状态输出 `stale_refs`；
-     - **新增路由（`api/routes/tax_kb.py`）**：`PUT /api/v1/tax-kb/documents/{doc_id}/insight`（包装已有 `TaxKnowledgeCache.put_insight()` 暴露单篇导读入库与 `clause_ref` 机检）、`GET /api/v1/tax-kb/notes`、`GET /api/v1/tax-kb/notes/{note_id}`、`POST /api/v1/tax-kb/notes`、`PUT /api/v1/tax-kb/notes/{note_id}`、`DELETE /api/v1/tax-kb/notes/{note_id}`（写接口保持同源校验与 JSON 边界）。
+  4. **K1.5 增量扩展（2026-12-08 全局留存；2026-12-15 `codex/v1.2-closure` 补公司级归档，未合流 N2）**：
+     - **`.md` 笔记仓储（`src/invoice_hub/storage/tax_kb_notes.py`）**：全局笔记存于 `runtime/local_state/tax_kb/notes/<note_id>.md`（强制零公司 PII）；公司级笔记存于 `<公司资料夹>/税务解读笔记/<note_id>.md`（与全局物理隔离，可含本公司信息，经 `company_views.require_local_source` 拦只读服务器来源、按目录缓存共享 `RLock`、回收站失败拒降级 `unlink()`、在 `exists()` 前拦悬空/祖先符号链接、拒 JSON 重复键与空串 `company_id`，写成功后再执行全局 `pin_related_docs`）。两域均采用 `invoicehub.tax_kb.note/1` Frontmatter、`PUT`/可选 `DELETE ?revision=` CAS 乐观锁与 `stale_refs` 验鲜；
+     - **路由（`api/routes/tax_kb.py`，含公司级后共 20 条路由）**：`PUT /api/v1/tax-kb/documents/{doc_id}/insight`、全局 5 条 `/api/v1/tax-kb/notes*` 与公司级 5 条 `/api/v1/companies/{company_id}/tax-kb/notes*`（写接口保持同源校验与无重复键 JSON 边界）。
 - **最低验收**：`tests/test_tax_kb.py`（全部使用本地 HTTP mock / 离线 HTML 合成夹具，禁止测试连公网）：覆盖白名单域校验与 SSRF 重定向阻断、入站查询含模拟公司名/税号拦截、联网写穿缓存 → 断网读取 `offline_cache` 降级、LRU 淘汰保留 `cache_pinned`、修订置顶、`clause_ref` 伪造拦截与 XSS 标签剥离；K1.5 增加 `tests/test_tax_kb_notes.py` 与路由测试覆盖清缓存保留 `.md` 笔记、含公司名/税号拒入、`stale_refs` 传播、`revision` 409 CAS、防路径穿越及 `PUT .../insight` 校验。
 
 ### `BE-P4-04` 税务知识库、全局笔记与脱敏企业画像 MCP 工具组（`TAX-02` K2，P1，依赖 `BE-P4-01` + `BE-P4-03`）
@@ -220,7 +220,7 @@
 
 ### `BE-P4-06` 电税防御性只读取数暂存、申报前差异对照与异常红灯（`AUTO-04`，P1，依赖 `BE-P4-01` + `BE-P4-05`）
 
-2026-12-14 已通过独立复核并合流本地 N2：[本地 JSON 接口](architecture/INTERFACES_AND_FLOWS.md#etax-flow)。采集端、前端及 AUTO-02 额度消费另验。只接收导出元数据，退款、财报与企税凭证留作备查。
+2026-12-14/15 进展：[本地 JSON 接口](architecture/INTERFACES_AND_FLOWS.md#etax-flow)已通过独立复核并合流本地 N2；本地公司前端工作台已在 `codex/be-p4-06-etax-frontend@00b7693` 落地并通过合成 Chrome 与视觉 QA，`AUTO-02` 的 `credit_quota` 只读参考已在 `codex/v1.2-closure` 落地（上述两分支均未合流 N2）。浏览器采集端与真实环境另验。只接收导出元数据，退款、财报与企税凭证留作备查。
 
 复核修复：`guard()` 分层并按顶层 `snapshots` 精确只读路径（含合法 `TAX_TYPES`）放行，短动作词不再误拒只读证据中的正常业务描述且拒绝控制字段后缀伪装；税费以普通文件原字节原子备份，不依赖硬链接；预填表新增可选 `output_sales` / `input_amount` 并透出 `warnings`；纯社保回写不改税费记录与 revision。
 
@@ -263,7 +263,7 @@
 
 #### `BE-P5B-04` 财税专业化双准则内核、四方勾稽与演练沙箱（`AUTO-03`，P1）
 - **核心落点**：
-  1. 在 `targets/companies.py` 与 `services/company_registry.py` 扩展公司显式属性 `accounting_standard`（`"small_business" | "enterprise" | null`，未设严禁猜测）、`region_code`、`industry`；
+  1. 复用已在 `codex/v1.2-closure` 落地的 `services/company_registry.py`（及 `company_detection.py` 预校验）显式公司属性 `accounting_standard`（`"small_business" | "enterprise" | null`，未设严禁猜测）、`region_code`（ASCII 6 位数字）、`industry`（≤60 非控制字符），不再重复定义字段模型；
   2. 升级 `bank/vouchers.py` 实现三层可追溯规则（法定准则 / 行业地区参考 / 公司习惯绑定科目表 SHA）、进项分流（已勾选抵扣 / 未勾选待认证 / 不得抵扣与进项转出）、税会差异显性标注与**票-账-银-税四方勾稽**，并输出同源三层解释（入门/中级/CPA）；
   3. 新建 `services/monthly_close.py`（6 步月度结账引导清单检测）与 `services/sandbox_company.py`（全脱敏合成演练公司生成器，与真实公司列表物理隔离）及脱敏实务黄金案例回归库。
 

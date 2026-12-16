@@ -3,13 +3,13 @@ import hashlib
 import importlib.util
 import io
 import json
-from pathlib import Path
 import stat
 import tarfile
 import tempfile
 import unittest
-from unittest import mock
 import zipfile
+from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location("build_agent_handoff", ROOT / "scripts/dev/build_agent_handoff.py")

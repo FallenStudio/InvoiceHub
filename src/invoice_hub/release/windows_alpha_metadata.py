@@ -34,7 +34,6 @@ from invoice_hub.version import (
     WINDOWS_PACKAGE_ID,
 )
 
-
 WINDOWS_ALPHA_FEED_SCHEMA_VERSION = 1
 WINDOWS_ALPHA_FEED_SCOPE = "windows-only"
 WINDOWS_ALPHA_ARTIFACT_KEY = "windows-x86_64-portable"

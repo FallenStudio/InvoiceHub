@@ -25,22 +25,19 @@ from pathlib import Path
 from typing import Callable
 
 from invoice_hub.domain.models import TargetProfile, utc_now_text
-from invoice_hub.platform import HostRpcCommand, host_rpc, open_local_path, pick_directory
-from invoice_hub.projections.cost_analysis import TAXPAYER_LABELS
-from invoice_hub.services.dossier import BUSINESS_DOSSIER_DIR_HINTS
-from invoice_hub.services.company_directory_guard import (
-    CompanyDirectoryChanged, create_empty_subdir, directory_entry, external_path_snapshot, subdir_snapshot,
+from invoice_hub.platform import (
+    HostRpcCommand,
+    host_rpc,
+    open_local_path,
+    pick_directory,
 )
-from invoice_hub.storage import SQLiteRepository, atomic_write_json
-from invoice_hub.targets import AppConfig
-from invoice_hub.targets.companies import (
-    REGISTRY_SCHEMA_VERSION,
-    is_within as _is_within,
-    company_taxpayer_for,
-    current_month,
-    resolve_company_root,
-    resolve_external_folder,
-    taxpayer_type_for,
+from invoice_hub.projections.cost_analysis import TAXPAYER_LABELS
+from invoice_hub.services.company_directory_guard import (
+    CompanyDirectoryChanged,
+    create_empty_subdir,
+    directory_entry,
+    external_path_snapshot,
+    subdir_snapshot,
 )
 from invoice_hub.services.company_folders import (
     CUSTOM_FOLDER_ID_RE,
@@ -53,6 +50,20 @@ from invoice_hub.services.company_folders import (
     clean_folder_role,
     clean_single_folder_name,
     folder_roles_payload,
+)
+from invoice_hub.services.dossier import BUSINESS_DOSSIER_DIR_HINTS
+from invoice_hub.storage import SQLiteRepository, atomic_write_json
+from invoice_hub.targets import AppConfig
+from invoice_hub.targets.companies import (
+    REGISTRY_SCHEMA_VERSION,
+    company_taxpayer_for,
+    current_month,
+    resolve_company_root,
+    resolve_external_folder,
+    taxpayer_type_for,
+)
+from invoice_hub.targets.companies import (
+    is_within as _is_within,
 )
 from invoice_hub.targets.paths import serialize_config_path
 
@@ -71,6 +82,9 @@ STANDARD_SUBDIRS: dict[str, tuple[str, tuple[str, ...]]] = {
 }
 _MONTH_PATTERN = re.compile(r"^(\d{4})-(0[1-9]|1[0-2])$")
 _WINDOWS_RESERVED_CHARS = set('<>:"|?*')
+REGION_CODE_PATTERN = re.compile(r"^\d{6}$", re.ASCII)
+ACCOUNTING_STANDARD_LABELS = {"small_business": "小企业会计准则", "enterprise": "企业会计准则"}
+MAX_INDUSTRY_LENGTH = 60
 
 
 class CompanyRegistryError(Exception):
@@ -127,6 +141,41 @@ def clean_taxpayer_periods(raw: object) -> list[dict[str, str]]:
             raise _invalid(f"生效月份 {month} 重复。", f"{field}.effective_from")
         periods[month] = taxpayer_type
     return [{"effective_from": month, "taxpayer_type": periods[month]} for month in sorted(periods)]
+
+
+def clean_region_code(raw: object) -> str:
+    """Optional 6-digit ASCII region code; empty means unknown (never guessed from the folder)."""
+    if raw is None:
+        return ""
+    if not isinstance(raw, str):
+        raise _invalid("地区码须为 6 位数字字符串，不确定时留空。", "region_code")
+    text = raw.strip()
+    if text and not REGION_CODE_PATTERN.fullmatch(text):
+        raise _invalid("地区码须为 6 位数字，不确定时留空。", "region_code")
+    return text
+
+
+def clean_accounting_standard(raw: object) -> str:
+    """Optional accounting standard choice; empty means unknown."""
+    if raw is None:
+        return ""
+    if not isinstance(raw, str):
+        raise _invalid("会计准则须为字符串枚举或留空。", "accounting_standard")
+    text = raw.strip()
+    if text and text not in ACCOUNTING_STANDARD_LABELS:
+        raise _invalid("会计准则只能选择小企业会计准则或企业会计准则，或留空。", "accounting_standard")
+    return text
+
+
+def clean_industry(raw: object) -> str:
+    if raw is None:
+        return ""
+    if not isinstance(raw, str):
+        raise _invalid(f"行业须为不超过 {MAX_INDUSTRY_LENGTH} 字的单行文字。", "industry")
+    text = raw.strip()
+    if len(text) > MAX_INDUSTRY_LENGTH or any(ord(ch) < 32 or ord(ch) == 127 for ch in text):
+        raise _invalid(f"行业须为不超过 {MAX_INDUSTRY_LENGTH} 字的单行文字。", "industry")
+    return text
 
 
 def detect_subdir_options(root: Path) -> tuple[dict[str, tuple[str, str]], dict[str, list[str]]]:
@@ -229,7 +278,14 @@ class CompanyRegistryService:
                         or set(company["subdirs"]) != set(STANDARD_SUBDIRS)
                         or any(not isinstance(value, str) for value in company["subdirs"].values())
                         or self._clean_subdirs(company["subdirs"], {}) != company["subdirs"]
-                        or clean_taxpayer_periods(company["taxpayer_periods"]) != company["taxpayer_periods"]):
+                        or clean_taxpayer_periods(company["taxpayer_periods"]) != company["taxpayer_periods"]
+                        or any(
+                            company.get(field) is not None and not isinstance(company.get(field), str)
+                            for field in ("region_code", "accounting_standard", "industry")
+                        )
+                        or clean_region_code(company.get("region_code")) != (company.get("region_code") or "").strip()
+                        or clean_accounting_standard(company.get("accounting_standard")) != (company.get("accounting_standard") or "").strip()
+                        or clean_industry(company.get("industry")) != (company.get("industry") or "").strip()):
                     raise ValueError()
                 self._validate_optional_folder_fields(company)
             except (ValueError, CompanyRegistryError) as exc:
@@ -495,6 +551,10 @@ class CompanyRegistryService:
             "taxpayer_periods": [dict(item) for item in company["taxpayer_periods"]],
             "current_taxpayer_type": current_type,
             "current_taxpayer_label": TAXPAYER_LABELS.get(current_type or "", "未设置"),
+            "region_code": str(company.get("region_code") or ""),
+            "accounting_standard": str(company.get("accounting_standard") or ""),
+            "accounting_standard_label": ACCOUNTING_STANDARD_LABELS.get(str(company.get("accounting_standard") or ""), ""),
+            "industry": str(company.get("industry") or ""),
             # The monitor still follows one watch_dir; this only says whether it sits in this company.
             "monitored": monitored,
             "monitored_subdir_key": monitored_subdir_key,
@@ -572,6 +632,9 @@ class CompanyRegistryService:
                 "root_dir": root_dir,
                 "subdirs": subdirs,
                 "taxpayer_periods": clean_taxpayer_periods(payload.get("taxpayer_periods")),
+                "region_code": clean_region_code(payload.get("region_code")),
+                "accounting_standard": clean_accounting_standard(payload.get("accounting_standard")),
+                "industry": clean_industry(payload.get("industry")),
                 "created_at": now,
                 "updated_at": now,
             }
@@ -720,6 +783,12 @@ class CompanyRegistryService:
                 updated["subdirs"] = next_subdirs
             if "taxpayer_periods" in payload:
                 updated["taxpayer_periods"] = clean_taxpayer_periods(payload.get("taxpayer_periods"))
+            if "region_code" in payload:
+                updated["region_code"] = clean_region_code(payload.get("region_code"))
+            if "accounting_standard" in payload:
+                updated["accounting_standard"] = clean_accounting_standard(payload.get("accounting_standard"))
+            if "industry" in payload:
+                updated["industry"] = clean_industry(payload.get("industry"))
             if updated != company:
                 if pending_disk_rename is not None:
                     disk_commit, disk_rollback = self.folders.rename_company_root_with_overrides(

@@ -12,7 +12,14 @@ from collections import Counter
 from dataclasses import dataclass, field
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
-from invoice_hub.invoicing.explanations import BLOCK, INFO, WARN, Finding, blocked, finding
+from invoice_hub.invoicing.explanations import (
+    BLOCK,
+    INFO,
+    WARN,
+    Finding,
+    blocked,
+    finding,
+)
 
 TOLERANCE = Decimal("0.01")
 CENT = Decimal("0.01")

@@ -14,8 +14,12 @@ from invoice_hub.release.windows_alpha_metadata import (
     validate_windows_alpha_feed,
 )
 from invoice_hub.services.update_service import UpdateFetchResult, UpdateService
-from invoice_hub.version import API_CONTRACT_VERSION, PRODUCT_VERSION, UPDATE_ALLOWED_HOSTS, WINDOWS_PACKAGE_ID
-
+from invoice_hub.version import (
+    API_CONTRACT_VERSION,
+    PRODUCT_VERSION,
+    UPDATE_ALLOWED_HOSTS,
+    WINDOWS_PACKAGE_ID,
+)
 
 CORE_BUILD_ID = "a" * 64
 SOURCE_COMMIT = "b" * 40

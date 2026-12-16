@@ -32,12 +32,11 @@ from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-
 DEFAULT_ROOT = Path(__file__).resolve().parents[2]
 if str(DEFAULT_ROOT / "src") not in sys.path:
     sys.path.insert(0, str(DEFAULT_ROOT / "src"))
 
-from invoice_hub.release.verify_tauri_windows_portable import (
+from invoice_hub.release.verify_tauri_windows_portable import (  # noqa: E402 -- path bootstrap first
     ARCHIVE_NAME,
     CORE_DIRECTORY_NAME,
     FILES_MANIFEST_NAME,
@@ -49,8 +48,11 @@ from invoice_hub.release.verify_tauri_windows_portable import (
     validate_tauri_windows_receipt,
     verify_tauri_windows_portable,
 )
-from invoice_hub.version import PRODUCT_VERSION, RELEASE_PYTHON_VERSION, WINDOWS_PACKAGE_ID
-
+from invoice_hub.version import (  # noqa: E402
+    PRODUCT_VERSION,
+    RELEASE_PYTHON_VERSION,
+    WINDOWS_PACKAGE_ID,
+)
 
 STAGING_RELATIVE_PATH = Path("src-tauri/.windows-portable-staging")
 TAURI_CONFIG_RELATIVE_PATH = Path("src-tauri/tauri.windows.conf.json")

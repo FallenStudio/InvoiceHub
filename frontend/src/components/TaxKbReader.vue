@@ -35,6 +35,9 @@ const props = withDefaults(
     pinBusy?: boolean;
     companyName?: string | null;
     companyTaxpayerLabel?: string | null;
+    noteCompanyId?: string | null;
+    noteCompanyName?: string | null;
+    notesReadonlyReason?: string;
     initialRightTab?: "insight" | "notes";
     initialNoteId?: string;
   }>(),
@@ -42,6 +45,9 @@ const props = withDefaults(
     pinBusy: false,
     companyName: null,
     companyTaxpayerLabel: null,
+    noteCompanyId: null,
+    noteCompanyName: null,
+    notesReadonlyReason: "",
     initialRightTab: "insight",
     initialNoteId: "",
   },
@@ -82,6 +88,9 @@ const revisionAlerts = computed(() => props.detail?.revision_alerts ?? []);
 const relatedOutgoing = computed(() => props.detail?.relations.outgoing ?? []);
 const linkedRules = computed(() => props.detail?.linked_rules ?? []);
 
+const isCompanyNoteScope = computed(() => Boolean(props.noteCompanyId));
+const noteScopeLabel = computed(() => (isCompanyNoteScope.value ? "本公司" : "全局"));
+const noteWriteDisabled = computed(() => store.noteSaving || Boolean(props.notesReadonlyReason));
 const docNotes = computed(() => store.docNotes);
 const activeDocNoteSummary = computed(() => {
   if (!docNotes.value.length) return null;
@@ -99,12 +108,13 @@ const activeNoteBlocks = computed(() => parseTaxKbMarkdown(activeDocNoteDetail.v
 
 async function loadRightNote(noteId: string): Promise<void> {
   const turn = ++rightNoteTurn;
+  const scope = props.noteCompanyId ?? null;
   if (!noteId) {
     rightNoteDetail.value = null;
     return;
   }
-  const fetched = await store.fetchNote(noteId);
-  if (turn === rightNoteTurn && fetched) {
+  const fetched = await store.fetchNote(noteId, scope);
+  if (turn === rightNoteTurn && (props.noteCompanyId ?? null) === scope && fetched) {
     rightNoteDetail.value = fetched;
   }
 }
@@ -122,9 +132,10 @@ const reviewTone = computed(() => {
 });
 
 watch(
-  () => [doc.value?.doc_id, props.initialRightTab, props.initialNoteId] as const,
-  async ([docId, tab, noteId], prev) => {
+  () => [doc.value?.doc_id, props.initialRightTab, props.initialNoteId, props.noteCompanyId ?? null] as const,
+  async ([docId, tab, noteId, scope], prev) => {
     const prevDocId = prev?.[0];
+    const prevScope = prev?.[3];
     if (docId !== prevDocId) {
       highlightedBlockId.value = "";
       clauseMissNote.value = "";
@@ -134,10 +145,22 @@ watch(
       mobilePane.value = "original";
       clearTimeout(highlightTimer);
     }
+    if (scope !== prevScope) {
+      rightNoteTurn += 1;
+      rightNoteDetail.value = null;
+      noteModalOpen.value = false;
+      editingNote.value = null;
+    }
     rightTab.value = tab || "insight";
     selectedDocNoteId.value = noteId || "";
-    if (docId && docId !== prevDocId) {
-      const list = await store.loadDocNotes(docId);
+    if (docId && (docId !== prevDocId || scope !== prevScope)) {
+      if (props.notesReadonlyReason) {
+        rightNoteDetail.value = null;
+        return;
+      }
+      store.setNotesCompany(scope);
+      const list = await store.loadDocNotes(docId, scope);
+      if ((props.noteCompanyId ?? null) !== scope) return;
       const targetId = noteId || list[0]?.note_id || "";
       selectedDocNoteId.value = targetId;
       if (targetId) {
@@ -259,26 +282,35 @@ async function markInsightReviewed(): Promise<void> {
 }
 
 function openCreateNoteModal(): void {
+  if (props.notesReadonlyReason) return;
   editingNote.value = null;
   noteModalOpen.value = true;
 }
 
 function openEditNoteModal(note: TaxKbNoteItem): void {
+  if (props.notesReadonlyReason) return;
   editingNote.value = note;
   noteModalOpen.value = true;
 }
 
 async function toggleNoteReviewed(note: TaxKbNoteItem): Promise<void> {
-  if (store.noteSaving) return;
+  if (noteWriteDisabled.value) return;
   rightActionError.value = "";
+  const scope = props.noteCompanyId ?? null;
   const nextStatus = note.review_status === "human_reviewed" ? "ai_draft" : "human_reviewed";
   try {
-    const updated = await store.updateNote(note.note_id, {
-      revision: note.revision,
-      review_status: nextStatus,
-    });
-    rightNoteDetail.value = updated;
-    selectedDocNoteId.value = updated.note_id;
+    const updated = await store.updateNote(
+      note.note_id,
+      {
+        revision: note.revision,
+        review_status: nextStatus,
+      },
+      scope,
+    );
+    if ((props.noteCompanyId ?? null) === scope) {
+      rightNoteDetail.value = updated;
+      selectedDocNoteId.value = updated.note_id;
+    }
     toast(nextStatus === "human_reviewed" ? "笔记已标为人工复核" : "笔记已切回 AI 草稿");
   } catch (cause) {
     rightActionError.value = extractTaxKbError(cause).message;
@@ -297,12 +329,15 @@ function exportActiveNote(note: TaxKbNoteItem): void {
 }
 
 async function onNoteSaved(saved: TaxKbNoteItem): Promise<void> {
-  if (doc.value) {
-    await store.loadDocNotes(doc.value.doc_id);
+  const scope = props.noteCompanyId ?? null;
+  if (doc.value && !props.notesReadonlyReason) {
+    await store.loadDocNotes(doc.value.doc_id, scope);
   }
-  rightNoteDetail.value = saved;
-  selectedDocNoteId.value = saved.note_id;
-  rightTab.value = "notes";
+  if ((props.noteCompanyId ?? null) === scope) {
+    rightNoteDetail.value = saved;
+    selectedDocNoteId.value = saved.note_id;
+    rightTab.value = "notes";
+  }
 }
 </script>
 
@@ -458,7 +493,7 @@ async function onNoteSaved(saved: TaxKbNoteItem): Promise<void> {
           />
         </article>
 
-        <aside v-if="!rightCollapsed" class="tax-kb-insight" aria-label="B 级辅助解读与全局笔记区">
+        <aside v-if="!rightCollapsed" class="tax-kb-insight" :aria-label="`B 级辅助解读与${noteScopeLabel}笔记区`">
           <div class="tax-kb-isolation-header">
             <strong>层级隔离说明：右侧为 B 级辅助参考与外部解读</strong>
             <p class="muted">所有政策执行与算税口径严格以左侧官方原文为准，外部导读与笔记绝不自动升格为计税规则。</p>
@@ -474,7 +509,7 @@ async function onNoteSaved(saved: TaxKbNoteItem): Promise<void> {
                 role="tab"
                 :aria-selected="rightTab === 'notes'"
                 @click="rightTab = 'notes'"
-              >全局解读笔记（{{ docNotes.length }}）</button>
+              >{{ noteScopeLabel }}解读笔记（{{ docNotes.length }}）</button>
             </div>
           </div>
 
@@ -628,12 +663,19 @@ async function onNoteSaved(saved: TaxKbNoteItem): Promise<void> {
 
           <template v-else>
             <div class="tax-kb-card">
+              <p v-if="notesReadonlyReason" class="overview-notice overview-notice--warn" role="status">
+                {{ notesReadonlyReason }}
+              </p>
               <div class="actions">
-                <button type="button" class="primary" @click="openCreateNoteModal">新建 / 粘贴本篇笔记</button>
+                <button type="button" class="primary" :disabled="Boolean(notesReadonlyReason)" @click="openCreateNoteModal">
+                  新建 / 粘贴本篇{{ noteScopeLabel }}笔记
+                </button>
               </div>
-              <p v-if="store.docNotesLoading" class="muted">正在加载关联全局笔记…</p>
+              <p v-if="store.docNotesLoading" class="muted">正在加载关联{{ noteScopeLabel }}笔记…</p>
               <p v-else-if="store.docNotesError" class="banner banner--error" role="alert">{{ store.docNotesError }}</p>
-              <p v-else-if="!docNotes.length" class="muted">暂无关联到本政策的全局解读笔记，点击上方按钮即可粘贴外部 Agent 回答并保留。</p>
+              <p v-else-if="!notesReadonlyReason && !docNotes.length" class="muted">
+                暂无关联到本政策的{{ noteScopeLabel }}解读笔记，点击上方按钮即可粘贴外部 Agent 回答并保留。
+              </p>
 
               <template v-else>
                 <label v-if="docNotes.length > 1" class="field">
@@ -669,10 +711,10 @@ async function onNoteSaved(saved: TaxKbNoteItem): Promise<void> {
                     <button
                       type="button"
                       class="ghost"
-                      :disabled="store.noteSaving"
+                      :disabled="noteWriteDisabled"
                       @click="toggleNoteReviewed(activeDocNoteDetail)"
                     >{{ activeDocNoteDetail.review_status === "human_reviewed" ? "改回 AI 草稿" : "标为已人工复核" }}</button>
-                    <button type="button" class="ghost" @click="openEditNoteModal(activeDocNoteDetail)">编辑</button>
+                    <button type="button" class="ghost" :disabled="noteWriteDisabled" @click="openEditNoteModal(activeDocNoteDetail)">编辑</button>
                     <button type="button" class="ghost" @click="exportActiveNote(activeDocNoteDetail)">导出 .md</button>
                   </div>
                   <TaxKbMarkdownView
@@ -726,6 +768,9 @@ async function onNoteSaved(saved: TaxKbNoteItem): Promise<void> {
     <TaxKbNoteEditorModal
       :open="noteModalOpen"
       :editing-note="editingNote"
+      :note-company-id="noteCompanyId"
+      :note-company-name="noteCompanyName"
+      :readonly-reason="notesReadonlyReason"
       :default-doc="doc ? {
         doc_id: doc.doc_id,
         doc_no: doc.doc_no,

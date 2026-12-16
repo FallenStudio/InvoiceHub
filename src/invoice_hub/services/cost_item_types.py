@@ -5,8 +5,18 @@ import json
 from pathlib import Path
 
 from invoice_hub.monitoring.state import MonitorState
-from invoice_hub.projections.cost_analysis import ITEM_TYPE_LABELS, parse_item_catalog, resolve_item
-from invoice_hub.services.company_costs import PRICING_LOCK, _body, _conflict, _hash, _unique_object
+from invoice_hub.projections.cost_analysis import (
+    ITEM_TYPE_LABELS,
+    parse_item_catalog,
+    resolve_item,
+)
+from invoice_hub.services.company_costs import (
+    PRICING_LOCK,
+    _body,
+    _conflict,
+    _hash,
+    _unique_object,
+)
 from invoice_hub.services.company_files import read_relative
 
 

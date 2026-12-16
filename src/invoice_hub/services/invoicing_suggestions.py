@@ -1,10 +1,14 @@
 """Read-only invoice evidence. Never promote a suggestion into an approved mapping."""
+import re
 from collections import defaultdict
 from pathlib import Path
-import re
 from xml.etree import ElementTree as ET
 
-from invoice_hub.projections.cost_analysis import _cost_detail_row_from_values, _local_name, canonical_reference_rows
+from invoice_hub.projections.cost_analysis import (
+    _cost_detail_row_from_values,
+    _local_name,
+    canonical_reference_rows,
+)
 from invoice_hub.projections.costs import _reference_key
 from invoice_hub.services.company_costs import PRICING_LOCK, _conflict
 from invoice_hub.services.company_files import read_relative

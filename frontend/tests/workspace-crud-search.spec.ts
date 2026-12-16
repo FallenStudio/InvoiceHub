@@ -164,6 +164,32 @@ describe("Phase 1 workspace CRUD & deep directory search", () => {
     wrapper.unmount();
   });
 
+  it("edits and submits optional company tax-profile dimensions", async () => {
+    const patchBodies: Record<string, unknown>[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init: RequestInit = {}) => {
+      if (init.method === "PATCH") {
+        patchBodies.push(JSON.parse(String(init.body)));
+        return respond({ ok: true, revision: 6, company: COMPANY });
+      }
+      return respond(list([COMPANY]));
+    }));
+    const companyWithDims = { ...COMPANY, region_code: "320000", accounting_standard: "small_business",
+      accounting_standard_label: "小企业会计准则", industry: "制造业" };
+    const wrapper = mount(CompanySettings, { props: { company: companyWithDims }, global: setupPinia() });
+
+    expect((wrapper.get('[aria-label="地区码"]').element as HTMLInputElement).value).toBe("320000");
+    expect((wrapper.get('[aria-label="会计准则"]').element as HTMLSelectElement).value).toBe("small_business");
+    expect((wrapper.get('[aria-label="行业"]').element as HTMLInputElement).value).toBe("制造业");
+    await wrapper.get('[aria-label="地区码"]').setValue("320100");
+    await wrapper.get('[aria-label="会计准则"]').setValue("enterprise");
+    await wrapper.get('[aria-label="行业"]').setValue("零售业");
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+
+    expect(patchBodies[0]).toMatchObject({ region_code: "320100", accounting_standard: "enterprise", industry: "零售业" });
+    wrapper.unmount();
+  });
+
   it("submits selected standard subset + custom folders on new workspace and extra folders on existing import", async () => {
     vi.useFakeTimers();
     const calls: { url: string; body?: Record<string, unknown> }[] = [];

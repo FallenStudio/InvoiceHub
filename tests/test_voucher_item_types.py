@@ -15,7 +15,12 @@ from invoice_hub.bank.stock_mapping import ledger_hash
 from invoice_hub.bank.voucher_cli import main as voucher_main
 from invoice_hub.projections.cost_analysis import ReferenceTaxProfile
 from invoice_hub.services.company_inventory import BookInputs, build_inventory_check
-from invoice_hub.services.company_vouchers import VoucherDraftError, generate_draft, read_draft, save_draft
+from invoice_hub.services.company_vouchers import (
+    VoucherDraftError,
+    generate_draft,
+    read_draft,
+    save_draft,
+)
 from test_bank_vouchers import OWN, PURCHASE, SALE, SUPPLIER, _company
 from test_company_voucher_generate import BODY, NAME, _rows, _values
 

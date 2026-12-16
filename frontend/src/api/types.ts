@@ -436,6 +436,11 @@ export interface Company {
   taxpayer_periods: TaxpayerPeriod[];
   current_taxpayer_type: TaxpayerType | null;
   current_taxpayer_label: string;
+  // Optional tax-profile dimensions used by the local "my company" policy match.
+  region_code?: string;
+  accounting_standard?: string;
+  accounting_standard_label?: string;
+  industry?: string;
   monitored: boolean;
   monitored_subdir_key: string | null;
   bound_source_roles?: string[];

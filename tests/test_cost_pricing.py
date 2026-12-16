@@ -2,7 +2,12 @@ from decimal import Decimal
 
 import pytest
 
-from invoice_hub.services.cost_pricing import calculate_price, normalize_rule, normalize_rules, select_rule
+from invoice_hub.services.cost_pricing import (
+    calculate_price,
+    normalize_rule,
+    normalize_rules,
+    select_rule,
+)
 
 KEY = "a" * 40
 
@@ -251,6 +256,7 @@ def test_customer_tier_priority_dates_and_manual_override_keep_the_same_order(qu
 
 def test_explanation_steps_shorten_long_weighted_costs_without_changing_prices():
     from decimal import Decimal, localcontext
+
     from invoice_hub.services.cost_pricing import calculate_price, normalize_rule
     with localcontext() as context:
         context.prec = 50

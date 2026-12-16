@@ -20,7 +20,12 @@ from pathlib import Path
 from typing import Any
 
 from . import WORKPAPER_SCHEMA, boc
-from .checks import check_book_opening, check_continuity, check_statement, find_duplicate_rows
+from .checks import (
+    check_book_opening,
+    check_continuity,
+    check_statement,
+    find_duplicate_rows,
+)
 from .classify import ROLE_LABELS, Suggestion, guess_role, suggest
 from .matching import MatchResult, match_receipts
 from .models import BankReceipt, BankStatement, CheckIssue, StatementRow, money
@@ -62,9 +67,12 @@ def discover(paths: list[Path], *, parse_receipts: bool = True, profiles: dict |
     `parse_receipts=False` 供公司账簿（WS-07）只读余额链：回单仍按首页识别并计入来源，但不解析。
     """
     import fitz
-    from .layouts import MAX_BYTES, fingerprint, read_table, statement as table_statement
-    from invoice_hub.services.company_files import read_relative
+
     from invoice_hub.services.company_bank import list_files
+    from invoice_hub.services.company_files import read_relative
+
+    from .layouts import MAX_BYTES, fingerprint, read_table
+    from .layouts import statement as table_statement
 
     files: list[Path] = []
     for path in paths:

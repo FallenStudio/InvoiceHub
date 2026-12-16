@@ -28,7 +28,6 @@ from invoice_hub.domain.models import (
     CompanyLedgerProfile,
 )
 
-
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 _PERIOD_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
 

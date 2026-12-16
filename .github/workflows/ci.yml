@@ -132,6 +132,8 @@ jobs:
           -r requirements/lint-tools-py314.lock
       - name: Run ruff
         run: ruff check src tests scripts
+      - name: Run mypy on the scoped service modules
+        run: mypy
 
   rust:
     name: Tauri host Rust (${{ matrix.os }})

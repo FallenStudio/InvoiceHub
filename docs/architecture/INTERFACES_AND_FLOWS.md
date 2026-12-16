@@ -17,9 +17,14 @@
 
 所有 POST 可携带 identity_switched。为真时返回 409 ETAX_IDENTITY_SWITCHED，除绑定外未绑定或指纹不同返回 409 ETAX_SUBJECT_FINGERPRINT_MISMATCH。仅读本地公司。`prefiling_form` 可选 `output_sales` 与 `input_amount` 核对销售额和进项额；`warnings` 合并账簿与抵扣清单警告，并明示 source_stale、source_never_built、undated_invoices 等状态，不把过期缓存当作最新对平。ETAX_RECOVERY_REQUIRED 时停止写入，人工核对草稿目录的 `.电税回写中.json` 中前后哈希、两份目标、回执及根目录可能留存的 `.电税原税费记录.bak`（写入前原字节的原子备份，不依赖硬链接），确认一致后再处理残留。禁止自动申报或付款。
 
-## 2026-12-14 皮肤可见性与应用图标
+前端工作台（`AutomationEtaxReadonlyView` / `etax/EtaxDesk`）消费上述 6 条公司接口与 `/api/v1/etax/guardrails`：按 `companySourceKey` 隔离公司并拒绝只读服务器来源；离线 JSON 导入客户端预检 2 MiB、重复键与非字符串数值，表单空值一律转 `null` 不冒零；主体换绑与回执回写均经 `WsModal` 二次勾选确认；任何暂存/换绑/身份漂移立即清除旧分差与旧预演；写入遇超时、5xx 或 `409 ETAX_CONFLICT` 时锁定写入并仅执行只读 `GET /state` 核对 `applied_previews`，经人工确认解除，绝不自动重发；确认回写成功后派发 `workspace:company-refreshed` 刷新已缓存的 B8 税费与工资社保页。
 
-- `GET /api/v1/skins` 仅列出 website-dark 与用户导入项。隐藏内置 ID 的启用和文件 API 返回 404，同名导入仍返回 409。旧选择的 enabled_skin_id、active_skin 均返回 null。
+## 2026-12-15 v1.2 缺陷与衔接收口（`codex/v1.2-closure`，未合流 N2）
+
+2026-12-15 在 `codex/v1.2-closure` 完成 BUG-09 合成收口与三轮视觉 QA 签收，`GET /api/v1/skins` 重新列出 website-dark、ink-pulse、animal-island 与用户导入项；两款装饰皮肤的启用、文件 API 与同名导入 409 冲突检查恢复，旧选择照常生效（N2 合流前仍保持临时隐藏）。两款皮肤的全部经典裸元素与容器规则（含 `button`/`.btn`/`.panel`/`.banner`/`input`/`select`/`textarea`/`.tabs`/`.tab`/`.shell` 等）统一改用零特异度 `:where(body:not([data-page="workspace"]))` 隔离并移除底部高特异度按钮覆写锤，让 `styles.css`、`prototype.css`、`costWorkbench.css` 及 `WsModal` 的语义态自然生效；`animal-island` 将 `--ws-accent-ink` 与 `--ws-primary-ink` 均调为 `#10111a`（对比度 ≥4.5:1），经典首页 `.watch-dir-history__label` 调为 `#5a3b24`；390px `CostCart` 抽屉满宽、表单字段垂直堆叠且 6 列拆票表有界横滚。公司登记 `POST`/`PATCH /api/v1/companies*` 新增可选三字段 `region_code`（ASCII 6 位数字字符串）、`accounting_standard`（`small_business`/`enterprise`）与 `industry`（≤60 非控制字符），在 `company_detection.py` 建目录前即预校验，非法值返 422 且无部分写入。
+
+### 2026-12-14 皮肤可见性与应用图标
+
 - 经典页与 `/workspace` 深链接首屏注入 `#appIconLink`，`/favicon.ico` 仍为 204。设置 PUT 成功后立即重绘，其他工作区收到 `app_icon.updated` 或 SSE 建连、重连时 GET 读回。通知列表读取时补同步启动期间未送达的角标，成功的相同计数去重。
 - 宿主在主线程串行提交，失败回滚并拒绝 RPC。Windows 主窗与打印窗共享当前大小两种句柄，macOS Dock 与菜单栏使用同一合成结果。详见[宿主规则](rules/TAURI_HOST.md)。
 
@@ -58,7 +63,7 @@
 
 ## 2026-12-13 本地公司开票计划与确认回采
 
-2026-12-14 独立前端分支从 `/bookkeeping?workflow=invoicing` 进入通道 B。公司及目录映射决定组件身份。购方与编码推荐只填入待核准表单。计划预演后逐项核对补充，正式开具由人工处理。核对通过的 actual 仅在当前组件保留，重新打开计划须重新录入或粘贴实际字段。422 展示服务端首项错误，禁止用预期值代填读回。确认后跳转成本分析时通知同公司缓存刷新。
+2026-12-14 独立前端分支从 `/bookkeeping?workflow=invoicing` 进入通道 B（已合流 N2）；2026-12-15 在 `codex/v1.2-closure` 增补 `DraftPlan.vue` 读取本公司 `GET /api/v1/companies/{company_id}/etax/state` 的 `snapshots.credit_quota` 只读参考（重载前清空旧值、卸载递增轮次防晚到覆写、与计划开票日非同月标 `.overview-notice--warn`「非本期，仅参考」、遇 `ETAX_RECOVERY_REQUIRED` 给独立提示，不自动填表也不进 `PlanRequest`），以及 `DraftDesk.vue` 在写入/确认解锁后自动刷新 `GET .../invoicing/storage` 容量条并区分 `warning` 与 `blocked`（`role="alert"`）及不可自动分卷文件说明。公司及目录映射决定组件身份。购方与编码推荐只填入待核准表单。计划预演后逐项核对补充，正式开具由人工处理。核对通过的 actual 仅在当前组件保留，重新打开计划须重新录入或粘贴实际字段。422 展示服务端首项错误，禁止用预期值代填读回。确认后跳转成本分析时通知同公司缓存刷新。
 
 五个写操作遇冲突、超时或不完整响应时锁定，只 GET 档案或无筛选列表与原哈希详情。读回失败不解锁。首次建计划时列表无该哈希且详情 404，提示未查到并要求人工核对。切回公司仍先处理未决操作，页面刷新后从列表恢复。
 
@@ -76,8 +81,11 @@
 | `POST /api/v1/companies/{company_id}/invoicing/draft/confirm` | 版本 3。用户核对后传 `stage_hash` 和 `confirm: true`。一次写入核对数量和回执，状态为 `confirmed`（版本 4）。实票入库后由 COST-08 核对 |
 | `GET /api/v1/companies/{company_id}/invoicing/draft/plans` | 返回 `{ok, company_id, plans: []}`。可选单个 `status` 为 `planned`、`verified`、`staged`、`confirmed`，空值、重复或非法值返回 422。按日期、计划哈希降序，响应 `Cache-Control: private, no-store` |
 | `GET /api/v1/companies/{company_id}/invoicing/draft/plans/{plan_hash}` | 按公司与计划取状态、版本、计划、暂存、回执。未知结果先查询，不自动重发。404 未找到，409 冲突需重读，422 输入或读回不符 |
+| `GET /api/v1/companies/{company_id}/invoicing/storage` | 只读返回 `开票核准档案.json`、`开票草稿暂存.json`、`成本开票预估.json` 的 `used_bytes`、`limit_bytes`、`ratio` 与 `level`（`normal` / ≥80% `warning` / ≥100% `blocked`），附 `max_level` 与 `draft_volume_count`，不创建、不清理文件；遇符号链接、junction 或非普通状态文件 fail-closed 拒读 |
 
 四次推进均带 `plan_hash` 与当前 `draft_revision`。这与 COST-08 的 `revision`、`source_revision` 和档案版本分别校验。完全相同的重放返回当前状态及 `changed=false`，不得用旧版本替换已有结果。
+
+`开票草稿暂存.json` 仍受 2 MiB 上限。下一次写入将使活动文件超过上限时，先在内存中预检裁剪后活动状态 ≤2 MiB 并预规划分卷方案，确认无误后再按绑定根目录 `expected_identity` 与 junction 校验创建 `开票草稿暂存.历史/`，把已确认终态记录（限定 `draft_revision == 3` 且 COST-08 回执的 `stage_hash` 一致）写入 `卷-NNNN.json`（正则 `\d{4,}`，每卷 ≤2 MiB，`revision` 为卷内 `draft_revision` 之和）并逐卷读回校验（任一步失败仅回滚本次新建卷，活动文件保持原样），随后原子替换活动文件并重算活动 `revision`；新计划仍写入活动文件。读取列表/详情时合并活动与各卷（历史卷拒绝非终态记录，且校验活动与历史同 `plan_hash` 内容完全一致），写前同样跨卷查重票号与摘要，确保旧回执可读且不可重号。`GET .../invoicing/storage` 的容量只读展示在单票草稿工作台（≥80% 预警，100% 阻断）。
 
 刷新或断线先查列表，再按原哈希查详情。摘要含 `plan_hash, status, draft_revision, pricing_date, buyer_tax_id, buyer_name, invoice_type, price_mode, line_count, totals, stage_hash, invoice_number, confirmed`，暂存前票号和暂存哈希为 null。`confirmed` 取自 COST-08 回执，仅表示用户已确认回采。列表不重算计划、重放写入或推断实票入库。
 
@@ -218,7 +226,7 @@ SQLite 审计类型为 `agent.session_opened/closed`、`agent.tool_called`、`ag
 
 `invoicehub mcp --source workbuddy|codex|claude` 按 [MCP stdio 规范](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) 使用 UTF-8 换行 JSON-RPC 2.0，协议协商支持 2025-11-25 / 2025-06-18 / 2024-11-05；initialize 的 clientInfo 不能替代配对身份。`invoicehub agent call <tool> --json <object>` 走同一网关，`--runtime-dir` 可显式绑定运行态；未传时使用同一 INVOICE_HUB_ROOT/INVOICE_HUB_CONFIG 解析规则，不受 cwd 影响。随包命令也可用 `python scripts/tools/invoicehub.py`。
 
-工具错误为 `{ok:false,error:{code,request_id}}`：AGENT_NOT_PAIRED、SCOPE_DENIED、APPROVAL_DENIED、APPROVAL_TIMEOUT、HUB_NOT_RUNNING；另有 STALE_REVISION、INVALID_ARGUMENTS、AGENT_LIMIT_EXCEEDED、AGENT_BUSY、REDACTION_BLOCKED、RESPONSE_TOO_LARGE、NOT_FOUND、SERVICE_UNAVAILABLE。管理坏设置为 AGENT_SETTINGS_CORRUPT；适配器冲突/坏配置/失败/待恢复分别用 ADAPTER_ENTRY_CONFLICT / ADAPTER_CONFIG_INVALID / ADAPTER_WRITE_FAILED / ADAPTER_RECOVERY_REQUIRED。错误不包含服务原始异常、私有路径或票面。CLI 不拉起应用、不自动重试；支持包不枚举 Agent 私有目录。当前没有完整 Vue 管理页（税务知识库已挂接最小提案审批卡片 `TaxProposalApprovals.vue`）。
+工具错误为 `{ok:false,error:{code,request_id}}`：AGENT_NOT_PAIRED、SCOPE_DENIED、APPROVAL_DENIED、APPROVAL_TIMEOUT、HUB_NOT_RUNNING；另有 STALE_REVISION、INVALID_ARGUMENTS、AGENT_LIMIT_EXCEEDED、AGENT_BUSY、REDACTION_BLOCKED、RESPONSE_TOO_LARGE、NOT_FOUND、SERVICE_UNAVAILABLE。管理坏设置为 AGENT_SETTINGS_CORRUPT；适配器冲突/坏配置/失败/待恢复分别用 ADAPTER_ENTRY_CONFLICT / ADAPTER_CONFIG_INVALID / ADAPTER_WRITE_FAILED / ADAPTER_RECOVERY_REQUIRED。错误不包含服务原始异常、私有路径或票面。CLI 不拉起应用、不自动重试；支持包不枚举 Agent 私有目录。N1 已接入设置 `#agent` Vue 管理与分页活动面板（消费 `/api/v1/agents/activity`）及全局 `AgentApprovalModal.vue`（税务知识库内嵌 `TaxProposalApprovals.vue`）。
 
 ## 2026-12-08 税务公开知识库免登录三源适配与 K1.5 全局解读笔记接口（TAX-01 / W0-4）
 
@@ -230,7 +238,7 @@ SQLite 审计类型为 `agent.session_opened/closed`、`agent.tool_called`、`ag
 | `GET /api/v1/tax-kb/documents` | `q≤100`、`authority_level`、`source_type`、`region_code`（含全国 `000000` 与 36 省级代码）、`tax_tag`、`effective_status`、`include_invalid`、`page`、`page_size≤100`。联网优先查询 `znhd.<省>.chinatax.gov.cn:8443`（与可选 `search_endpoints`），30 分钟搜索 TTL 缓存命中标 `cache_fresh`；断网/关闭联网/失败降级 `offline_cache`；出站与入站均执行 `check_outbound_query` 零 PII 拦截（422 `TAX_KB_QUERY_PII`）。 |
 | `GET /api/v1/tax-kb/documents/{doc_id}` | `doc_id` 为外部键 SHA-256 前 24 位，只接受缓存或检索候选中的 id（含 `znhd` `:8443` 文档，拉取正文并映射 `getAnnotationById` 答复依据关系）。新鲜缓存 `mode=cache`；过期按需刷新，联网失败返回旧全文标 `stale:true`、`mode=offline_cache`；未缓存且离线 → 503 `TAX_KB_OFFLINE_UNCACHED`；未知 id → 404。 |
 | `GET /api/v1/tax-kb/calendar` | 查询 12366 免登录月度办税日历（`month=YYYY-MM`、`region_code`），30 分钟 TTL 缓存；空列表诚实返回 `status="unannounced"` 与提醒文案（绝不视作无需申报）；离线/不可达返回 `status="offline"`。 |
-| `GET /api/v1/tax-kb/companies/{company_id}/matches` | 只在本机缓存中按纳税人身份标签与全国范围匹配，必附 `match_reasons`；公司清单暂无地区码、会计准则、税费种认定，列入 `unavailable_dimensions`；不联网。 |
+| `GET /api/v1/tax-kb/companies/{company_id}/matches` | 只在本机缓存中匹配并附 `match_reasons`：纳税人身份标签 + 可选 `region_code` 的精确地区码、本省 `XX0000` 与全国 `000000` 范围 + 可选 `accounting_standard_label` / `industry` 的文档标签字面命中；未知维度列入 `unavailable_dimensions`（税费种认定仍未知）；不联网。 |
 | `PUT /api/v1/tax-kb/cache/settings` | `{revision, cache_budget_mib 16–256, online_enabled, default_region_code}`；revision 不符 409 `TAX_KB_REVISION_CONFLICT`；新上限低于钉选占用 409 `TAX_KB_BUDGET_BELOW_PINNED`；调小立即回收未钉选项。 |
 | `POST /api/v1/tax-kb/documents/{doc_id}/pin` | `{pinned: bool}`；钉选总量将超上限 409 `TAX_KB_PIN_BUDGET`；未缓存 404。 |
 | `POST /api/v1/tax-kb/cache/clear` | `{keep_pinned: bool=true}`；同时清空搜索 TTL 与候选登记，**绝不删除** `notes/*.md` 全局解读笔记。 |
@@ -240,9 +248,16 @@ SQLite 审计类型为 `agent.session_opened/closed`、`agent.tool_called`、`ag
 | `GET /api/v1/tax-kb/notes/{note_id}` | 读取单篇全局解读笔记全文、YAML Frontmatter 元数据、关联法规实时状态与 `stale_refs` 告警；拒绝符号链接与路径越界。 |
 | `POST /api/v1/tax-kb/notes` | 新建或粘贴外部 Agent 生成的全局 `.md` 解读笔记（支持结构化字段或 `raw_markdown`），强制零公司 PII 校验（422）与 `pin_related_docs` 联动钉选；重复 `note_id` 返 409。 |
 | `PUT /api/v1/tax-kb/notes/{note_id}` | 更新笔记内容或切换 `ai_draft` ↔ `human_reviewed` 复核态，校验 `revision` 乐观锁（409 `TAX_KB_NOTE_REVISION_CONFLICT`），拒覆写已损坏文件。 |
-| `DELETE /api/v1/tax-kb/notes/{note_id}` | 移除指定全局笔记（macOS/Windows 优先进系统回收站，受限无回收站环境仅安全删除 `notes/` 内 verified 文件），不触碰源发票与缓存库。 |
+| `DELETE /api/v1/tax-kb/notes/{note_id}` | 移除指定全局笔记，支持可选 `?revision=` CAS 乐观锁（不符返 409 `TAX_KB_NOTE_REVISION_CONFLICT`）；macOS/Windows 优先进系统回收站，受限无回收站环境仅安全删除 `notes/` 内 verified 文件，不触碰源发票与缓存库。 |
+| `GET /api/v1/companies/{company_id}/tax-kb/notes` | 公司级解读笔记（`<公司资料夹>/税务解读笔记/*.md`），查询参数同全局列表；与全局 `notes/` 物理隔离，清缓存不删除；空串 `company_id` 拒为 404，读前先于 `exists()` 检查悬空及祖先符号链接。 |
+| `GET /api/v1/companies/{company_id}/tax-kb/notes/{note_id}` | 读取本公司笔记全文、`stale_refs` 与元数据；跨公司返回 404，路径越界、悬空或祖先符号链接拒绝。 |
+| `POST /api/v1/companies/{company_id}/tax-kb/notes` | 在本公司资料夹新建/粘贴笔记（按目录共享 `RLock` 并发互斥）；经 `company_views.require_local_source` 拦截只读服务器来源（`409 TAX_KB_COMPANY_SOURCE_READONLY`），仅在笔记成功落盘后再执行全局 `pin_related_docs`；可含本公司名称与税号，全局零 PII 校验不放宽。 |
+| `PUT /api/v1/companies/{company_id}/tax-kb/notes/{note_id}` | 更新公司级笔记（同目录共享 `RLock` + 只读来源 409 拦截 + 写后延迟 pin），校验 `revision`（409 `TAX_KB_NOTE_REVISION_CONFLICT`）。 |
+| `DELETE /api/v1/companies/{company_id}/tax-kb/notes/{note_id}` | 移除本公司笔记，支持可选 `?revision=` CAS 与只读来源 409 拦截；**禁止回收站失败后降级永久 `unlink()`**（不可用时返 `409 TAX_KB_NOTE_TRASH_UNAVAILABLE`），不影响其它公司或全局笔记。 |
 
-写端点经 `_require_same_origin_write`（跨源 403），非 JSON 415、超限 413。联网只发生在用户检索、打开全文、查办税日历或 `probe=true` 时，没有后台任务。前端 `frontend/src/api/client.ts` 与 `stores/taxKb.ts` 经 `/workspace/tax-kb`、做账「税费 › 公开税法知识库 / 本公司适用政策」及设置 `#tax-kb` 消费上述路由：列表支持 4 个 Tab（含「解读笔记（全局）」）、阅读器右栏升级为「结构化导读与 12366」|「全局解读笔记（N）」双标签同屏对照、笔记 `[依据：...]` 点击定位左栏原文、提供导读/笔记弹窗、独立笔记切双栏对照及「附带全文与回填模板」开关，保持零 `v-html` 与 `https://` 外链白名单。
+`api/routes/tax_kb.py` 共注册 20 条路由（15 条全局 + 5 条公司级笔记）。写端点经 `_require_same_origin_write`（跨源 403），非 JSON 415、超限 413、JSON 重复键 400（`TAX_KB_BODY_INVALID`）。联网只发生在用户检索、打开全文、查办税日历或 `probe=true` 时，没有后台任务。前端 `frontend/src/api/client.ts` 与 `stores/taxKb.ts` 经 `/workspace/tax-kb`、做账「税费 › 公开税法知识库 / 本公司适用政策」及设置 `#tax-kb` 消费上述路由：列表支持 4 个 Tab（含「解读笔记」）、阅读器右栏升级为「结构化导读与 12366」|「解读笔记（N）」双标签同屏对照、笔记 `[依据：...]` 点击定位左栏原文、提供导读/笔记弹窗、独立笔记切双栏对照及「附带全文与回填模板」开关，保持零 `v-html` 与 `https://` 外链白名单。
+
+笔记页签在有公司上下文时提供「全局解读笔记 / 本公司资料夹笔记」显式作用域切换：前端所有笔记动作显式传递 `noteCompanyId`（不依赖全局单例串域）、切换作用域即递增请求轮次并清空旧列表、编辑弹窗打开时即快照 `draftCompanyId`（若起草期间作用域漂移则锁定保存防错写）、对只读服务器来源或缺失目录公司禁用新建/编辑/删除并给明示提示，且弹窗/卡片文案按当前域动态显示「本公司」或「全局」；公司级笔记可含本公司信息，全局笔记仍强制零 PII。
 
 ## 2026-12-03 「关于与更新」离线阅读接口、扩展外链白名单与支持包脱敏契约（WS-14）
 

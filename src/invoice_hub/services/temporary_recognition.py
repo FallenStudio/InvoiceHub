@@ -14,8 +14,12 @@ from pathlib import Path
 from invoice_hub.domain.models import utc_now_text
 from invoice_hub.extraction.parsers import SUPPORTED_EXTS, extract_invoice_record
 from invoice_hub.platform.host_rpc import child_environment
+from invoice_hub.services.file_preview import (
+    FilePreviewError,
+    FilePreviewService,
+    FilePreviewSource,
+)
 from invoice_hub.storage.files import atomic_write_json
-from invoice_hub.services.file_preview import FilePreviewError, FilePreviewService, FilePreviewSource
 
 MAX_BYTES = 32 * 1024 * 1024
 MAX_HISTORY = 200

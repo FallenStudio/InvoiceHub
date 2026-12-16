@@ -16,11 +16,11 @@ from fastapi.responses import JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 
 from invoice_hub.api.common import (
-    _require_native_picker_origin,
-    _run_native_picker,
-    _require_same_origin_write,
-    _state,
     PREVIEW_CONTENT_HEADERS,
+    _require_native_picker_origin,
+    _require_same_origin_write,
+    _run_native_picker,
+    _state,
 )
 from invoice_hub.services.company_registry import CompanyRegistryError
 from invoice_hub.services.file_preview import FilePreviewError
@@ -248,7 +248,7 @@ def router() -> APIRouter:
             result = await run_in_threadpool(_state(request).company_views.receipts.create, company_id, body)
             return JSONResponse(result, headers=PREVIEW_CONTENT_HEADERS)
         except FilePreviewError as exc:
-            raise HTTPException(exc.status_code, detail=str(exc), headers=PREVIEW_CONTENT_HEADERS)
+            raise HTTPException(exc.status_code, detail=str(exc), headers=PREVIEW_CONTENT_HEADERS) from None
         except CompanyRegistryError as exc:
             return _error_response(exc)
 
@@ -258,7 +258,7 @@ def router() -> APIRouter:
             page = _state(request).company_views.receipts.page(company_id, job_id, page_number)
             return Response(page.content, media_type="image/png", headers=PREVIEW_CONTENT_HEADERS)
         except FilePreviewError as exc:
-            raise HTTPException(exc.status_code, detail=str(exc), headers=PREVIEW_CONTENT_HEADERS)
+            raise HTTPException(exc.status_code, detail=str(exc), headers=PREVIEW_CONTENT_HEADERS) from None
         except CompanyRegistryError as exc:
             return _error_response(exc)
 
@@ -269,7 +269,7 @@ def router() -> APIRouter:
             result = _state(request).company_views.receipts.keep_alive(company_id, job_id)
             return JSONResponse(result, headers=PREVIEW_CONTENT_HEADERS)
         except FilePreviewError as exc:
-            raise HTTPException(exc.status_code, detail=str(exc), headers=PREVIEW_CONTENT_HEADERS)
+            raise HTTPException(exc.status_code, detail=str(exc), headers=PREVIEW_CONTENT_HEADERS) from None
         except CompanyRegistryError as exc:
             return _error_response(exc)
 

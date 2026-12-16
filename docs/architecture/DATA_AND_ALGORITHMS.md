@@ -19,7 +19,7 @@
 
 ## 2026-12-14 图标合成与皮肤偏好
 
-`skin_state.json` 和 `app_icon_state.json` 格式不变。皮肤清单先排除隐藏项再匹配旧选择。宿主缓存最近成功的图标 ID、未读数与合成帧。以 256×256 RGBA 绘制角标，按源像素覆盖面积和 alpha 加权缩放，避免透明边缘串色。Windows 按系统大、小尺寸生成 PNG 资源与独占句柄。网页用独立的请求序号与绘制序号丢弃迟到读回和图片回调。
+`skin_state.json` 和 `app_icon_state.json` 格式不变。皮肤清单先排除隐藏项再匹配旧选择（`codex/v1.2-closure` 已清空 `HIDDEN_BUILTIN_SKINS`，N2 合流前仍保留两款装饰皮肤隐藏）。宿主缓存最近成功的图标 ID、未读数与合成帧。以 256×256 RGBA 绘制角标，按源像素覆盖面积和 alpha 加权缩放，避免透明边缘串色。Windows 按系统大、小尺寸生成 PNG 资源与独占句柄。网页用独立的请求序号与绘制序号丢弃迟到读回和图片回调。
 
 <a id="cost-wave1-data"></a>
 
@@ -92,7 +92,7 @@
 - **输入模型**：`DraftLine`（行号、品名、19 位编码、`rate_kind∈{taxable,exempt,non_taxable,zero_rate}`、`Decimal` 金额/税额/税率小数/数量/单价、优惠政策类型、折扣绑定 `discount_of`）与 `BlueDraft`（票种、整票含税口径、可用额度及口径、纳税人身份、特定业务、可选已签署编码树）。浮点数、未知票种/口径与重复行号直接 `INV-INPUT` 阻断。
 - **误差与口径**：`|数量×单价−金额| ≤ 0.01`；不含税口径 `税额≈金额×税率`，含税口径 `税额≈金额×税率/(1+税率)`，误差均 ≤ 0.01；价税合计在含税口径为金额之和、不含税口径为金额加税额。额度口径必须显式给出 `total_with_tax` 或 `amount_without_tax`，缺失即阻断。折扣行须为负、不超过被折扣行且税率一致。
 - **状态机**：红冲路径 `blocked | direct | mutual_confirmation`，任一买方标签未知即双方确认；确认单 `pending→confirmed/rejected`，创建后满 72h 仍 pending 即 `expired` 且不可再确认；号段 `assigned_to_issuer→return_pending→taxpayer_pool→cancelled/returned/blank_voided`；入账标识 `未入账→已入账⇄已入账撤销`，未入账不可调整，`已入账` 或未知锁住单方直冲。
-- **模板填写**：扫描前 30 行，取匹配字段数最多（≥2）的唯一行为表头；表头归一去空白与首尾 `*`，先用用户映射再用候选名。带 `*` 的未映射列、字段缺必要列、多列同字段、合并表头、表头下有内容、含宏或 >10 MiB 均拒绝。金额须精确到分，数值 ≤15 位有效数字（Excel 双精度上限），19 位编码以文本写入；写后重新加载逐格比对。核对清单含模板/输出 SHA-256、表头行、列映射、未映射列、行数、`Decimal` 合计与需确认的预警。
+- **模板填写**：支持 `pt:20260401`、`mx;20250501` 及三类辅助模板（`invoice_booking` 入账清册、`invoice_verification` 批量查验、`customs_payment` 海关缴款书）。扫描前 30 行，取匹配字段数最多（≥2）的唯一行为表头；表头归一去空白与首尾 `*`，先用用户映射再用候选名。带 `*` 的未映射列、字段缺必要列、多列同字段、合并表头、表头下有内容、含宏或 >10 MiB 均拒绝。文本写入强制阻断 Excel 公式前缀（`= + - @ \t \r` 及去前导空白 `=`）并显式设 `cell.data_type = "s"`；所有编号/日期/编码正则启用 `re.ASCII`，日期经 `datetime.strptime` 校验真实日历日，入账时间严格格式，金额须精确到分且拒 `Decimal("-0.00")`，数值 ≤15 位有效数字（Excel 双精度上限），19 位编码以文本写入；`fill_template(..., all_text=...)` 将 `all_text` 透传给 `_verify_round_trip` 重新加载逐格比对（始终拒绝 `data_type == "f"`，全文本模式额外核验 `data_type == "s"` 与 `number_format == "@"`）。核对清单含模板/输出 SHA-256、表头行、列映射、未映射列、行数、`Decimal` 合计与需确认的预警。
 
 ## 2026-12-03 诊断支持包确定性脱敏管道（WS-14）
 
@@ -1233,3 +1233,11 @@ OFD 从 `OFD.xml/DocRoot → Document.xml/Pages` 读取真实页数，仅接受�
 [设计 §11—12](../SERVER_CONNECTION_AND_CACHE_DESIGN.md)补充 SourceBinding 按来源/公司/目录/绑定版本隔离，各领域读取同一完整 generation；未归属不计入公司，人工覆盖不是可丢弃缓存。连续授权变更日志可跳过重连枚举，新增/修改更新同一文件身份，显式 tombstone 才移出投影；游标与完整代际共同提交，断档/失效回到轻量完整核对。标准 SMB/SFTP 无可靠续接时仍可能 O(N) 元数据核对，未变正文不再解析。仅设计，当前无新增生产 schema 或业务算法。
 
 右侧原型的目录选择只在已连接根内切换读取范围，统计含该目录及子目录；路径匹配按完整段边界，不用相邻字符串前缀混合目录。目录选择不改 source_id/根或已发布缓存代际，切换/重新打开不触发正文解析。空目录/不支持内容、筛选无匹配与尚无缓存分别提示；当前没有跨模块业务接入。
+
+## 2026-12-15 收口数据口径
+
+- 开票参考分组：页面与工作簿统一用 `发票代码(**内文字)`、`内部项目名称`、`规格型号`、`单位` 的空白折叠值（`_reference_key_values`）分组并生成状态键；`merged_status_item` 在 `member_keys` 间按已开数量/合计数量分摊已开数量与三项已开快照。`invoice_status` 由当前数量经 `_invoice_status` 现算，不读保存的状态文字。`_decimal_text` 与金额解析容错仍按各模块原语义，不在本批改变。
+- 公司税务画像：`region_code` 为 ASCII 6 位数字字符串（空=未知，拒收非字符串与全角数字）、`accounting_standard` ∈ {`small_business`, `enterprise`}（空=未知）、`industry` ≤60 非控制字符（含拒 `\x7f`），创建/检测预校验/更新/读回统一校验；匹配文档时地区码取精确地区码 + 本省 `XX0000` + 全国 `000000`，标签取字面相同的纳税人标签 / 会计准则中文名 / 行业，缺失维度列 `unavailable_dimensions`。税费种认定仍未知。
+- 公司级解读笔记：`<公司资料夹>/税务解读笔记/<note_id>.md`，独立于 `runtime/local_state/tax_kb/notes`，清缓存不删；经 `company_views.require_local_source` 拒写只读服务器来源（`409 TAX_KB_COMPANY_SOURCE_READONLY`），按规范目录缓存共享 `RLock`，支持 `PUT` 与可选 `DELETE ?revision=` CAS 及 `related_docs` 内容哈希验鲜，回收站失败禁降级永久 `unlink()`（`409 TAX_KB_NOTE_TRASH_UNAVAILABLE`），在 `exists()` 前拦截悬空与祖先符号链接，写路由拒 JSON 重复键（400）与空串 `company_id`（404），写成功后再执行全局 `pin_related_docs`。可含本公司名称/税号，全局笔记仍零 PII。
+- 开票状态文件：`开票核准档案.json`、`开票草稿暂存.json`、`成本开票预估.json` 各 2 MiB 上限；`GET .../invoicing/storage` 单次 `lstat` 与 junction 检查返回 `used_bytes/limit_bytes/ratio/level`（≥0.8 warning，≥1.0 blocked），对符号链接或非普通文件 fail-closed 拒读。`开票草稿暂存.json` 到限写时，先在内存预检裁剪后活动状态 ≤2 MiB 并预规划分卷，再按绑定根目录 `expected_identity` 与 junction 校验把 `draft_revision == 3` 且 COST-08 回执 `stage_hash` 一致的已确认记录写入 `开票草稿暂存.历史/卷-NNNN.json`（正则 `\d{4,}`，每卷 ≤2 MiB，`revision` 为卷内 `draft_revision` 之和）并逐卷读回验证（失败仅回滚本次新建卷、不改活动文件），最后重算活动 `revision` 并原子替换活动文件；读取合并活动与各卷（历史卷拒绝非终态记录，且校验活动与历史重叠计划内容完全一致），写前跨卷查重票号/计划摘要。`draft_volume_count` 由该目录卷文件数只读计算。
+- 电税可用额度：`credit_quota` 来自本公司 etax `state`，页面以 `period/available/total` 与 `revision` 只读展示（非本期标警示，遇 `ETAX_RECOVERY_REQUIRED` 单独提醒，重载先清旧值且卸载防晚到覆写）；不写 `PlanRequest.available_credit`，不写回档案。

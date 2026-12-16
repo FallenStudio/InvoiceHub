@@ -37,6 +37,9 @@ export interface CompanyPatch {
   rename_root_on_disk?: boolean;
   new_root_name?: string;
   taxpayer_periods?: TaxpayerPeriod[];
+  region_code?: string;
+  accounting_standard?: string;
+  industry?: string;
   subdirs?: Record<string, string>;
 }
 

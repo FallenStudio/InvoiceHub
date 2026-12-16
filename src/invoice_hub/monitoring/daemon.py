@@ -112,7 +112,9 @@ def run_monitor(root_dir: Path, config_path: str | None, sync_interval_seconds: 
         observer_active = False
         try:
             if sys.platform == "darwin":
-                from invoice_hub.monitoring.polling_observer import PollingObserver as Observer
+                from invoice_hub.monitoring.polling_observer import (
+                    PollingObserver as Observer,
+                )
 
                 observer_name = "polling"
 
@@ -125,7 +127,9 @@ def run_monitor(root_dir: Path, config_path: str | None, sync_interval_seconds: 
 
                     observer_name = "native"
                 except ImportError:
-                    from invoice_hub.monitoring.polling_observer import PollingObserver as Observer
+                    from invoice_hub.monitoring.polling_observer import (
+                        PollingObserver as Observer,
+                    )
 
                     observer_name = "polling_fallback"
 

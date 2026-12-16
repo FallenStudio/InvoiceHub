@@ -7,7 +7,6 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from invoice_hub.domain.models import AccountMappingRule, VoucherRuleResolution, utc_now_text
 from invoice_hub.bookkeeping.repository import (
     BookkeepingRevisionConflict,
     atomic_write_json_durable,
@@ -15,6 +14,11 @@ from invoice_hub.bookkeeping.repository import (
     canonical_sha256,
     raise_bookkeeping_state_corruption,
     strict_read_json_object,
+)
+from invoice_hub.domain.models import (
+    AccountMappingRule,
+    VoucherRuleResolution,
+    utc_now_text,
 )
 
 KEY_SEPARATOR = "\x1f"

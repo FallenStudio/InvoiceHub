@@ -1,6 +1,5 @@
 from pathlib import Path
 
-
 ROOT = Path(__file__).resolve().parents[1]
 APP_CSS_VERSION = "20261201-sticky-hscroll-1"
 PAGE_INDEX_VERSION = "20261208-wave4-tags-projects-1"

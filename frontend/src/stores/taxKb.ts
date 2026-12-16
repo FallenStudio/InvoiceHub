@@ -277,6 +277,8 @@ export interface TaxKbCompanyMatchesPayload {
     taxpayer_type: string | null;
     taxpayer_label: string | null;
     accounting_standard: string | null;
+    accounting_standard_label?: string | null;
+    industry?: string | null;
     tax_types: string[];
   };
   unavailable_dimensions: string[];
@@ -450,6 +452,37 @@ export const useTaxKbStore = defineStore("taxKb", () => {
   const notesResult = ref<TaxKbNotesPayload | null>(null);
   const notesLoading = ref(false);
   const notesError = ref("");
+  // null = the global notes directory; a company id selects that company's folder notes.
+  const notesCompanyId = ref<string | null>(null);
+  function normalizeScope(companyId?: string | null): string | null {
+    if (companyId === undefined) return notesCompanyId.value;
+    return companyId || null;
+  }
+  function setNotesCompany(companyId: string | null): void {
+    const next = companyId || null;
+    if (notesCompanyId.value === next) return;
+    notesCompanyId.value = next;
+    // Invalidate all in-flight note requests and drop stale results from the prior scope.
+    notesTurn += 1;
+    docNotesTurn += 1;
+    noteTurn += 1;
+    notesResult.value = null;
+    notesError.value = "";
+    notesLoading.value = false;
+    docNotes.value = [];
+    docNotesError.value = "";
+    docNotesLoading.value = false;
+    activeNoteId.value = "";
+    noteDetail.value = null;
+    noteError.value = "";
+    noteLoading.value = false;
+  }
+  function notesBase(companyId?: string | null): string {
+    const scope = normalizeScope(companyId);
+    return scope
+      ? `/api/v1/companies/${encodeURIComponent(scope)}/tax-kb/notes`
+      : "/api/v1/tax-kb/notes";
+  }
 
   const docNotes = ref<TaxKbNoteItem[]>([]);
   const docNotesLoading = ref(false);
@@ -711,7 +744,14 @@ export const useTaxKbStore = defineStore("taxKb", () => {
     }
   }
 
-  async function loadNotes(params: TaxKbNotesParams = {}): Promise<TaxKbNotesPayload | null> {
+  async function loadNotes(
+    params: TaxKbNotesParams = {},
+    companyId?: string | null,
+  ): Promise<TaxKbNotesPayload | null> {
+    const scope = normalizeScope(companyId);
+    if (companyId !== undefined && notesCompanyId.value !== scope) {
+      setNotesCompany(scope);
+    }
     const turn = ++notesTurn;
     notesLoading.value = true;
     notesError.value = "";
@@ -725,29 +765,33 @@ export const useTaxKbStore = defineStore("taxKb", () => {
     if (params.page_size && params.page_size !== 20) query.set("page_size", String(params.page_size));
     const qs = query.toString();
     try {
-      const data = await request<TaxKbNotesPayload>(`/api/v1/tax-kb/notes${qs ? `?${qs}` : ""}`);
-      if (turn === notesTurn) notesResult.value = data;
+      const data = await request<TaxKbNotesPayload>(`${notesBase(scope)}${qs ? `?${qs}` : ""}`);
+      if (turn === notesTurn && notesCompanyId.value === scope) notesResult.value = data;
       return data;
     } catch (cause) {
-      if (turn === notesTurn) notesError.value = extractTaxKbError(cause).message;
+      if (turn === notesTurn && notesCompanyId.value === scope) {
+        notesResult.value = null;
+        notesError.value = extractTaxKbError(cause).message;
+      }
       return null;
     } finally {
       if (turn === notesTurn) notesLoading.value = false;
     }
   }
 
-  async function loadDocNotes(docId: string): Promise<TaxKbNoteItem[]> {
+  async function loadDocNotes(docId: string, companyId?: string | null): Promise<TaxKbNoteItem[]> {
+    const scope = normalizeScope(companyId);
     const turn = ++docNotesTurn;
     docNotesLoading.value = true;
     docNotesError.value = "";
     try {
       const data = await request<TaxKbNotesPayload>(
-        `/api/v1/tax-kb/notes?doc_id=${encodeURIComponent(docId)}&page_size=50`,
+        `${notesBase(scope)}?doc_id=${encodeURIComponent(docId)}&page_size=50`,
       );
-      if (turn === docNotesTurn) docNotes.value = data.items ?? [];
+      if (turn === docNotesTurn && notesCompanyId.value === scope) docNotes.value = data.items ?? [];
       return data.items ?? [];
     } catch (cause) {
-      if (turn === docNotesTurn) {
+      if (turn === docNotesTurn && notesCompanyId.value === scope) {
         docNotesError.value = extractTaxKbError(cause).message;
         docNotes.value = [];
       }
@@ -757,25 +801,30 @@ export const useTaxKbStore = defineStore("taxKb", () => {
     }
   }
 
-  async function fetchNote(noteId: string): Promise<TaxKbNoteItem | null> {
+  async function fetchNote(noteId: string, companyId?: string | null): Promise<TaxKbNoteItem | null> {
+    const scope = normalizeScope(companyId);
     try {
-      return await request<TaxKbNoteItem>(`/api/v1/tax-kb/notes/${encodeURIComponent(noteId)}`);
+      return await request<TaxKbNoteItem>(`${notesBase(scope)}/${encodeURIComponent(noteId)}`);
     } catch {
       return null;
     }
   }
 
-  async function openNote(noteId: string): Promise<TaxKbNoteItem | null> {
+  async function openNote(noteId: string, companyId?: string | null): Promise<TaxKbNoteItem | null> {
+    const scope = normalizeScope(companyId);
+    if (companyId !== undefined && notesCompanyId.value !== scope) {
+      setNotesCompany(scope);
+    }
     const turn = ++noteTurn;
     activeNoteId.value = noteId;
     noteLoading.value = true;
     noteError.value = "";
     try {
-      const data = await request<TaxKbNoteItem>(`/api/v1/tax-kb/notes/${encodeURIComponent(noteId)}`);
-      if (turn === noteTurn) noteDetail.value = data;
+      const data = await request<TaxKbNoteItem>(`${notesBase(scope)}/${encodeURIComponent(noteId)}`);
+      if (turn === noteTurn && notesCompanyId.value === scope) noteDetail.value = data;
       return data;
     } catch (cause) {
-      if (turn === noteTurn) {
+      if (turn === noteTurn && notesCompanyId.value === scope) {
         noteError.value = extractTaxKbError(cause).message;
         noteDetail.value = null;
       }
@@ -792,10 +841,14 @@ export const useTaxKbStore = defineStore("taxKb", () => {
     noteError.value = "";
   }
 
-  async function createNote(payload: TaxKbNoteWritePayload): Promise<TaxKbNoteItem> {
+  async function createNote(
+    payload: TaxKbNoteWritePayload,
+    companyId?: string | null,
+  ): Promise<TaxKbNoteItem> {
+    const scope = normalizeScope(companyId);
     noteSaving.value = true;
     try {
-      const created = await request<TaxKbNoteItem>("/api/v1/tax-kb/notes", {
+      const created = await request<TaxKbNoteItem>(notesBase(scope), {
         method: "POST",
         body: payload,
       });
@@ -806,22 +859,29 @@ export const useTaxKbStore = defineStore("taxKb", () => {
     }
   }
 
-  async function updateNote(noteId: string, payload: TaxKbNoteWritePayload): Promise<TaxKbNoteItem> {
+  async function updateNote(
+    noteId: string,
+    payload: TaxKbNoteWritePayload,
+    companyId?: string | null,
+  ): Promise<TaxKbNoteItem> {
+    const scope = normalizeScope(companyId);
     noteSaving.value = true;
     try {
-      const updated = await request<TaxKbNoteItem>(`/api/v1/tax-kb/notes/${encodeURIComponent(noteId)}`, {
+      const updated = await request<TaxKbNoteItem>(`${notesBase(scope)}/${encodeURIComponent(noteId)}`, {
         method: "PUT",
         body: payload,
       });
-      if (noteDetail.value?.note_id === noteId) {
-        noteDetail.value = updated;
-      }
-      docNotes.value = docNotes.value.map((item) => (item.note_id === noteId ? updated : item));
-      if (notesResult.value) {
-        notesResult.value = {
-          ...notesResult.value,
-          items: notesResult.value.items.map((item) => (item.note_id === noteId ? updated : item)),
-        };
+      if (notesCompanyId.value === scope) {
+        if (noteDetail.value?.note_id === noteId) {
+          noteDetail.value = updated;
+        }
+        docNotes.value = docNotes.value.map((item) => (item.note_id === noteId ? updated : item));
+        if (notesResult.value) {
+          notesResult.value = {
+            ...notesResult.value,
+            items: notesResult.value.items.map((item) => (item.note_id === noteId ? updated : item)),
+          };
+        }
       }
       return updated;
     } finally {
@@ -829,23 +889,33 @@ export const useTaxKbStore = defineStore("taxKb", () => {
     }
   }
 
-  async function deleteNote(noteId: string): Promise<{ note_id: string; method: string }> {
+  async function deleteNote(
+    noteId: string,
+    companyId?: string | null,
+    revision?: number,
+  ): Promise<{ note_id: string; method: string }> {
+    const scope = normalizeScope(companyId);
+    const revQuery = typeof revision === "number" && Number.isInteger(revision) && revision >= 1
+      ? `?revision=${revision}`
+      : "";
     noteSaving.value = true;
     try {
       const result = await request<{ note_id: string; method: string }>(
-        `/api/v1/tax-kb/notes/${encodeURIComponent(noteId)}`,
+        `${notesBase(scope)}/${encodeURIComponent(noteId)}${revQuery}`,
         { method: "DELETE" },
       );
-      if (activeNoteId.value === noteId) {
-        clearNote();
-      }
-      docNotes.value = docNotes.value.filter((item) => item.note_id !== noteId);
-      if (notesResult.value) {
-        notesResult.value = {
-          ...notesResult.value,
-          total: Math.max(0, notesResult.value.total - 1),
-          items: notesResult.value.items.filter((item) => item.note_id !== noteId),
-        };
+      if (notesCompanyId.value === scope) {
+        if (activeNoteId.value === noteId) {
+          clearNote();
+        }
+        docNotes.value = docNotes.value.filter((item) => item.note_id !== noteId);
+        if (notesResult.value) {
+          notesResult.value = {
+            ...notesResult.value,
+            total: Math.max(0, notesResult.value.total - 1),
+            items: notesResult.value.items.filter((item) => item.note_id !== noteId),
+          };
+        }
       }
       await loadStatus(false);
       return result;
@@ -888,6 +958,8 @@ export const useTaxKbStore = defineStore("taxKb", () => {
     notesResult,
     notesLoading,
     notesError,
+    notesCompanyId,
+    setNotesCompany,
     docNotes,
     docNotesLoading,
     docNotesError,
