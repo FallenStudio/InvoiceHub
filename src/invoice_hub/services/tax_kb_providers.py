@@ -52,43 +52,45 @@ class ZnhdProvince:
 
 # Exact 36 provincial tax bureaus exposed on znhd.<slug>.chinatax.gov.cn:8443.
 # Wildcard hosts are strictly forbidden; only these 36 exact hosts may use :8443.
+# ssjg_code uses 12366's verified 9-digit unitcode (provinces.json: "1" + 6-digit code + "00");
+# the earlier 11-digit codes silently returned empty lists on 12366 monthly calendar queries.
 ZNHD_PROVINCES = (
-    ZnhdProvince("beijing", "110000", "北京市", 12704, "11100000000"),
-    ZnhdProvince("tianjin", "120000", "天津市", 12709, "11200000000"),
-    ZnhdProvince("hebei", "130000", "河北省", 12710, "11300000000"),
-    ZnhdProvince("shanxi", "140000", "山西省", 12711, "11400000000"),
-    ZnhdProvince("neimenggu", "150000", "内蒙古自治区", 12712, "11500000000"),
-    ZnhdProvince("liaoning", "210000", "辽宁省", 12713, "12100000000"),
-    ZnhdProvince("dalian", "210200", "大连市", 12741, "12102000000"),
-    ZnhdProvince("jilin", "220000", "吉林省", 12714, "12200000000"),
-    ZnhdProvince("heilongjiang", "230000", "黑龙江省", 12715, "12300000000"),
-    ZnhdProvince("shanghai", "310000", "上海市", 12716, "13100000000"),
-    ZnhdProvince("jiangsu", "320000", "江苏省", 12717, "13200000000"),
-    ZnhdProvince("zhejiang", "330000", "浙江省", 12718, "13300000000"),
-    ZnhdProvince("ningbo", "330200", "宁波市", 12742, "13302000000"),
-    ZnhdProvince("anhui", "340000", "安徽省", 12719, "13400000000"),
-    ZnhdProvince("fujian", "350000", "福建省", 12720, "13500000000"),
-    ZnhdProvince("xiamen", "350200", "厦门市", 12743, "13502000000"),
-    ZnhdProvince("jiangxi", "360000", "江西省", 12721, "13600000000"),
-    ZnhdProvince("shandong", "370000", "山东省", 12722, "13700000000"),
-    ZnhdProvince("qingdao", "370200", "青岛市", 12744, "13702000000"),
-    ZnhdProvince("henan", "410000", "河南省", 12723, "14100000000"),
-    ZnhdProvince("hubei", "420000", "湖北省", 12724, "14200000000"),
-    ZnhdProvince("hunan", "430000", "湖南省", 12725, "14300000000"),
-    ZnhdProvince("guangdong", "440000", "广东省", 12726, "14400000000"),
-    ZnhdProvince("shenzhen", "440300", "深圳市", 12745, "14403000000"),
-    ZnhdProvince("guangxi", "450000", "广西壮族自治区", 12727, "14500000000"),
-    ZnhdProvince("hainan", "460000", "海南省", 12739, "14600000000"),
-    ZnhdProvince("chongqing", "500000", "重庆市", 12740, "15000000000"),
-    ZnhdProvince("sichuan", "510000", "四川省", 12728, "15100000000"),
-    ZnhdProvince("guizhou", "520000", "贵州省", 12729, "15200000000"),
-    ZnhdProvince("yunnan", "530000", "云南省", 12730, "15300000000"),
-    ZnhdProvince("xizang", "540000", "西藏自治区", 12731, "15400000000"),
-    ZnhdProvince("shaanxi", "610000", "陕西省", 12732, "16100000000"),
-    ZnhdProvince("gansu", "620000", "甘肃省", 12733, "16200000000"),
-    ZnhdProvince("qinghai", "630000", "青海省", 12734, "16300000000"),
-    ZnhdProvince("ningxia", "640000", "宁夏回族自治区", 12735, "16400000000"),
-    ZnhdProvince("xinjiang", "650000", "新疆维吾尔自治区", 12736, "16500000000"),
+    ZnhdProvince("beijing", "110000", "北京市", 12704, "111000000"),
+    ZnhdProvince("tianjin", "120000", "天津市", 12709, "112000000"),
+    ZnhdProvince("hebei", "130000", "河北省", 12710, "113000000"),
+    ZnhdProvince("shanxi", "140000", "山西省", 12711, "114000000"),
+    ZnhdProvince("neimenggu", "150000", "内蒙古自治区", 12712, "115000000"),
+    ZnhdProvince("liaoning", "210000", "辽宁省", 12713, "121000000"),
+    ZnhdProvince("dalian", "210200", "大连市", 12741, "121020000"),
+    ZnhdProvince("jilin", "220000", "吉林省", 12714, "122000000"),
+    ZnhdProvince("heilongjiang", "230000", "黑龙江省", 12715, "123000000"),
+    ZnhdProvince("shanghai", "310000", "上海市", 12716, "131000000"),
+    ZnhdProvince("jiangsu", "320000", "江苏省", 12717, "132000000"),
+    ZnhdProvince("zhejiang", "330000", "浙江省", 12718, "133000000"),
+    ZnhdProvince("ningbo", "330200", "宁波市", 12742, "133020000"),
+    ZnhdProvince("anhui", "340000", "安徽省", 12719, "134000000"),
+    ZnhdProvince("fujian", "350000", "福建省", 12720, "135000000"),
+    ZnhdProvince("xiamen", "350200", "厦门市", 12743, "135020000"),
+    ZnhdProvince("jiangxi", "360000", "江西省", 12721, "136000000"),
+    ZnhdProvince("shandong", "370000", "山东省", 12722, "137000000"),
+    ZnhdProvince("qingdao", "370200", "青岛市", 12744, "137020000"),
+    ZnhdProvince("henan", "410000", "河南省", 12723, "141000000"),
+    ZnhdProvince("hubei", "420000", "湖北省", 12724, "142000000"),
+    ZnhdProvince("hunan", "430000", "湖南省", 12725, "143000000"),
+    ZnhdProvince("guangdong", "440000", "广东省", 12726, "144000000"),
+    ZnhdProvince("shenzhen", "440300", "深圳市", 12745, "144030000"),
+    ZnhdProvince("guangxi", "450000", "广西壮族自治区", 12727, "145000000"),
+    ZnhdProvince("hainan", "460000", "海南省", 12739, "146000000"),
+    ZnhdProvince("chongqing", "500000", "重庆市", 12740, "150000000"),
+    ZnhdProvince("sichuan", "510000", "四川省", 12728, "151000000"),
+    ZnhdProvince("guizhou", "520000", "贵州省", 12729, "152000000"),
+    ZnhdProvince("yunnan", "530000", "云南省", 12730, "153000000"),
+    ZnhdProvince("xizang", "540000", "西藏自治区", 12731, "154000000"),
+    ZnhdProvince("shaanxi", "610000", "陕西省", 12732, "161000000"),
+    ZnhdProvince("gansu", "620000", "甘肃省", 12733, "162000000"),
+    ZnhdProvince("qinghai", "630000", "青海省", 12734, "163000000"),
+    ZnhdProvince("ningxia", "640000", "宁夏回族自治区", 12735, "164000000"),
+    ZnhdProvince("xinjiang", "650000", "新疆维吾尔自治区", 12736, "165000000"),
 )
 ZNHD_BY_HOST = {f"znhd.{item.slug}.chinatax.gov.cn": item for item in ZNHD_PROVINCES}
 ZNHD_HOSTS = frozenset(ZNHD_BY_HOST)
@@ -321,15 +323,30 @@ class _Sanitizer(HTMLParser):
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.parts: list[str] = []
+        self.article_parts: list[str] = []
+        self._article_depth = 0
         self.drop_tag: str | None = None
         self.drop_depth = 0
         self.title: list[str] = []
+        self.article_title = ""
         self.in_title = False
         self.links: list[tuple[str, str]] = []
         self._href: str | None = None
         self._anchor: list[str] = []
 
+    def _emit(self, chunk: str) -> None:
+        self.parts.append(chunk)
+        if self._article_depth > 0:
+            self.article_parts.append(chunk)
+
     def handle_starttag(self, tag, attrs):
+        attr_map = dict(attrs)
+        if tag == "meta":
+            if (attr_map.get("name") or "").strip().lower() == "articletitle" and not self.article_title:
+                content = (attr_map.get("content") or "").strip()
+                if content:
+                    self.article_title = content
+            return
         if tag == "title":
             self.in_title = True
             return
@@ -340,16 +357,24 @@ class _Sanitizer(HTMLParser):
         if tag in _DROP:
             self.drop_tag, self.drop_depth = tag, 1
             return
+        if tag == "div":
+            classes = set((attr_map.get("class") or "").split())
+            if self._article_depth > 0:
+                self._article_depth += 1
+            elif "arc_cont" in classes:
+                # Official fgk.chinatax.gov.cn pages wrap the statutory body inside .arc_cont;
+                # capturing it strips site header/login/share chrome cleanly while keeping fallback intact.
+                self._article_depth = 1
         if tag in ("h1", "h2", "h3", "h4", "h5", "h6"):
-            self.parts.append("\n\n" + "#" * int(tag[1]) + " ")
+            self._emit("\n\n" + "#" * int(tag[1]) + " ")
         elif tag == "li":
-            self.parts.append("\n- ")
+            self._emit("\n- ")
         elif tag in ("td", "th"):
-            self.parts.append(" | ")
+            self._emit(" | ")
         elif tag in _BLOCK:
-            self.parts.append("\n\n" if tag != "br" else "\n")
+            self._emit("\n\n" if tag != "br" else "\n")
         elif tag == "a":
-            self._href = dict(attrs).get("href")
+            self._href = attr_map.get("href")
             self._anchor = []
 
     def handle_endtag(self, tag):
@@ -363,10 +388,12 @@ class _Sanitizer(HTMLParser):
                     self.drop_tag = None
             return
         if tag in _BLOCK or tag.startswith("h") and tag[1:].isdigit():
-            self.parts.append("\n\n")
+            self._emit("\n\n")
         elif tag == "a" and self._href is not None:
             self.links.append((self._href, "".join(self._anchor).strip()))
             self._href = None
+        if tag == "div" and self._article_depth > 0:
+            self._article_depth -= 1
 
     def handle_data(self, data):
         if self.in_title:
@@ -376,7 +403,7 @@ class _Sanitizer(HTMLParser):
             return
         if self._href is not None:
             self._anchor.append(data)
-        self.parts.append(re.sub(r"[ \t\r\f\v\n]+", " ", data))
+        self._emit(re.sub(r"[ \t\r\f\v\n]+", " ", data))
 
 
 def _escape_markup(text: str) -> str:
@@ -384,15 +411,29 @@ def _escape_markup(text: str) -> str:
     return text.replace("<", "&lt;").replace(">", "&gt;")
 
 
+def _strip_inline_html(text: str) -> str:
+    _, cleaned, _ = parse_html(text or "")
+    return re.sub(r"\s+", " ", cleaned).strip()
+
+
+def _format_markdown(parts: list[str]) -> str:
+    lines = [re.sub(r" {2,}", " ", line).strip() for line in "".join(parts).split("\n")]
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+
+
 def parse_html(html: str) -> tuple[str, str, list[tuple[str, str]]]:
     """Return (title, markdown, links). Markdown keeps only headings, paragraphs, list items and table cells."""
     parser = _Sanitizer()
     parser.feed(html)
     parser.close()
-    lines = [re.sub(r" {2,}", " ", line).strip() for line in "".join(parser.parts).split("\n")]
-    markdown = re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
-    title = re.sub(r"\s+", " ", "".join(parser.title)).strip()
-    return _escape_markup(title), _escape_markup(markdown), parser.links
+    raw_title = re.sub(r"\s+", " ", parser.article_title or "".join(parser.title)).strip()
+    article_md = _format_markdown(parser.article_parts)
+    full_md = _format_markdown(parser.parts)
+    if len(article_md) >= 20:
+        markdown = f"# {raw_title}\n\n{article_md}" if raw_title and not article_md.startswith("# ") else article_md
+    else:
+        markdown = full_md
+    return _escape_markup(raw_title), _escape_markup(markdown), parser.links
 
 
 _BRACKETS = str.maketrans({"[": "〔", "]": "〕", "［": "〔", "］": "〕", "【": "〔", "】": "〕", "(": "〔", ")": "〕", "（": "〔", "）": "〕",
@@ -494,10 +535,22 @@ def _znhd_field_for_filters(filters: dict) -> str:
     return ""
 
 
-def _znhd_province_for(region_code: str | None, fallback_region: str = "320000") -> tuple[ZnhdProvince, list[int]]:
+def resolve_province_for_region(region_code: str | None) -> ZnhdProvince | None:
+    """Resolve an exact provincial/plan-city code or fall back from a 6-digit city code to its province."""
     code = str(region_code or "").strip()
-    if code and code != "000000" and code in ZNHD_BY_REGION:
-        province = ZNHD_BY_REGION[code]
+    if not code or code == "000000":
+        return None
+    direct = ZNHD_BY_REGION.get(code)
+    if direct is not None:
+        return direct
+    if re.fullmatch(r"\d{6}", code, re.ASCII):
+        return ZNHD_BY_REGION.get(f"{code[:2]}0000")
+    return None
+
+
+def _znhd_province_for(region_code: str | None, fallback_region: str = "320000") -> tuple[ZnhdProvince, list[int]]:
+    province = resolve_province_for_region(region_code)
+    if province is not None:
         return province, [ZNHD_NATIONAL_ZSQY, province.zsqy_id]
     province = ZNHD_BY_REGION.get(fallback_region) or ZNHD_BY_REGION["320000"]
     return province, [ZNHD_NATIONAL_ZSQY]
@@ -572,6 +625,7 @@ class OfficialWhitelistProvider:
     query_guard: Callable[[str], None] = lambda _query: None
     name: str = "official_whitelist"
     max_parallel: int = 2
+    fgk_enabled: bool = True
     znhd_enabled: bool = True
     default_znhd_region: str = "320000"
 
@@ -584,7 +638,7 @@ class OfficialWhitelistProvider:
         self._slots = threading.BoundedSemaphore(self.max_parallel)
 
     def search_configured(self) -> bool:
-        return bool(self.search_endpoints or self.znhd_enabled)
+        return bool(self.search_endpoints or self.fgk_enabled or self.znhd_enabled)
 
     def _run_hop(self, url: str, sender: Callable[[], Response]) -> Response:
         if not self._slots.acquire(blocking=False):
@@ -720,6 +774,77 @@ class OfficialWhitelistProvider:
                 "authority_level": authority,
                 "source_type": source_type,
                 "source_id": "chinatax_znhd",
+                "issuer": f"国家税务总局{province.label}税务局 / 统一税费知识库" if authority != "A_STATUTE" else _issuer(doc_no, SOURCE_BY_HOST["znhd.jiangsu.chinatax.gov.cn"]),
+                "publish_date": None,
+                "region_code": province.region_code if authority != "A_STATUTE" else "000000",
+            })
+        return results
+
+    def _search_fgk(self, query: str, filters: dict) -> list[dict]:
+        """Query the official fgk.chinatax.gov.cn statute index via allowlisted www.chinatax.gov.cn/search5/search/s."""
+        if filters.get("authority_level") == "B_OFFICIAL_QA" or filters.get("source_type") == "FAQ":
+            return []
+        params = urlencode({
+            "siteCode": "bm29000002",
+            "searchWord": query,
+            "column": "政策法规",
+            "pageSize": "10",
+            "pageNum": "0",
+            "orderBy": "5",
+            "wordPlace": "0",
+        })
+        response = self._get(f"https://www.chinatax.gov.cn/search5/search/s?{params}")
+        try:
+            payload = json.loads(decode_body(response))
+        except ValueError:
+            raise ProviderUnavailable("TAX_KB_UPSTREAM_ERROR", "总局政策法规库返回了无效 JSON。") from None
+        block = payload.get("searchResultAll") if isinstance(payload, dict) else None
+        rows = block.get("searchTotal") if isinstance(block, dict) else None
+        if not isinstance(rows, list):
+            return []
+        fgk_source = SOURCE_BY_HOST["fgk.chinatax.gov.cn"]
+        results: list[dict] = []
+        for item in rows:
+            if not isinstance(item, dict):
+                continue
+            raw_url = str(item.get("url") or "").strip()
+            if not raw_url:
+                continue
+            # search5 emits http://fgk.chinatax.gov.cn/... for allowlisted statute pages; upgrade only exact allowlisted hosts.
+            parsed = urlsplit(raw_url)
+            raw_host = (parsed.hostname or "").rstrip(".").lower()
+            if parsed.scheme.lower() == "http" and raw_host in ("fgk.chinatax.gov.cn", "www.chinatax.gov.cn"):
+                raw_url = "https://" + raw_url[7:]
+            try:
+                target = validate_url(raw_url)
+            except UrlBlocked:
+                continue
+            target_host = (urlsplit(target).hostname or "").rstrip(".").lower()
+            column = str(item.get("column") or "").strip()
+            if target_host != "fgk.chinatax.gov.cn" and column != "政策法规":
+                continue
+            title_plain = _strip_inline_html(str(item.get("title") or ""))
+            if not title_plain:
+                continue
+            snippet_plain = _strip_inline_html(str(item.get("content") or ""))
+            doc_no = extract_doc_no(f"{title_plain} {snippet_plain}")
+            authority, source_type = classify(fgk_source, title_plain, doc_no)
+            raw_pub = str(item.get("cwrq") or item.get("pubDate") or "")
+            pub_match = re.match(r"(\d{4}-\d{2}-\d{2})", raw_pub)
+            publish_date = pub_match.group(1) if pub_match else None
+            raw_issuer = re.sub(r"\s*,\s*", " ", str(item.get("pubName") or "").strip())
+            issuer = _escape_markup(raw_issuer)[:120] if raw_issuer else _issuer(doc_no, fgk_source)
+            results.append({
+                "external_key": target,
+                "raw_url": target,
+                "title": title_plain[:500],
+                "doc_no": doc_no,
+                "authority_level": authority,
+                "source_type": source_type,
+                "source_id": "chinatax_fgk",
+                "issuer": issuer,
+                "publish_date": publish_date,
+                "region_code": "000000",
             })
         return results
 
@@ -750,6 +875,12 @@ class OfficialWhitelistProvider:
                 authority, source_type = classify(source, text, doc_no)
                 results.append({"external_key": target, "raw_url": target, "title": _escape_markup(text)[:500],
                                 "doc_no": doc_no, "authority_level": authority, "source_type": source_type, "source_id": source_id})
+        if self.fgk_enabled and filters.get("authority_level") != "B_OFFICIAL_QA" and filters.get("source_type") != "FAQ":
+            attempts += 1
+            try:
+                results.extend(self._search_fgk(query, filters))
+            except (ProviderUnavailable, UrlBlocked):
+                failures += 1
         if self.znhd_enabled:
             attempts += 1
             try:
@@ -874,11 +1005,15 @@ class OfficialWhitelistProvider:
         if not re.fullmatch(r"\d{4}-(?:0[1-9]|1[0-2])", str(month or "")):
             raise ValueError("month 必须是 YYYY-MM")
         ssjg = ""
+        resolved_region = "000000"
+        resolved_label = "全国"
         if region_code and region_code != "000000":
-            province = ZNHD_BY_REGION.get(region_code)
+            province = resolve_province_for_region(region_code)
             if province is None:
                 raise ValueError("region_code 必须是 000000 或已登记的 36 个省级代码")
             ssjg = province.ssjg_code
+            resolved_region = province.region_code
+            resolved_label = province.label
         form = urlencode({"ssjg": ssjg, "bssj": month}).encode("utf-8")
         response = self._post(
             "https://12366.chinatax.gov.cn/bsfw/calendar/getCalendarListForMonth",
@@ -905,11 +1040,21 @@ class OfficialWhitelistProvider:
                 "authority_name": _escape_markup(str(entry.get("ssjgmc") or "").strip()),
                 "note": _escape_markup(str(entry.get("bz") or "").strip()),
             })
+        # Surface deadlines ending in the requested month before multi-year standing notices.
+        items.sort(
+            key=lambda row: (
+                0 if (row.get("end_date") or "").startswith(month) else 1,
+                row.get("end_date") or "9999-99-99",
+                row.get("start_date") or "9999-99-99",
+                row.get("tax_item") or "",
+            )
+        )
         status = "available" if items else "unannounced"
         notice = "" if items else f"{month} 官方办税日历暂未公布或为空，请以主管税务机关当期通知为准（不可视作无需申报）。"
         return {
             "month": month,
-            "region_code": region_code or "000000",
+            "region_code": resolved_region,
+            "region_label": resolved_label,
             "status": status,
             "notice": notice,
             "items": items,

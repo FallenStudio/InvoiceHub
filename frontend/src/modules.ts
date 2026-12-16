@@ -52,7 +52,7 @@ export const AUTOMATION_WORKFLOWS: ReadonlyArray<AutomationWorkflowMeta> = [
   {
     id: "tax",
     label: "税务测算与政策知识库",
-    shortDesc: "公司税费记录、公开税法原文、12366 问答与全局解读笔记",
+    shortDesc: "月度办税日历、免登录官方三源法规、12366 问答与税费记录",
     status: "ready",
     statusLabel: "可用",
     icon: "cal",

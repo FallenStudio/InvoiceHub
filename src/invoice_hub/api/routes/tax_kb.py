@@ -55,9 +55,11 @@ def router(service: TaxKnowledgeService, require_write: Callable[[Request], None
     @routes.get("/api/v1/tax-kb/documents")
     async def documents(q: str = Query("", max_length=100), authority_level: str = "", source_type: str = "", region_code: str = "",
                         tax_tag: str = "", effective_status: str = "", include_invalid: bool = False,
+                        scope: str = Query("auto", max_length=16),
                         page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100)):
-        return await _call(service.search, q, page=page, page_size=page_size, authority_level=authority_level, source_type=source_type,
-                           region_code=region_code, tax_tag=tax_tag, effective_status=effective_status, include_invalid=include_invalid)
+        return await _call(service.search, q, page=page, page_size=page_size, scope=scope, authority_level=authority_level,
+                           source_type=source_type, region_code=region_code, tax_tag=tax_tag,
+                           effective_status=effective_status, include_invalid=include_invalid)
 
     @routes.get("/api/v1/tax-kb/documents/{doc_id}")
     async def document(doc_id: str):

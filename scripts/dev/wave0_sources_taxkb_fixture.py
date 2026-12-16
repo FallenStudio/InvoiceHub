@@ -6,6 +6,7 @@ import hashlib
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from urllib.parse import parse_qs
 
 import uvicorn
 
@@ -13,6 +14,7 @@ from invoice_hub.api.app import create_app
 from invoice_hub.monitoring.state import MonitorState
 from invoice_hub.monitoring.sync import MonitorSynchronizer
 from invoice_hub.services.background_sync import BackgroundSyncService
+from invoice_hub.services.tax_kb_providers import OfficialWhitelistProvider, Response
 from invoice_hub.targets import target_profile_for
 from invoice_hub.targets.companies import company_taxpayer_for
 
@@ -206,6 +208,73 @@ def create_fixture(root: Path):
     app.state.tax_kb.import_seed(_build_synthetic_seed())
     # Prevent DELETE /notes from sending synthetic E2E artifacts to the user's real OS Trash.
     app.state.tax_kb.notes._trash_fn = lambda path: path.unlink() or "deleted"
+    # Install deterministic offline synthetic transports for the three login-free sources so real
+    # Chrome E2E validates calendar + online/local search without touching external internet hosts.
+    def _synthetic_get(url: str, _headers: dict) -> Response:
+        if url.startswith("https://www.chinatax.gov.cn/search5/search/s?"):
+            payload = {
+                "searchResultAll": {
+                    "searchTotal": [
+                        {
+                            "title": "关于增值税小规模纳税人减免增值税政策的合成公告",
+                            "url": "http://fgk.chinatax.gov.cn/zcfgk/c102416/c5210457/content.html",
+                            "column": "政策法规",
+                            "pubName": "财政部 国家税务总局",
+                            "cwrq": "2023-08-02 00:00:00",
+                            "content": "财政部 税务总局公告2023年第19号 合成在线政策摘要",
+                        }
+                    ]
+                }
+            }
+            return Response(200, {"content-type": "application/json"}, json.dumps(payload).encode("utf-8"), url)
+        return Response(200, {"content-type": "text/html; charset=utf-8"}, b"<html><title>ok</title></html>", url)
+
+    def _synthetic_post(url: str, _headers: dict, body: bytes) -> Response:
+        form = parse_qs(body.decode("utf-8"))
+        if url == "https://12366.chinatax.gov.cn/bsfw/calendar/getCalendarListForMonth":
+            month_raw = (form.get("ny") or ["202612"])[0]
+            ym = f"{month_raw[:4]}-{month_raw[4:6]}" if len(month_raw) == 6 else "2026-12"
+            ssjg = (form.get("ssjg") or [""])[0]
+            authority = "江苏省税务局" if ssjg == "132000000" else "国家税务总局"
+            payload = {
+                "statusCode": "200",
+                "json": {
+                    "list": [
+                        {"rlid": "c1", "bssz": "增值税、消费税及附加税费申报", "bskssj": f"{ym}-01 00:00:00", "bsjssj": f"{ym}-15 00:00:00", "ssjg": ssjg or "000000000", "ssjgmc": authority, "bz": "按月/按季申报纳税人"},
+                        {"rlid": "c2", "bssz": "企业所得税预缴申报", "bskssj": f"{ym}-01 00:00:00", "bsjssj": f"{ym}-15 00:00:00", "ssjg": ssjg or "000000000", "ssjgmc": authority, "bz": ""},
+                        {"rlid": "c3", "bssz": "个人所得税扣缴申报", "bskssj": f"{ym}-01 00:00:00", "bsjssj": f"{ym}-15 00:00:00", "ssjg": ssjg or "000000000", "ssjgmc": authority, "bz": ""},
+                        {"rlid": "c4", "bssz": "用人单位社会保险费申报缴纳", "bskssj": f"{ym}-01 00:00:00", "bsjssj": f"{ym}-25 00:00:00", "ssjg": ssjg or "000000000", "ssjgmc": authority, "bz": ""},
+                        {"rlid": "c5", "bssz": "数电票蓝字发票开具与红字确认常年提醒", "bskssj": "2024-01-01 00:00:00", "bsjssj": "2029-12-31 00:00:00", "ssjg": ssjg or "000000000", "ssjgmc": authority, "bz": "常年办税事项"},
+                    ]
+                },
+            }
+            return Response(200, {"content-type": "application/json"}, json.dumps(payload).encode("utf-8"), url)
+        if "znhd." in url:
+            payload = {
+                "code": 0,
+                "data": {
+                    "list": [
+                        {
+                            "articleId": "99001",
+                            "title": "12366问答：增值税小规模纳税人免税优惠如何适用？",
+                            "channelId": 182,
+                            "releaseDate": "2026-03-01",
+                            "url": "https://12366.chinatax.gov.cn/chinatax/n359/qa20260008.html",
+                        }
+                    ]
+                },
+            }
+            return Response(200, {"content-type": "application/json"}, json.dumps(payload).encode("utf-8"), url)
+        return Response(404, {}, b"", url)
+
+    app.state.tax_kb.provider = OfficialWhitelistProvider(
+        transport=_synthetic_get,
+        post_transport=_synthetic_post,
+        resolver=lambda _host: ["114.114.114.114"],
+        query_guard=app.state.tax_kb._guard,
+        fgk_enabled=True,
+        znhd_enabled=True,
+    )
     from invoice_hub.storage.tax_kb_cache import doc_key_for
 
     base_doc_id = doc_key_for(BASE_DOC_URL)

@@ -47,7 +47,10 @@ export interface TaxKbStatusPayload {
   mode: "online_first" | "offline_only";
   provider: string;
   online_search_configured: boolean;
+  fgk_search_enabled?: boolean;
+  znhd_search_enabled?: boolean;
   znhd_province_count?: number;
+  calendar_enabled?: boolean;
   sources: TaxKbSourceStatusItem[];
   cache: TaxKbCacheStats;
   notes?: TaxKbNotesSummary;
@@ -156,6 +159,7 @@ export interface TaxKbCalendarItem {
 export interface TaxKbCalendarPayload {
   month: string;
   region_code: string;
+  region_label?: string;
   status: "available" | "unannounced" | "offline";
   mode: string;
   notice: string;
@@ -170,6 +174,7 @@ export interface TaxKbListItem {
   doc_no: string | null;
   authority_level: TaxKbAuthorityLevel;
   source_type: TaxKbSourceType;
+  source_id?: string | null;
   raw_url: string;
   cached: boolean;
   pinned: boolean;
@@ -181,8 +186,11 @@ export interface TaxKbListItem {
   byte_size?: number;
 }
 
+export type TaxKbSearchScope = "auto" | "online" | "local";
+
 export interface TaxKbSearchPayload {
   mode: "local_cache" | "cache_fresh" | "online" | "offline_cache";
+  scope?: TaxKbSearchScope;
   degraded_reason: string | null;
   notice: string;
   total: number;
@@ -288,6 +296,7 @@ export interface TaxKbCompanyMatchesPayload {
 
 export interface TaxKbSearchParams {
   q?: string;
+  scope?: TaxKbSearchScope;
   authority_level?: "" | TaxKbAuthorityLevel;
   source_type?: "" | TaxKbSourceType;
   region_code?: string;
@@ -395,9 +404,51 @@ export const TAX_KB_TAGS: ReadonlyArray<string> = [
   "六税两费",
 ];
 
+export const TAX_KB_QUICK_QUERIES: ReadonlyArray<string> = [
+  "增值税",
+  "小规模纳税人",
+  "数电票",
+  "企业所得税",
+  "进项抵扣",
+  "六税两费",
+];
+
+export const TAX_KB_SOURCE_LABELS: Record<string, string> = {
+  chinatax_fgk: "总局法规库",
+  chinatax_znhd: "统一税费知识库",
+  chinatax_12366: "12366 平台",
+  chinatax: "国家税务总局",
+  mof: "财政部",
+  mof_szs: "财政部税政司",
+};
+
+export function normalizeTaxKbProvinceCode(code?: string | null): string {
+  const cleaned = String(code || "").trim();
+  if (!/^\d{6}$/.test(cleaned)) return "000000";
+  if (TAX_KB_REGIONS.some((item) => item.code === cleaned)) return cleaned;
+  const prov = `${cleaned.slice(0, 2)}0000`;
+  return TAX_KB_REGIONS.some((item) => item.code === prov) ? prov : "000000";
+}
+
+export function taxKbSourceLabel(sourceId?: string | null, rawUrl?: string | null): string {
+  if (sourceId && TAX_KB_SOURCE_LABELS[sourceId]) return TAX_KB_SOURCE_LABELS[sourceId]!;
+  const url = String(rawUrl || "").toLowerCase();
+  if (url.includes("fgk.chinatax.gov.cn")) return "总局法规库";
+  if (url.includes("znhd.") && url.includes("chinatax.gov.cn")) return "统一税费知识库";
+  if (url.includes("12366.chinatax.gov.cn")) return "12366 平台";
+  if (url.includes("mof.gov.cn")) return "财政部";
+  if (url.includes("chinatax.gov.cn")) return "国家税务总局";
+  return "";
+}
+
 export function regionLabel(code?: string | null): string {
   const hit = TAX_KB_REGIONS.find((item) => item.code === code);
-  return hit?.label ?? (code || "全国");
+  if (hit) return hit.label;
+  if (code && /^\d{6}$/.test(code)) {
+    const prov = TAX_KB_REGIONS.find((item) => item.code === `${code.slice(0, 2)}0000`);
+    if (prov) return `${prov.label}（${code}）`;
+  }
+  return code || "全国";
 }
 
 export function formatKbBytes(bytes: number): string {
@@ -497,6 +548,7 @@ export const useTaxKbStore = defineStore("taxKb", () => {
   const insightSaving = ref(false);
   const calendarData = ref<TaxKbCalendarPayload | null>(null);
   const calendarLoading = ref(false);
+  const calendarError = ref("");
 
   const settingsSaving = ref(false);
   const pinBusyId = ref("");
@@ -518,8 +570,9 @@ export const useTaxKbStore = defineStore("taxKb", () => {
     statusError.value = "";
     try {
       const data = await request<TaxKbStatusPayload>(`/api/v1/tax-kb/status${probe ? "?probe=true" : ""}`);
-      if (turn === statusTurn && data && data.cache && data.settings) status.value = data;
-      return data;
+      const valid = Boolean(data && typeof data.mode === "string" && data.cache && data.settings);
+      if (turn === statusTurn && valid) status.value = data;
+      return valid ? data : null;
     } catch (cause) {
       if (turn === statusTurn) statusError.value = extractTaxKbError(cause).message;
       return null;
@@ -536,6 +589,7 @@ export const useTaxKbStore = defineStore("taxKb", () => {
     searchErrorReasons.value = [];
     const query = new URLSearchParams();
     if (params.q?.trim()) query.set("q", params.q.trim());
+    if (params.scope && params.scope !== "auto") query.set("scope", params.scope);
     if (params.authority_level) query.set("authority_level", params.authority_level);
     if (params.source_type) query.set("source_type", params.source_type);
     if (params.region_code) query.set("region_code", params.region_code);
@@ -548,8 +602,9 @@ export const useTaxKbStore = defineStore("taxKb", () => {
 
     try {
       const data = await request<TaxKbSearchPayload>(`/api/v1/tax-kb/documents${qs ? `?${qs}` : ""}`);
-      if (turn === searchTurn) searchResult.value = data;
-      return data;
+      const valid = Boolean(data && Array.isArray(data.items));
+      if (turn === searchTurn && valid) searchResult.value = data;
+      return valid ? data : null;
     } catch (cause) {
       if (turn === searchTurn) {
         const parsed = extractTaxKbError(cause);
@@ -927,12 +982,17 @@ export const useTaxKbStore = defineStore("taxKb", () => {
   async function loadCalendar(month: string, regionCode = "000000"): Promise<TaxKbCalendarPayload | null> {
     const turn = ++calendarTurn;
     calendarLoading.value = true;
+    calendarError.value = "";
     try {
       const data = await request<TaxKbCalendarPayload>(
         `/api/v1/tax-kb/calendar?month=${encodeURIComponent(month)}&region_code=${encodeURIComponent(regionCode)}`,
       );
-      if (turn === calendarTurn) calendarData.value = data;
-      return data;
+      const valid = Boolean(data && typeof data.status === "string" && Array.isArray(data.items));
+      if (turn === calendarTurn && valid) calendarData.value = data;
+      return valid ? data : null;
+    } catch (cause) {
+      if (turn === calendarTurn) calendarError.value = extractTaxKbError(cause).message;
+      return null;
     } finally {
       if (turn === calendarTurn) calendarLoading.value = false;
     }
@@ -971,6 +1031,7 @@ export const useTaxKbStore = defineStore("taxKb", () => {
     insightSaving,
     calendarData,
     calendarLoading,
+    calendarError,
     settingsSaving,
     pinBusyId,
     clearBusy,

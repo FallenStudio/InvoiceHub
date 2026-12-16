@@ -121,6 +121,11 @@ function openHome(spec: Parameters<typeof workspace.open>[0]): void {
   if (route.name !== "home") void router.push({ name: "home", query: route.query });
   emit("opened");
 }
+function openTaxKb(): void {
+  const query = skinBypassRequested(route.query.no_skin) ? { no_skin: "1" } : {};
+  void router.push({ name: "tax-kb", query });
+  emit("opened");
+}
 const classicHref = computed(() => skinBypassRequested(route.query.no_skin) ? "/?no_skin=1" : "/");
 
 const KIND_TAGS: Record<string, string> = {
@@ -660,6 +665,7 @@ onBeforeUnmount(() => {
     <button type="button" class="ws-add" aria-haspopup="dialog" @click="workspace.createOpen = true; emit('opened')"><WorkspaceIcon name="building" />添加公司资料夹</button>
     <button type="button" class="ws-add" aria-haspopup="dialog" @click="workspace.openGlobalSearch(search.trim()); emit('opened')"><WorkspaceIcon name="search" />全局搜索发票 <kbd class="ws-kbd">⌘K</kbd></button>
     <button type="button" class="ws-add" @click="emit('server')"><svg class="hub-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M12 15v4m-6 2h12M4 18h3m10 0h3" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>服务器链接（试验版）</button>
+    <button type="button" class="ws-add" :class="{ 'ws-add--active': route.name === 'tax-kb' }" @click="openTaxKb"><WorkspaceIcon name="book" />税务知识库 · 办税日历</button>
     <p v-if="workspace.compareBase" class="ws-compare-hint" role="status">
       已选 {{ nodesById.get(`dir:${workspace.compareBase.companyId}:${workspace.compareBase.dirKey}`)?.label ?? "目录" }} 进行核对，请到另一个目录点“与已选项进行比较”（关联资料核对账目，其他发票目录检查重复票号）。
       <button type="button" class="link" @click="workspace.compareBase = null">取消</button>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, provide, ref, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
 import { VIEW_ACTIVE } from "../modules";
 import CompanyCompare from "../components/CompanyCompare.vue";
 import CompanyPanel from "../components/CompanyPanel.vue";
@@ -8,9 +9,11 @@ import CompanySameNumber from "../components/CompanySameNumber.vue";
 import DirectoryPanel from "../components/DirectoryPanel.vue";
 import InvoiceTagsEditor from "../components/InvoiceTagsEditor.vue";
 import ServerDirectoryPanel from "../components/ServerDirectoryPanel.vue";
+import TaxFilingCalendarCard from "../components/TaxFilingCalendarCard.vue";
 import WorkspaceIcon from "../components/WorkspaceIcon.vue";
 import { RELATIONS, SAME_NUMBER } from "../relations";
 import { useCompaniesStore } from "../stores/companies";
+import { useModulesStore } from "../stores/modules";
 import { useSourcesStore } from "../stores/sources";
 import { useSystemStore } from "../stores/system";
 import { type WorkspaceTab, tabId, useWorkspaceStore } from "../stores/workspace";
@@ -20,7 +23,10 @@ import { vTooltip } from "../tooltip";
 // filters, results and scroll survive switching; closing a tab drops that cache. The tab's
 // `refresh` counter is part of its key, so "hi." rebuilds only the active one.
 const companies = useCompaniesStore();
+const modules = useModulesStore();
 const sources = useSourcesStore();
+const route = useRoute();
+const router = useRouter();
 const props = withDefaults(defineProps<{ active?: boolean; sidebarOpen?: boolean }>(), { active: true, sidebarOpen: false });
 const emit = defineEmits<{ toggleSidebar: []; openServerPanel: [sourceId: string] }>();
 provide(VIEW_ACTIVE, computed(() => props.active));
@@ -109,6 +115,18 @@ watch(
 const monitoredCompany = computed(() => companies.companies.find((item) => item.monitored) ?? null);
 const isFirstLaunch = computed(() => companies.list !== null && companies.companies.length === 0);
 
+function openMonitoredCompanyTax(): void {
+  const target = monitoredCompany.value;
+  if (target) {
+    modules.select("bookkeeping", { kind: "company", companyId: target.id });
+  }
+  const query: Record<string, string> = { workflow: "tax" };
+  if (typeof route.query.no_skin === "string" && route.query.no_skin) {
+    query.no_skin = route.query.no_skin;
+  }
+  void router.push({ name: "bookkeeping", query });
+}
+
 onMounted(() => {
   if (!companies.list) void companies.load();
 });
@@ -178,57 +196,69 @@ onMounted(() => {
         </template>
 
         <section v-if="!workspace.tabs.length" class="ws-start" aria-label="起始页">
-          <span class="brand start-brand" aria-hidden="true">hi.</span>
-          <template v-if="isFirstLaunch">
-            <h1>欢迎使用 InvoiceHub</h1>
-            <p class="muted">将本机发票、银行流水与公司资料夹集中整理核对；默认全本地运行，不自动上传任何业务资料。</p>
-            <ol class="ws-onboarding" aria-label="首次使用引导">
-              <li>
-                <span class="ws-onboarding__num" aria-hidden="true">1</span>
-                <div>
-                  <strong>添加公司资料夹</strong>
-                  <p class="muted">登记已有目录或新建标准六类资料夹，放入 PDF / OFD / XML 发票即可开始。</p>
-                </div>
-              </li>
-              <li>
-                <span class="ws-onboarding__num" aria-hidden="true">2</span>
-                <div>
-                  <strong>设为监控目录</strong>
-                  <p class="muted">自动生成发票汇总、成本分析与进销存台账，源票变动后台增量同步。</p>
-                </div>
-              </li>
-              <li>
-                <span class="ws-onboarding__num" aria-hidden="true">3</span>
-                <div>
-                  <strong>核对、做账与按需扩展</strong>
-                  <p class="muted">在工作区核对四维勾稽、导出通用凭证表；扫描件与社保截图可在「OCR」页按需接入 PaddleOCR。</p>
-                </div>
-              </li>
-            </ol>
-            <div class="actions">
-              <button type="button" class="primary" aria-haspopup="dialog" @click="workspace.createOpen = true">添加公司资料夹</button>
-              <button type="button" @click="$router.push({ name: 'temporary', query: $route.query })"><WorkspaceIcon name="temp" />先试临时识别</button>
-              <button type="button" @click="emit('openServerPanel', '')"><WorkspaceIcon name="server" />连接服务器目录</button>
-            </div>
-          </template>
-          <template v-else>
-            <h1>今天处理哪家公司？</h1>
-            <p class="muted">从左侧选择公司、项目或目录，会在上方打开标签；关掉所有标签就回到这里。</p>
-            <div class="actions">
-              <button v-if="monitoredCompany" type="button" class="primary" @click="workspace.open({ kind: 'company', companyId: monitoredCompany.id })">
-                打开 {{ monitoredCompany.name }}
-              </button>
-              <button type="button" aria-haspopup="dialog" @click="workspace.createOpen = true">添加公司资料夹</button>
-              <button type="button" @click="$router.push({ name: 'temporary', query: $route.query })"><WorkspaceIcon name="temp" />临时识别</button>
-            </div>
-          </template>
-          <table v-if="system.health" class="facts">
-            <tbody>
-              <tr><th scope="row">版本</th><td>{{ system.health.product_version || "—" }}</td></tr>
-              <tr><th scope="row">后台状态</th><td>{{ system.health.background_status || "—" }}</td></tr>
-              <tr><th scope="row">当前监控目录</th><td>{{ system.health.watch_dir || "—" }}</td></tr>
-            </tbody>
-          </table>
+          <TaxFilingCalendarCard
+            compact
+            show-shortcuts
+            :default-region-code="monitoredCompany?.region_code || ''"
+            :company-name="monitoredCompany?.name || null"
+            @open-tax-kb="$router.push({ name: 'tax-kb', query: $route.query })"
+            @open-company-tax="openMonitoredCompanyTax"
+            @open-settings="$router.push({ name: 'settings', hash: '#tax-kb', query: $route.query })"
+          />
+
+          <div class="ws-start-welcome">
+            <span class="brand start-brand" aria-hidden="true">hi.</span>
+            <template v-if="isFirstLaunch">
+              <h1>欢迎使用 InvoiceHub</h1>
+              <p class="muted">将本机发票、银行流水与公司资料夹集中整理核对；默认全本地运行，不自动上传任何业务资料。</p>
+              <ol class="ws-onboarding" aria-label="首次使用引导">
+                <li>
+                  <span class="ws-onboarding__num" aria-hidden="true">1</span>
+                  <div>
+                    <strong>添加公司资料夹</strong>
+                    <p class="muted">登记已有目录或新建标准六类资料夹，放入 PDF / OFD / XML 发票即可开始。</p>
+                  </div>
+                </li>
+                <li>
+                  <span class="ws-onboarding__num" aria-hidden="true">2</span>
+                  <div>
+                    <strong>设为监控目录</strong>
+                    <p class="muted">自动生成发票汇总、成本分析与进销存台账，源票变动后台增量同步。</p>
+                  </div>
+                </li>
+                <li>
+                  <span class="ws-onboarding__num" aria-hidden="true">3</span>
+                  <div>
+                    <strong>核对、做账与按需扩展</strong>
+                    <p class="muted">在工作区核对四维勾稽、导出通用凭证表；扫描件与社保截图可在「OCR」页按需接入 PaddleOCR。</p>
+                  </div>
+                </li>
+              </ol>
+              <div class="actions">
+                <button type="button" class="primary" aria-haspopup="dialog" @click="workspace.createOpen = true">添加公司资料夹</button>
+                <button type="button" @click="$router.push({ name: 'temporary', query: $route.query })"><WorkspaceIcon name="temp" />先试临时识别</button>
+                <button type="button" @click="emit('openServerPanel', '')"><WorkspaceIcon name="server" />连接服务器目录</button>
+              </div>
+            </template>
+            <template v-else>
+              <h1>今天处理哪家公司？</h1>
+              <p class="muted">从左侧选择公司、项目或目录，会在上方打开标签；关掉所有标签就回到这里。</p>
+              <div class="actions">
+                <button v-if="monitoredCompany" type="button" class="primary" @click="workspace.open({ kind: 'company', companyId: monitoredCompany.id })">
+                  打开 {{ monitoredCompany.name }}
+                </button>
+                <button type="button" aria-haspopup="dialog" @click="workspace.createOpen = true">添加公司资料夹</button>
+                <button type="button" @click="$router.push({ name: 'temporary', query: $route.query })"><WorkspaceIcon name="temp" />临时识别</button>
+              </div>
+            </template>
+            <table v-if="system.health" class="facts">
+              <tbody>
+                <tr><th scope="row">版本</th><td>{{ system.health.product_version || "—" }}</td></tr>
+                <tr><th scope="row">后台状态</th><td>{{ system.health.background_status || "—" }}</td></tr>
+                <tr><th scope="row">当前监控目录</th><td>{{ system.health.watch_dir || "—" }}</td></tr>
+              </tbody>
+            </table>
+          </div>
         </section>
       </div>
     </div>

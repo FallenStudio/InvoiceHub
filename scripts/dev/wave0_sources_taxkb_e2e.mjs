@@ -35,12 +35,58 @@ await runBrowserScenario({
     });
 
     const assertNoOverflow = async (label) => {
-      const metrics = await page.evaluate(() => ({
-        scrollWidth: document.documentElement.scrollWidth,
-        clientWidth: document.documentElement.clientWidth,
-      }));
+      const metrics = await page.evaluate(() => {
+        const vw = window.innerWidth;
+        const overflowSelectors = ['.tax-cal-card', '.ws-start-welcome', '.tax-kb-shell', '.tax-kb-status-bar', '.tax-proposal-approvals', '.tax-kb-alert', '.tax-kb-insight', '.tax-kb-original'];
+        const clipped = [];
+        for (const sel of overflowSelectors) {
+          for (const el of document.querySelectorAll(sel)) {
+            const style = getComputedStyle(el);
+            if (style.display === 'none' || style.visibility === 'hidden') continue;
+            const rect = el.getBoundingClientRect();
+            if (rect.width > 0 && rect.right > vw + 2) {
+              clipped.push(`${sel} right=${Math.round(rect.right)} > vw=${vw}`);
+            }
+          }
+        }
+        return {
+          scrollWidth: document.documentElement.scrollWidth,
+          clientWidth: document.documentElement.clientWidth,
+          clipped,
+        };
+      });
       assert(metrics.scrollWidth <= metrics.clientWidth + 1, `${label}: horizontal overflow ${metrics.scrollWidth} > ${metrics.clientWidth}`);
+      assert.deepEqual(metrics.clipped, [], `${label}: clipped boxes ${metrics.clipped.join(', ')}`);
     };
+
+    const waitToastClear = async () => {
+      await page.locator('.ws-toast').waitFor({ state: 'hidden', timeout: 5000 }).catch(() => {});
+    };
+
+    // 0. HomeView start page: blue-box monthly filing calendar sits ABOVE moved-down red-box welcome block.
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`${base}/workspace/`);
+    await page.locator('.ws-tab__close').first().click();
+    const startCal = page.locator('section.tax-cal-card');
+    const startWelcome = page.locator('.ws-start-welcome');
+    await startCal.waitFor({ state: 'visible' });
+    await startWelcome.waitFor({ state: 'visible' });
+    await startCal.getByText('增值税、消费税及附加税费申报').waitFor();
+    const calBox = await startCal.boundingBox();
+    const welcomeBox = await startWelcome.boundingBox();
+    assert(calBox && welcomeBox && calBox.y + calBox.height <= welcomeBox.y + 2, 'TaxFilingCalendarCard must render strictly above .ws-start-welcome');
+    assert.equal(await startCal.locator('.tax-cal-item').count(), 4);
+    await assertNoOverflow('home-start-calendar-light');
+    // Capture in default compact 4-item state so both calendar and full welcome/.facts fit cleanly together.
+    await page.screenshot({ path: resolve(output, 'home-start-calendar-light.png'), fullPage: true });
+    await startCal.getByRole('button', { name: /展开全部/ }).click();
+    assert.equal(await startCal.locator('.tax-cal-item').count(), 5);
+    await startCal.getByRole('button', { name: '收起多余事项', exact: true }).click();
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await assertNoOverflow('home-start-calendar-mobile');
+    await page.screenshot({ path: resolve(output, 'home-start-calendar-mobile.png'), fullPage: true });
+    await page.setViewportSize({ width: 1440, height: 900 });
 
     // 1. Settings -> #sources (W0-2): 15 tabs (incl. #agent), zero <code>, mounted + SFTP credential UI, preview/confirm save.
     await page.goto(`${base}/workspace/settings#sources`);
@@ -79,12 +125,30 @@ await runBrowserScenario({
     await taxKbSettings.getByRole('button', { name: '打开知识库阅读器', exact: true }).click();
     await page.waitForURL('**/workspace/tax-kb**');
 
-    // 3. Tax KB reader (/workspace/tax-kb): PII guard -> seeded doc -> dual-pane dual-tab reader -> clause highlight -> pin -> 12366 Q&A.
+    // 3. Tax KB reader (/workspace/tax-kb): default 全部 tab, online vs local scope, Calendar tab, PII guard, dual-pane reader, clause highlight, pin, 12366 Q&A.
     const kbShell = page.locator('.tax-kb-shell');
     await kbShell.waitFor({ state: 'visible' });
     assert((await kbShell.innerText()).includes('联网优先 + 本机缓存'));
     assert((await kbShell.innerText()).includes('免登录官方三源已接入'));
     assert((await kbShell.innerText()).includes('全局笔记 1 篇'));
+    // Default tab "全部（法规 + 问答）" surfaces both A-level statute and B-level 12366 Q&A immediately.
+    await kbShell.getByText('12366问答：季度 30 万以下小规模如何开具数电票').waitFor();
+    await waitToastClear();
+    await assertNoOverflow('tax-kb-list-light');
+    await page.screenshot({ path: resolve(output, 'tax-kb-list-light.png'), fullPage: true });
+
+    // Hot-search chip runs online search (FGK + ZNHD) and surfaces source badge; switching to 仅查本机 stays local.
+    await kbShell.locator('button.tax-kb-quick-chip', { hasText: '增值税' }).click();
+    await kbShell.getByText('实时联网结果').waitFor();
+    await kbShell.getByText('总局法规库').first().waitFor();
+    await kbShell.locator('[aria-label="查询范围"] button', { hasText: '仅查本机' }).click();
+    await kbShell.getByText('仅查本机缓存').waitFor();
+    await kbShell.locator('[aria-label="查询范围"] button', { hasText: '联网 + 本机' }).click();
+
+    // Monthly filing calendar tab inside Tax KB renders all 5 items.
+    await kbShell.getByRole('tab', { name: '月度办税日历', exact: true }).click();
+    await kbShell.locator('section.tax-cal-card .tax-cal-item').nth(4).waitFor({ state: 'visible' });
+    await kbShell.getByRole('tab', { name: '全部（法规 + 问答）', exact: true }).click();
 
     allowNext422Response = true;
     allowNext422Console = true;
@@ -105,6 +169,7 @@ await runBrowserScenario({
     assert.equal(await reader.locator('.tax-kb-original script').count(), 0);
     assert.equal(await page.evaluate(() => window.__xss), undefined);
     assert((await reader.innerText()).includes('AI 预解读草稿'));
+    assert.equal(await reader.locator('.tax-kb-ai-toggle input[type="checkbox"]').isChecked(), true);
 
     await reader.locator('button.tax-kb-clause-btn').first().click();
     const highlighted = reader.locator('.tax-kb-md__block.is-highlighted');
@@ -113,6 +178,7 @@ await runBrowserScenario({
 
     await reader.getByRole('button', { name: '钉选离线常驻', exact: true }).click();
     await reader.getByRole('button', { name: '已钉选常驻', exact: true }).waitFor();
+    await waitToastClear();
 
     // 4. Light / Website-Dark / 390px Narrow / ?no_skin=1 verification on dual-pane reader.
     await assertNoOverflow('tax-kb-desktop-light');
@@ -120,6 +186,7 @@ await runBrowserScenario({
 
     await page.getByRole('button', { name: '切换深色外观', exact: true }).click();
     await page.getByRole('button', { name: '切换浅色外观', exact: true }).waitFor();
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
     await assertNoOverflow('tax-kb-desktop-dark');
     await page.screenshot({ path: resolve(output, 'tax-kb-desktop-dark.png'), fullPage: true });
 

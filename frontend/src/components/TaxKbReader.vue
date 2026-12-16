@@ -69,7 +69,9 @@ const selectedDocNoteId = ref(props.initialNoteId);
 const highlightedBlockId = ref("");
 const clauseMissNote = ref("");
 const selectedExcerpt = ref("");
-const includeFullContext = ref(false);
+// Default ON so ordinary users with zero MCP setup can copy once and paste straight into any AI chat;
+// paired MCP users still receive doc_id + tool hints and may uncheck for a shorter prompt.
+const includeFullContext = ref(true);
 const insightModalOpen = ref(false);
 const noteModalOpen = ref(false);
 const editingNote = ref<TaxKbNoteItem | null>(null);
@@ -225,8 +227,8 @@ async function copyAgentPrompt(options: {
     await copyTextToClipboard(prompt);
     toast(
       includeFullContext.value
-        ? "已复制包含政策全文与回填模板的 MCP 提问包"
-        : "已复制带原文上下文与 MCP 工具提示的问题模板",
+        ? "已复制问题与完整政策原文，可直接粘贴给任意 AI 或 Agent"
+        : "已复制精简提问（含文档编号与 MCP 工具提示）",
     );
   } catch {
     toast("写入剪贴板失败，请手动复制", "error");
@@ -363,7 +365,7 @@ async function onNoteSaved(saved: TaxKbNoteItem): Promise<void> {
       <div v-if="doc" class="tax-kb-reader__bar-actions">
         <button
           type="button"
-          class="ghost"
+          class="ghost tax-kb-desktop-collapse"
           @click="rightCollapsed = !rightCollapsed"
         >{{ rightCollapsed ? "展开解读" : "收起解读" }}</button>
         <button
@@ -377,7 +379,7 @@ async function onNoteSaved(saved: TaxKbNoteItem): Promise<void> {
           type="button"
           class="primary"
           @click="copyAgentPrompt({})"
-        ><WorkspaceIcon name="copy" />复制给 Agent（含 MCP）</button>
+        ><WorkspaceIcon name="copy" />复制给 AI / Agent 解读</button>
         <a
           v-if="safeRawUrl"
           class="tax-kb-ext-link"
@@ -495,8 +497,8 @@ async function onNoteSaved(saved: TaxKbNoteItem): Promise<void> {
 
         <aside v-if="!rightCollapsed" class="tax-kb-insight" :aria-label="`B 级辅助解读与${noteScopeLabel}笔记区`">
           <div class="tax-kb-isolation-header">
-            <strong>层级隔离说明：右侧为 B 级辅助参考与外部解读</strong>
-            <p class="muted">所有政策执行与算税口径严格以左侧官方原文为准，外部导读与笔记绝不自动升格为计税规则。</p>
+            <strong>要点解读与笔记（仅供参考，执行以官方原文为准）</strong>
+            <p class="muted">点击解读或笔记里的「依据」标签会自动高亮原文对应法条；辅助解读不会自动改变任何计税口径。</p>
             <div class="tabs tax-kb-right-tabs" role="tablist" aria-label="右侧解读页签">
               <button
                 type="button"
@@ -514,6 +516,44 @@ async function onNoteSaved(saved: TaxKbNoteItem): Promise<void> {
           </div>
 
           <p v-if="rightActionError" class="banner banner--error" role="alert">{{ rightActionError }}</p>
+
+          <section class="tax-kb-card tax-kb-ai-card" aria-label="AI 与 Agent 辅助解读">
+            <div class="tax-kb-ai-card__head">
+              <strong>AI / Agent 辅助解读（免配置即用）</strong>
+              <span class="tag pill-ok">免配置 · 支持 MCP</span>
+            </div>
+            <ol class="tax-kb-ai-steps">
+              <li>点下方问题一键复制（默认已附政策全文）</li>
+              <li>粘贴给常用 AI 或已配对本地 Agent</li>
+              <li>把有用结论存为笔记，点依据自动定位原文</li>
+            </ol>
+            <div class="tax-kb-quick-asks">
+              <button
+                type="button"
+                @click="copyAgentPrompt({ question: '请结合本公司纳税人身份与原文条款，逐条核对是否符合适用前提与限制条件。' })"
+              >结合本公司核对适用前提</button>
+              <button
+                type="button"
+                @click="copyAgentPrompt({ question: '请列出本政策对应的申报表栏次口径、留存备查资料与生效截止日期。' })"
+              >拆解申报口径与备查清单</button>
+              <button
+                type="button"
+                @click="copyAgentPrompt({ question: '请对照修订或废止关系，梳理新旧政策衔接边界与常见实务误区。' })"
+              >对比新旧政策衔接边界</button>
+            </div>
+            <div class="actions">
+              <button
+                type="button"
+                class="ghost"
+                :disabled="Boolean(notesReadonlyReason)"
+                @click="openCreateNoteModal"
+              >+ 把 AI 回复存为{{ noteScopeLabel }}笔记</button>
+            </div>
+            <label class="tax-kb-checkbox tax-kb-ai-toggle">
+              <input v-model="includeFullContext" type="checkbox">
+              <span>附带政策全文与笔记格式（默认开启，免配置 MCP 即可直接提问；已配对本地 MCP 时可取消以精简字数）</span>
+            </label>
+          </section>
 
           <template v-if="rightTab === 'insight'">
             <div class="tax-kb-card tax-kb-insight-actions">
@@ -726,28 +766,6 @@ async function onNoteSaved(saved: TaxKbNoteItem): Promise<void> {
               </template>
             </div>
           </template>
-
-          <section class="tax-kb-card" aria-label="Agent 快捷提问">
-            <strong>复制给外部 Agent（经 MCP 只读查询）</strong>
-            <label class="tax-kb-checkbox">
-              <input v-model="includeFullContext" type="checkbox">
-              <span>附带当前全文与回填模板（未配对 MCP 时可直接粘贴给 AI）</span>
-            </label>
-            <div class="tax-kb-quick-asks">
-              <button
-                type="button"
-                @click="copyAgentPrompt({ question: '请结合本公司纳税人身份与原文条款，逐条核对是否符合适用前提与限制条件。' })"
-              >结合本公司核对适用前提</button>
-              <button
-                type="button"
-                @click="copyAgentPrompt({ question: '请列出本政策对应的申报表栏次口径、留存备查资料与生效截止日期。' })"
-              >拆解申报口径与备查清单</button>
-              <button
-                type="button"
-                @click="copyAgentPrompt({ question: '请对照修订或废止关系，梳理新旧政策衔接边界与常见实务误区。' })"
-              >对比新旧政策衔接边界</button>
-            </div>
-          </section>
 
           <p class="tax-kb-compliance-footer">
             合规声明：AI 预解读、全局解读笔记与外部 Agent 问答仅供参考，不构成税务裁定、申报依据或筹划建议；具体执行请以税务机关官方原文及主管税务机关口径为准。

@@ -1,10 +1,16 @@
 import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
+import { createMemoryHistory } from "vue-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import TaxFilingCalendarCard from "../src/components/TaxFilingCalendarCard.vue";
 import TaxKnowledgeBase from "../src/components/TaxKnowledgeBase.vue";
 import TaxKbReader from "../src/components/TaxKbReader.vue";
+import { createAppRouter } from "../src/router";
+import { useCompaniesStore } from "../src/stores/companies";
 import { useTaxKbStore, type TaxKbDocumentDetailPayload } from "../src/stores/taxKb";
+import { useWorkspaceStore } from "../src/stores/workspace";
 import { buildTaxKbAgentPrompt, parseTaxKbMarkdown, sanitizeHttpsUrl } from "../src/taxKbMarkdown";
+import HomeView from "../src/views/HomeView.vue";
 
 const DOC_A = "a".repeat(24);
 const DOC_NEW = "b".repeat(24);
@@ -358,7 +364,7 @@ describe("TaxKnowledgeBase & TaxKbReader (TAX-01 K1)", () => {
         if (target.startsWith("/api/v1/tax-kb/status")) {
           return new Response(JSON.stringify(makeStatus(false)));
         }
-        if (target.startsWith("/api/v1/tax-kb/documents?")) {
+        if (target === "/api/v1/tax-kb/documents" || target.startsWith("/api/v1/tax-kb/documents?")) {
           return new Response(JSON.stringify({ mode: "offline_cache", degraded_reason: null, notice: "", total: 0, page: 1, page_size: 20, items: [] }));
         }
         if (target === `/api/v1/tax-kb/documents/${DOC_UNCACHED}`) {
@@ -480,7 +486,7 @@ describe("TaxKnowledgeBase & TaxKbReader (TAX-01 K1)", () => {
         if (target.startsWith("/api/v1/tax-kb/status")) {
           return new Response(JSON.stringify(makeStatus(true)));
         }
-        if (target.startsWith("/api/v1/tax-kb/documents?")) {
+        if (target === "/api/v1/tax-kb/documents" || target.startsWith("/api/v1/tax-kb/documents?")) {
           return new Response(
             JSON.stringify({ mode: "local_cache", degraded_reason: null, notice: "", total: 0, page: 1, page_size: 20, items: [] }),
           );
@@ -702,6 +708,237 @@ describe("TaxKnowledge company notes scope (TAX-01 K1.5)", () => {
     expect(wrapper.text()).toContain("只读服务器来源");
     const createBtn = wrapper.findAll("button").find((b) => b.text().includes("新建 / 粘贴解读笔记"))!;
     expect(createBtn.attributes("disabled")).toBeDefined();
+    wrapper.unmount();
+  });
+});
+
+describe("Tax KB three-source UX & HomeView filing calendar layout (TAX-01)", () => {
+  it("mounts TaxFilingCalendarCard above the welcome block on HomeView, supports compact expand, region switch, and one-click online recovery", async () => {
+    let online = false;
+    let rev = 1;
+    const calendarUrls: string[] = [];
+    const curYm = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, "0")}`;
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        const target = String(url);
+        const method = (init?.method ?? "GET").toUpperCase();
+        if (target === "/api/v1/companies") {
+          return new Response(JSON.stringify({ companies: [], monitored_company_id: null, revision: 1 }));
+        }
+        if (target.startsWith("/api/v1/tax-kb/status")) {
+          return new Response(JSON.stringify({
+            ...makeStatus(online, true),
+            fgk_search_enabled: true,
+            znhd_search_enabled: true,
+            calendar_enabled: true,
+            settings: { revision: rev, cache_budget_mib: 64, online_enabled: online, default_region_code: "320000" },
+          }));
+        }
+        if (target === "/api/v1/tax-kb/cache/settings" && method === "PUT") {
+          const body = JSON.parse(String(init?.body || "{}"));
+          online = Boolean(body.online_enabled);
+          rev += 1;
+          return new Response(JSON.stringify({
+            settings: { revision: rev, cache_budget_mib: 64, online_enabled: online, default_region_code: "320000" },
+            evicted: 0,
+            cache: makeStatus(online, true).cache,
+          }));
+        }
+        if (target.startsWith("/api/v1/tax-kb/calendar")) {
+          calendarUrls.push(target);
+          return new Response(JSON.stringify({
+            month: curYm,
+            region_code: "320000",
+            region_label: "江苏省",
+            status: "available",
+            mode: "online",
+            notice: "",
+            source_url: "https://12366.chinatax.gov.cn/bsfw/calendar/main",
+            items: [
+              { calendar_id: "1", tax_item: "增值税及附加税费申报", start_date: `${curYm}-01`, end_date: `${curYm}-15`, authority_code: "132000000", authority_name: "江苏省税务局", note: "" },
+              { calendar_id: "2", tax_item: "企业所得税预缴申报", start_date: `${curYm}-01`, end_date: `${curYm}-15`, authority_code: "132000000", authority_name: "江苏省税务局", note: "" },
+              { calendar_id: "3", tax_item: "个人所得税扣缴申报", start_date: `${curYm}-01`, end_date: `${curYm}-15`, authority_code: "132000000", authority_name: "江苏省税务局", note: "" },
+              { calendar_id: "4", tax_item: "社会保险费申报缴纳", start_date: `${curYm}-01`, end_date: `${curYm}-25`, authority_code: "132000000", authority_name: "江苏省税务局", note: "" },
+              { calendar_id: "5", tax_item: "跨年常年办税事项", start_date: "2019-01-01", end_date: "2029-12-31", authority_code: "132000000", authority_name: "江苏省税务局", note: "" },
+            ],
+          }));
+        }
+        return new Response(JSON.stringify({ ok: true }));
+      }),
+    );
+
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const router = createAppRouter(createMemoryHistory());
+    await router.push("/");
+    await router.isReady();
+
+    const companies = useCompaniesStore();
+    companies.list = { ok: true, target_id: "", watch_dir: "", companies: [], monitored_company_id: null, revision: 1 };
+    const workspace = useWorkspaceStore();
+    workspace.tabs = [];
+    workspace.seeded = true;
+
+    const wrapper = mount(HomeView, {
+      global: { plugins: [pinia, router] },
+    });
+    await flushPromises();
+
+    // Blue-box calendar must appear strictly BEFORE the moved-down red-box welcome block in DOM order.
+    const calEl = wrapper.get("section.tax-cal-card").element;
+    const welcomeEl = wrapper.get(".ws-start-welcome").element;
+    expect(Boolean(calEl.compareDocumentPosition(welcomeEl) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+    expect(wrapper.text()).toContain("仅离线模式");
+    expect(calendarUrls).toHaveLength(0);
+
+    // One-click enable online loads the 12366 monthly calendar immediately.
+    await wrapper.findAll("button").find((b) => b.text() === "开启联网查看办税日历")!.trigger("click");
+    await flushPromises();
+    expect(calendarUrls.some((u) => u.includes("region_code=320000"))).toBe(true);
+    expect(wrapper.findAll(".tax-cal-item")).toHaveLength(4); // compact limit = 4
+    expect(wrapper.text()).toContain("展开全部（共 5 项）");
+
+    await wrapper.findAll("button").find((b) => b.text().includes("展开全部"))!.trigger("click");
+    expect(wrapper.findAll(".tax-cal-item")).toHaveLength(5);
+
+    wrapper.unmount();
+  });
+
+  it("defaults to 全部 tab, supports scope=local toggle, inline online/offline toggle, quick-search chips, Calendar tab, and full-text AI copy by default", async () => {
+    const clipboardSpy = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: clipboardSpy },
+      configurable: true,
+    });
+
+    let online = true;
+    let rev = 1;
+    const seenSearchUrls: string[] = [];
+    const seenCalendarUrls: string[] = [];
+    const detail = makeDetail();
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        const target = String(url);
+        const method = (init?.method ?? "GET").toUpperCase();
+        if (target === "/api/v1/agents/approvals") return new Response(JSON.stringify([]));
+        if (target.startsWith("/api/v1/tax-kb/status")) {
+          return new Response(JSON.stringify({
+            ...makeStatus(online, true),
+            fgk_search_enabled: true,
+            znhd_search_enabled: true,
+            calendar_enabled: true,
+            settings: { revision: rev, cache_budget_mib: 64, online_enabled: online, default_region_code: "000000" },
+          }));
+        }
+        if (target === "/api/v1/tax-kb/cache/settings" && method === "PUT") {
+          const body = JSON.parse(String(init?.body || "{}"));
+          online = Boolean(body.online_enabled);
+          rev += 1;
+          return new Response(JSON.stringify({
+            settings: { revision: rev, cache_budget_mib: 64, online_enabled: online, default_region_code: "000000" },
+            evicted: 0,
+            cache: makeStatus(online, true).cache,
+          }));
+        }
+        if (target === "/api/v1/tax-kb/documents" || target.startsWith("/api/v1/tax-kb/documents?")) {
+          seenSearchUrls.push(target);
+          const params = new URL(target, "http://localhost").searchParams;
+          const isLocal = params.get("scope") === "local" || !online || !params.get("q");
+          return new Response(JSON.stringify({
+            mode: isLocal ? "local_cache" : "online",
+            scope: params.get("scope") || "auto",
+            degraded_reason: null,
+            notice: "",
+            total: 1,
+            page: 1,
+            page_size: 20,
+            items: [{
+              doc_id: DOC_A,
+              title: detail.document.title,
+              doc_no: detail.document.doc_no,
+              authority_level: "A_STATUTE",
+              source_type: "REGULATION",
+              source_id: "chinatax_fgk",
+              raw_url: "https://fgk.chinatax.gov.cn/zcfgk/c102416/c5210457/content.html",
+              cached: true,
+              pinned: false,
+            }],
+          }));
+        }
+        if (target === `/api/v1/tax-kb/documents/${DOC_A}`) {
+          return new Response(JSON.stringify(detail));
+        }
+        if (target.startsWith("/api/v1/tax-kb/calendar")) {
+          seenCalendarUrls.push(target);
+          return new Response(JSON.stringify({
+            month: "2026-12",
+            region_code: "000000",
+            region_label: "全国",
+            status: "available",
+            mode: "online",
+            notice: "",
+            source_url: "https://12366.chinatax.gov.cn/bsfw/calendar/main",
+            items: [],
+          }));
+        }
+        return new Response(JSON.stringify({ ok: true }));
+      }),
+    );
+
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const wrapper = mount(TaxKnowledgeBase, { global: { plugins: [pinia] } });
+    await flushPromises();
+
+    // 1) Default tab is "全部（法规 + 问答）" -> does not restrict initial query to A_STATUTE.
+    const allTab = wrapper.findAll('[role="tab"]').find((b) => b.text() === "全部（法规 + 问答）");
+    expect(allTab?.attributes("aria-selected")).toBe("true");
+    expect(seenSearchUrls[0]).toBe("/api/v1/tax-kb/documents");
+    expect(wrapper.text()).toContain("总局法规库");
+
+    // 2) Clicking a hot-search chip runs an online search immediately.
+    await wrapper.findAll("button.tax-kb-quick-chip").find((b) => b.text() === "增值税")!.trigger("click");
+    await flushPromises();
+    expect(seenSearchUrls.at(-1)).toContain("q=%E5%A2%9E%E5%80%BC%E7%A8%8E");
+    expect(wrapper.text()).toContain("实时联网结果");
+
+    // 3) Switching query scope to "仅查本机" sends scope=local even while online mode stays enabled.
+    await wrapper.findAll('[aria-label="查询范围"] button').find((b) => b.text().includes("仅查本机"))!.trigger("click");
+    await flushPromises();
+    expect(seenSearchUrls.at(-1)).toContain("scope=local");
+    expect(wrapper.text()).toContain("仅查本机缓存");
+
+    // 4) Inline one-click "切到仅离线" updates settings directly from the top bar.
+    await wrapper.findAll("button").find((b) => b.text() === "切到仅离线")!.trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("仅离线缓存模式");
+    await wrapper.findAll("button").find((b) => b.text() === "开启联网")!.trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("联网优先 + 本机缓存");
+
+    // 5) "月度办税日历" tab mounts TaxFilingCalendarCard.
+    await wrapper.findAll('[role="tab"]').find((b) => b.text() === "月度办税日历")!.trigger("click");
+    await flushPromises();
+    expect(wrapper.findComponent(TaxFilingCalendarCard).exists()).toBe(true);
+    expect(seenCalendarUrls.length).toBeGreaterThan(0);
+
+    // 6) Return to All tab, open reader -> default copy includes full policy text + return template (zero MCP setup needed).
+    await wrapper.findAll('[role="tab"]').find((b) => b.text() === "全部（法规 + 问答）")!.trigger("click");
+    await flushPromises();
+    await wrapper.findAll("button").find((b) => b.text() === "阅读原文")!.trigger("click");
+    await flushPromises();
+    await wrapper.findAll("button").find((b) => b.text().includes("复制给 AI / Agent 解读"))!.trigger("click");
+    await flushPromises();
+    expect(clipboardSpy).toHaveBeenCalledTimes(1);
+    const copied = String(clipboardSpy.mock.calls[0]?.[0] || "");
+    expect(copied).toContain("完整政策原文");
+    expect(copied).toContain("对月销售额10万元以下");
+    expect(copied).toContain("invoicehub.get_tax_policy_full");
+
     wrapper.unmount();
   });
 });

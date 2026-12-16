@@ -97,7 +97,7 @@ class Clock:
         self.value += timedelta(**kwargs)
 
 
-def build(tmp_path, *, companies=None, resolver=None, znhd_enabled=False):
+def build(tmp_path, *, companies=None, resolver=None, znhd_enabled=False, fgk_enabled=False):
     site, clock = Site(), Clock()
     service = TaxKnowledgeService(
         tmp_path / "tax_kb" / "cache.sqlite",
@@ -111,6 +111,7 @@ def build(tmp_path, *, companies=None, resolver=None, znhd_enabled=False):
         resolver=resolver or (lambda _host: [PUBLIC_IP]),
         search_endpoints={"chinatax_fgk": f"{FGK}/search?q={{q}}"},
         query_guard=service._guard,
+        fgk_enabled=fgk_enabled,
         znhd_enabled=znhd_enabled,
     )
     return service, site, clock
@@ -367,6 +368,7 @@ def test_http_routes_same_origin_cas_bounds_and_no_unattended_network(tmp_path, 
         transport=site,
         resolver=lambda _host: [PUBLIC_IP],
         query_guard=service._guard,
+        fgk_enabled=False,
         znhd_enabled=False,
     )
     with TestClient(app) as client:
@@ -559,6 +561,7 @@ def test_znhd_online_search_detail_relations_and_12366_calendar(tmp_path):
         post_transport=post_mock,
         resolver=lambda _host: [PUBLIC_IP],
         query_guard=service._guard,
+        fgk_enabled=False,
         znhd_enabled=True,
     )
 
@@ -634,3 +637,118 @@ def test_company_profile_dimensions_strict_validation_and_provincial_fallback(tm
     matched = service.company_matches("c_city")
     regions = {item["region_code"] for item in matched["items"]}
     assert regions == {"320000", "320500"}
+
+
+def test_fgk_online_search_clean_arc_cont_parse_local_scope_and_9digit_calendar(tmp_path):
+    from invoice_hub.services.tax_kb_providers import ZNHD_PROVINCES
+
+    # All 36 provincial 12366 unitcodes must be exact 9-digit strings ("1" + 6-digit code + "00").
+    assert all(len(p.ssjg_code) == 9 and p.ssjg_code.startswith("1") and p.ssjg_code.isdigit() for p in ZNHD_PROVINCES)
+
+    fgk_article_url = "https://fgk.chinatax.gov.cn/zcfgk/c102416/c5210457/content.html"
+    fgk_article_html = """<html><head>
+      <title>国家税务总局政策法规库</title>
+      <meta name="ArticleTitle" content="财政部 税务总局关于增值税小规模纳税人减免增值税政策的公告"/>
+    </head><body>
+      <div class="header">简 繁 登录 EN 收藏 分享</div>
+      <div class="arc_cont">
+        <p>财政部 税务总局公告2023年第19号</p>
+        <p>成文日期：2023-08-01</p>
+        <p>一、对月销售额10万元以下（含本数）的增值税小规模纳税人，免征增值税。</p>
+      </div>
+    </body></html>"""
+
+    seen_gets: list[str] = []
+    seen_posts: list[tuple[str, str]] = []
+
+    def get_mock(url: str, _headers: dict) -> Response:
+        seen_gets.append(url)
+        if url.startswith("https://www.chinatax.gov.cn/search5/search/s?"):
+            payload = {
+                "searchResultAll": {
+                    "searchTotal": [
+                        {
+                            "title": "财政部 <span>税</span>务总局关于<span>增值税</span>小规模纳税人减免政策的公告",
+                            "url": "http://fgk.chinatax.gov.cn/zcfgk/c102416/c5210457/content.html",
+                            "column": "政策法规",
+                            "pubName": "财政部,国家税务总局",
+                            "cwrq": "2023-08-01 00:00:00",
+                            "content": "财政部 税务总局公告2023年第19号 对月销售额10万元以下免征<span>增值税</span>",
+                        },
+                        {
+                            "title": "外站恶意链接应被过滤",
+                            "url": "https://evil.example.com/fake.html",
+                            "column": "政策法规",
+                        },
+                        {
+                            "title": "无关新闻稿件应被过滤",
+                            "url": "http://www.chinatax.gov.cn/news/1.html",
+                            "column": "新闻发布",
+                        },
+                    ]
+                }
+            }
+            return Response(200, {"content-type": "application/json"}, json.dumps(payload).encode("utf-8"), url)
+        if url == fgk_article_url:
+            return Response(200, {"content-type": "text/html; charset=utf-8"}, fgk_article_html.encode("utf-8"), url)
+        return Response(404, {}, b"", url)
+
+    def post_mock(url: str, _headers: dict, body: bytes) -> Response:
+        form = body.decode("utf-8")
+        seen_posts.append((url, form))
+        if url == "https://12366.chinatax.gov.cn/bsfw/calendar/getCalendarListForMonth":
+            assert "ssjg=132000000" in form  # exact 9-digit Jiangsu ssjg resolved from city code 320500
+            payload = {
+                "statusCode": "200",
+                "json": {
+                    "list": [
+                        {"rlid": "long", "bssz": "跨年长期事项", "bskssj": "2019-01-01 00:00:00", "bsjssj": "2029-12-31 00:00:00", "ssjg": "132000000", "ssjgmc": "江苏省税务局", "bz": ""},
+                        {"rlid": "cur2", "bssz": "用人单位社会保险费", "bskssj": "2026-04-01 00:00:00", "bsjssj": "2026-04-27 00:00:00", "ssjg": "132000000", "ssjgmc": "江苏省税务局", "bz": ""},
+                        {"rlid": "cur1", "bssz": "增值税、企业所得税月季申报", "bskssj": "2026-04-01 00:00:00", "bsjssj": "2026-04-20 00:00:00", "ssjg": "132000000", "ssjgmc": "江苏省税务局", "bz": ""},
+                    ]
+                },
+            }
+            return Response(200, {}, json.dumps(payload).encode("utf-8"), url)
+        return Response(404, {}, b"", url)
+
+    service = TaxKnowledgeService(tmp_path / "tax_kb" / "cache.sqlite", Companies(), now=Clock())
+    service.provider = OfficialWhitelistProvider(
+        transport=get_mock,
+        post_transport=post_mock,
+        resolver=lambda _host: [PUBLIC_IP],
+        query_guard=service._guard,
+        fgk_enabled=True,
+        znhd_enabled=False,
+    )
+    status = service.status()
+    assert status["fgk_search_enabled"] is True and status["calendar_enabled"] is True
+
+    # scope=local must not hit upstream even when online_enabled=True.
+    local_only = service.search("增值税", scope="local")
+    assert local_only["mode"] == "local_cache" and local_only["scope"] == "local" and seen_gets == []
+
+    # invalid scope rejected with 422.
+    with pytest.raises(TaxKnowledgeError) as bad_scope:
+        service.search("增值税", scope="bogus")
+    assert bad_scope.value.code == "TAX_KB_FILTER_INVALID"
+
+    # Online search hits fgk search5, upgrades http->https on allowlisted host, strips <span>, skips evil/news.
+    found = service.search("增值税", scope="online")
+    assert found["mode"] == "online" and len(found["items"]) == 1
+    item = found["items"][0]
+    assert item["raw_url"] == fgk_article_url
+    assert item["source_id"] == "chinatax_fgk"
+    assert item["authority_level"] == "A_STATUTE"
+    assert "<span>" not in item["title"] and item["publish_date"] == "2023-08-01"
+    assert item["issuer"] == "财政部 国家税务总局"
+
+    # Opening fgk article extracts ArticleTitle & clean .arc_cont without site chrome.
+    detail = service.document(item["doc_id"])
+    assert detail["document"]["title"] == "财政部 税务总局关于增值税小规模纳税人减免增值税政策的公告"
+    assert "简 繁 登录" not in detail["document"]["content_md"]
+    assert "月销售额10万元以下" in detail["document"]["content_md"]
+
+    # 12366 calendar resolves 6-digit city code 320500 -> Jiangsu 320000 (9-digit ssjg=132000000) and sorts current-month deadlines first.
+    cal = service.calendar("2026-04", "320500")
+    assert cal["status"] == "available" and cal["region_code"] == "320000" and cal["region_label"] == "江苏省"
+    assert [row["calendar_id"] for row in cal["items"]] == ["cur1", "cur2", "long"]

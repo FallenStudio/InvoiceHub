@@ -18,7 +18,6 @@ from invoice_hub.services.company_directory_guard import directory_entry
 from invoice_hub.services.company_registry import CompanyRegistryError
 from invoice_hub.services.tax_kb_providers import (
     SOURCES,
-    ZNHD_BY_REGION,
     ZNHD_HOSTS,
     NotModified,
     OfficialWhitelistProvider,
@@ -27,6 +26,7 @@ from invoice_hub.services.tax_kb_providers import (
     TaxKnowledgeProvider,
     UrlBlocked,
     check_outbound_query,
+    resolve_province_for_region,
     source_for_host,
     validate_url,
 )
@@ -232,7 +232,11 @@ class TaxKnowledgeService:
                     "last_online_ok_at": recorded.get(source.source_id, {}).get("last_online_ok_at"),
                     "last_error": recorded.get(source.source_id, {}).get("last_error")} for source in SOURCES]
         return {"mode": "online_first" if online else "offline_only", "provider": self.provider.name,
-                "online_search_configured": self.provider.search_configured(), "znhd_province_count": len(ZNHD_HOSTS),
+                "online_search_configured": self.provider.search_configured(),
+                "fgk_search_enabled": bool(getattr(self.provider, "fgk_enabled", False)),
+                "znhd_search_enabled": bool(getattr(self.provider, "znhd_enabled", False)),
+                "calendar_enabled": True,
+                "znhd_province_count": len(ZNHD_HOSTS),
                 "sources": sources, "cache": self._cache_view(), "notes": self._notes_summary(), "settings": self.settings()}
 
     # ---- search -------------------------------------------------------------------------
@@ -250,12 +254,15 @@ class TaxKnowledgeService:
         filters["include_invalid"] = bool(raw.get("include_invalid"))
         return filters
 
-    def search(self, query: str = "", *, page: int = 1, page_size: int = 20, **raw_filters) -> dict:
+    def search(self, query: str = "", *, page: int = 1, page_size: int = 20, scope: str = "auto", **raw_filters) -> dict:
         query = (query or "").strip()
         if len(query) > 100 or re.search(r"[\x00-\x1f\x7f]", query):
             raise TaxKnowledgeError("TAX_KB_QUERY_INVALID", "检索词需为 100 个字符以内的单行文本。")
         if page < 1 or not 1 <= page_size <= 100:
             raise TaxKnowledgeError("TAX_KB_QUERY_INVALID", "分页参数无效。")
+        clean_scope = (scope or "auto").strip().lower()
+        if clean_scope not in ("auto", "online", "local"):
+            raise TaxKnowledgeError("TAX_KB_FILTER_INVALID", "查询范围无效，仅支持 auto、online 或 local。")
         filters = self._filters(raw_filters)
         names = self._company_names()
         try:
@@ -265,7 +272,7 @@ class TaxKnowledgeService:
             raise TaxKnowledgeError("TAX_KB_QUERY_PII", "检索词含有企业身份或业务数据，请改用政策关键词、文号或税种。", 422,
                                     reasons=exc.reasons) from None
         mode, reason, items = "local_cache", None, None
-        if query and self._online():
+        if clean_scope != "local" and query and self._online():
             key = hashlib.sha256(json.dumps([self.provider.name, query, filters], ensure_ascii=False, sort_keys=True).encode()).hexdigest()
             items = self.cache.cached_search(key)
             mode = "cache_fresh"
@@ -277,29 +284,64 @@ class TaxKnowledgeService:
                 except QueryRejected as exc:
                     raise TaxKnowledgeError("TAX_KB_QUERY_PII", "检索词含有企业身份或业务数据。", 422, reasons=exc.reasons) from None
                 else:
-                    items = [{"doc_id": doc_key_for(item["external_key"]), **{key: item[key] for key in (
-                        "external_key", "raw_url", "title", "doc_no", "authority_level", "source_type")}} for item in found
-                             if (not filters["authority_level"] or item["authority_level"] == filters["authority_level"])
-                             and (not filters["source_type"] or item["source_type"] == filters["source_type"])]
+                    items = [
+                        {
+                            "doc_id": doc_key_for(item["external_key"]),
+                            **{
+                                key: item.get(key)
+                                for key in (
+                                    "external_key",
+                                    "raw_url",
+                                    "title",
+                                    "doc_no",
+                                    "authority_level",
+                                    "source_type",
+                                    "source_id",
+                                    "issuer",
+                                    "publish_date",
+                                    "region_code",
+                                )
+                                if key in item
+                            },
+                        }
+                        for item in found
+                        if (not filters["authority_level"] or item["authority_level"] == filters["authority_level"])
+                        and (not filters["source_type"] or item["source_type"] == filters["source_type"])
+                    ]
                     self.cache.store_search(key, items)
                     mode = "online"
-        elif query:
+        elif clean_scope != "local" and query:
             mode, reason = "offline_cache", "TAX_KB_ONLINE_DISABLED"
         local = self.cache.search(query, filters=filters, limit=500)
         if items is None:
             merged = [_list_view(row) for row in local]
         else:
             cached = self.cache.by_doc_keys([item["doc_id"] for item in items])
-            merged = [_list_view(cached[item["doc_id"]]) if item["doc_id"] in cached else
-                      {"doc_id": item["doc_id"], "title": item["title"], "doc_no": item["doc_no"], "authority_level": item["authority_level"],
-                       "source_type": item["source_type"], "raw_url": item["raw_url"], "cached": False, "pinned": False}
-                      for item in items]
+            merged = [
+                _list_view(cached[item["doc_id"]])
+                if item["doc_id"] in cached
+                else {
+                    "doc_id": item["doc_id"],
+                    "title": item["title"],
+                    "doc_no": item["doc_no"],
+                    "authority_level": item["authority_level"],
+                    "source_type": item["source_type"],
+                    "raw_url": item["raw_url"],
+                    "source_id": item.get("source_id"),
+                    "issuer": item.get("issuer"),
+                    "publish_date": item.get("publish_date"),
+                    "region_code": item.get("region_code"),
+                    "cached": False,
+                    "pinned": False,
+                }
+                for item in items
+            ]
             seen = {item["doc_id"] for item in merged}
             merged += [_list_view(row) for row in local if row["doc_key"] not in seen]
         start = (page - 1) * page_size
         notice = OFFLINE_NOTICE.format(count=self.cache.stats()["document_count"]) if mode in ("offline_cache", "local_cache") else ""
-        return {"mode": mode, "degraded_reason": reason, "notice": notice, "total": len(merged), "page": page, "page_size": page_size,
-                "items": merged[start:start + page_size]}
+        return {"mode": mode, "scope": clean_scope, "degraded_reason": reason, "notice": notice, "total": len(merged), "page": page,
+                "page_size": page_size, "items": merged[start:start + page_size]}
 
     # ---- document detail ----------------------------------------------------------------
 
@@ -483,9 +525,16 @@ class TaxKnowledgeService:
     def calendar(self, month: str, region_code: str = "000000") -> dict:
         if not re.fullmatch(r"\d{4}-(?:0[1-9]|1[0-2])", str(month or "")):
             raise TaxKnowledgeError("TAX_KB_FILTER_INVALID", "month 必须是 YYYY-MM。")
-        region = (region_code or "000000").strip()
-        if region != "000000" and region not in ZNHD_BY_REGION:
-            raise TaxKnowledgeError("TAX_KB_FILTER_INVALID", "region_code 必须是 000000 或 36 个省级税务代码之一。")
+        raw_region = (region_code or "000000").strip()
+        resolved_label = "全国"
+        if raw_region == "000000":
+            region = "000000"
+        else:
+            province = resolve_province_for_region(raw_region)
+            if province is None:
+                raise TaxKnowledgeError("TAX_KB_FILTER_INVALID", "region_code 必须是 000000 或 36 个省级/地市级 6 位税务代码。")
+            region = province.region_code
+            resolved_label = province.label
         key = hashlib.sha256(f"calendar:{self.provider.name}:{month}:{region}".encode()).hexdigest()
         cached = self.cache.cached_search(key)
         if isinstance(cached, list) and cached and isinstance(cached[0], dict):
@@ -494,6 +543,7 @@ class TaxKnowledgeService:
             return {
                 "month": month,
                 "region_code": region,
+                "region_label": resolved_label,
                 "status": "offline",
                 "mode": "offline_cache",
                 "notice": "当前处于离线模式，无法获取 12366 办税日历；请联网后再核验当期申报期限。",
@@ -507,6 +557,7 @@ class TaxKnowledgeService:
             return {
                 "month": month,
                 "region_code": region,
+                "region_label": resolved_label,
                 "status": "offline",
                 "mode": "offline_cache",
                 "degraded_reason": exc.code,

@@ -41,6 +41,37 @@ const usagePercent = computed(() => {
   return Math.min(100, Math.round((cache.used_bytes / cache.budget_bytes) * 100));
 });
 
+const threeSources = computed(() => {
+  const s = store.status;
+  const offline = s?.mode === "offline_only";
+  const fgkOn = !offline && (s?.fgk_search_enabled ?? Boolean(s?.online_search_configured));
+  const znhdOn = !offline && (s?.znhd_search_enabled ?? Boolean(s?.online_search_configured));
+  const calOn = !offline && (s?.calendar_enabled ?? true);
+  return [
+    {
+      id: "fgk",
+      title: "1. 总局政策法规库",
+      desc: "免登录在线检索 A 级政策法规并提取纯净原文",
+      active: fgkOn,
+      badge: offline ? "当前仅离线" : fgkOn ? "已接入" : "未开启",
+    },
+    {
+      id: "znhd",
+      title: `2. ${s?.znhd_province_count ?? 36} 省统一税费知识库`,
+      desc: "按省市免登录检索法规与 12366 实务问答",
+      active: znhdOn,
+      badge: offline ? "当前仅离线" : znhdOn ? "已接入" : "未开启",
+    },
+    {
+      id: "calendar",
+      title: "3. 12366 月度办税日历",
+      desc: "首页起始页与知识库按月展示全国及省级征期",
+      active: calOn,
+      badge: offline ? "当前仅离线" : calOn ? "已接入" : "未开启",
+    },
+  ];
+});
+
 function syncForm(): void {
   const settings = store.status?.settings;
   if (!settings || dirty.value) return;
@@ -142,7 +173,7 @@ async function onSeedFileChange(event: Event): Promise<void> {
     <div class="settings-panel__head settings-panel__head--split">
       <div>
         <h3>税务知识库</h3>
-        <p>配置公开税务政策与 12366 实务问答的联网优先级、本机有界 LRU 缓存上限与官方白名单源探测。</p>
+        <p>默认免登录直连官方法规库、36 省知识库与 12366 办税日历，并把看过的政策自动缓存在本机；不需要登录电子税务局，也不会外发公司隐私。</p>
       </div>
       <button type="button" class="primary" @click="emit('openReader')">打开知识库阅读器</button>
     </div>
@@ -154,8 +185,8 @@ async function onSeedFileChange(event: Event): Promise<void> {
     <article class="settings-card">
       <div class="settings-card__head">
         <div>
-          <h4>运行模式与有界缓存配额</h4>
-          <p>默认采用联网优先访问官方原文与按需本机缓存；关闭联网后仅检索本机已缓存与导入种子文档。</p>
+          <h4>联网方式与默认设置</h4>
+          <p>日常推荐保持「联网优先 + 本机缓存」；内网或无网办公时可一键改为「仅离线缓存」（在知识库顶部也能随时切换）。</p>
         </div>
       </div>
 
@@ -179,7 +210,7 @@ async function onSeedFileChange(event: Event): Promise<void> {
         </div>
 
         <label class="field">
-          <span>默认政策适用地区</span>
+          <span>默认政策与办税日历地区</span>
           <select v-model="defaultRegionCode" :disabled="store.settingsSaving" @change="dirty = true">
             <option v-for="reg in TAX_KB_REGIONS" :key="reg.code" :value="reg.code">{{ reg.label }}</option>
           </select>
@@ -188,7 +219,7 @@ async function onSeedFileChange(event: Event): Promise<void> {
 
       <div class="settings-form-grid">
         <label class="field">
-          <span>本机缓存上限（16–256 MiB）</span>
+          <span>本机缓存空间上限（16–256 MiB，超出时自动淘汰最久未读的非钉选文档）</span>
           <div class="settings-budget-row">
             <input
               v-model.number="budgetMib"
@@ -224,15 +255,75 @@ async function onSeedFileChange(event: Event): Promise<void> {
     </article>
 
     <article class="settings-card">
+      <div class="settings-card__head settings-card__head--split">
+        <div>
+          <h4>免登录官方三源状态</h4>
+          <p>所有联网请求仅限国家税务总局、财政部与 12366 官方 HTTPS 白名单；搜索前自动拦截公司名、税号和金额。</p>
+        </div>
+        <button
+          type="button"
+          :disabled="store.statusLoading"
+          :aria-busy="store.statusLoading"
+          @click="probeSources"
+        >{{ store.statusLoading ? "探测中…" : "探测官方源状态" }}</button>
+      </div>
+
+      <div class="tax-kb-three-sources" aria-label="免登录官方三源总览">
+        <div v-for="item in threeSources" :key="item.id" class="tax-kb-three-sources__item">
+          <div class="tax-kb-three-sources__top">
+            <strong>{{ item.title }}</strong>
+            <span class="tag" :class="item.active ? 'pill-ok' : 'pill-warn'">{{ item.badge }}</span>
+          </div>
+          <p class="muted">{{ item.desc }}</p>
+        </div>
+      </div>
+
+      <p
+        v-if="store.status && !store.status.online_search_configured"
+        class="overview-notice overview-notice--warn"
+        role="status"
+      >
+        当前官方站点在线全文搜索端点尚未配置，关键词检索将在本机已缓存与种子文档内执行；已获官方链接的按需打开与钉选不受影响。
+      </p>
+
+      <div v-if="store.status?.sources?.length" class="tax-kb-sources-table-wrap">
+        <table class="tax-kb-sources-table">
+          <thead>
+            <tr>
+              <th>官方来源</th>
+              <th>域名</th>
+              <th>权威等级</th>
+              <th>连通状态</th>
+              <th>最近成功 / 诊断</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="src in store.status.sources" :key="src.source_id">
+              <td>{{ src.name }}</td>
+              <td>{{ src.host }}</td>
+              <td>{{ AUTHORITY_LABELS[src.authority_level] ?? src.authority_level }}</td>
+              <td>
+                <span
+                  class="tag"
+                  :class="src.status === 'online' ? 'pill-ok' : src.status === 'offline' ? 'pill-danger' : ''"
+                >{{ SOURCE_STATUS_LABELS[src.status] ?? src.status }}</span>
+              </td>
+              <td class="muted">{{ src.last_error || src.last_online_ok_at || "尚未探测" }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </article>
+
+    <article class="settings-card">
       <div class="settings-card__head">
         <div>
-          <h4>本机缓存管理与离线种子导入</h4>
+          <h4>本机缓存与离线政策包</h4>
           <p>
-            当前已用 {{ formatKbBytes(store.status?.cache?.used_bytes ?? 0) }} /
-            {{ formatKbBytes(store.status?.cache?.budget_bytes ?? 64 * 1024 ** 2) }}
-            （{{ usagePercent }}% · 共 {{ store.status?.cache?.document_count ?? 0 }} 篇，其中已钉选常驻
-            {{ store.status?.cache?.pinned_count ?? 0 }} 篇，占用
-            {{ formatKbBytes(store.status?.cache?.pinned_bytes ?? 0) }}）；全局解读笔记
+            已存 {{ store.status?.cache?.document_count ?? 0 }} 篇政策（已用
+            {{ formatKbBytes(store.status?.cache?.used_bytes ?? 0) }} /
+            {{ formatKbBytes(store.status?.cache?.budget_bytes ?? 64 * 1024 ** 2) }}，占 {{ usagePercent }}%），其中已钉选常驻
+            {{ store.status?.cache?.pinned_count ?? 0 }} 篇（{{ formatKbBytes(store.status?.cache?.pinned_bytes ?? 0) }}）；全局解读笔记
             {{ store.status?.notes?.count ?? 0 }} 篇独立存放，清理缓存不会删除笔记。
           </p>
         </div>
@@ -267,64 +358,6 @@ async function onSeedFileChange(event: Event): Promise<void> {
           @change="onSeedFileChange"
         >
       </div>
-    </article>
-
-    <article class="settings-card">
-      <div class="settings-card__head settings-card__head--split">
-        <div>
-          <h4>官方白名单来源状态</h4>
-          <p>仅通过 HTTPS 白名单访问国家税务总局、财政部及省市税务局官方网站；搜索前自动拦截公司名、税号等业务隐私。</p>
-        </div>
-        <button
-          type="button"
-          :disabled="store.statusLoading"
-          :aria-busy="store.statusLoading"
-          @click="probeSources"
-        >{{ store.statusLoading ? "探测中…" : "探测官方源状态" }}</button>
-      </div>
-
-      <p
-        v-if="store.status && !store.status.online_search_configured"
-        class="overview-notice overview-notice--warn"
-        role="status"
-      >
-        当前官方站点在线全文搜索端点尚未配置，关键词检索将在本机已缓存与种子文档内执行；已获官方链接的按需打开与钉选不受影响。
-      </p>
-      <p
-        v-else-if="store.status"
-        class="overview-notice"
-        role="status"
-      >
-        已接入免登录官方公开知识源（涵盖全国及 {{ store.status.znhd_province_count ?? 36 }} 省统一税费知识库与 12366 办税日历），无需登录电子税务局或启用浏览器桥接。
-      </p>
-
-      <div v-if="store.status?.sources?.length" class="tax-kb-sources-table-wrap">
-        <table class="tax-kb-sources-table">
-          <thead>
-            <tr>
-              <th>官方来源</th>
-              <th>域名</th>
-              <th>权威等级</th>
-              <th>连通状态</th>
-              <th>最近成功 / 诊断</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="src in store.status.sources" :key="src.source_id">
-              <td>{{ src.name }}</td>
-              <td>{{ src.host }}</td>
-              <td>{{ AUTHORITY_LABELS[src.authority_level] ?? src.authority_level }}</td>
-              <td>
-                <span
-                  class="tag"
-                  :class="src.status === 'online' ? 'pill-ok' : src.status === 'offline' ? 'pill-danger' : ''"
-                >{{ SOURCE_STATUS_LABELS[src.status] ?? src.status }}</span>
-              </td>
-              <td class="muted">{{ src.last_error || src.last_online_ok_at || "尚未探测" }}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
 
       <details class="settings-details">
         <summary>技术详情</summary>
@@ -344,7 +377,7 @@ async function onSeedFileChange(event: Event): Promise<void> {
     <WsModal
       :open="clearAllModalOpen"
       title="清空全部税务知识库缓存"
-      subtitle="此操作将删除包括「已钉选常驻」在内的全部本机缓存政策全文与搜索缓存；清零后可重新导入种子包或联网打开原文。"
+      subtitle="此操作将删除包括「已钉选常驻」在内的全部本机缓存政策全文与搜索缓存；不会删除已保存的解读笔记，清零后可重新联网读取或导入种子包。"
       :closable="!store.clearBusy"
       @close="clearAllModalOpen = false"
     >
