@@ -1,6 +1,17 @@
 # InvoiceHub 完整文件地图
 
-## 2026-12-15 v1.2 缺陷与衔接收口（`codex/v1.2-closure`，未合流 N2）
+## 2026-12-16 税务公开知识库三源补齐、起始页办税日历布局与低门槛交互优化（TAX-01，`codex/tax-kb-three-sources-and-ux` 未合流 N2）
+
+| 文件 | 职责与联动 |
+|---|---|
+| `src/invoice_hub/services/tax_kb_providers.py` | 修复全部 36 省 `ZNHD_PROVINCES` 的 12366 官方 9 位 `ssjg_code`、新增 `resolve_province_for_region()` 地市码回退省级与当月截止优先排序；接入免登录总局法规库在线检索 `_search_fgk()`（白名单 `www.chinatax.gov.cn/search5/search/s` + 严格白名单 `http://→https://` 升级）与 `<meta name="ArticleTitle">` / `<div class="arc_cont">` 纯净正文提取。 |
+| `src/invoice_hub/services/tax_kb.py`、`src/invoice_hub/api/routes/tax_kb.py` | 检索新增 `scope=auto\|online\|local` 参数（`scope=local` 强制仅查本机缓存不联网），透出 `source_id`/`issuer`/`publish_date`/`region_code` 与三源状态开关 `fgk_search_enabled`/`znhd_search_enabled`/`calendar_enabled`；日历接口支持地市码回退并返 `region_label`。 |
+| `frontend/src/components/TaxFilingCalendarCard.vue` | 新建可复用 12366 免登录月度办税日历卡（月份步进、36 省市地区切换、当月截止高亮、紧凑 4 项展开/收起、离线一键开启联网及快捷入口），分别挂入起始页顶部与知识库「月度办税日历」页签。 |
+| `frontend/src/views/HomeView.vue`、`frontend/src/components/WorkspaceSidebar.vue`、`frontend/src/modules.ts` | 起始页无打开标签时将 `<TaxFilingCalendarCard>` 置于顶部、原欢迎区与状态卡（`.ws-start-welcome`）整体下移；侧栏新增「税务知识库 · 办税日历」常驻直达按钮，并更新自动化税务子栏目摘要。 |
+| `frontend/src/stores/taxKb.ts`、`frontend/src/components/TaxKnowledgeBase.vue`、`TaxKbReader.vue`、`SettingsTaxKbPanel.vue`、`TaxProposalApprovals.vue`、`styles.css`、`prototype.css` | 知识库默认「全部（法规 + 问答）」页签并新增「月度办税日历」页签、顶部实况灯与一键联网/离线切换、搜索栏显式「联网 + 本机 / 仅查本机」范围分段、一键热搜芯片与来源标记；阅读器默认开启附带原文全文与 3 步免配置 AI 辅助卡并上移至右栏首屏；设置页新增三源能力总览条（保持零 `<code>` 与技术详情折叠）；修复 390px 隐式网格溢出与暗色条款高亮过渡帧对比度，并重建 `web/static/app/`。 |
+| `tests/test_tax_kb.py`、`frontend/tests/tax-kb.spec.ts`、`scripts/dev/wave0_sources_taxkb_{fixture.py,e2e.mjs}` | 补齐 `fgk` 检索/正文净化/9 位机关码/`scope=local` 合成后端单测、起始页日历上置顺序与低门槛交互 Vitest，及带离线三源合成桩与容器右边界防溢出校验的真实 Chrome E2E。 |
+
+## 2026-12-15 v1.2 缺陷与衔接收口（已合流本地 N2）
 
 - 成本参考（BUG-07/08）：`src/invoice_hub/projections/{cost_analysis,costs}.py` 共用 `_invoice_status()` 与 `_reference_key_values` 空白折叠分组键，回归见 `tests/test_summary_and_costs.py`。
 - TAX-01 三字段与公司级解读笔记：`src/invoice_hub/services/{company_registry,company_detection}.py`、`frontend/src/components/CompanySettings.vue` 增可选三字段；`src/invoice_hub/api/routes/tax_kb.py`（共 20 条路由）、`services/tax_kb.py`（接入 `company_views.require_local_source` 与按目录共享 `RLock`）、`storage/tax_kb_notes.py`（回收站禁降级 `unlink()`、悬空/祖先符号链接检查、可选 `DELETE ?revision=` CAS）与 `frontend/src/{stores/taxKb.ts,components/{WorkspaceModule,TaxKnowledgeBase,TaxKbReader,TaxKbNoteViewer,TaxKbNoteEditorModal}.vue}` 实现显式作用域、弹窗快照锁存与只读来源拦截；回归见 `tests/test_tax_kb*.py`、`frontend/tests/tax-kb.spec.ts`。

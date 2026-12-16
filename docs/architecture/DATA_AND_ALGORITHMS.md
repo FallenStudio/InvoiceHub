@@ -47,7 +47,7 @@
 
 ## 2026-12-08 税务公开知识库三源分级与 K1.5 全局解读笔记（TAX-01 / W0-4）
 
-- **36 省 `znhd` 端口与分级约束**：`ZNHD_PROVINCES` 精确枚举 36 个省级税务局节点，仅对 `znhd.<slug>.chinatax.gov.cn` 放行 `:8443`，常规 7 域继续只放行 `:443`；响应体先经 `decompress_response_body` 流式解压并设 2 MiB 硬上限防 gzip 炸弹。`znhd` `Field=181/182/183/184` 保守归 B 级，`180` 仅当提取到文号且非解读时归 `A_STATUTE`；`effective_status` 保持 `UNKNOWN`，仅把 `getAnnotationById` 答复依据写入 `tax_kb_relations`。
+- **三源适配、9 位机关码与分级约束（2026-12-08；2026-12-16 补齐）**：`ZNHD_PROVINCES` 精确枚举 36 个省级税务局节点，仅对 `znhd.<slug>.chinatax.gov.cn` 放行 `:8443`，常规 7 域继续只放行 `:443`；响应体先经 `decompress_response_body` 流式解压并设 2 MiB 硬上限防 gzip 炸弹。`znhd` `Field=181/182/183/184` 保守归 B 级，`180` 仅当提取到文号且非解读时归 `A_STATUTE`；`effective_status` 保持 `UNKNOWN`，仅把 `getAnnotationById` 答复依据写入 `tax_kb_relations`。总局法规库在线检索（`_search_fgk`）通过白名单 `www.chinatax.gov.cn/search5/search/s`（单栏目 `政策法规`）返回纯 JSON，仅对精确白名单主机的 `http://` 链接升级为 `https://` 再经 `validate_url()` 复核，详情页优先提取 `<meta name="ArticleTitle">` 与 `<div class="arc_cont">` 正文容器过滤导航与登录杂项。12366 月度办税日历使用官方 `provinces.json` 核验的 9 位 `ssjg_code`（地市 6 位码经 `resolve_province_for_region()` 自动回退所属省），并按当月截止征期优先于跨年常年事项排序。`search(..., scope="local")` 即使在 `online_enabled=True` 时也严格短路本机缓存不触发外网请求。
 - **全局 `.md` 笔记仓储（`storage/tax_kb_notes.py`）**：存于 `runtime/local_state/tax_kb/notes/<note_id>.md`（`schema`/`format: invoicehub.tax_kb.note/1`，REST/Vue 上限 512 KiB、MCP 提案上限 256 KiB，纯标准库互认 YAML 与 JSON Frontmatter 与原子写，编辑时保留 `approval_ids` 收据），与 `cache.sqlite` 物理分离（`clear` 缓存绝不删笔记）；写入前剥离 Frontmatter 后对 `title`/`body_md`/`tax_tags` 执行 `check_outbound_query` 零 PII 校验，读取时实时比对关联法规哈希、当前 `effective_status` 与 `revision_alerts` 计算 `stale_refs`。
 
 ## BE-P4-02 事件头与活动审计

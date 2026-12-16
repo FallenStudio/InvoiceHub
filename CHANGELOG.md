@@ -2,6 +2,33 @@
 
 ## 未发布
 
+### 2026-12-16 预览复核后登记税务日历月历形态、三类官方站点复刻桥接与政策排序待办（TAX-03 / TAX-04 / TAX-05，纯文档）
+
+- **任务需求与起点**：用户在隔离预览完成核验后提出下一阶段税务知识库与办税日历优化规划，要求关闭本地预览服务、将后续规划整理登记入待办并提交当前 `codex/tax-kb-three-sources-and-ux` 分支（本地提交，未合流 N2、未推送、未合入 `main`）。
+- **执行过程与登记内容**：
+  - 关闭端口 `18766` 隔离预览服务（不触碰本机真实配置与 `8766` 正式端口），并对用户点名的三处官方公开入口执行免登录只读 HTTP 探测确认现状：`https://12366.chinatax.gov.cn/bsznBLH/main`（办税指南，HTTP 200 HTML）、`https://12366.chinatax.gov.cn/sscx/main`（税法查询，HTTP 200 HTML）及省级电子税务局税费知识库路由形态 `etax.<省>.chinatax.gov.cn:8443/xxbg/view/sfxc/#/swxc/zsk?noHeaderAndFooter=N`（HTTP 200 免登录 Vue SPA 壳）。
+  - 在 `docs/PRODUCT_BACKLOG.md` 总览表与 `TAX` 章节新增三条正式待办并同步 `TAX-01` 关联说明：
+    1. **`TAX-03`（P1）**：起始页月度办税日历升级为真实 7 列月历网格形态，鼠标悬停日期格 `300ms` 后悬浮显示对应申报内容与申报截止期（含键盘焦点与 390px 触屏点击兜底、防边界裁切）。
+    2. **`TAX-04`（P1）**：公开税费知识库联网复刻与直达桥接重构——以**电子税务局「税费知识库」**（`etax.<省>.chinatax.gov.cn:8443/xxbg/view/sfxc/#/swxc/zsk?noHeaderAndFooter=N`）作为最完备的主复刻对象，并行接入 **12366「办税指南」**（`/bsznBLH/main`）与 **12366「税法查询」**（`/sscx/main`），解决现有内容与官方网页差距大的问题；同时明确两项交互口径：① 系统严格收敛为**「联网查询」与「本地缓存」两种模式**（移除「联网 + 本机」混合表述与混拼结果）；② **每个板块与每条政策卡片均保留点击对应「官网」进行网页查看的直达入口**，并为入口隐蔽的电税税费知识库提供软件内常驻入口与按省份自动拼接的精确白名单直达桥接（严守免登录、精确白名单枚举与出站零 PII 边界）。
+    3. **`TAX-05`（P1）**：税务知识库政策文档多维度排序显示（发布时间倒/升序、生效时间、综合相关、权威级别、本地缓存/钉选优先，空日期统一 `NULLS LAST` 不编造默认值）。
+- **验证范围与未覆盖项**：本轮为纯文档待办登记，仅修改 `docs/PRODUCT_BACKLOG.md` 与 `CHANGELOG.md`，运行文档契约/本地链接测试（`tests/test_development_documentation.py`）与 `git diff --check`；未修改前后端源码、静态构建产物或配置，未执行全量产品回归、真机/Windows 入口、原生弹窗或双平台打包验收，亦未对 36 省电子税务局接口做全量协议探测。
+
+### 2026-12-16 税务公开知识库三源补齐、起始页办税日历布局与低门槛交互优化（TAX-01）
+
+- **前置收口与合流**：按用户指令关闭隔离预览服务，在 `codex/v1.2-closure` 按显式清单完成本地 DCO 提交（`6db8c1d` 代码/皮肤/测试/构建与 `b1fd893` 17 份文档复盘及 `WS-15` 待办登记）并 `--no-ff` 合流至 `codex/n2-unified-integration@15f5de6`（同步带入 `codex/be-p4-06-etax-frontend@00b7693`；未推送、未合入 `main`）；随后从 `15f5de6` 切出特性分支 `codex/tax-kb-three-sources-and-ux` 推进本轮任务并本地提交（未合流 N2、未推送、未合入 `main`）。
+- **后端免登录三源补齐与查询范围分流**：
+  - `src/invoice_hub/services/tax_kb_providers.py`：经实站只读核验修复全部 36 省 `ZNHD_PROVINCES` 的 `12366` 办税日历 9 位官方 `ssjg_code`（`provinces.json` 口径，解决旧 11 位编码省级查询返回空列表问题），新增 `resolve_province_for_region()` 支持地市 6 位码自动回退至所属省级编码，并按当月截止征期优先于跨年常年事项排序；接入免登录总局政策法规库在线检索 `_search_fgk()`（查询白名单 `https://www.chinatax.gov.cn/search5/search/s`，单栏目 `政策法规`，仅对精确白名单主机的 `http://` 链接升级 `https://` 再经 `validate_url()` 复核，自动过滤非法规新闻与外站链接），并增强 `parse_html()` 优先提取 `<meta name="ArticleTitle">` 与 `<div class="arc_cont">` 纯净法条正文；同时丰富在线候选的 `source_id`/`issuer`/`publish_date`/`region_code`。
+  - `src/invoice_hub/services/tax_kb.py`、`src/invoice_hub/api/routes/tax_kb.py`：`GET /api/v1/tax-kb/documents` 新增 `scope=auto|online|local` 参数（`scope=local` 即使在联网开启时也严格短路本机缓存不触发外网，非法值返 422 `TAX_KB_FILTER_INVALID`）；`GET /api/v1/tax-kb/status` 增 `fgk_search_enabled`/`znhd_search_enabled`/`calendar_enabled`；`GET /api/v1/tax-kb/calendar` 增 `region_label` 并支持地市码回退。
+- **起始页蓝/红区布局改造与常驻入口**：
+  - 新建可复用组件 `frontend/src/components/TaxFilingCalendarCard.vue`（月份步进、36 省市地区切换、当月截止高亮、紧凑 4 项展开/收起、离线态一键开启联网及快捷入口），分别挂载于 `HomeView.vue` 起始页顶部（图示蓝框位，原 `hi.` 欢迎区与系统状态表 `.ws-start-welcome` 整体下移至图示红框位）与知识库「月度办税日历」页签。
+  - `WorkspaceSidebar.vue` 在「服务器链接（试验版）」下方新增常驻「税务知识库 · 办税日历」直达按钮；`modules.ts` 同步更新自动化税务子栏目说明。
+- **降低知识库、12366 问答、AI 辅助解读与设置门槛**：
+  - `TaxKnowledgeBase.vue`：默认页签改为「全部（法规 + 问答）」不再遮蔽 12366 实务问答，新增「月度办税日历」页签；顶部增实况在线/离线圆点与一键「切到仅离线 / 开启联网」按钮（CAS 乐观锁，无需跳转设置）；搜索栏内置显式「联网 + 本机 / 仅查本机（`scope=local`）」范围分段控件、可折叠「更多筛选」、一键热搜词芯片及结果来源条（标明实时联网/近期缓存/仅本机/来源站点）；空待审批提案区压缩为单行紧凑条。
+  - `TaxKbReader.vue`：`includeFullContext` 默认开启，普通用户零配置 MCP 即可一键复制含完整政策原文与回填模板的提问给任意 AI（同时保留 `doc_id` 与 MCP 提示）；将「AI / Agent 辅助解读（免配置即用）」3 步指引与「+ 把 AI 回复存为笔记」上移至右栏首屏；修复右栏双标签折行、390px 隐式网格溢出、浅/深色正文链接对比度与暗色条款高亮过渡帧对比度。
+  - `SettingsTaxKbPanel.vue`：新增「免登录官方三源总览」3 格能力状态卡并采用平实配置文案，严格保持零 `<code>` 与技术详情默认折叠；同步重建 `web/static/app/` 与全套架构/规则/真值文档。
+- **验证范围**：`ruff check src tests scripts`、`mypy`（含 `check_untyped_defs = true`）、`compileall -q src tests scripts` 全通；后端与契约回归 `test_tax_kb`（含 `fgk` 检索、`.arc_cont` 净化、9 位机关码排序与 `scope=local` 合成用例）、`test_tax_kb_notes`、`test_tax_mcp_tools`、`test_workspace_frontend`、`test_frontend_contract`、`test_api_contract`、`test_browser_e2e`、`test_appstate_service_wiring` 与 `test_development_documentation` 全通；前端 `vue-tsc`、全量 Vitest（35 文件 270 项，含起始页日历 DOM 顺序、离线一键开启、`scope=local`、热搜芯片与默认全文 AI 复制新用例）及 `vite build` 与 `web/static/app/` 一致；本机真实 Chrome 跑通扩展后的 `wave0_sources_taxkb_e2e.mjs`（带离线三源合成桩与容器右边界防溢出断言，覆盖起始页蓝/红区像素顺序、1440×900 与 390×844、浅/深/`?no_skin=1` 三外观）及邻接 `n1_automation_agent_e2e.mjs`、`cost_v2_e2e.mjs`（五外观），经三轮独立视觉 QA 审查修复全部阻断与对比度项并终签通过；`git diff --check` 零问题。
+- **未覆盖项**：全量 36 省真实公网站点端到端联调（仅在编码前对总局 `search5`、`fgk` 单篇详情与 `12366` 江苏/全国日历接口做了只读探测，自动化与 E2E 全程离线合成）、真实默认配置、正式 Windows BAT、浏览器前台拉起、系统原生选择器弹窗及双平台打包成品；装饰皮肤工作区蒙版/立绘重设计仍按用户指示保持未改并留待 `WS-15`。
+
 ### 2026-12-15 v1.2 缺陷与衔接收口及独立复核加固（BUG-09/07/08、TAX-01、AUTO-02/04、ENG-06）
 
 - 起点与边界：从 `codex/be-p4-06-etax-frontend@00b7693`（上一轮电税只读前端工作的本地提交）切出 `codex/v1.2-closure`。先补 `docs/PRODUCT_BACKLOG.md` 的六组待办细化并修 `FILE_MAP` 的 etax 组件覆盖（`a825cf9`），随后按 BUG-07/08 → TAX-01 → `credit_quota` → 模板 → 公司级笔记 → 容量分卷 → BUG-09 → ENG-06 → 文档收尾推进 10 个本地提交（`00b7693..f23ab94`），并在此基础上完成独立验收复核、8 项阻断/高危与 9 组中危缺陷修复及全套文档复盘（工作树待提交）；未推送、未合流 N2/`main`。仅合成数据、本机 Chrome 与自动化，不涉及真实账套、电税门户或发布。

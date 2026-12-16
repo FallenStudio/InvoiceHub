@@ -1039,3 +1039,12 @@ macOS 单实例插件 2.4.3 按 Bundle ID 在系统临时目录寻址，跨 HOME
 | `frontend/src/costWorkbench.css`、`CostCart.vue` | 390px 窄屏抽屉必须 `100vw` 满宽、模板/文件字段单列垂直堆叠、6 列拆票表有界横滚并配滑屏提示，避免表单与数据列截断溢出。 | `cost_v2_e2e.mjs` 390×844 满载 `cart-mobile` 与视觉 QA |
 | `frontend/src/stores/taxKb.ts`、`TaxKnowledgeBase.vue`、`TaxKbNoteEditorModal.vue` | `useTaxKbStore` 多实例挂载若靠单一全局 `notesCompanyId` 会导致切视图/切公司串域或错写公司隐私到全局；所有笔记动作显式传 `noteCompanyId`、切换即递增轮次清旧列表、编辑弹窗打开时快照 `draftCompanyId`（漂移即锁存）、服务器只读/缺失目录禁写。 | `frontend/tests/tax-kb.spec.ts` |
 | `src/invoice_hub/invoicing/templates.py` | 三类辅助模板与原双模板均须在单元格写入前拒绝 Excel 公式前缀（`= + - @ \t \r` 及去前导空白 `=`）并显式设 `cell.data_type = "s"`；`fill_template` 必须将 `all_text` 透传给 `_verify_round_trip`（始终拒 `data_type == "f"`，全文本模式校验 `data_type == "s"` 与 `@`）；正则加 `re.ASCII`、日期用 `datetime.strptime` 校验真实日历、金额拒 `Decimal("-0.00")`。 | `tests/test_invoicing_templates.py` |
+
+## 2026-12-16 税务三源补齐与低门槛交互不变量
+
+| 位置 | 原因 / 不变量 | 守护 |
+|---|---|---|
+| `services/tax_kb_providers.py::ZNHD_PROVINCES`、`resolve_province_for_region` | 12366 月度办税日历实测要求官方 `provinces.json` 的 9 位 `ssjg` 编码（如江苏 `132000000`），旧 11 位编码会静默返回空列表；地市 6 位码须自动回退至所属省级编码，返回项按当月截止征期优先于跨年常年事项排序。 | `test_fgk_online_search_clean_arc_cont_parse_local_scope_and_9digit_calendar` |
+| `services/tax_kb_providers.py::_search_fgk`、`parse_html` | 总局法规库 `search5` 须传单栏目 `column=政策法规`（逗号拼接会被服务端忽略并混入新闻）；仅允许对精确白名单主机的 `http://` 链接升级为 `https://` 并再过 `validate_url()`；详情页优先取 `<meta name="ArticleTitle">` 与 `<div class="arc_cont">` 滤除网站导航/登录杂项。 | `test_fgk_online_search_clean_arc_cont_parse_local_scope_and_9digit_calendar` |
+| `services/tax_kb.py::search`、`frontend/src/stores/taxKb.ts` | `scope="local"` 即使在 `online_enabled=True` 时也绝不触发上游网络请求；前端 `loadStatus` / `search` / `loadCalendar` 均校验返回体核心形状，避免起始页挂载日历卡在精简桩测试中崩溃。 | `test_tax_kb.py`、`frontend/tests/tax-kb.spec.ts`、`frontend/tests/app.spec.ts` |
+| `TaxKbReader.vue`、`frontend/src/prototype.css` | `includeFullContext` 默认开启使普通用户免配置 MCP 即可一键复制完整政策原文提问（同时保留 `doc_id` 与 MCP 提示）；`.tax-kb-shell` 与 `.tax-kb-reader` 必须声明 `grid-template-columns: minmax(0, 1fr)` 且长状态徽标允许折行，防止 390px 隐式轨道被长徽标撑出视口右边界；`.tax-kb-md__block` 移除背景色慢过渡避免深浅切换捕获低对比中间帧。 | `frontend/tests/tax-kb.spec.ts`、`wave0_sources_taxkb_e2e.mjs` 右边界溢出断言与视觉 QA |
