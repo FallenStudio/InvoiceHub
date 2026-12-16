@@ -279,5 +279,29 @@ it("shows the invoicing state-file capacity warning from the storage report",asy
   expect(w.text()).toContain("容量预警");
   expect(w.text()).toContain("开票草稿暂存 85%");
   expect(w.text()).toContain("已确认草稿可自动归档至历史分卷");
+
+  setStorage({ok:true,company_id:"a",limit_bytes:2097152,warning_ratio:0.8,max_level:"blocked",
+    files:[{key:"profile",label:"开票核准档案",name:"开票核准档案.json",used_bytes:2097152,limit_bytes:2097152,
+      ratio:1,level:"blocked"}],draft_volume_count:1});
+  await click("新建单票 / 重读数据");
+  const alertEl = w.get('[data-testid="invoicing-storage-notice"]');
+  expect(alertEl.attributes("role")).toBe("alert");
+  expect(alertEl.text()).toContain("已达 2 MiB 上限，写入已被拒绝");
+  expect(alertEl.text()).toContain("不支持自动分卷");
+  w.unmount();
+});
+
+it("shows non-current credit quota warning and null amounts without failing manual entry",async()=>{
+  const {w,click,setQuota}=setup("a");
+  await flushPromises();
+  setQuota({period:"2025-01",available:null,total:null});
+  await w.get('table input[type="checkbox"]').setValue(true);
+  await w.get("input[placeholder='上限 7.5']").setValue("3");
+  await click("校验选行");
+  await flushPromises();
+  const block = w.get('[data-testid="etax-credit-quota"]');
+  expect(block.classes()).toContain("overview-notice--warn");
+  expect(block.text()).toContain("可用额度 未知 / 授信总额度 未知");
+  expect(block.text()).toContain("非本期，仅参考");
   w.unmount();
 });

@@ -477,3 +477,63 @@ def test_customs_payment_template_requires_amount_and_uses_decimal():
         export_customs_payment(template, [{
             "customs_number": "bad", "issue_date": "2026-01-05", "tax_amount": D("1.00"), "tax_type": "增值税",
         }])
+
+
+def test_ancillary_templates_block_formula_injection_bad_dates_fullwidth_and_neg_zero(monkeypatch):
+    import invoice_hub.invoicing.templates as tpl_mod
+    from invoice_hub.invoicing.templates import (
+        export_customs_payment,
+        export_invoice_booking,
+        export_invoice_verification,
+    )
+
+    customs_tpl = _synthetic_aux_template(["海关缴款书号码", "填发日期", "税款金额", "税种"])
+    for payload in ("=CMD|' /C calc'!A0", "+1+1", "-2+3", "@SUM(1,2)", "\t=1", " =1"):
+        with pytest.raises(TemplateRefused, match="公式前缀"):
+            export_customs_payment(customs_tpl, [{
+                "customs_number": "020120261000000001", "issue_date": "2026-01-05",
+                "tax_amount": D("10.00"), "tax_type": payload,
+            }])
+    with pytest.raises(TemplateRefused, match="非负 Decimal"):
+        export_customs_payment(customs_tpl, [{
+            "customs_number": "020120261000000001", "issue_date": "2026-01-05",
+            "tax_amount": D("-0.00"), "tax_type": "增值税",
+        }])
+    with pytest.raises(TemplateRefused, match="有效 YYYY-MM-DD"):
+        export_customs_payment(customs_tpl, [{
+            "customs_number": "020120261000000001", "issue_date": "2026-02-31",
+            "tax_amount": D("10.00"), "tax_type": "增值税",
+        }])
+
+    booking_tpl = _synthetic_aux_template(["发票代码", "发票号码", "开票日期", "入账状态", "入账时间"])
+    with pytest.raises(TemplateRefused, match="发票号码"):
+        export_invoice_booking(booking_tpl, [{
+            "invoice_code": "010000000000", "invoice_number": "１２３４５６７８",
+            "issue_date": "2026-01-05", "booking_status": "未入账",
+        }])
+    with pytest.raises(TemplateRefused, match="入账时间"):
+        export_invoice_booking(booking_tpl, [{
+            "invoice_number": "12345678", "issue_date": "2026-01-05",
+            "booking_status": "未入账", "booking_time": "2026-01-05;garbage",
+        }])
+
+    verify_tpl = _synthetic_aux_template(["发票代码", "发票号码", "开票日期", "销售方识别号"])
+    with pytest.raises(TemplateRefused, match="发票代码"):
+        export_invoice_verification(verify_tpl, [{
+            "invoice_code": "０１００００００００００", "invoice_number": "12345678", "issue_date": "2026-01-05",
+        }])
+
+    # Prove fill_template forwards all_text=True to _verify_round_trip (catches missing '@' format).
+    seen_flags: list[bool] = []
+    real_verify = tpl_mod._verify_round_trip
+
+    def spy_verify(content, sheet_records, expected_version=None):
+        seen_flags.extend(flag for *_rest, flag in sheet_records)
+        return real_verify(content, sheet_records, expected_version=expected_version)
+
+    monkeypatch.setattr(tpl_mod, "_verify_round_trip", spy_verify)
+    export_customs_payment(customs_tpl, [{
+        "customs_number": "020120261000000001", "issue_date": "2026-01-05",
+        "tax_amount": D("10.00"), "tax_type": "增值税",
+    }])
+    assert seen_flags == [True]

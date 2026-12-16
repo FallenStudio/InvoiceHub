@@ -643,7 +643,7 @@ class InvoiceListService:
         items = self.list_invoices()["items"]
         try:
             item = dict(items[int(invoice_key)])
-        except Exception:
+        except (ValueError, IndexError, TypeError):
             raise KeyError(invoice_key) from None
         pair_key = self._consistency_group_key(item)
         source_path = Path(str(item.get("file_path") or ""))
@@ -724,7 +724,7 @@ class InvoiceListService:
                 if index < 0:
                     raise IndexError(index)
                 row = rows[index]
-            except Exception:
+            except (ValueError, IndexError, TypeError):
                 if expected_source_path or expected_target_id:
                     raise StaleInvoiceSelectionError("发票列表已变化，请刷新后再保存手改字段。") from None
                 raise KeyError(invoice_key) from None

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { ApiError } from "../../api/client";
 import { mappingFields, mappingText, type Preview, type PlanRequest, type Profile, type Stock, type StockRow } from "../../api/invoicingDrafts";
 import { etaxApi, type EtaxCreditQuota } from "../../api/etaxReadonly";
 import type { Mapping } from "../../api/costWorkbench";
@@ -23,10 +24,13 @@ const checked = ref<number[]>([]);
 // PlanRequest: `available_credit` stays an explicit user-entered value.
 const quota = ref<EtaxCreditQuota>();
 const quotaRevision = ref<number>();
-const quotaState = ref<"idle" | "loading" | "ready" | "none" | "error">("idle");
+const quotaState = ref<"idle" | "loading" | "ready" | "none" | "error" | "recovery">("idle");
 let quotaTurn = 0;
+onBeforeUnmount(() => { quotaTurn += 1; });
 async function loadQuota() {
   const turn = ++quotaTurn;
+  quota.value = undefined;
+  quotaRevision.value = undefined;
   quotaState.value = "loading";
   try {
     const state = await etaxApi(props.stock.company_id).state();
@@ -34,11 +38,11 @@ async function loadQuota() {
     quota.value = state.snapshots.credit_quota;
     quotaRevision.value = state.revision;
     quotaState.value = quota.value ? "ready" : "none";
-  } catch {
+  } catch (cause) {
     if (turn !== quotaTurn) return;
     quota.value = undefined;
     quotaRevision.value = undefined;
-    quotaState.value = "error";
+    quotaState.value = cause instanceof ApiError && cause.code === "ETAX_RECOVERY_REQUIRED" ? "recovery" : "error";
   }
 }
 const quotaCurrent = computed(() => quota.value?.period === props.stock.pricing_date.slice(0, 7));
@@ -115,11 +119,19 @@ function confirm() {
         <label>额度口径<select v-model="basis"><option value="total_with_tax">价税合计</option><option value="amount_without_tax">除税金额</option></select></label>
         <label>可用额度<input v-model="credit" inputmode="decimal" /></label>
       </div>
-      <p v-if="quota" class="overview-notice" data-testid="etax-credit-quota">
+      <p
+        v-if="quotaState === 'ready' && quota"
+        class="overview-notice"
+        :class="{ 'overview-notice--warn': !quotaCurrent }"
+        data-testid="etax-credit-quota"
+      >
         电税只读暂存参考（{{ quota.period }}，版本 {{ quotaRevision }}）：可用额度 {{ quota.available ?? "未知" }} / 授信总额度 {{ quota.total ?? "未知" }}。
         {{ quotaCurrent ? "与计划开票日同月。" : "非本期，仅参考。" }}此参考不会自动写入可用额度。
       </p>
       <p v-else-if="quotaState === 'none'" class="muted">暂无电税只读暂存可用额度，可手动填写。</p>
+      <p v-else-if="quotaState === 'recovery'" class="overview-notice overview-notice--warn">
+        电税只读暂存存在未清理的回写中断残留，请先到「电税只读取数与对账」人工核对；本票可用额度仍可手动填写。
+      </p>
       <p v-else-if="quotaState === 'error'" class="muted">暂无法读取电税只读暂存额度，可手动填写。</p>
       <div v-for="(r,i) in lines" :key="r.key" class="draft-row">
         <strong>{{ i+1 }} · {{ r.label }} · 数量 {{ r.quantity }}</strong>

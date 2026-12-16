@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, provide, ref } from "vue";
+import { computed, onBeforeUnmount, provide, ref } from "vue";
 import { today } from "../../api/costV2";
 import { mappingText, states, type Stock } from "../../api/invoicingDrafts";
 import type { InvoicingStorage } from "../../api/invoicingDrafts";
@@ -10,32 +10,44 @@ import DraftProgress from "./DraftProgress.vue";
 
 const props = defineProps<{id:string}>();
 defineEmits<{costs:[]}>();
-const controller = createDraft(props.id);
-provide(draftKey,controller);
-const {state:s,api,run,start,acknowledge,list,loadProfile,reset,recover} = controller;
+let alive = true;
+onBeforeUnmount(() => { alive = false; });
 const date = ref(today());
 const stock = ref<Stock>();
 const storage = ref<InvoicingStorage | null>(null);
 const storageError = ref("");
+const storageBlocked = computed(() => storage.value?.max_level === "blocked");
 const storageText = computed(() => (storage.value?.files ?? [])
   .filter((item) => item.level !== "normal")
   .map((item) => `${item.label} ${Math.round(item.ratio * 100)}%（${Math.round(item.used_bytes / 1024)} / ${Math.round(item.limit_bytes / 1024)} KiB）`)
   .join("；"));
+const nonArchivableHit = computed(() => (storage.value?.files ?? [])
+  .some((item) => item.level !== "normal" && item.key !== "draft"));
 async function readStorage() {
+  if (!alive) return;
   try {
-    storage.value = await api.storage();
+    const result = await api.storage();
+    if (!alive) return;
+    storage.value = result;
     storageError.value = "";
   } catch {
+    if (!alive) return;
     storage.value = null;
     storageError.value = "状态文件容量暂不可读；不影响已读取的数据。";
   }
 }
+const controller = createDraft(props.id, () => readStorage());
+provide(draftKey,controller);
+const {state:s,api,run,start,acknowledge,list,loadProfile,reset,recover} = controller;
 async function refresh() {
-   reset();
+  reset();
   stock.value = undefined;
   await loadProfile();
+  if (!alive) return;
   await list();
+  if (!alive) return;
   await readStorage();
+  if (!alive) return;
   await readStock();
 }
 async function readStock() {
@@ -54,8 +66,20 @@ void run(()=>start(refresh));
     <template v-else>
       <div v-if="s.busy" role="status">处理中…</div>
       <div v-if="s.error" role="alert" class="overview-notice overview-notice--warn">{{ s.error }}</div>
-      <div v-if="storage && storage.max_level !== 'normal'" class="overview-notice overview-notice--warn" role="status">
-        开票状态文件容量预警：{{ storageText }}。达到 2 MiB 后将拒绝写入；已确认草稿可自动归档至历史分卷，未确认计划需先核对。
+      <div
+        v-if="storage && storage.max_level !== 'normal'"
+        class="overview-notice"
+        :class="storageBlocked ? 'overview-notice--danger' : 'overview-notice--warn'"
+        :role="storageBlocked ? 'alert' : 'status'"
+        data-testid="invoicing-storage-notice"
+      >
+        <template v-if="storageBlocked">
+          开票状态文件已达 2 MiB 上限，写入已被拒绝：{{ storageText }}。
+        </template>
+        <template v-else>
+          开票状态文件容量预警：{{ storageText }}。达到 2 MiB 后将拒绝写入。
+        </template>
+        仅「开票草稿暂存」的已确认草稿可自动归档至历史分卷，未确认计划需先核对；{{ nonArchivableHit ? "「开票核准档案」与「成本开票预估」不支持自动分卷，请及时人工整理。" : "" }}
       </div>
       <p v-else-if="storageError" class="muted">{{ storageError }}</p>
       <div v-if="s.locked" class="overview-notice overview-notice--warn">
@@ -67,7 +91,7 @@ void run(()=>start(refresh));
           <p v-for="(_,key) in s.patch.items" :key="key">读回品目 {{ key }} · {{ mappingText(s.profile.items[key]) }}</p>
         </template>
         <button :disabled="s.busy" @click="run(recover)">重新查询结果</button>
-        <button v-if="s.checked" :disabled="s.busy" @click="acknowledge(); stock=undefined">已核对，返回工作台</button>
+        <button v-if="s.checked" :disabled="s.busy" @click="acknowledge(); stock=undefined; void readStorage()">已核对，返回工作台</button>
       </div>
       <fieldset :disabled="s.busy || !!s.locked">
         <div class="draft-actions">

@@ -1,12 +1,16 @@
 """Local company workflow: reviewed plan -> read-back -> issued evidence -> COST-08 receipt."""
 from __future__ import annotations
 
-import os
 import re
+import stat
 from decimal import Decimal, localcontext
 from pathlib import Path
 
 from invoice_hub.services.company_costs import PRICING_LOCK, _conflict, _hash
+from invoice_hub.services.company_directory_guard import (
+    create_empty_subdir,
+    directory_entry,
+)
 from invoice_hub.services.company_files import (
     STATE_LIMIT_BYTES,
     STATE_WARNING_RATIO,
@@ -33,7 +37,7 @@ from invoice_hub.services.invoicing_plans import (
 
 DRAFT_FILE = "开票草稿暂存.json"
 VOLUME_DIR = "开票草稿暂存.历史"
-VOLUME_FILE = re.compile(r"^卷-(\d{4})\.json$")
+VOLUME_FILE = re.compile(r"^卷-(\d{4,})\.json$", re.ASCII)
 STEPS = ("planned", "verified", "staged", "confirmed")
 IDENTITY = {"buyer_name", "buyer_tax_id", "invoice_type", "price_mode"}
 ACTUAL = {"name", "spec", "unit", "tax_code", "tax_rate", "quantity", "unit_price", "amount", "tax_amount"}
@@ -92,15 +96,34 @@ def _read_records(root, cid):
     return state
 
 
+def _is_link_or_junction(path: Path) -> bool:
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+    return stat.S_ISLNK(info.st_mode) or (hasattr(path, "is_junction") and path.is_junction())
+
+
 def _volume_names(root):
     directory = Path(root) / VOLUME_DIR
-    if not os.path.lexists(directory):
+    entry = directory_entry(directory)
+    if entry[0] == "missing":
         return []
-    if directory.is_symlink() or not directory.is_dir():
+    if entry[0] != "present":
         raise ValueError("草稿历史分卷目录不可用，请核对原文件。")
     names = sorted(item.name for item in directory.iterdir() if VOLUME_FILE.fullmatch(item.name))
-    if any((directory / name).is_symlink() or not (directory / name).is_file() for name in names):
-        raise ValueError("草稿历史分卷含非普通文件，请核对原文件。")
+    for name in names:
+        candidate = directory / name
+        if _is_link_or_junction(candidate):
+            raise ValueError("草稿历史分卷含非普通文件，请核对原文件。")
+        try:
+            info = candidate.lstat()
+        except OSError as exc:
+            raise ValueError("草稿历史分卷不可读，请核对原文件。") from exc
+        if not stat.S_ISREG(info.st_mode):
+            raise ValueError("草稿历史分卷含非普通文件，请核对原文件。")
     return names
 
 
@@ -116,48 +139,107 @@ def _read_archived_records(root, cid):
         except (ValueError, KeyError, TypeError, AttributeError) as exc:
             raise ValueError("草稿历史分卷内容或校验损坏，保留原文件。") from exc
         for digest, row in state["records"].items():
+            # Archive volumes only hold confirmed terminal drafts (draft_revision == 3);
+            # non-terminal rows would desynchronize active file revision sums on advance().
+            if row.get("draft_revision") != 3:
+                raise ValueError("草稿历史分卷含未终态记录，请核对原文件。")
             if digest in records:
                 raise ValueError("草稿历史分卷出现重复计划，请核对原文件。")
             records[digest] = row
     return records
 
 
-def _write_archive_volumes(root, cid, records):
-    """Write confirmed drafts into fresh, size-bounded volume files (never overwrite a volume)."""
-    directory = Path(root) / VOLUME_DIR
-    if not os.path.lexists(directory):
-        directory.mkdir()
-    elif directory.is_symlink() or not directory.is_dir():
-        raise ValueError("草稿历史分卷目录不可用，请核对原文件。")
-    numbers = [int(VOLUME_FILE.fullmatch(name).group(1)) for name in _volume_names(root)]
-    number = max(numbers, default=0)
+def _plan_archive_volumes(cid: str, records: dict[str, dict], start_number: int) -> list[tuple[str, dict]]:
+    """Plan all size-bounded volume payloads in memory before touching disk."""
+    planned: list[tuple[str, dict]] = []
+    number = start_number
     pending: dict[str, dict] = {}
     for digest, row in sorted(records.items()):
         candidate = {**pending, digest: row}
-        if state_size({"version": 1, "revision": _draft_revision_total(candidate),
-                       "company_id": cid, "records": candidate}) > STATE_LIMIT_BYTES:
+        candidate_state = {
+            "version": 1,
+            "revision": _draft_revision_total(candidate),
+            "company_id": cid,
+            "records": candidate,
+        }
+        if state_size(candidate_state) > STATE_LIMIT_BYTES:
             if not pending:
                 raise ValueError("单条草稿记录已超过 2 MiB 上限，无法归档。")
             number += 1
-            write_state(directory, f"卷-{number:04d}.json", {
-                "version": 1, "revision": _draft_revision_total(pending),
-                "company_id": cid, "records": pending,
-            })
+            planned.append((
+                f"卷-{number:04d}.json",
+                {
+                    "version": 1,
+                    "revision": _draft_revision_total(pending),
+                    "company_id": cid,
+                    "records": pending,
+                },
+            ))
             pending = {digest: row}
-            if state_size({"version": 1, "revision": _draft_revision_total(pending),
-                           "company_id": cid, "records": pending}) > STATE_LIMIT_BYTES:
+            single_state = {
+                "version": 1,
+                "revision": _draft_revision_total(pending),
+                "company_id": cid,
+                "records": pending,
+            }
+            if state_size(single_state) > STATE_LIMIT_BYTES:
                 raise ValueError("单条草稿记录已超过 2 MiB 上限，无法归档。")
         else:
             pending = candidate
     if pending:
         number += 1
-        write_state(directory, f"卷-{number:04d}.json", {
-            "version": 1, "revision": _draft_revision_total(pending),
-            "company_id": cid, "records": pending,
-        })
+        planned.append((
+            f"卷-{number:04d}.json",
+            {
+                "version": 1,
+                "revision": _draft_revision_total(pending),
+                "company_id": cid,
+                "records": pending,
+            },
+        ))
+    return planned
 
 
-def _trim_draft_state_for_limit(root, cid, state, receipts):
+def _write_archive_volumes(root, cid, records, *, expected_identity):
+    """Write confirmed drafts into fresh, size-bounded volume files bound to verified directory identity."""
+    root_path = Path(root)
+    if expected_identity is not None and directory_entry(root_path) != expected_identity:
+        raise ValueError("公司目录身份已变化，未归档。")
+    directory = root_path / VOLUME_DIR
+    dir_entry = directory_entry(directory)
+    if dir_entry[0] == "missing":
+        root_identity = expected_identity if expected_identity is not None else directory_entry(root_path)
+        if root_identity[0] != "present":
+            raise ValueError("公司目录不可用，未归档。")
+        create_empty_subdir(root_path, VOLUME_DIR, {".": root_identity, VOLUME_DIR: ["missing", None]})
+        dir_entry = directory_entry(directory)
+    if dir_entry[0] != "present":
+        raise ValueError("草稿历史分卷目录不可用，请核对原文件。")
+    numbers: list[int] = []
+    for name in _volume_names(root_path):
+        matched = VOLUME_FILE.fullmatch(name)
+        if matched is not None:
+            numbers.append(int(matched.group(1)))
+    planned = _plan_archive_volumes(cid, records, max(numbers, default=0))
+    created: list[Path] = []
+    try:
+        for vol_name, payload in planned:
+            write_state(directory, vol_name, payload, expected_identity=dir_entry)
+            created.append(directory / vol_name)
+            if read_company_state(root_path, f"{VOLUME_DIR}/{vol_name}", cid, "records") != payload:
+                raise _conflict("草稿历史分卷写入后读回核对不一致，请人工核对原文件。")
+    except Exception:
+        # Roll back only fresh volumes written in this failed archive attempt so no dirty partial volumes remain.
+        for path in reversed(created):
+            try:
+                if not _is_link_or_junction(path):
+                    path.unlink(missing_ok=True)
+            except OSError:
+                pass
+        raise
+
+
+def _trim_draft_state_for_limit(root, cid, state, receipts, *, expected_identity=None):
     """Move confirmed terminal drafts into history volumes so a new state can fit in 2 MiB."""
     confirmed = {
         digest: row for digest, row in state["records"].items()
@@ -167,14 +249,19 @@ def _trim_draft_state_for_limit(root, cid, state, receipts):
     }
     if not confirmed:
         raise ValueError("草稿暂存已超过 2 MiB 上限，且没有已确认可归档的记录；请先核对或确认已有计划。")
-    archived = _read_archived_records(root, cid)
-    new_records = {digest: row for digest, row in confirmed.items() if digest not in archived}
-    if new_records:
-        _write_archive_volumes(root, cid, new_records)
+    # Pre-check the post-trim active state size BEFORE creating or writing any history volume,
+    # so unconfirmed drafts exceeding 2 MiB fail cleanly without leaving orphaned archive files.
     remaining = {digest: row for digest, row in state["records"].items() if digest not in confirmed}
     trimmed = {**state, "records": remaining, "revision": _draft_revision_total(remaining)}
     if state_size(trimmed) > STATE_LIMIT_BYTES:
         raise ValueError("已确认草稿归档后仍超过 2 MiB 上限，请整理暂存。")
+    archived = _read_archived_records(root, cid)
+    for digest, row in confirmed.items():
+        if digest in archived and archived[digest] != row:
+            raise ValueError("活动暂存与历史分卷同计划内容不一致，已拒绝归档并保留原文件。")
+    new_records = {digest: row for digest, row in confirmed.items() if digest not in archived}
+    if new_records:
+        _write_archive_volumes(root, cid, new_records, expected_identity=expected_identity)
     return trimmed
 
 
@@ -296,6 +383,9 @@ class InvoiceDraftService:
         root = self._root(cid)
         state = _read_records(root, cid)
         archived = _read_archived_records(root, cid)
+        for digest, row in state["records"].items():
+            if digest in archived and archived[digest] != row:
+                raise ValueError("活动暂存与历史分卷同计划内容不一致，请人工核对原文件。")
         merged = {**state, "records": {**archived, **state["records"]}}
         stock = self.stock._state({"root": root, "company": {"id": cid}})
         receipts = draft_receipts(stock["stock_invoicing"])
@@ -415,7 +505,9 @@ class InvoiceDraftService:
                 next_state = {**active_state, "revision": active_state["revision"] + 1,
                               "records": {**active_state["records"], digest: updated}}
                 if state_size(next_state) > STATE_LIMIT_BYTES:
-                    next_state = _trim_draft_state_for_limit(root, cid, next_state, receipts)
+                    next_state = _trim_draft_state_for_limit(
+                        root, cid, next_state, receipts, expected_identity=identity
+                    )
                 write_state(root, DRAFT_FILE, next_state, expected_identity=identity)
                 if _read_records(root, cid) != next_state:
                     raise _conflict("草稿保存结果未知，请查询原计划。")
@@ -425,17 +517,27 @@ class InvoiceDraftService:
         """Bounded-file usage for the three company invoicing JSON files (warning only, no deletion)."""
         with PRICING_LOCK:
             root = self._root(cid)
+            if directory_entry(Path(root))[0] != "present":
+                raise ValueError("公司目录不可用，请核对原目录。")
             files = []
             for key, label, name in (
                 ("profile", "开票核准档案", PROFILE_FILE),
                 ("draft", "开票草稿暂存", DRAFT_FILE),
                 ("stock_estimate", "成本开票预估", STOCK_INVOICING_FILE),
             ):
-                path = root / name
+                path = Path(root) / name
+                if _is_link_or_junction(path):
+                    raise ValueError(f"{label}（{name}）为符号链接或联接，请人工核对原文件。")
                 try:
-                    used = path.stat().st_size if path.is_file() and not path.is_symlink() else 0
-                except OSError:
+                    info = path.lstat()
+                except FileNotFoundError:
                     used = 0
+                except OSError as exc:
+                    raise ValueError(f"{label}（{name}）不可读，请人工核对原文件。") from exc
+                else:
+                    if not stat.S_ISREG(info.st_mode):
+                        raise ValueError(f"{label}（{name}）不是普通文件，请人工核对原文件。")
+                    used = info.st_size
                 files.append({
                     "key": key, "label": label, "name": name,
                     "used_bytes": used, "limit_bytes": STATE_LIMIT_BYTES,

@@ -12,6 +12,15 @@ MAX_NOTE_JSON = 512 * 1024
 MAX_SEED = 16 * 1024 * 1024
 
 
+def _unique_object(pairs: list[tuple[str, object]]) -> dict:
+    obj: dict = {}
+    for key, val in pairs:
+        if key in obj:
+            raise ValueError("duplicate key")
+        obj[key] = val
+    return obj
+
+
 async def _json(request: Request, limit: int) -> dict:
     if request.headers.get("content-type", "").partition(";")[0].strip().lower() != "application/json":
         raise HTTPException(415, {"code": "TAX_KB_BODY_INVALID", "message": "请求体必须是 JSON。"})
@@ -21,9 +30,9 @@ async def _json(request: Request, limit: int) -> dict:
         if len(body) > limit:
             raise HTTPException(413, {"code": "TAX_KB_BODY_TOO_LARGE", "message": "请求体过大。"})
     try:
-        value = json.loads(body or b"{}")
+        value = json.loads(body or b"{}", object_pairs_hook=_unique_object)
     except ValueError:
-        raise HTTPException(400, {"code": "TAX_KB_BODY_INVALID", "message": "请求体不是有效 JSON。"}) from None
+        raise HTTPException(400, {"code": "TAX_KB_BODY_INVALID", "message": "请求体不是有效 JSON 或包含重复键。"}) from None
     if not isinstance(value, dict):
         raise HTTPException(400, {"code": "TAX_KB_BODY_INVALID", "message": "请求体必须是 JSON 对象。"})
     return value
@@ -125,9 +134,9 @@ def router(service: TaxKnowledgeService, require_write: Callable[[Request], None
         return await _call(service.update_note, note_id, await _json(request, MAX_NOTE_JSON))
 
     @routes.delete("/api/v1/tax-kb/notes/{note_id}")
-    async def delete_note(note_id: str, request: Request):
+    async def delete_note(note_id: str, request: Request, revision: int | None = Query(None, ge=1)):
         require_write(request)
-        return await _call(service.delete_note, note_id)
+        return await _call(service.delete_note, note_id, expected_revision=revision)
 
     # Company-scoped notes live under that company's folder. They keep the same CAS and
     # stale-ref checks as global notes but may contain the company's own details, so the
@@ -172,8 +181,8 @@ def router(service: TaxKnowledgeService, require_write: Callable[[Request], None
         )
 
     @routes.delete("/api/v1/companies/{company_id}/tax-kb/notes/{note_id}")
-    async def delete_company_note(company_id: str, note_id: str, request: Request):
+    async def delete_company_note(company_id: str, note_id: str, request: Request, revision: int | None = Query(None, ge=1)):
         require_write(request)
-        return await _call(service.delete_note, note_id, company_id=company_id)
+        return await _call(service.delete_note, note_id, company_id=company_id, expected_revision=revision)
 
     return routes

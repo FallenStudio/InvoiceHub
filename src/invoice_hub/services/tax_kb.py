@@ -7,11 +7,15 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
+import threading
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
+from invoice_hub.services.company_directory_guard import directory_entry
+from invoice_hub.services.company_registry import CompanyRegistryError
 from invoice_hub.services.tax_kb_providers import (
     SOURCES,
     ZNHD_BY_REGION,
@@ -52,6 +56,10 @@ NOTE_REVIEW_LABELS = {
     "ai_draft": "外部 Agent 解读草稿（仅供参考，以 A 级原文为准）",
     "human_reviewed": "已人工复核的全局解读笔记（仍以 A 级原文为准）",
 }
+COMPANY_NOTE_REVIEW_LABELS = {
+    "ai_draft": "外部 Agent 解读草稿（仅供参考，以 A 级原文为准）",
+    "human_reviewed": "已人工复核的本公司解读笔记（仍以 A 级原文为准）",
+}
 
 
 class TaxKnowledgeError(Exception):
@@ -82,6 +90,7 @@ class TaxKnowledgeService:
         path: Path,
         companies=None,
         *,
+        company_views=None,
         provider: TaxKnowledgeProvider | None = None,
         now: Callable[[], datetime] | None = None,
         note_trash_fn: Callable[[Path], str] | None = None,
@@ -91,6 +100,9 @@ class TaxKnowledgeService:
         self._now = now
         self._note_trash_fn = note_trash_fn
         self.companies = companies
+        self.company_views = company_views
+        self._company_notes_lock = threading.Lock()
+        self._company_notes_stores: dict[Path, TaxKnowledgeNotesStore] = {}
         self.provider = provider or OfficialWhitelistProvider(query_guard=self._guard)
 
     # ---- guards and settings ------------------------------------------------------------
@@ -153,21 +165,57 @@ class TaxKnowledgeService:
             "path_hint": "runtime/local_state/tax_kb/notes/",
         }
 
+    def _normalize_company_scope(self, company_id: str | None) -> str | None:
+        """Keep None (global) strictly separate from empty string so "" can never skip the PII guard."""
+        if company_id is None:
+            return None
+        cleaned = company_id.strip() if isinstance(company_id, str) else ""
+        if not cleaned:
+            raise TaxKnowledgeError("TAX_KB_COMPANY_NOT_FOUND", "公司编号无效。", 404)
+        return cleaned
+
     def _company_notes_store(self, company_id: str) -> TaxKnowledgeNotesStore:
-        """Company-scoped notes live inside that company's own folder, not the global notes dir."""
+        """Company-scoped notes live inside a local company's folder and share one RLock per folder."""
         if self.companies is None:
             raise TaxKnowledgeError("TAX_KB_COMPANY_NOT_FOUND", "公司不存在。", 404)
         try:
             company = self.companies.get_company(company_id)["company"]
         except Exception:
             raise TaxKnowledgeError("TAX_KB_COMPANY_NOT_FOUND", "公司不存在或公司清单暂时不可读。", 404) from None
+        # Server read-only bound companies may still have a present local root_path in companies.json;
+        # enforce the same local-source-only boundary used by invoicing/etax/costs before touching disk.
+        if self.company_views is not None:
+            try:
+                self.company_views.require_local_source(company_id)
+            except CompanyRegistryError as exc:
+                raise TaxKnowledgeError(
+                    "TAX_KB_COMPANY_SOURCE_READONLY",
+                    "当前公司绑定了只读服务器来源，不支持本公司资料夹解读笔记。",
+                    exc.status_code,
+                ) from None
         root = str(company.get("root_path") or "").strip()
         if not root or company.get("root_status") != "present":
             raise TaxKnowledgeError("TAX_KB_COMPANY_FOLDER_UNAVAILABLE", "公司资料夹不存在或不可用，无法归档公司级笔记。", 409)
-        return TaxKnowledgeNotesStore(Path(root) / "税务解读笔记", now=self._now, trash_fn=self._note_trash_fn)
+        root_path = Path(root)
+        if directory_entry(root_path)[0] != "present":
+            raise TaxKnowledgeError("TAX_KB_COMPANY_FOLDER_UNAVAILABLE", "公司资料夹不可用或包含符号链接，已拒绝访问。", 409)
+        notes_dir = Path(os.path.normpath(os.path.abspath(str(root_path / "税务解读笔记"))))
+        with self._company_notes_lock:
+            store = self._company_notes_stores.get(notes_dir)
+            if store is None:
+                store = TaxKnowledgeNotesStore(
+                    notes_dir,
+                    now=self._now,
+                    trash_fn=self._note_trash_fn,
+                    allow_unlink_fallback=False,
+                    scope_label="本公司解读笔记",
+                )
+                self._company_notes_stores[notes_dir] = store
+            return store
 
     def _notes_scope_store(self, company_id: str | None) -> TaxKnowledgeNotesStore:
-        return self.notes if not company_id else self._company_notes_store(company_id)
+        scope_id = self._normalize_company_scope(company_id)
+        return self.notes if scope_id is None else self._company_notes_store(scope_id)
 
     def status(self, *, probe: bool = False) -> dict:
         online = self._online()
@@ -359,7 +407,13 @@ class TaxKnowledgeService:
             ) if not value
         ]
         tags = [value for value in (label, standard_label, industry) if value]
-        region_codes = ["000000", region] if region else ["000000"]
+        region_codes = ["000000"]
+        if region:
+            province = f"{region[:2]}0000"
+            if province not in region_codes:
+                region_codes.append(province)
+            if region not in region_codes:
+                region_codes.append(region)
         rows = self.cache.documents_with_tags(tags, region_codes, limit) if tags else []
         items = []
         for row in rows:
@@ -373,8 +427,10 @@ class TaxKnowledgeService:
                 reasons.append(f"行业「{industry}」与文档标签一致")
             if row["region_code"] == "000000":
                 reasons.append("适用地区：全国")
-            else:
+            elif row["region_code"].endswith("0000"):
                 reasons.append(f"适用地区：本省（{row['region_code']}）")
+            else:
+                reasons.append(f"适用地区：本地（{row['region_code']}）")
             items.append({**_list_view(row), "match_reasons": reasons})
         return {"mode": "local_cache", "company_id": company_id, "dimensions": dimensions, "unavailable_dimensions": unavailable,
                 "items": items,
@@ -575,7 +631,7 @@ class TaxKnowledgeService:
                 })
         return stale
 
-    def _note_view(self, record: dict, *, include_body: bool) -> dict:
+    def _note_view(self, record: dict, *, include_body: bool, company_id: str | None = None) -> dict:
         stale_refs = self._compute_stale_refs(record["related_docs"])
         cached_map = self.cache.by_doc_keys([ref["doc_id"] for ref in record["related_docs"]])
         related_view = [
@@ -588,6 +644,7 @@ class TaxKnowledgeService:
             }
             for ref in record["related_docs"]
         ]
+        labels = COMPANY_NOTE_REVIEW_LABELS if company_id is not None else NOTE_REVIEW_LABELS
         view = {
             "schema": record["schema"],
             "note_id": record["note_id"],
@@ -599,7 +656,7 @@ class TaxKnowledgeService:
             "agent_source": record["agent_source"],
             "model_version": record["model_version"],
             "review_status": record["review_status"],
-            "review_label": NOTE_REVIEW_LABELS.get(record["review_status"], NOTE_REVIEW_LABELS["ai_draft"]),
+            "review_label": labels.get(record["review_status"], labels["ai_draft"]),
             "tax_tags": record["tax_tags"],
             "region_code": record["region_code"],
             "related_docs": related_view,
@@ -631,8 +688,9 @@ class TaxKnowledgeService:
             raise TaxKnowledgeError("TAX_KB_NOT_FOUND", "文档编号无效。", 404)
         if review_status and review_status not in NOTE_REVIEW_STATUSES:
             raise TaxKnowledgeError("TAX_KB_FILTER_INVALID", "笔记复核状态筛选无效。")
+        scope_id = self._normalize_company_scope(company_id)
         try:
-            records, corrupt_count = self._notes_scope_store(company_id).list_notes()
+            records, corrupt_count = self._notes_scope_store(scope_id).list_notes()
         except TaxKnowledgeNoteError as exc:
             raise TaxKnowledgeError(exc.code, exc.message, exc.status_code, **exc.extra) from None
 
@@ -655,7 +713,7 @@ class TaxKnowledgeService:
                 ]).casefold()
                 if needle not in hay:
                     continue
-            view = self._note_view(rec, include_body=False)
+            view = self._note_view(rec, include_body=False, company_id=scope_id)
             if stale_only and view["stale_count"] == 0:
                 continue
             views.append(view)
@@ -669,18 +727,31 @@ class TaxKnowledgeService:
         }
 
     def get_note(self, note_id: str, *, company_id: str | None = None) -> dict:
+        scope_id = self._normalize_company_scope(company_id)
         try:
-            record = self._notes_scope_store(company_id).get_note(note_id)
+            record = self._notes_scope_store(scope_id).get_note(note_id)
         except TaxKnowledgeNoteError as exc:
             raise TaxKnowledgeError(exc.code, exc.message, exc.status_code, **exc.extra) from None
-        return self._note_view(record, include_body=True)
+        return self._note_view(record, include_body=True, company_id=scope_id)
+
+    def _pin_related_docs_after_write(self, related: list[dict]) -> None:
+        for ref in related:
+            doc_id = str(ref.get("doc_id") or "").strip()
+            if doc_id:
+                try:
+                    self.cache.set_pinned(doc_id, True)
+                except TaxKnowledgeCacheError:
+                    pass
 
     def create_note(self, body: object, *, company_id: str | None = None) -> dict:
         if not isinstance(body, dict):
             raise TaxKnowledgeError("TAX_KB_NOTE_INVALID", "笔记请求体必须是 JSON 对象。")
+        scope_id = self._normalize_company_scope(company_id)
+        store = self._notes_scope_store(scope_id)
         pin_related = bool(body.get("pin_related_docs"))
         payload = {k: v for k, v in body.items() if k != "pin_related_docs"}
         raw_md = payload.get("raw_markdown")
+        enriched_related: list[dict] = []
         if isinstance(raw_md, str) and raw_md.strip():
             # Strip YAML frontmatter before PII guard so 24-char doc_id / 64-char sha256 don't trip long-hex rules.
             from invoice_hub.storage.tax_kb_notes import parse_note_markdown
@@ -689,7 +760,7 @@ class TaxKnowledgeService:
                 parsed_meta, parsed_body = parse_note_markdown(raw_md)
             except TaxKnowledgeNoteError as exc:
                 raise TaxKnowledgeError(exc.code, exc.message, exc.status_code) from None
-            if company_id is None:
+            if scope_id is None:
                 self._guard_user_text(
                     payload.get("title") or parsed_meta.get("title"),
                     payload.get("body_md") or parsed_body,
@@ -697,28 +768,34 @@ class TaxKnowledgeService:
                 )
             rel_input = payload.get("related_docs") if "related_docs" in payload else parsed_meta.get("related_docs")
             if rel_input is not None:
-                payload["related_docs"] = self._enrich_related_docs_for_write(rel_input, pin_related=pin_related)
+                enriched_related = self._enrich_related_docs_for_write(rel_input, pin_related=False)
+                payload["related_docs"] = enriched_related
         else:
             raw_tags = payload.get("tax_tags")
             tags: list[object] = list(raw_tags) if isinstance(raw_tags, list) else []
-            if company_id is None:
+            if scope_id is None:
                 self._guard_user_text(payload.get("title"), payload.get("body_md"), *tags)
             if "related_docs" in payload:
-                payload["related_docs"] = self._enrich_related_docs_for_write(
-                    payload.get("related_docs"), pin_related=pin_related
-                )
+                enriched_related = self._enrich_related_docs_for_write(payload.get("related_docs"), pin_related=False)
+                payload["related_docs"] = enriched_related
         try:
-            record = self._notes_scope_store(company_id).create_note(payload)
+            record = store.create_note(payload)
         except TaxKnowledgeNoteError as exc:
             raise TaxKnowledgeError(exc.code, exc.message, exc.status_code, **exc.extra) from None
-        return self._note_view(record, include_body=True)
+        # Only mutate global cache pin state after the note write has durably succeeded.
+        if pin_related and enriched_related:
+            self._pin_related_docs_after_write(enriched_related)
+        return self._note_view(record, include_body=True, company_id=scope_id)
 
     def update_note(self, note_id: str, body: object, *, company_id: str | None = None) -> dict:
         if not isinstance(body, dict):
             raise TaxKnowledgeError("TAX_KB_NOTE_INVALID", "笔记请求体必须是 JSON 对象。")
+        scope_id = self._normalize_company_scope(company_id)
+        store = self._notes_scope_store(scope_id)
         pin_related = bool(body.get("pin_related_docs"))
         payload = {k: v for k, v in body.items() if k != "pin_related_docs"}
         raw_md = payload.get("raw_markdown")
+        enriched_related: list[dict] = []
         if isinstance(raw_md, str) and raw_md.strip():
             from invoice_hub.storage.tax_kb_notes import parse_note_markdown
 
@@ -726,7 +803,7 @@ class TaxKnowledgeService:
                 parsed_meta, parsed_body = parse_note_markdown(raw_md)
             except TaxKnowledgeNoteError as exc:
                 raise TaxKnowledgeError(exc.code, exc.message, exc.status_code) from None
-            if company_id is None:
+            if scope_id is None:
                 self._guard_user_text(
                     payload.get("title") or parsed_meta.get("title"),
                     payload.get("body_md") or parsed_body,
@@ -734,24 +811,29 @@ class TaxKnowledgeService:
                 )
             rel_input = payload.get("related_docs") if "related_docs" in payload else parsed_meta.get("related_docs")
             if rel_input is not None:
-                payload["related_docs"] = self._enrich_related_docs_for_write(rel_input, pin_related=pin_related)
+                enriched_related = self._enrich_related_docs_for_write(rel_input, pin_related=False)
+                payload["related_docs"] = enriched_related
         else:
             raw_tags = payload.get("tax_tags")
             tags: list[object] = list(raw_tags) if isinstance(raw_tags, list) else []
-            if company_id is None:
+            if scope_id is None:
                 self._guard_user_text(payload.get("title"), payload.get("body_md"), *tags)
             if "related_docs" in payload:
-                payload["related_docs"] = self._enrich_related_docs_for_write(
-                    payload.get("related_docs"), pin_related=pin_related
-                )
+                enriched_related = self._enrich_related_docs_for_write(payload.get("related_docs"), pin_related=False)
+                payload["related_docs"] = enriched_related
         try:
-            record = self._notes_scope_store(company_id).update_note(note_id, payload)
+            record = store.update_note(note_id, payload)
         except TaxKnowledgeNoteError as exc:
             raise TaxKnowledgeError(exc.code, exc.message, exc.status_code, **exc.extra) from None
-        return self._note_view(record, include_body=True)
+        if pin_related and enriched_related:
+            self._pin_related_docs_after_write(enriched_related)
+        return self._note_view(record, include_body=True, company_id=scope_id)
 
-    def delete_note(self, note_id: str, *, company_id: str | None = None) -> dict:
+    def delete_note(
+        self, note_id: str, *, company_id: str | None = None, expected_revision: int | None = None
+    ) -> dict:
+        scope_id = self._normalize_company_scope(company_id)
         try:
-            return self._notes_scope_store(company_id).delete_note(note_id)
+            return self._notes_scope_store(scope_id).delete_note(note_id, expected_revision=expected_revision)
         except TaxKnowledgeNoteError as exc:
             raise TaxKnowledgeError(exc.code, exc.message, exc.status_code, **exc.extra) from None

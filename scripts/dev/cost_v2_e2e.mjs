@@ -60,21 +60,44 @@ await runBrowserScenario({ name: 'cost-v2', fixture: 'cost_v2_fixture.py', prefi
         const el = document.querySelector(selector);
         if (!el) return null;
         const cs = getComputedStyle(el);
-        return { background: cs.backgroundColor, color: cs.color, border: cs.borderTopWidth, minHeight: cs.minHeight };
+        return {
+          background: cs.backgroundColor,
+          color: cs.color,
+          border: cs.borderTopWidth,
+          borderRadius: cs.borderTopLeftRadius,
+          boxShadow: cs.boxShadow,
+          minHeight: cs.minHeight,
+        };
       };
       return {
-        active: read('.rail-link.router-link-exact-active'), link: read('.cost-link'),
-        pressed: read('.period-segment button[aria-pressed="true"]'), cart: read('.cost-metrics .cost-cart-open'),
+        active: read('.rail-link.router-link-exact-active'),
+        inactiveRail: read('.rail-link:not(.router-link-exact-active)'),
+        link: read('.cost-link'),
+        pressed: read('.period-segment button[aria-pressed="true"]'),
+        unpressed: read('.period-segment button[aria-pressed="false"]'),
+        cart: read('.cost-metrics .cost-cart-open'),
       };
     });
     assert(styles.active, `${skin}: active rail link missing`);
     assert(contrastRatio(styles.active.background, styles.active.color) >= 4.5,
       `${skin}: active nav contrast ${contrastRatio(styles.active.background, styles.active.color)}`);
+    assert.equal(styles.active.boxShadow, 'none', `${skin}: active rail link leaked classic shadow`);
+    if (styles.inactiveRail) {
+      assert.equal(styles.inactiveRail.background, 'rgba(0, 0, 0, 0)', `${skin}: inactive rail link should stay transparent`);
+      assert.equal(styles.inactiveRail.boxShadow, 'none', `${skin}: inactive rail link leaked classic shadow`);
+    }
     assert(styles.link, `${skin}: cost link missing`);
     assert.equal(styles.link.border, '0px', `${skin}: cost-link still boxed`);
+    assert.equal(styles.link.boxShadow, 'none', `${skin}: cost-link leaked classic button shadow`);
     assert(parseFloat(styles.link.minHeight) <= 22, `${skin}: cost-link min-height not reset`);
     assert.notEqual(styles.pressed.background, 'rgba(0, 0, 0, 0)', `${skin}: pressed segment highlight lost`);
+    assert.equal(styles.pressed.boxShadow, 'none', `${skin}: pressed segment leaked classic shadow`);
+    if (styles.unpressed) {
+      assert.equal(styles.unpressed.boxShadow, 'none', `${skin}: unpressed segment leaked classic shadow`);
+    }
     assert.notEqual(styles.cart.background, 'rgba(0, 0, 0, 0)', `${skin}: cart statistic highlight lost`);
+    assert.equal(styles.cart.boxShadow, 'none', `${skin}: cart card leaked classic button shadow`);
+    assert(parseFloat(styles.cart.borderRadius) <= 12, `${skin}: cart card radius distorted (${styles.cart.borderRadius})`);
   }
   await checkWidth();
   await capture("reference-light");
@@ -285,6 +308,33 @@ w.close()`, output], { cwd: repo });
     await checkWidth();
     if (skin === "ink-pulse" || skin === "animal-island") await assertDecorativeSkinSemantics(skin);
     await capture("reference-"+skin+"-desktop");
+    if (skin === "ink-pulse" || skin === "animal-island") {
+      // Select one item so the cart drawer renders `.ws-modal button.primary`, then verify
+      // teleported WsModal controls (.ws-modal__x and primary contrast) under decorative skins.
+      await stock.locator('tbody input[type="checkbox"]').first().check();
+      await bench.locator(".cost-cart-open").click();
+      const skinCart = dialog("待开票清单");
+      await skinCart.waitFor();
+      const modalStyles = await page.evaluate(() => {
+        const read = selector => {
+          const el = document.querySelector(selector);
+          if (!el) return null;
+          const cs = getComputedStyle(el);
+          return { background: cs.backgroundColor, color: cs.color, boxShadow: cs.boxShadow, border: cs.borderTopWidth };
+        };
+        return { close: read('.ws-modal .ws-modal__x'), primary: read('.ws-modal button.primary') };
+      });
+      assert(modalStyles.close, `${skin}: modal close button missing`);
+      assert.equal(modalStyles.close.boxShadow, 'none', `${skin}: modal close button leaked classic shadow`);
+      assert(modalStyles.primary, `${skin}: modal primary button missing`);
+      assert.equal(modalStyles.primary.boxShadow, 'none', `${skin}: modal primary button leaked classic shadow`);
+      assert(contrastRatio(modalStyles.primary.background, modalStyles.primary.color) >= 4.5,
+        `${skin}: modal primary contrast ${contrastRatio(modalStyles.primary.background, modalStyles.primary.color)}`);
+      await capture("cart-"+skin+"-desktop");
+      await skinCart.locator(".ws-modal__x").click();
+      await skinCart.waitFor({ state: "hidden" });
+      await stock.locator('tbody input[type="checkbox"]').first().uncheck();
+    }
     await page.setViewportSize({width:390,height:844});
     await capture("reference-"+skin+"-mobile");
     if (skin === "no-skin") {

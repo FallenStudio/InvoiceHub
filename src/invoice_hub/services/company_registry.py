@@ -82,7 +82,7 @@ STANDARD_SUBDIRS: dict[str, tuple[str, tuple[str, ...]]] = {
 }
 _MONTH_PATTERN = re.compile(r"^(\d{4})-(0[1-9]|1[0-2])$")
 _WINDOWS_RESERVED_CHARS = set('<>:"|?*')
-REGION_CODE_PATTERN = re.compile(r"^\d{6}$")
+REGION_CODE_PATTERN = re.compile(r"^\d{6}$", re.ASCII)
 ACCOUNTING_STANDARD_LABELS = {"small_business": "小企业会计准则", "enterprise": "企业会计准则"}
 MAX_INDUSTRY_LENGTH = 60
 
@@ -144,8 +144,12 @@ def clean_taxpayer_periods(raw: object) -> list[dict[str, str]]:
 
 
 def clean_region_code(raw: object) -> str:
-    """Optional 6-digit region code; empty means unknown (never guessed from the folder)."""
-    text = str(raw if raw is not None else "").strip()
+    """Optional 6-digit ASCII region code; empty means unknown (never guessed from the folder)."""
+    if raw is None:
+        return ""
+    if not isinstance(raw, str):
+        raise _invalid("地区码须为 6 位数字字符串，不确定时留空。", "region_code")
+    text = raw.strip()
     if text and not REGION_CODE_PATTERN.fullmatch(text):
         raise _invalid("地区码须为 6 位数字，不确定时留空。", "region_code")
     return text
@@ -153,15 +157,23 @@ def clean_region_code(raw: object) -> str:
 
 def clean_accounting_standard(raw: object) -> str:
     """Optional accounting standard choice; empty means unknown."""
-    text = str(raw if raw is not None else "").strip()
+    if raw is None:
+        return ""
+    if not isinstance(raw, str):
+        raise _invalid("会计准则须为字符串枚举或留空。", "accounting_standard")
+    text = raw.strip()
     if text and text not in ACCOUNTING_STANDARD_LABELS:
         raise _invalid("会计准则只能选择小企业会计准则或企业会计准则，或留空。", "accounting_standard")
     return text
 
 
 def clean_industry(raw: object) -> str:
-    text = str(raw if raw is not None else "").strip()
-    if len(text) > MAX_INDUSTRY_LENGTH or any(ord(ch) < 32 for ch in text):
+    if raw is None:
+        return ""
+    if not isinstance(raw, str):
+        raise _invalid(f"行业须为不超过 {MAX_INDUSTRY_LENGTH} 字的单行文字。", "industry")
+    text = raw.strip()
+    if len(text) > MAX_INDUSTRY_LENGTH or any(ord(ch) < 32 or ord(ch) == 127 for ch in text):
         raise _invalid(f"行业须为不超过 {MAX_INDUSTRY_LENGTH} 字的单行文字。", "industry")
     return text
 
@@ -267,9 +279,13 @@ class CompanyRegistryService:
                         or any(not isinstance(value, str) for value in company["subdirs"].values())
                         or self._clean_subdirs(company["subdirs"], {}) != company["subdirs"]
                         or clean_taxpayer_periods(company["taxpayer_periods"]) != company["taxpayer_periods"]
-                        or clean_region_code(company.get("region_code")) != str(company.get("region_code") or "").strip()
-                        or clean_accounting_standard(company.get("accounting_standard")) != str(company.get("accounting_standard") or "").strip()
-                        or clean_industry(company.get("industry")) != str(company.get("industry") or "").strip()):
+                        or any(
+                            company.get(field) is not None and not isinstance(company.get(field), str)
+                            for field in ("region_code", "accounting_standard", "industry")
+                        )
+                        or clean_region_code(company.get("region_code")) != (company.get("region_code") or "").strip()
+                        or clean_accounting_standard(company.get("accounting_standard")) != (company.get("accounting_standard") or "").strip()
+                        or clean_industry(company.get("industry")) != (company.get("industry") or "").strip()):
                     raise ValueError()
                 self._validate_optional_folder_fields(company)
             except (ValueError, CompanyRegistryError) as exc:

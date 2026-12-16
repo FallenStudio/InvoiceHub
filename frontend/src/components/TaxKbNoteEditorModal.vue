@@ -15,6 +15,9 @@ const props = withDefaults(
   defineProps<{
     open: boolean;
     editingNote?: TaxKbNoteItem | null;
+    noteCompanyId?: string | null;
+    noteCompanyName?: string | null;
+    readonlyReason?: string;
     defaultDoc?: {
       doc_id: string;
       doc_no?: string | null;
@@ -25,7 +28,7 @@ const props = withDefaults(
       tax_tags?: readonly string[];
     } | null;
   }>(),
-  { editingNote: null, defaultDoc: null },
+  { editingNote: null, noteCompanyId: null, noteCompanyName: null, readonlyReason: "", defaultDoc: null },
 );
 
 const emit = defineEmits<{
@@ -50,8 +53,31 @@ const formError = ref("");
 const formReasons = ref<string[]>([]);
 const conflictRevision = ref<number | undefined>(undefined);
 
+// Snapshot the target scope when the modal opens so switching companies mid-draft
+// can never silently write Company A's sensitive notes into Company B or global notes.
+const draftCompanyId = ref<string | null>(null);
+const draftCompanyName = ref<string | null>(null);
+const scopeDrifted = computed(
+  () => props.open && draftCompanyId.value !== (props.noteCompanyId || null),
+);
+const isCompanyScope = computed(() => Boolean(draftCompanyId.value));
+const scopeLabel = computed(() => (isCompanyScope.value ? "本公司" : "全局"));
 const isEdit = computed(() => Boolean(props.editingNote));
-const modalTitle = computed(() => (isEdit.value ? "编辑全局解读笔记" : "新建 / 粘贴外部 Agent 解读笔记"));
+const modalTitle = computed(() =>
+  isEdit.value
+    ? `编辑${scopeLabel.value}解读笔记`
+    : (isCompanyScope.value
+      ? `新建 / 粘贴本公司解读笔记${draftCompanyName.value ? `（${draftCompanyName.value}）` : ""}`
+      : "新建 / 粘贴外部 Agent 解读笔记"),
+);
+const modalSubtitle = computed(() =>
+  isCompanyScope.value
+    ? "本公司笔记保存在当前公司资料夹「税务解读笔记」内，可写本公司名称与税号；不会进入全局笔记或公共知识库。"
+    : "全局笔记独立保存于本机笔记目录，清缓存不会删除；写入前将自动拦截公司名称、税号、发票号及营业额。",
+);
+const submitDisabled = computed(
+  () => store.noteSaving || scopeDrifted.value || Boolean(props.readonlyReason),
+);
 
 function buildFrontmatterTemplate(): string {
   const doc = props.defaultDoc;
@@ -85,6 +111,8 @@ function buildFrontmatterTemplate(): string {
 }
 
 function resetForm(): void {
+  draftCompanyId.value = props.noteCompanyId || null;
+  draftCompanyName.value = props.noteCompanyName || null;
   formError.value = "";
   formReasons.value = [];
   conflictRevision.value = undefined;
@@ -138,10 +166,11 @@ function fillTemplate(): void {
 }
 
 async function onSubmit(): Promise<void> {
-  if (store.noteSaving) return;
+  if (submitDisabled.value) return;
   formError.value = "";
   formReasons.value = [];
   conflictRevision.value = undefined;
+  const targetCompanyId = draftCompanyId.value;
 
   const relatedIds = relatedDocIdsText.value
     .split(/[\s,，]+/)
@@ -156,16 +185,23 @@ async function onSubmit(): Promise<void> {
         return;
       }
       if (isEdit.value && props.editingNote) {
-        saved = await store.updateNote(props.editingNote.note_id, {
-          revision: props.editingNote.revision,
-          raw_markdown: rawMarkdown.value,
-          pin_related_docs: pinRelatedDocs.value,
-        });
+        saved = await store.updateNote(
+          props.editingNote.note_id,
+          {
+            revision: props.editingNote.revision,
+            raw_markdown: rawMarkdown.value,
+            pin_related_docs: pinRelatedDocs.value,
+          },
+          targetCompanyId,
+        );
       } else {
-        saved = await store.createNote({
-          raw_markdown: rawMarkdown.value,
-          pin_related_docs: pinRelatedDocs.value,
-        });
+        saved = await store.createNote(
+          {
+            raw_markdown: rawMarkdown.value,
+            pin_related_docs: pinRelatedDocs.value,
+          },
+          targetCompanyId,
+        );
       }
     } else {
       if (!title.value.trim() || !bodyMd.value.trim()) {
@@ -185,33 +221,40 @@ async function onSubmit(): Promise<void> {
         return { doc_id };
       });
       if (isEdit.value && props.editingNote) {
-        saved = await store.updateNote(props.editingNote.note_id, {
-          revision: props.editingNote.revision,
-          title: title.value.trim(),
-          body_md: bodyMd.value,
-          agent_source: agentSource.value,
-          review_status: reviewStatus.value,
-          tax_tags: selectedTags.value,
-          region_code: regionCode.value,
-          related_docs: relatedDocsPayload,
-          pin_related_docs: pinRelatedDocs.value,
-        });
+        saved = await store.updateNote(
+          props.editingNote.note_id,
+          {
+            revision: props.editingNote.revision,
+            title: title.value.trim(),
+            body_md: bodyMd.value,
+            agent_source: agentSource.value,
+            review_status: reviewStatus.value,
+            tax_tags: selectedTags.value,
+            region_code: regionCode.value,
+            related_docs: relatedDocsPayload,
+            pin_related_docs: pinRelatedDocs.value,
+          },
+          targetCompanyId,
+        );
       } else {
-        saved = await store.createNote({
-          note_id: noteId.value.trim() || undefined,
-          title: title.value.trim(),
-          body_md: bodyMd.value,
-          author_kind: agentSource.value === "manual" ? "user" : "external_agent",
-          agent_source: agentSource.value,
-          review_status: reviewStatus.value,
-          tax_tags: selectedTags.value,
-          region_code: regionCode.value,
-          related_docs: relatedDocsPayload,
-          pin_related_docs: pinRelatedDocs.value,
-        });
+        saved = await store.createNote(
+          {
+            note_id: noteId.value.trim() || undefined,
+            title: title.value.trim(),
+            body_md: bodyMd.value,
+            author_kind: agentSource.value === "manual" ? "user" : "external_agent",
+            agent_source: agentSource.value,
+            review_status: reviewStatus.value,
+            tax_tags: selectedTags.value,
+            region_code: regionCode.value,
+            related_docs: relatedDocsPayload,
+            pin_related_docs: pinRelatedDocs.value,
+          },
+          targetCompanyId,
+        );
       }
     }
-    toast(isEdit.value ? "已保存全局解读笔记" : "已归档为全局解读笔记");
+    toast(isEdit.value ? `已保存${scopeLabel.value}解读笔记` : `已归档为${scopeLabel.value}解读笔记`);
     emit("saved", saved);
     emit("close");
   } catch (cause) {
@@ -227,12 +270,16 @@ async function onSubmit(): Promise<void> {
   <WsModal
     :open="open"
     :title="modalTitle"
-    subtitle="全局笔记独立保存于本机笔记目录，清缓存不会删除；写入前将自动拦截公司名称、税号、发票号及营业额。"
+    :subtitle="modalSubtitle"
     :closable="!store.noteSaving"
     wide
     @close="emit('close')"
   >
     <div class="tax-kb-modal-form">
+      <p v-if="scopeDrifted" class="banner banner--error" role="alert">
+        当前公司或笔记归档范围已切换，为防止跨公司错写已锁定保存。请关闭弹窗并在目标范围重新打开。
+      </p>
+      <p v-else-if="readonlyReason" class="banner banner--error" role="alert">{{ readonlyReason }}</p>
       <div class="period-segment" role="group" aria-label="笔记录入模式">
         <button
           type="button"
@@ -274,7 +321,7 @@ async function onSubmit(): Promise<void> {
       <template v-else>
         <div class="tax-kb-form-grid">
           <label class="field">
-            <span>笔记标题（脱敏）</span>
+            <span>{{ isCompanyScope ? "笔记标题" : "笔记标题（脱敏）" }}</span>
             <input v-model="title" maxlength="200" placeholder="例如：小规模纳税人月度/季度免税实务口径">
           </label>
           <label v-if="!isEdit" class="field">
@@ -348,10 +395,10 @@ async function onSubmit(): Promise<void> {
         <button
           type="button"
           class="primary"
-          :disabled="store.noteSaving"
+          :disabled="submitDisabled"
           :aria-busy="store.noteSaving"
           @click="onSubmit"
-        >{{ store.noteSaving ? "校验并保存中…" : (isEdit ? "保存修改" : "校验零隐私并保存笔记") }}</button>
+        >{{ store.noteSaving ? (isCompanyScope ? "保存中…" : "校验并保存中…") : (isEdit ? "保存修改" : (isCompanyScope ? "保存本公司笔记" : "校验零隐私并保存笔记")) }}</button>
         <button type="button" class="ghost" :disabled="store.noteSaving" @click="emit('close')">取消</button>
       </div>
     </div>

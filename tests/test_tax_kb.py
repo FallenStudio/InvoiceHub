@@ -587,3 +587,50 @@ def test_znhd_online_search_detail_relations_and_12366_calendar(tmp_path):
     cal_empty = service.calendar("2099-12", "320000")
     assert cal_empty["status"] == "unannounced" and "不可视作无需申报" in cal_empty["notice"]
     assert any("getCalendarListForMonth" in c[0] for c in calls)
+
+
+def test_company_profile_dimensions_strict_validation_and_provincial_fallback(tmp_path):
+    from invoice_hub.services.company_registry import (
+        CompanyRegistryError,
+        clean_accounting_standard,
+        clean_industry,
+        clean_region_code,
+    )
+
+    with pytest.raises(CompanyRegistryError):
+        clean_region_code("３２００００")  # fullwidth digits rejected
+    with pytest.raises(CompanyRegistryError):
+        clean_region_code(320000)
+    with pytest.raises(CompanyRegistryError):
+        clean_accounting_standard(123)
+    with pytest.raises(CompanyRegistryError):
+        clean_industry(["制造业"])
+    with pytest.raises(CompanyRegistryError):
+        clean_industry("制造业\x7f")
+
+    class MunicipalCompany:
+        def list_companies(self):
+            return {"companies": [{"id": "c_city", "name": "合成市级公司"}]}
+
+        def get_company(self, company_id):
+            return {
+                "company": {
+                    "id": company_id,
+                    "name": "合成市级公司",
+                    "current_taxpayer_type": "general",
+                    "current_taxpayer_label": "一般纳税人",
+                    "region_code": "320500",
+                    "accounting_standard": "small_business",
+                    "industry": "制造业",
+                }
+            }
+
+    service = TaxKnowledgeService(tmp_path / "tax_kb" / "cache.sqlite", MunicipalCompany())
+    service.import_seed(seed(
+        doc("prov", region_code="320000", tax_tags=["一般纳税人"]),
+        doc("city", region_code="320500", tax_tags=["一般纳税人"]),
+        doc("other", region_code="310000", tax_tags=["一般纳税人"]),
+    ))
+    matched = service.company_matches("c_city")
+    regions = {item["region_code"] for item in matched["items"]}
+    assert regions == {"320000", "320500"}

@@ -42,6 +42,17 @@ const modules = useModulesStore();
 const companies = useCompaniesStore();
 const selection = computed(() => modules.selections[props.module]);
 const company = computed(() => companies.companies.find(item => item.id === selection.value?.companyId));
+const companyNotesReadonlyReason = computed(() => {
+  const item = company.value;
+  if (!item) return "";
+  if (item.bound_source_roles?.length || item.subdirs?.some(dir => dir.source_kind === "server_source")) {
+    return "当前公司绑定了只读服务器来源，不支持本公司资料夹解读笔记；可切回「全局解读笔记」查阅或归档脱敏笔记。";
+  }
+  if (item.root_status !== "present") {
+    return "当前公司资料夹不存在或暂不可用，无法读写本公司解读笔记；可切回「全局解读笔记」。";
+  }
+  return "";
+});
 const subdir = computed(() => company.value?.subdirs.find(item => item.key === selection.value?.dirKey));
 const section = ref("voucher");
 const opened = ref(new Set(["voucher"]));
@@ -250,6 +261,7 @@ const switchPath = computed(() => subdir.value?.path ?? company.value?.subdirs.f
           :company-id="company.id"
           :company-name="company.name"
           :company-taxpayer-label="company.current_taxpayer_label || null"
+          :company-notes-readonly-reason="companyNotesReadonlyReason"
           embedded
           :initial-mode="taxSubSection === 'matches' ? 'matches' : 'library'"
           @open-settings="emit('navigate', '/settings#tax-kb')"
@@ -327,6 +339,7 @@ const switchPath = computed(() => subdir.value?.path ?? company.value?.subdirs.f
           :company-id="company.id"
           :company-name="company.name"
           :company-taxpayer-label="company.current_taxpayer_label || null"
+          :company-notes-readonly-reason="companyNotesReadonlyReason"
           embedded
           :initial-mode="taxSubSection === 'matches' ? 'matches' : 'library'"
           @open-settings="emit('navigate', '/settings#tax-kb')"

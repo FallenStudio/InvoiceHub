@@ -179,8 +179,13 @@ def create_app(
     app.include_router(sources_router(sources, _require_same_origin_write, _require_native_picker_origin))
     feedback = FeedbackService(state.layout.runtime_dir / "local_state" / "feedback.sqlite3", os.environ.get("INVOICE_HUB_FEEDBACK_URL", ""), state.about.about)
     app.include_router(feedback_router(feedback))
-    # Independent subsystem: the registry is read only for the outbound no-PII guard and local matching.
-    tax_kb = TaxKnowledgeService(state.layout.runtime_dir / "local_state" / "tax_kb" / "cache.sqlite", companies=state.companies)
+    # Independent subsystem: the registry is read only for the outbound no-PII guard and local matching;
+    # company_views enforces the local-source-only write boundary for company-scoped notes.
+    tax_kb = TaxKnowledgeService(
+        state.layout.runtime_dir / "local_state" / "tax_kb" / "cache.sqlite",
+        companies=state.companies,
+        company_views=state.company_views,
+    )
     app.include_router(tax_kb_router(tax_kb, _require_same_origin_write))
     gateway.tax_kb = tax_kb
     gateway.tax_notes = TaxKnowledgeNotes(state.layout.runtime_dir / "local_state" / "tax_kb" / "notes",

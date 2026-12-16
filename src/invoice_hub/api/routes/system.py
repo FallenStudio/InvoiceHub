@@ -86,7 +86,7 @@ def router() -> APIRouter:
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from None
         except Exception as exc:
-            raise HTTPException(status_code=500, detail=f"关闭系统失败: {exc}") from None
+            raise HTTPException(status_code=500, detail=f"关闭系统失败: {exc}") from exc
         if result.get("scheduled"):
             background_tasks.add_task(request.app.state.shutdown_scheduler, _state(request))
         return result

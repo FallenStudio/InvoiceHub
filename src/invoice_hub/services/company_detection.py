@@ -234,9 +234,15 @@ class CompanyDetectionService:
             self.registry._clean_root(payload["root_dir"], registry, None)
             from invoice_hub.services.company_registry import (
                 MAX_COMPANIES,
+                clean_accounting_standard,
+                clean_industry,
+                clean_region_code,
                 clean_taxpayer_periods,
             )
             clean_taxpayer_periods(payload.get("taxpayer_periods"))
+            clean_region_code(payload.get("region_code"))
+            clean_accounting_standard(payload.get("accounting_standard"))
+            clean_industry(payload.get("industry"))
             if len(registry["companies"]) >= MAX_COMPANIES:
                 raise _error("公司清单已达到数量上限。")
             self.directory.mkdir(parents=True, exist_ok=True)

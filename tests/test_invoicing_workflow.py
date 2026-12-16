@@ -527,3 +527,55 @@ def test_advance_archives_confirmed_records_when_next_state_would_exceed_limit(f
     assert staging._read_records(root, _cid)["revision"] == 1
     assert send("draft/plans/" + first["plan_hash"])["status"] == "confirmed"
     assert {item["plan_hash"] for item in send("draft/plans")["plans"]} == {first["plan_hash"], second_plan}
+
+
+def test_archive_precheck_leaves_no_dirty_volumes_and_rejects_nonterminal_and_symlink_storage(flow, env, monkeypatch):
+    import invoice_hub.services.invoicing_staging as staging
+    from invoice_hub.services.company_files import write_state
+
+    _app, _client, root, cid, _base = env
+    send = flow[0]
+    confirm = stage(flow, number="2" * 20)
+    receipt = send("draft/confirm", confirm)["receipt"]
+    state = staging._read_records(root, cid)
+
+    # If remaining unconfirmed records still exceed 2 MiB, _trim_draft_state_for_limit must
+    # fail BEFORE creating VOLUME_DIR or writing any archive volume.
+    monkeypatch.setattr(staging, "state_size", lambda _d: staging.STATE_LIMIT_BYTES + 1)
+    with pytest.raises(ValueError, match="仍超过 2 MiB"):
+        staging._trim_draft_state_for_limit(root, cid, state, {confirm["plan_hash"]: receipt})
+    assert not (root / staging.VOLUME_DIR).exists()
+
+    # Mismatched expected_identity must refuse before creating VOLUME_DIR.
+    monkeypatch.undo()
+    with pytest.raises(ValueError, match="目录身份已变化"):
+        staging._trim_draft_state_for_limit(
+            root, cid, state, {confirm["plan_hash"]: receipt}, expected_identity=["present", [0, 0]]
+        )
+    assert not (root / staging.VOLUME_DIR).exists()
+
+    # Non-terminal record inside a history volume must be refused.
+    vol_dir = root / staging.VOLUME_DIR
+    vol_dir.mkdir()
+    non_terminal = dict(state["records"][confirm["plan_hash"]])
+    non_terminal["draft_revision"] = 1
+    non_terminal["requests"] = non_terminal["requests"][:1]
+    non_terminal.pop("verified_hash", None)
+    non_terminal.pop("stage", None)
+    non_terminal.pop("stage_hash", None)
+    non_terminal.pop("checksum", None)
+    non_terminal["checksum"] = staging._hash(non_terminal)
+    write_state(vol_dir, "卷-0001.json", {
+        "version": 1, "revision": 1, "company_id": cid, "records": {confirm["plan_hash"]: non_terminal},
+    })
+    with pytest.raises(ValueError, match="未终态记录"):
+        staging._read_archived_records(root, cid)
+
+    # Storage report must refuse a symlinked state file instead of silently reporting 0 bytes.
+    (vol_dir / "卷-0001.json").unlink()
+    vol_dir.rmdir()
+    outside = root.parent / "outside.json"
+    outside.write_text("{}", encoding="utf-8")
+    (root / PROFILE_FILE).unlink(missing_ok=True)
+    (root / PROFILE_FILE).symlink_to(outside)
+    send("storage", status=422)

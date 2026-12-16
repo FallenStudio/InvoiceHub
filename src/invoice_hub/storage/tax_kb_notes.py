@@ -13,6 +13,7 @@ import json
 import os
 import re
 import stat
+import sys
 import tempfile
 import threading
 from collections.abc import Callable
@@ -385,13 +386,29 @@ def _default_trash(path: Path) -> str:
         move_to_trash(path)
         return "trashed"
     except OSError:
-        # Linux / headless containers may lack a native recycle bin; only remove verified files inside notes/.
+        # Linux / headless containers may lack a native recycle bin; only remove verified files inside runtime notes/.
         path.unlink()
         return "deleted"
 
 
+def _trash_only(path: Path) -> str:
+    """User company-folder notes must never silently fall back to permanent unlink."""
+    try:
+        move_to_trash(path)
+        return "trashed"
+    except OSError:
+        raise TaxKnowledgeNoteError(
+            "TAX_KB_NOTE_TRASH_UNAVAILABLE",
+            "系统回收站不可用，已拒绝永久删除公司资料夹内的解读笔记。",
+            409,
+        ) from None
+
+
+_MACOS_ROOT_ALIASES = frozenset({Path("/tmp"), Path("/var"), Path("/etc")})
+
+
 class TaxKnowledgeNotesStore:
-    """Thread-safe file store for global tax KB Markdown notes under ``notes/`` (REST/Vue K1.5)."""
+    """Thread-safe file store for global or company-folder tax KB Markdown notes (REST/Vue K1.5)."""
 
     def __init__(
         self,
@@ -399,25 +416,43 @@ class TaxKnowledgeNotesStore:
         *,
         now: Callable[[], datetime] | None = None,
         trash_fn: Callable[[Path], str] | None = None,
+        allow_unlink_fallback: bool = True,
+        scope_label: str = "全局解读笔记",
     ) -> None:
         self.notes_dir = Path(notes_dir)
         self._now = now or (lambda: datetime.now(UTC))
-        self._trash_fn = trash_fn or _default_trash
+        self._trash_fn = trash_fn or (_default_trash if allow_unlink_fallback else _trash_only)
+        self._scope_label = scope_label
         self._lock = threading.RLock()
 
     def _stamp(self) -> str:
         return _iso(self._now())
 
+    def _check_safe_ancestors(self) -> None:
+        for ancestor in reversed(list(self.notes_dir.parents)):
+            if sys.platform == "darwin" and ancestor in _MACOS_ROOT_ALIASES:
+                continue
+            if _is_link(ancestor):
+                raise TaxKnowledgeNoteError(
+                    "TAX_KB_NOTE_PATH_UNSAFE", f"{self._scope_label}父目录包含符号链接，拒绝访问。", 500
+                )
+
     def _ensure_safe_dir(self, *, create: bool) -> Path | None:
+        # Check links BEFORE exists() so dangling symlinks/junctions are rejected rather than
+        # treated as missing or passed to mkdir(). Also re-verify ancestors even if notes_dir exists.
+        self._check_safe_ancestors()
+        if _is_link(self.notes_dir):
+            raise TaxKnowledgeNoteError(
+                "TAX_KB_NOTE_PATH_UNSAFE", f"{self._scope_label}目录路径不安全（存在符号链接或联接）。", 500
+            )
         if self.notes_dir.exists():
-            if _is_link(self.notes_dir) or not self.notes_dir.is_dir():
-                raise TaxKnowledgeNoteError("TAX_KB_NOTE_PATH_UNSAFE", "全局笔记目录路径不安全（存在符号链接或非目录）。", 500)
+            if not self.notes_dir.is_dir():
+                raise TaxKnowledgeNoteError(
+                    "TAX_KB_NOTE_PATH_UNSAFE", f"{self._scope_label}目录路径不安全（非目录）。", 500
+                )
             return self.notes_dir
         if not create:
             return None
-        for ancestor in reversed(list(self.notes_dir.parents)):
-            if ancestor.exists() and _is_link(ancestor):
-                raise TaxKnowledgeNoteError("TAX_KB_NOTE_PATH_UNSAFE", "全局笔记父目录包含符号链接，拒绝写入。", 500)
         self.notes_dir.mkdir(parents=True, exist_ok=True)
         return self.notes_dir
 
@@ -425,7 +460,7 @@ class TaxKnowledgeNotesStore:
         clean_id = _safe_note_id(note_id)
         directory = self._ensure_safe_dir(create=create_dir)
         if directory is None:
-            raise TaxKnowledgeNoteError("TAX_KB_NOTE_NOT_FOUND", "没有找到这篇全局解读笔记。", 404)
+            raise TaxKnowledgeNoteError("TAX_KB_NOTE_NOT_FOUND", f"没有找到这篇{self._scope_label}。", 404)
         candidate = directory / f"{clean_id}.md"
         if _is_link(candidate):
             raise TaxKnowledgeNoteError("TAX_KB_NOTE_PATH_UNSAFE", "拒绝读写符号链接笔记文件。", 403)
@@ -508,7 +543,7 @@ class TaxKnowledgeNotesStore:
         with self._lock:
             target = self._resolve_target(note_id, create_dir=False)
             if not target.exists():
-                raise TaxKnowledgeNoteError("TAX_KB_NOTE_NOT_FOUND", "没有找到这篇全局解读笔记。", 404)
+                raise TaxKnowledgeNoteError("TAX_KB_NOTE_NOT_FOUND", f"没有找到这篇{self._scope_label}。", 404)
             try:
                 return self._read_file(target)
             except (UnicodeDecodeError, TaxKnowledgeNoteError) as exc:
@@ -543,7 +578,7 @@ class TaxKnowledgeNotesStore:
         with self._lock:
             target = self._resolve_target(note_id, create_dir=False)
             if not target.exists():
-                raise TaxKnowledgeNoteError("TAX_KB_NOTE_NOT_FOUND", "没有找到这篇全局解读笔记。", 404)
+                raise TaxKnowledgeNoteError("TAX_KB_NOTE_NOT_FOUND", f"没有找到这篇{self._scope_label}。", 404)
             # Refuse to silently overwrite a corrupted existing note file.
             try:
                 existing = self._read_file(target)
@@ -574,11 +609,25 @@ class TaxKnowledgeNotesStore:
             self._atomic_write(target, serialized)
             return self._read_file(target)
 
-    def delete_note(self, note_id: str) -> dict:
+    def delete_note(self, note_id: str, *, expected_revision: int | None = None) -> dict:
         with self._lock:
             target = self._resolve_target(note_id, create_dir=False)
             if not target.exists():
-                raise TaxKnowledgeNoteError("TAX_KB_NOTE_NOT_FOUND", "没有找到这篇全局解读笔记。", 404)
+                raise TaxKnowledgeNoteError("TAX_KB_NOTE_NOT_FOUND", f"没有找到这篇{self._scope_label}。", 404)
+            if expected_revision is not None:
+                try:
+                    existing = self._read_file(target)
+                except (UnicodeDecodeError, TaxKnowledgeNoteError) as exc:
+                    if isinstance(exc, TaxKnowledgeNoteError) and exc.code != "TAX_KB_NOTE_INVALID":
+                        raise
+                    raise TaxKnowledgeNoteError("TAX_KB_NOTE_CORRUPT", "原笔记文件已损坏，请先核对后再删除。", 409) from None
+                if expected_revision != existing["revision"]:
+                    raise TaxKnowledgeNoteError(
+                        "TAX_KB_NOTE_REVISION_CONFLICT",
+                        "笔记已被其他窗口修改，请刷新后再确认删除。",
+                        409,
+                        revision=existing["revision"],
+                    )
             method = self._trash_fn(target)
             return {"note_id": _safe_note_id(note_id), "method": method}
 

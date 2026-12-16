@@ -25,6 +25,7 @@ import io
 import re
 import zipfile
 from dataclasses import dataclass, field
+from datetime import datetime
 from decimal import Decimal
 
 from openpyxl import load_workbook
@@ -367,23 +368,34 @@ def _decimal_to_plain_text(value: Decimal) -> str:
     return format(norm, "f")
 
 
+_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _reject_formula_text(label: str, text: str) -> str:
+    """Refuse spreadsheet formula/DDE prefixes on text cells so exported templates stay literal data."""
+    if text and (text[0] in _FORMULA_PREFIXES or text.lstrip().startswith("=")):
+        raise TemplateRefused(f"{label} 不能以公式前缀字符开头，已拒绝导出。")
+    return text
+
+
 def _cell_value(spec: FieldSpec, value, rate_style: str, *, all_text: bool = False):
     if value is None or value == "":
         return None
     if spec.kind == "text":
-        text = str(value)
+        text = _reject_formula_text(spec.key, str(value))
         if all_text and spec.max_len and len(text) > spec.max_len:
             raise TemplateRefused(f"{spec.key} 超过官方字符上限（限 {spec.max_len} 字符）。")
         return text
     if spec.kind == "code19":
         text = str(value)
-        if not re.fullmatch(r"\d{19}", text):
+        if not re.fullmatch(r"\d{19}", text, re.ASCII):
             raise TemplateRefused("税收分类编码必须是 19 位数字。")
         return text  # text keeps all 19 digits; a number would round in Excel
     if spec.kind == "rate" and isinstance(value, str):
-        if all_text and spec.max_len and len(value) > spec.max_len:
+        text = _reject_formula_text(spec.key, value)
+        if all_text and spec.max_len and len(text) > spec.max_len:
             raise TemplateRefused(f"{spec.key} 超过官方字符上限（限 {spec.max_len} 字符）。")
-        return value
+        return text
     if not isinstance(value, Decimal) or not value.is_finite():
         raise TemplateRefused(f"{spec.key} 须为 Decimal。")
     if spec.kind == "money" and value != value.quantize(Decimal("0.01")):
@@ -421,13 +433,15 @@ def _write_sheet_rows(ws, head: int, specs: dict[str, FieldSpec], columns: dict[
         for key, col in columns.items():
             if key in _BUYER_REGION_KEYS:
                 raw_val = item.get(key)
-                value = str(raw_val) if raw_val not in (None, "") else None
+                value = _reject_formula_text(key, str(raw_val)) if raw_val not in (None, "") else None
                 if value and len(value) > 100:
                     raise TemplateRefused(f"{key} 超过官方字符上限（限 100 字符）。")
             else:
                 value = _cell_value(specs[key], item.get(key), rate_style, all_text=all_text)
             if value is not None:
                 cell = ws.cell(row=head + offset, column=col, value=value)
+                if isinstance(value, str):
+                    cell.data_type = "s"
                 if all_text or (key in specs and specs[key].kind == "code19"):
                     cell.number_format = "@"
             values[col] = value
@@ -447,9 +461,16 @@ def _verify_round_trip(content: bytes, sheet_records: list[tuple[str, int, list[
                 cell = ws.cell(row=head + offset, column=col)
                 actual = cell.value
                 if expected is None:
-                    ok = actual in (None, "")
+                    ok = actual in (None, "") and cell.data_type != "f"
+                elif cell.data_type == "f":
+                    ok = False
                 elif all_text:
-                    ok = isinstance(actual, str) and actual == expected and cell.number_format == "@"
+                    ok = (
+                        isinstance(actual, str)
+                        and actual == expected
+                        and cell.number_format == "@"
+                        and cell.data_type == "s"
+                    )
                 elif isinstance(expected, Decimal):
                     ok = actual is not None and not isinstance(actual, str) and Decimal(repr(actual)) == expected
                 else:
@@ -475,7 +496,7 @@ def fill_template(template: bytes, kind: str, rows, *, mapping=None, sheet=None,
     buffer = io.BytesIO()
     workbook.save(buffer)
     content = buffer.getvalue()
-    _verify_round_trip(content, [(ws.title, head, written, False)], expected_version=version)
+    _verify_round_trip(content, [(ws.title, head, written, all_text)], expected_version=version)
     checklist = {
         "kind": kind,
         "template_version": version,
@@ -551,9 +572,11 @@ def _write_specific_rows(ws, entries: list[tuple[str | None, str, dict]]) -> tup
         if serial is not None:
             if serial_col is None:
                 raise TemplateRefused(f"工作表「{ws.title}」缺少「发票流水号」列。")
-            cell = ws.cell(row=head + offset, column=serial_col, value=serial)
+            serial_text = _reject_formula_text("发票流水号", str(serial))
+            cell = ws.cell(row=head + offset, column=serial_col, value=serial_text)
+            cell.data_type = "s"
             cell.number_format = "@"
-            values[serial_col] = serial
+            values[serial_col] = serial_text
         for raw_key, raw_val in (elements or {}).items():
             if raw_val is None or str(raw_val).strip() == "":
                 continue
@@ -561,8 +584,9 @@ def _write_specific_rows(ws, entries: list[tuple[str | None, str, dict]]) -> tup
             col = col_map.get(_norm(canonical_key))
             if col is None:
                 raise TemplateRefused(f"工作表「{ws.title}」的「{business}」区块未找到列「{canonical_key}」。")
-            text = str(raw_val).strip()
+            text = _reject_formula_text(canonical_key, str(raw_val).strip())
             cell = ws.cell(row=head + offset, column=col, value=text)
+            cell.data_type = "s"
             cell.number_format = "@"
             values[col] = text
         written.append(values)
@@ -987,7 +1011,7 @@ def export_item_catalog(template: bytes, items, **options) -> TemplateResult:
     rows = []
     for item in items:
         code = str(item.get("tax_code") or "")
-        if not re.fullmatch(r"\d{19}", code) or not str(item.get("item_name") or "").strip():
+        if not re.fullmatch(r"\d{19}", code, re.ASCII) or not str(item.get("item_name") or "").strip():
             raise TemplateRefused("项目信息须有项目名称和 19 位税收分类编码。",
                                   (finding("INV-B02", "block", "税收分类编码必须是 19 位数字。"),))
         rows.append(dict(item))
@@ -996,12 +1020,32 @@ def export_item_catalog(template: bytes, items, **options) -> TemplateResult:
 
 # --- AUTO-02 ancillary official templates (booking / verification / customs) -----
 
-_INVOICE_DATE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$")
-_INVOICE_CODE = re.compile(r"^\d{10,12}$")
-_INVOICE_NUMBER = re.compile(r"^\d{8,20}$")
-_TAX_ID = re.compile(r"^[0-9A-Z]{15,20}$")
-_CUSTOMS_NUMBER = re.compile(r"^[0-9A-Za-z]{18,22}$")
+_INVOICE_DATE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$", re.ASCII)
+_BOOKING_TIME = re.compile(
+    r"^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])(?:[ T]([01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?)?$",
+    re.ASCII,
+)
+_INVOICE_CODE = re.compile(r"^\d{10,12}$", re.ASCII)
+_INVOICE_NUMBER = re.compile(r"^\d{8,20}$", re.ASCII)
+_TAX_ID = re.compile(r"^[0-9A-Z]{15,20}$", re.ASCII)
+_CUSTOMS_NUMBER = re.compile(r"^[0-9A-Za-z]{18,22}$", re.ASCII)
 _BOOKING_STATES = ("已入账（企业所得税税前扣除）", "已入账（企业所得税不扣除）", "未入账")
+
+
+def _valid_iso_date(value: str) -> bool:
+    if not _INVOICE_DATE.fullmatch(value):
+        return False
+    try:
+        datetime.strptime(value, "%Y-%m-%d")
+    except ValueError:
+        return False
+    return True
+
+
+def _valid_booking_time(value: str) -> bool:
+    if not _BOOKING_TIME.fullmatch(value):
+        return False
+    return _valid_iso_date(value[:10])
 
 
 def _booking_status_text(value: object) -> str:
@@ -1039,14 +1083,14 @@ def export_invoice_booking(template: bytes, rows, **options) -> TemplateResult:
             raise TemplateRefused(f"第 {index} 行发票代码与号码重复，入账清册不能重复计入同一发票。")
         seen.add((code, number))
         issue_date = str(row.get("issue_date") or "").strip()
-        if not _INVOICE_DATE.fullmatch(issue_date):
-            raise TemplateRefused(f"第 {index} 行开票日期须为 YYYY-MM-DD。")
+        if not _valid_iso_date(issue_date):
+            raise TemplateRefused(f"第 {index} 行开票日期须为有效 YYYY-MM-DD 日期。")
         status = _booking_status_text(row.get("booking_status"))
         if not status:
             raise TemplateRefused(f"第 {index} 行入账状态须为「已入账（企业所得税税前扣除）」「已入账（企业所得税不扣除）」或「未入账」。")
         booking_time = str(row.get("booking_time") or "").strip()
-        if booking_time and not _INVOICE_DATE.fullmatch(booking_time[:10]):
-            raise TemplateRefused(f"第 {index} 行入账时间须为 YYYY-MM-DD 开头的日期。")
+        if booking_time and not _valid_booking_time(booking_time):
+            raise TemplateRefused(f"第 {index} 行入账时间须为有效 YYYY-MM-DD 或 YYYY-MM-DD HH:MM[:SS]。")
         normalized.append({"invoice_code": code, "invoice_number": number, "issue_date": issue_date,
                            "booking_status": status, "booking_time": booking_time})
     return fill_template(template, "invoice_booking", normalized, all_text=True, **options)
@@ -1066,8 +1110,8 @@ def export_invoice_verification(template: bytes, rows, **options) -> TemplateRes
             raise TemplateRefused(f"第 {index} 行发票代码与号码重复。")
         seen.add((code, number))
         issue_date = str(row.get("issue_date") or "").strip()
-        if not _INVOICE_DATE.fullmatch(issue_date):
-            raise TemplateRefused(f"第 {index} 行开票日期须为 YYYY-MM-DD。")
+        if not _valid_iso_date(issue_date):
+            raise TemplateRefused(f"第 {index} 行开票日期须为有效 YYYY-MM-DD 日期。")
         seller = str(row.get("seller_tax_id") or "").strip()
         if seller and not _TAX_ID.fullmatch(seller):
             raise TemplateRefused(f"第 {index} 行销售方识别号格式无效。")
@@ -1092,10 +1136,10 @@ def export_customs_payment(template: bytes, rows, **options) -> TemplateResult:
             raise TemplateRefused(f"第 {index} 行海关缴款书号码重复。")
         seen.add(number)
         issue_date = str(row.get("issue_date") or "").strip()
-        if not _INVOICE_DATE.fullmatch(issue_date):
-            raise TemplateRefused(f"第 {index} 行填发日期须为 YYYY-MM-DD。")
+        if not _valid_iso_date(issue_date):
+            raise TemplateRefused(f"第 {index} 行填发日期须为有效 YYYY-MM-DD 日期。")
         amount = row.get("tax_amount")
-        if not isinstance(amount, Decimal) or not amount.is_finite() or amount < 0:
+        if not isinstance(amount, Decimal) or not amount.is_finite() or amount < 0 or amount.is_signed():
             raise TemplateRefused(f"第 {index} 行税款金额须为非负 Decimal。")
         normalized.append({"customs_number": number, "issue_date": issue_date,
                            "tax_amount": amount, "tax_type": str(row.get("tax_type") or "").strip()})

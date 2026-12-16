@@ -624,4 +624,84 @@ describe("TaxKnowledge company notes scope (TAX-01 K1.5)", () => {
     await store.loadNotes();
     expect(urls.at(-1)).toBe("GET /api/v1/tax-kb/notes");
   });
+
+  it("isolates company notes UI copy, clears stale state on switch/error, and blocks readonly companies", async () => {
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    let failNotes = false;
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      const target = String(url);
+      calls.push(`${(init?.method ?? "GET").toUpperCase()} ${target}`);
+      if (target.startsWith("/api/v1/tax-kb/status")) return new Response(JSON.stringify(makeStatus(true)));
+      if (target.startsWith("/api/v1/tax-kb/documents")) {
+        return new Response(JSON.stringify({ mode: "local_cache", total: 0, page: 1, page_size: 20, items: [] }));
+      }
+      if (target.includes("/tax-kb/notes")) {
+        if (failNotes) {
+          return new Response(JSON.stringify({ detail: { code: "TAX_KB_COMPANY_FOLDER_UNAVAILABLE", message: "目录不可用" } }), { status: 409 });
+        }
+        return new Response(JSON.stringify({
+          total: 1,
+          page: 1,
+          page_size: 20,
+          items: [{
+            schema: "invoicehub.tax_kb.note/1",
+            note_id: "co-note-1",
+            title: "本公司涉税备忘",
+            created_at: "2026-12-15T00:00:00Z",
+            updated_at: "2026-12-15T00:00:00Z",
+            revision: 1,
+            author_kind: "user",
+            agent_source: "manual",
+            model_version: "",
+            review_status: "ai_draft",
+            review_label: "外部 Agent 解读草稿",
+            tax_tags: ["增值税"],
+            region_code: "320000",
+            related_docs: [],
+            stale_refs: [],
+            stale_count: 0,
+            byte_size: 100,
+            excerpt: "公司摘要",
+          }],
+        }));
+      }
+      return new Response(JSON.stringify({ ok: true }));
+    }));
+
+    const wrapper = mount(TaxKnowledgeBase, {
+      props: { companyId: "co_a", companyName: "甲公司", embedded: true },
+      global: { plugins: [pinia] },
+    });
+    await flushPromises();
+
+    // Switch to notes tab and company scope -> badge says 本公司笔记, not 全局笔记.
+    await wrapper.findAll('button[role="tab"]').find((b) => b.text().includes("解读笔记"))!.trigger("click");
+    await flushPromises();
+    await wrapper.findAll(".period-segment button").find((b) => b.text() === "本公司资料夹笔记")!.trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("本公司笔记 · AI 草稿");
+    expect(calls.some((c) => c.includes("/api/v1/companies/co_a/tax-kb/notes"))).toBe(true);
+
+    // When next company fails to load notes, stale notes from co_a must be cleared.
+    failNotes = true;
+    await wrapper.setProps({ companyId: "co_b", companyName: "乙公司" });
+    await flushPromises();
+    expect(wrapper.text()).not.toContain("本公司涉税备忘");
+    expect(wrapper.text()).toContain("目录不可用");
+
+    // Server read-only company disables create button and shows readonly notice.
+    failNotes = false;
+    await wrapper.setProps({
+      companyId: "co_remote",
+      companyName: "远程公司",
+      companyNotesReadonlyReason: "当前公司绑定了只读服务器来源，不支持本公司资料夹解读笔记",
+    });
+    await flushPromises();
+    expect(wrapper.text()).toContain("只读服务器来源");
+    const createBtn = wrapper.findAll("button").find((b) => b.text().includes("新建 / 粘贴解读笔记"))!;
+    expect(createBtn.attributes("disabled")).toBeDefined();
+    wrapper.unmount();
+  });
 });
