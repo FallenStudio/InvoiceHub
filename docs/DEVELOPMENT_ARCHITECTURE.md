@@ -2,15 +2,15 @@
 
 > **当前状态总览**（按日期的历史阶段演进已统一收拢至 [CHANGELOG.md](../CHANGELOG.md)，本页只描述当前架构与有效边界）
 >
-> - **版本与基线**　[版本源](../src/invoice_hub/version.py)为 `1.0.0 / stable`。公开 main 源自脱敏根提交。本地开发主集成线为 `codex/n2-unified-integration`（含 N0/N1/BE-P4-05/COST-09/BE-P4-06 前后端及 v1.2 收口），税务三源及 TAX-03/04/05 接续在其上独立分支推进。精确提交与未提交范围见[分支状态](BRANCH_STATUS.md)。
+> - **版本与基线**　[版本源](../src/invoice_hub/version.py)为 `1.0.0 / stable`。公开 main 源自脱敏根提交。本地开发主集成线为 `codex/n2-unified-integration`（含 N0/N1/BE-P4-05/COST-09/BE-P4-06 前后端及 v1.2 收口），税务三源、TAX-02 联动及 TAX-03/04/05 已于 2026-12-18 本地合流。精确提交与未提交范围见[分支状态](BRANCH_STATUS.md)。
 > - **共享业务核心**：Python/FastAPI `/api/v1` + 独立 monitor daemon + Vue 3 工作区（`frontend/` → `web/static/app/`，桌面默认进入 `/workspace/`，与经典 `/` 互切）+ 经典页面（单据、成本 v1、做账、OCR、一致性、设置）+ 独立产品官网（`/website/`）。
 > - **已落地核心能力**：
 >   - **发票与提取底座**：PDF/OFD/XML 提取与成品油/电费等特定业务分类、同票家族纠偏、解析器版本感知自动重算、OFD 专用 Java 21 / OFDRW 渲染预览（[OFD 预览说明](OFD_PREVIEW.md)）、渐进分页读取（`storage/read_views.py`）、临时识别弹窗与勾选批量操作/原生回收站（[勾选工作流](architecture/AGENT_TASK_MAP.md#task-selection-workflow)）。
 >   - **增量缓存、服务器只读来源与容量治理（WS-08/09、ENG-09）**：逐文件 SQLite 原始解析缓存（`storage/parse_cache.py`）、完整投影代际与兼容导出回执（`storage/generations.py`）、已挂载 SMB 共享与 SSH-Agent SFTP 只读来源（`services/sources.py` + `source_worker.py`）、以及代际/解析缓存/来源副本的 LRU 与活动租约安全回收（[设计文档](SERVER_CONNECTION_AND_CACHE_DESIGN.md) · [任务入口](architecture/AGENT_TASK_MAP.md#task-source-cache)）。
 >   - **多公司工作区与做账（WS-01—07/10、BK-01、BUG-06）**：公司登记与六类标准子目录补建、项目全量人工归属与重命名、监控/非监控批量标签、进销存/往来/抵扣/同号勾稽与原始凭证缩略图墙、银行通用版式引擎（`bank/layouts.py`）、工资/社保确认计提与可编辑凭证草稿（服务品目与库存隔离）、默认软件无关的「通用凭证表」标准导出（`bank/export_profiles.py`）。
 >   - **成本分析 V2（COST-01—06）**：公司级品目台账、6 类定价规则（加价率/目标毛利/固定加价/固定价/阶梯/人工市场参照）、新旧对照迁移、报价归档与内存 XLSX 导出、账面库存月末核对、货物/服务项目毛利与价格监控（[V2 设计](COST_ANALYSIS_V2_DESIGN.md)）。
->   - **本地开票草稿（AUTO-02，N2 前后端；特性分支增补三类辅助模板与 2 MiB 分卷）**　[接口与流程](architecture/INTERFACES_AND_FLOWS.md#invoice-draft-flow)由公司成本视图和核准档案生成计划，读回和人工回采分阶段保存。最终确认与 COST-08 预估回执同写，实票由销项投影接管；`codex/v1.2-closure` 另补齐入账清册/批量查验/海关缴款书三类模板填充器、`credit_quota` 只读参考与 2 MiB 容量预警/原子预检历史分卷（未合流 N2）。
->   - **本地电税只读核对（AUTO-04，BE-P4-06 后端已入 N2、前端在特性分支）**　[接口与流程](architecture/INTERFACES_AND_FLOWS.md#etax-flow)提供七类离线只读快照暂存、主体指纹防串数与身份切换 409 熔断、申报前逐栏分差（缺清单不冒零、异常凭证红灯阻断且仅查 TAX-01 本地缓存）与申报后回执零写预演/确认回写；永久不做自动申报、浏览器自动采集或 MCP 写工具。
+>   - **本地开票草稿（AUTO-02，N2 前后端，含三类辅助模板与 2 MiB 分卷）**　[接口与流程](architecture/INTERFACES_AND_FLOWS.md#invoice-draft-flow)由公司成本视图和核准档案生成计划，读回和人工回采分阶段保存。最终确认与 COST-08 预估回执同写，实票由销项投影接管；`codex/v1.2-closure` 另补齐入账清册/批量查验/海关缴款书三类模板填充器、`credit_quota` 只读参考与 2 MiB 容量预警/原子预检历史分卷（已合流 N2）。
+>   - **本地电税只读核对（AUTO-04，BE-P4-06 前后端已入 N2）**　[接口与流程](architecture/INTERFACES_AND_FLOWS.md#etax-flow)提供七类离线只读快照暂存、主体指纹防串数与身份切换 409 熔断、申报前逐栏分差（缺清单不冒零、异常凭证红灯阻断且仅查 TAX-01 本地缓存）与申报后回执零写预演/确认回写；永久不做自动申报、浏览器自动采集或 MCP 写工具。
 >   - **OCR（OCR-01）与产品反馈（FEEDBACK-01）**：默认关闭本地重型 OCR，支持用户按需配置 PaddleOCR 官方 API（独立密钥文件 + 云端隐私确认 + 按公司授权）或自建 PaddleOCR 服务，覆盖单文件识别与社保截图解析；应用内建议与反馈代码已接入，中转服务待部署决策（[反馈设计](FEEDBACK_DESIGN.md)）。
 >   - **桌面宿主与自动化门禁（Tauri 2、ENG-05/10）**：固定 `127.0.0.1:8766` 宿主所有权握手、旧 InvoiceHub 端口冲突引导恢复、桌面窗口创建失败转默认浏览器兜底、Linux Playwright 合成浏览器回归（[浏览器回归说明](BROWSER_E2E.md) · [启动排障](STARTUP_TROUBLESHOOTING.md)）。
 > - **开发增量**　[实现状态](../IMPLEMENTATION_STATUS.md)区分公开版本和开发线。下列来源绑定、Agent 网关、税务知识库和单票模板均属开发增量。完整税务政策引擎 D0–D5 仍为设计，B8 仅含手工记录与显式假设测算。
