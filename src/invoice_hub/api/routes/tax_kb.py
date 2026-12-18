@@ -1,6 +1,7 @@
 """Public tax knowledge base API (TAX-01 K1). Reads may go online on explicit user action only."""
 import json
 from collections.abc import Callable
+from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from starlette.concurrency import run_in_threadpool
@@ -49,19 +50,27 @@ def router(service: TaxKnowledgeService, require_write: Callable[[Request], None
     routes = APIRouter()
 
     @routes.get("/api/v1/tax-kb/status")
-    async def status(probe: bool = False):
-        return await _call(service.status, probe=probe)
+    async def status(probe: bool = False, region_code: str = Query("", max_length=6)):
+        return await _call(service.status, probe=probe, region_code=region_code)
+
+    @routes.get("/api/v1/tax-kb/catalog")
+    async def catalog(source_id: str, region_code: str = Query("000000", max_length=6), scope: Literal["online", "local"] = "local"):
+        return await _call(service.catalog, source_id, region_code, local_only=scope == "local")
 
     @routes.get("/api/v1/tax-kb/documents")
     async def documents(q: str = Query("", max_length=100), authority_level: str = "", source_type: str = "", region_code: str = "",
-                        tax_tag: str = "", effective_status: str = "", include_invalid: bool = False,
+                        tax_tag: str = "", effective_status: str = "", include_invalid: bool = False, source_id: str = "", category: str = "",
+                        scope: str = Query("auto", max_length=16), topic_id: str = Query("", max_length=7), browse: bool = False,
+                        sort_by: str | None = None,
                         page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100)):
-        return await _call(service.search, q, page=page, page_size=page_size, authority_level=authority_level, source_type=source_type,
-                           region_code=region_code, tax_tag=tax_tag, effective_status=effective_status, include_invalid=include_invalid)
+        return await _call(service.search, q, page=page, page_size=page_size, scope=scope, authority_level=authority_level,
+                           source_type=source_type, source_id=source_id, category=category, region_code=region_code, tax_tag=tax_tag,
+                           effective_status=effective_status, include_invalid=include_invalid, sort_by=sort_by,
+                           topic_id=topic_id, browse=browse)
 
     @routes.get("/api/v1/tax-kb/documents/{doc_id}")
-    async def document(doc_id: str):
-        return await _call(service.document, doc_id)
+    async def document(doc_id: str, scope: Literal["auto", "local"] = "auto", referrer: str = Query("", max_length=24)):
+        return await _call(service.document, doc_id, local_only=scope == "local", referrer=referrer)
 
     @routes.get("/api/v1/tax-kb/companies/{company_id}/matches")
     async def company_matches(company_id: str):

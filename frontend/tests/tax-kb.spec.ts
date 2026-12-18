@@ -1,17 +1,23 @@
 import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
+import { createMemoryHistory } from "vue-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import TaxFilingCalendarCard from "../src/components/TaxFilingCalendarCard.vue";
 import TaxKnowledgeBase from "../src/components/TaxKnowledgeBase.vue";
 import TaxKbReader from "../src/components/TaxKbReader.vue";
-import { useTaxKbStore, type TaxKbDocumentDetailPayload } from "../src/stores/taxKb";
+import { createAppRouter } from "../src/router";
+import { useCompaniesStore } from "../src/stores/companies";
+import { taxKbOfficialStation, useTaxKbStore, type TaxKbDocumentDetailPayload, type TaxKbStatusPayload } from "../src/stores/taxKb";
+import { useWorkspaceStore } from "../src/stores/workspace";
 import { buildTaxKbAgentPrompt, parseTaxKbMarkdown, sanitizeHttpsUrl } from "../src/taxKbMarkdown";
+import HomeView from "../src/views/HomeView.vue";
 
 const DOC_A = "a".repeat(24);
 const DOC_NEW = "b".repeat(24);
 const DOC_QA = "c".repeat(24);
 const DOC_UNCACHED = "d".repeat(24);
 
-function makeStatus(online = true, onlineSearchConfigured = true) {
+function makeStatus(online = true, onlineSearchConfigured = true): TaxKbStatusPayload {
   return {
     mode: online ? "online_first" : "offline_only",
     provider: "official_whitelist",
@@ -189,7 +195,11 @@ describe("Tax KB markdown sanitization & prompt builder", () => {
       companyTaxpayerLabel: "小规模纳税人",
     });
     expect(prompt).toContain("invoicehub.get_tax_policy_full");
+    expect(prompt).not.toContain("示例贸易有限公司");
     expect(prompt).toContain("invoicehub.get_company_tax_profile");
+    expect(prompt).toContain("同一 InvoiceHub 实例");
+    expect(prompt).toContain("target_id");
+    expect(prompt).toContain("本次未附全文");
     expect(prompt).not.toContain("<script>");
 
     const inlineNodes = parseTaxKbMarkdown("请核对门槛 [依据：第一条] 与[链接](https://www.chinatax.gov.cn/)")[0]!.inlines ?? [];
@@ -209,10 +219,278 @@ describe("Tax KB markdown sanitization & prompt builder", () => {
     });
     expect(fullPrompt).toContain("完整政策原文");
     expect(fullPrompt).toContain("schema: invoicehub.tax_kb.note/1");
+    expect(fullPrompt).toContain("无需配置 MCP");
+    expect(fullPrompt).toContain("tax_tags: []");
+    expect(fullPrompt).not.toContain("region_code:");
+    expect(fullPrompt).not.toContain("agent_source: workbuddy");
   });
 });
 
 describe("TaxKnowledgeBase & TaxKbReader (TAX-01 K1)", () => {
+  it("persists only explicit custom words and recovers from unusable storage", () => {
+    const key = "invoicehub.taxKb.quickQueries.v1";
+    const storage = new Map([[key, JSON.stringify([false, "增值税", "   科技   研发 ", "科技 研发", "a\nb"])]]);
+    const write = vi.fn((k: string, value: string) => { storage.set(k, value); });
+    vi.stubGlobal("localStorage", { getItem: (k: string) => storage.get(k), setItem: write });
+    const store = useTaxKbStore(createPinia());
+    expect(store.customQueries).toEqual(["科技 研发"]);
+    for (const invalid of ["", "  ", "进项抵扣", "科技 研发", "a\nb", "超".repeat(31)])
+      expect(store.addQuickQuery(invalid)).toBeTruthy();
+    expect(write).not.toHaveBeenCalled();
+    expect(store.addQuickQuery("  VAT ")).toBe("");
+    expect(store.addQuickQuery("vat")).toBeTruthy();
+    expect(useTaxKbStore(createPinia()).customQueries).toEqual(["科技 研发", "VAT"]);
+    write.mockImplementationOnce(() => { throw new Error("quota"); });
+    expect(store.removeQuickQuery("VAT")).toContain("未能保存");
+    expect(store.customQueries).toContain("VAT");
+    expect(store.removeQuickQuery("VAT")).toBe("");
+    expect(useTaxKbStore(createPinia()).customQueries).toEqual(["科技 研发"]);
+    for (let i = 0; i < 19; i++) expect(store.addQuickQuery("词" + i)).toBe("");
+    expect(store.addQuickQuery("多余词")).toContain("已满");
+    storage.set(key, "{");
+    expect(useTaxKbStore(createPinia()).customQueries).toEqual([]);
+  });
+
+  it("keeps a retired default for the calendar but only searches supported stations", async () => {
+    const status = makeStatus();
+    status.settings.default_region_code = "510000";
+    const calls: URLSearchParams[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url.startsWith("/api/v1/tax-kb/status")) return Response.json(status);
+      if (url.includes("/documents?")) {
+        calls.push(new URL(url, "https://localhost").searchParams);
+        return Response.json({ mode: "online", items: [], total: 0, page: 1, page_size: 10 });
+      }
+      return Response.json([]);
+    }));
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const wrapper = mount(TaxKnowledgeBase, { global: { plugins: [pinia] } });
+    await flushPromises();
+    const region = wrapper.get('select[aria-label="适用地区"]');
+    expect(region.findAll("option")).toHaveLength(15);
+    expect(region.text()).not.toContain("四川");
+    expect(wrapper.text()).toContain("原默认地区四川省");
+    await wrapper.get('button.tax-kb-quick-chip:not([aria-expanded])').trigger("click");
+    await flushPromises();
+    expect(calls.at(-1)?.get("region_code")).toBe("000000");
+    expect(useTaxKbStore(pinia).status?.settings.default_region_code).toBe("510000");
+    wrapper.unmount();
+  });
+
+  it("uses only rendered public stations and clearly identifies the fallback", () => {
+    for (const [code, slug] of Object.entries({
+      "110000": "beijing", "140000": "shanxi", "210000": "liaoning", "310100": "shanghai",
+      "350000": "fujian", "350200": "xiamen", "410000": "henan", "440300": "shenzhen", "450000": "guangxi",
+      "460000": "hainan", "530000": "yunnan", "620000": "gansu", "630000": "qinghai",
+    })) {
+      const station = taxKbOfficialStation(code);
+      expect(station.url).toBe(`https://etax.${slug}.chinatax.gov.cn:8443/xxbg/view/sfxc/#/swxc/zsk?noHeaderAndFooter=N`);
+      expect(station.fallback).toBe(false);
+    }
+    expect(taxKbOfficialStation("320100").fallback).toBe(true);
+    expect(taxKbOfficialStation("320100").url).toBe(taxKbOfficialStation("110000").url);
+    expect(taxKbOfficialStation("other.invalid").url).toBe(taxKbOfficialStation("110000").url);
+  });
+
+  it("keeps the selected station on clear and never submits a draft when browsing or paging", async () => {
+    const calls: URLSearchParams[] = [];
+    const catalogCalls: URLSearchParams[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url.startsWith("/api/v1/tax-kb/status")) return Response.json(makeStatus());
+      const params = new URL(url, "https://localhost").searchParams;
+      if (url.includes("/catalog?")) {
+        catalogCalls.push(params);
+        return Response.json({ items: [
+          { id: "37290", label: "业务主题", parent_id: "", group: "business", category: "" },
+          { id: "11", label: "政策法规", parent_id: "37290", group: "business", category: "180" },
+          { id: "12", label: "办税指南", parent_id: "37290", group: "business", category: "184" },
+        ] });
+      }
+      if (!url.includes("/tax-kb/documents")) return Response.json({});
+      calls.push(params);
+      const page = Number(params.get("page") ?? 1);
+      return Response.json({ mode: params.has("browse") ? "online" : "online_query_required",
+        page, total: 20 + page, official_total: 20 + page, sort_scope: "page", page_size: 10,
+        items: [{ ...makeDetail().document, validity_label: "已修改" }] });
+    }));
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const wrapper = mount(TaxKnowledgeBase, { global: { plugins: [pinia] } });
+    const click = async (label: string) => {
+      await wrapper.findAll("button").find(b => b.text().startsWith(label))!.trigger("click");
+      await flushPromises();
+    };
+    await flushPromises();
+    const region = wrapper.get('[aria-label="适用地区"]');
+    expect(region.findAll("option").slice(0, 3).map(n => n.attributes("value"))).toEqual(["000000", "320000", "310000"]);
+    await region.setValue("320000");
+    await click("清空");
+    expect(calls.at(-1)?.get("region_code")).toBe("320000");
+    await click("主题目录");
+    const category = wrapper.get('[aria-label="官方栏目"]');
+    expect(category.get('option[value=""]').text()).toBe("全部栏目");
+    expect(wrapper.get('[aria-label="官网目录"]').text()).toBe("请先在上方“全部栏目”中选择一个栏目，再按业务或场景浏览。");
+    expect(catalogCalls).toHaveLength(0);
+    await category.setValue("180");
+    expect(wrapper.find('[aria-label="官网目录"]').exists()).toBe(false);
+    await wrapper.get(".tax-kb-filters__search input").setValue("未提交草稿");
+    expect(catalogCalls).toHaveLength(0);
+    await click("主题目录");
+    expect(catalogCalls[0]?.get("region_code")).toBe("320000");
+    await wrapper.get('[aria-label="第1级目录"]').setValue("37290");
+    const second = wrapper.get('[aria-label="第2级目录"]');
+    expect(second.text()).not.toContain("办税指南");
+    await second.setValue("11");
+    expect(calls.some(params => params.has("browse"))).toBe(false);
+    await click("浏览目录");
+    expect(wrapper.text()).toContain("已修改");
+    await click("下一页");
+    expect(wrapper.text()).toContain("官网总数从 21 条变为 22 条");
+    await wrapper.get('[aria-label="排序"]').setValue("publish_date_asc");
+    await flushPromises();
+    expect(calls.at(-1)?.get("page")).toBe("2");
+    expect(calls.at(-1)?.get("topic_id")).toBe("11");
+    await region.setValue("310000");
+    await flushPromises();
+    expect(calls.at(-1)?.get("region_code")).toBe("310000");
+    expect(calls.at(-1)?.has("topic_id")).toBe(false);
+    expect(calls.at(-1)?.has("browse")).toBe(false);
+    expect(calls.some(params => params.has("q"))).toBe(false);
+    expect(wrapper.find(".tax-kb-topic").exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it("retries an uncached citation with the same parent and keeps the current official list date", async () => {
+    const detail = makeDetail({ mode: "offline_cache", stale: true });
+    const official = "https://12366.chinatax.gov.cn/sscx/detail?code=test&flag=1";
+    Object.assign(detail.relations.outgoing[0]!, { doc_id: DOC_UNCACHED, official_url: official });
+    const requests: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url.startsWith("/api/v1/tax-kb/status")) return Response.json(makeStatus());
+      if (url.includes("/tax-kb/documents?")) return Response.json({
+        mode: "online", page: 1, page_size: 10, total: 1,
+        items: [{ ...detail.document, publish_date: "2099-07-07", cached: true }],
+      });
+      if (url.endsWith("/" + DOC_A)) return Response.json(detail);
+      if (!url.startsWith(`/api/v1/tax-kb/documents/${DOC_UNCACHED}`)) return Response.json({});
+      requests.push(url);
+      if (requests.length === 1) return Response.json({
+        detail: { code: "TAX_KB_OFFLINE_UNCACHED", message: "原文暂不可用" },
+      }, { status: 503 });
+      return Response.json(makeDetail({ document: { ...detail.document, doc_id: DOC_UNCACHED, title: "合成引文" } }));
+    }));
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const wrapper = mount(TaxKnowledgeBase, { global: { plugins: [pinia] } });
+    await flushPromises();
+    const click = async (label: string) => {
+      await wrapper.findAll("button").find(b => b.text() === label)!.trigger("click");
+      await flushPromises();
+    };
+    await click("阅读原文");
+    expect(useTaxKbStore().searchResult?.items[0]?.publish_date).toBe("2099-07-07");
+    expect(requests).toHaveLength(0);
+    await click("联网阅读");
+    expect(wrapper.get('[role="alert"] a').attributes("href")).toBe(official);
+    await click("重新尝试获取");
+    const expected = `/api/v1/tax-kb/documents/${DOC_UNCACHED}?referrer=${DOC_A}`;
+    expect(requests).toEqual([expected, expected]);
+    expect(wrapper.text()).toContain("合成引文");
+    wrapper.unmount();
+  });
+
+  it("discards a late catalog after changing source or going local", async () => {
+    let finish!: (response: Response) => void;
+    const pending = new Promise<Response>(resolve => { finish = resolve; });
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url.includes("/tax-kb/status")) return Response.json(makeStatus());
+      if (url.includes("/tax-kb/catalog")) return pending;
+      return Response.json({ mode: "online_query_required", page: 1, page_size: 10, total: 0, items: [] });
+    }));
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const wrapper = mount(TaxKnowledgeBase, { global: { plugins: [pinia] } });
+    await flushPromises();
+    const click = async (label: string) => {
+      await wrapper.findAll("button").find(b => b.text().startsWith(label))!.trigger("click");
+      await flushPromises();
+    };
+    await click("12366 办税指南");
+    await click("指南目录");
+    expect(wrapper.text()).toContain("正在读取官网目录");
+    await click("税费知识库");
+    await click("本地缓存");
+    finish(Response.json({ items: [{ id: "99", label: "旧目录", parent_id: "", group: "guide" }] }));
+    await flushPromises();
+    expect(wrapper.text()).not.toContain("旧目录");
+    expect(wrapper.find(".tax-kb-catalog").exists()).toBe(false);
+    expect(wrapper.text()).not.toContain("主题目录");
+    wrapper.unmount();
+  });
+
+  it("retries the requested page, preserves the draft and resets to page one when region changes", async () => {
+    const calls: URLSearchParams[] = [];
+    let outage = true;
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url.startsWith("/api/v1/tax-kb/status")) return new Response(JSON.stringify(makeStatus()));
+      if (!url.startsWith("/api/v1/tax-kb/documents")) return new Response("{}");
+      const params = new URL(url, "https://localhost").searchParams;
+      calls.push(params);
+      const page = Number(params.get("page") ?? 1);
+      const failed = outage && page === 2;
+      if (failed) outage = false;
+      return new Response(JSON.stringify({
+        page, page_size: 10, total: failed ? 0 : 23, official_total: failed ? null : 23,
+        mode: failed ? "online_unavailable" : "online", notice: failed ? "官网暂不可用" : "",
+        items: failed ? [] : [{ ...makeDetail().document, title: `资料第 ${page} 页`,
+          issuer: "国家税务总局北京市税务局 / 统一税费知识库", doc_no: "国税函〔2099〕1号" }],
+      }));
+    }));
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const wrapper = mount(TaxKnowledgeBase, { global: { plugins: [pinia] } });
+    const click = async (label: string) => {
+      await wrapper.findAll("button").find(b => b.text() === label)!.trigger("click");
+      await flushPromises();
+    };
+    await flushPromises();
+    await click("增值税");
+    expect(wrapper.get(".tax-kb-origin-strip").text()).toContain("检索范围 · 总局（全国）");
+    expect(wrapper.get(".tax-kb-doc-card__meta").text()).toContain("国税函〔2099〕1号");
+    expect(wrapper.get(".tax-kb-doc-card__meta").text()).toContain("来源站点 · 国家税务总局北京市税务局");
+    await wrapper.get(".tax-kb-filters__search input").setValue("草稿");
+    await click("下一页");
+    expect(wrapper.text()).not.toContain("资料第 1 页");
+    expect(wrapper.text()).toContain("官网暂不可用");
+    await click("重试第 2 页");
+    expect(wrapper.text()).toContain("资料第 2 页");
+    expect(wrapper.text()).toContain("官网共 23 条");
+    await wrapper.get('select[aria-label="排序"]').setValue("authority");
+    await flushPromises();
+    expect(calls.at(-1)?.get("page")).toBe("2");
+    const top = wrapper.get(".tax-kb-top-jump");
+    const count = calls.length;
+    for (const invalid of ["", "0", "2", "2.5", "4"]) {
+      await top.get("input").setValue(invalid);
+      expect(top.get("button").attributes("disabled")).toBeDefined();
+      await top.trigger("submit");
+    }
+    expect(calls).toHaveLength(count);
+    await top.get("input").setValue("3");
+    await top.trigger("submit");
+    await flushPromises();
+    expect(calls.at(-1)?.get("page")).toBe("3");
+    await wrapper.get('select[aria-label="适用地区"]').setValue("310000");
+    await flushPromises();
+    expect(wrapper.text()).toContain("资料第 1 页");
+    expect(wrapper.get(".tax-kb-origin-strip").text()).toContain("检索范围 · 总局 + 上海市");
+    expect(wrapper.get('a[href*="etax.shanghai."]').text()).toContain("上海");
+    expect(calls.slice(-4).every(call => call.get("q") === "增值税" && call.get("page_size") === "10")).toBe(true);
+    expect((wrapper.get(".tax-kb-filters__search input").element as HTMLInputElement).value).toBe("草稿");
+    wrapper.unmount();
+  });
+
   it("lists cached docs, surfaces 422 PII alert reasons, opens dual-pane reader, jumps to clause, pins doc, and copies MCP prompts", async () => {
     const clipboardSpy = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", {
@@ -303,7 +581,7 @@ describe("TaxKnowledgeBase & TaxKbReader (TAX-01 K1)", () => {
     });
     await flushPromises();
 
-    expect(wrapper.text()).toContain("免登录官方三源已接入");
+    expect(wrapper.text()).toContain("联网与缓存");
     expect(wrapper.text()).toContain("仅检索本机已缓存的 3 篇文档");
 
     // 1) PII rejection keeps explicit reasons visible.
@@ -311,6 +589,8 @@ describe("TaxKnowledgeBase & TaxKbReader (TAX-01 K1)", () => {
     await wrapper.get("form.tax-kb-filters").trigger("submit");
     await flushPromises();
     expect(wrapper.get('[role="alert"]').text()).toContain("疑似税号");
+    expect(wrapper.find(".tax-kb-doc-card").exists()).toBe(false);
+    expect(wrapper.find(".tax-kb-origin-strip").exists()).toBe(false);
 
     // 2) Clear search & open dual-pane reader.
     await wrapper.findAll("button").find((b) => b.text() === "清空")!.trigger("click");
@@ -358,7 +638,7 @@ describe("TaxKnowledgeBase & TaxKbReader (TAX-01 K1)", () => {
         if (target.startsWith("/api/v1/tax-kb/status")) {
           return new Response(JSON.stringify(makeStatus(false)));
         }
-        if (target.startsWith("/api/v1/tax-kb/documents?")) {
+        if (target === "/api/v1/tax-kb/documents" || target.startsWith("/api/v1/tax-kb/documents?")) {
           return new Response(JSON.stringify({ mode: "offline_cache", degraded_reason: null, notice: "", total: 0, page: 1, page_size: 20, items: [] }));
         }
         if (target === `/api/v1/tax-kb/documents/${DOC_UNCACHED}`) {
@@ -411,6 +691,21 @@ describe("TaxKnowledgeBase & TaxKbReader (TAX-01 K1)", () => {
       global: { plugins: [pinia] },
     });
     expect(reader.text()).toContain("本机未缓存此原文");
+    const official = "https://12366.chinatax.gov.cn/sscx/detail?code=example&flag=1";
+    store.searchResult = {
+      mode: "online", degraded_reason: null, notice: "", total: 1, page: 1, page_size: 20,
+      items: [{ ...makeDetail().document, official_url: official, cached: false }],
+    };
+    await flushPromises();
+    expect(reader.find("a.tax-kb-ext-link").exists()).toBe(false);
+    const item = store.searchResult.items[0]!;
+    item.doc_id = DOC_UNCACHED;
+    await flushPromises();
+    expect(reader.get("a.tax-kb-ext-link").attributes("href")).toBe(official);
+    expect(reader.text()).toContain(item.title);
+    item.official_url = null;
+    await flushPromises();
+    expect(reader.find("a.tax-kb-ext-link").exists()).toBe(false);
     reader.unmount();
 
     // Verify company matches & unavailable dimensions disclosure.
@@ -480,7 +775,7 @@ describe("TaxKnowledgeBase & TaxKbReader (TAX-01 K1)", () => {
         if (target.startsWith("/api/v1/tax-kb/status")) {
           return new Response(JSON.stringify(makeStatus(true)));
         }
-        if (target.startsWith("/api/v1/tax-kb/documents?")) {
+        if (target === "/api/v1/tax-kb/documents" || target.startsWith("/api/v1/tax-kb/documents?")) {
           return new Response(
             JSON.stringify({ mode: "local_cache", degraded_reason: null, notice: "", total: 0, page: 1, page_size: 20, items: [] }),
           );
@@ -702,6 +997,340 @@ describe("TaxKnowledge company notes scope (TAX-01 K1.5)", () => {
     expect(wrapper.text()).toContain("只读服务器来源");
     const createBtn = wrapper.findAll("button").find((b) => b.text().includes("新建 / 粘贴解读笔记"))!;
     expect(createBtn.attributes("disabled")).toBeDefined();
+    wrapper.unmount();
+  });
+});
+
+describe("Tax KB three-source UX & HomeView filing calendar layout (TAX-01)", () => {
+  it("mounts TaxFilingCalendarCard above the welcome block on HomeView, renders the calendar grid and supports one-click online recovery", async () => {
+    let online = false;
+    let rev = 1;
+    const calendarUrls: string[] = [];
+    const curYm = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, "0")}`;
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        const target = String(url);
+        const method = (init?.method ?? "GET").toUpperCase();
+        if (target === "/api/v1/companies") {
+          return new Response(JSON.stringify({ companies: [], monitored_company_id: null, revision: 1 }));
+        }
+        if (target.startsWith("/api/v1/tax-kb/status")) {
+          return new Response(JSON.stringify({
+            ...makeStatus(online, true),
+            fgk_search_enabled: true,
+            znhd_search_enabled: true,
+            calendar_enabled: true,
+            settings: { revision: rev, cache_budget_mib: 64, online_enabled: online, default_region_code: "320000" },
+          }));
+        }
+        if (target === "/api/v1/tax-kb/cache/settings" && method === "PUT") {
+          const body = JSON.parse(String(init?.body || "{}"));
+          online = Boolean(body.online_enabled);
+          rev += 1;
+          return new Response(JSON.stringify({
+            settings: { revision: rev, cache_budget_mib: 64, online_enabled: online, default_region_code: "320000" },
+            evicted: 0,
+            cache: makeStatus(online, true).cache,
+          }));
+        }
+        if (target.startsWith("/api/v1/tax-kb/calendar")) {
+          calendarUrls.push(target);
+          return new Response(JSON.stringify({
+            month: curYm,
+            region_code: "320000",
+            region_label: "江苏省",
+            status: "available",
+            mode: "online",
+            notice: "",
+            source_url: "https://12366.chinatax.gov.cn/bsfw/calendar/main",
+            items: [
+              { calendar_id: "1", tax_item: "增值税及附加税费申报", start_date: `${curYm}-01`, end_date: `${curYm}-15`, authority_code: "132000000", authority_name: "江苏省税务局", note: "" },
+              { calendar_id: "2", tax_item: "企业所得税预缴申报", start_date: `${curYm}-01`, end_date: `${curYm}-15`, authority_code: "132000000", authority_name: "江苏省税务局", note: "" },
+              { calendar_id: "3", tax_item: "个人所得税扣缴申报", start_date: `${curYm}-01`, end_date: `${curYm}-15`, authority_code: "132000000", authority_name: "江苏省税务局", note: "" },
+              { calendar_id: "4", tax_item: "社会保险费申报缴纳", start_date: `${curYm}-01`, end_date: `${curYm}-25`, authority_code: "132000000", authority_name: "江苏省税务局", note: "" },
+              { calendar_id: "5", tax_item: "跨年常年办税事项", start_date: "2019-01-01", end_date: "2029-12-31", authority_code: "132000000", authority_name: "江苏省税务局", note: "" },
+            ],
+          }));
+        }
+        return new Response(JSON.stringify({ ok: true }));
+      }),
+    );
+
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const router = createAppRouter(createMemoryHistory());
+    await router.push("/");
+    await router.isReady();
+
+    const companies = useCompaniesStore();
+    companies.list = { ok: true, target_id: "", watch_dir: "", companies: [], monitored_company_id: null, revision: 1 };
+    const workspace = useWorkspaceStore();
+    workspace.tabs = [];
+    workspace.seeded = true;
+
+    const wrapper = mount(HomeView, {
+      global: { plugins: [pinia, router] },
+    });
+    await flushPromises();
+
+    // Blue-box calendar must appear strictly BEFORE the moved-down red-box welcome block in DOM order.
+    const calEl = wrapper.get("section.tax-cal-card").element;
+    const welcomeEl = wrapper.get(".ws-start-welcome").element;
+    expect(Boolean(calEl.compareDocumentPosition(welcomeEl) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+    expect(wrapper.text()).toContain("本地缓存");
+    expect(calendarUrls).toHaveLength(0);
+
+    // One-click enable online loads the 12366 monthly calendar immediately.
+    await wrapper.findAll("button").find((b) => b.text() === "开启联网查看办税日历")!.trigger("click");
+    await flushPromises();
+    expect(calendarUrls.some((u) => u.includes("region_code=320000"))).toBe(true);
+    expect(wrapper.findAll(".tax-cal-grid th")).toHaveLength(7);
+    expect(wrapper.findAll(".tax-cal-day--due")).toHaveLength(2);
+    expect(wrapper.get(".tax-cal-supplement").text()).toContain("跨年常年办税事项");
+    const deadline = wrapper.get(`[aria-label="${curYm}-15，3 项申报截止"]`);
+    vi.useFakeTimers();
+    try {
+      await deadline.trigger("pointerenter", { pointerType: "mouse" });
+      await vi.advanceTimersByTimeAsync(299);
+      expect(wrapper.find(".tax-cal-details").exists()).toBe(false);
+      await deadline.trigger("pointerleave", { pointerType: "mouse" });
+      await vi.advanceTimersByTimeAsync(300);
+      expect(wrapper.find(".tax-cal-details").exists()).toBe(false);
+
+      await deadline.trigger("pointerenter", { pointerType: "mouse" });
+      await vi.advanceTimersByTimeAsync(300);
+      const popup = wrapper.get(".tax-cal-details--floating");
+      expect(popup.get("time").attributes("datetime")).toBe(`${curYm}-15`);
+      expect(popup.text()).toContain("江苏省");
+      expect(popup.findAll("li")).toHaveLength(3);
+      await deadline.trigger("pointerleave", { pointerType: "mouse" });
+      await popup.trigger("pointerenter");
+      await vi.advanceTimersByTimeAsync(200);
+      expect(wrapper.find(".tax-cal-details--floating").exists()).toBe(true);
+      await deadline.trigger("click");
+      expect(wrapper.get(".tax-cal-details").classes()).not.toContain("tax-cal-details--floating");
+      await deadline.trigger("keydown", { key: "Escape" });
+      expect(wrapper.find(".tax-cal-details").exists()).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+
+    wrapper.unmount();
+  });
+
+  it("allows retry after a 12366 outage without changing global connectivity", async () => {
+    const pinia = createPinia();
+    const store = useTaxKbStore(pinia);
+    store.status = makeStatus();
+    const load = vi.spyOn(store, "loadCalendar").mockImplementation(async (month, region) => {
+      store.calendarData = {
+        month, region_code: region ?? "000000", status: "offline", mode: "offline_cache",
+        degraded_reason: "TAX_KB_UPSTREAM_UNREACHABLE", notice: "暂时无法核实", items: [], source_url: "",
+      };
+      return store.calendarData;
+    });
+    const wrapper = mount(TaxFilingCalendarCard, { global: { plugins: [pinia] } });
+    await flushPromises();
+    expect(wrapper.text()).toContain("12366 暂不可达");
+    expect(wrapper.text()).not.toContain("开启联网查看");
+    await wrapper.findAll("button").find(b => b.text() === "刷新")!.trigger("click");
+    expect(load).toHaveBeenCalledTimes(2);
+    wrapper.unmount();
+  });
+
+  it("lays out a Monday-first leap month without marking invalid or undated deadlines", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2024, 1, 1, 12));
+    const pinia = createPinia();
+    const store = useTaxKbStore(pinia);
+    store.status = makeStatus();
+    store.calendarData = {
+      month: "2024-02", region_code: "000000", status: "available", mode: "online",
+      notice: "", source_url: "",
+      items: ["2024-02-29", "2024-02-30", null].map((end_date, index) => ({
+        calendar_id: String(index), tax_item: `事项 ${index}`, end_date,
+        start_date: "2024-02-01", authority_code: "", authority_name: "", note: "",
+      })),
+    };
+    const wrapper = mount(TaxFilingCalendarCard, { global: { plugins: [pinia] } });
+    try {
+      const firstWeek = wrapper.get(".tax-cal-grid tbody tr");
+      expect(firstWeek.findAll("td").map((cell) => cell.text())).toEqual(["", "", "", "1", "2", "3", "4"]);
+      expect(wrapper.findAll(".tax-cal-day")).toHaveLength(29);
+      expect(wrapper.get(".tax-cal-day[aria-current=date]").text()).toBe("1");
+      expect(wrapper.get(".tax-cal-day--due").attributes("aria-label")).toContain("2024-02-29");
+      expect(wrapper.findAll(".tax-cal-supplement li")).toHaveLength(2);
+    } finally {
+      wrapper.unmount();
+      vi.useRealTimers();
+    }
+  });
+
+  it("defaults to 税费知识库, supports scope=local toggle, inline online/offline toggle, quick-search chips, Calendar tab, and full-text AI copy by default", async () => {
+    const clipboardSpy = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: clipboardSpy },
+      configurable: true,
+    });
+
+    let online = true;
+    let rev = 1;
+    const seenSearchUrls: string[] = [];
+    const seenCalendarUrls: string[] = [];
+    const detail = makeDetail();
+    detail.document.region_code = "320000";
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        const target = String(url);
+        const method = (init?.method ?? "GET").toUpperCase();
+        if (target === "/api/v1/agents/approvals") return new Response(JSON.stringify([]));
+        if (target.startsWith("/api/v1/tax-kb/status")) {
+          return new Response(JSON.stringify({
+            ...makeStatus(online, true),
+            fgk_search_enabled: true,
+            znhd_search_enabled: true,
+            calendar_enabled: true,
+            settings: { revision: rev, cache_budget_mib: 64, online_enabled: online, default_region_code: "000000" },
+          }));
+        }
+        if (target === "/api/v1/tax-kb/cache/settings" && method === "PUT") {
+          const body = JSON.parse(String(init?.body || "{}"));
+          online = Boolean(body.online_enabled);
+          rev += 1;
+          return new Response(JSON.stringify({
+            settings: { revision: rev, cache_budget_mib: 64, online_enabled: online, default_region_code: "000000" },
+            evicted: 0,
+            cache: makeStatus(online, true).cache,
+          }));
+        }
+        if (target === "/api/v1/tax-kb/documents" || target.startsWith("/api/v1/tax-kb/documents?")) {
+          seenSearchUrls.push(target);
+          const params = new URL(target, "http://localhost").searchParams;
+          const isLocal = params.get("scope") === "local" || !online || !params.get("q");
+          return new Response(JSON.stringify({
+            mode: isLocal ? "local_cache" : "online",
+            scope: params.get("scope") || "auto",
+            degraded_reason: null,
+            notice: "",
+            total: 1,
+            page: 1,
+            page_size: 20,
+            items: [{
+              doc_id: DOC_A,
+              title: detail.document.title,
+              doc_no: detail.document.doc_no,
+              authority_level: "A_STATUTE",
+              source_type: "REGULATION",
+              source_id: "chinatax_fgk",
+              raw_url: "https://fgk.chinatax.gov.cn/zcfgk/c102416/c5210457/content.html",
+              cached: true,
+              pinned: false,
+            }],
+          }));
+        }
+        if (target === `/api/v1/tax-kb/documents/${DOC_A}`) {
+          return new Response(JSON.stringify(detail));
+        }
+        if (target.startsWith("/api/v1/tax-kb/calendar")) {
+          seenCalendarUrls.push(target);
+          return new Response(JSON.stringify({
+            month: "2026-12",
+            region_code: "000000",
+            region_label: "全国",
+            status: "available",
+            mode: "online",
+            notice: "",
+            source_url: "https://12366.chinatax.gov.cn/bsfw/calendar/main",
+            items: [],
+          }));
+        }
+        return new Response(JSON.stringify({ ok: true }));
+      }),
+    );
+
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const wrapper = mount(TaxKnowledgeBase, { global: { plugins: [pinia] } });
+    await flushPromises();
+
+    const mainTab = wrapper.findAll('[role="tab"]').find((b) => b.text() === "税费知识库");
+    expect(mainTab?.attributes("aria-selected")).toBe("true");
+    expect(wrapper.get('a[href*="etax.beijing.chinatax.gov.cn"]').text()).toContain("官网");
+    expect(seenSearchUrls[0]).toContain("scope=online&sort_by=publish_date_desc");
+    expect(wrapper.text()).toContain("总局法规库");
+
+    // 2) Clicking a hot-search chip runs an online search immediately.
+    await wrapper.findAll("button.tax-kb-quick-chip").find((b) => b.text() === "增值税")!.trigger("click");
+    await flushPromises();
+    expect(seenSearchUrls.at(-1)).toContain("q=%E5%A2%9E%E5%80%BC%E7%A8%8E");
+    expect(wrapper.text()).toContain("实时联网结果");
+
+    expect(seenSearchUrls.at(-1)).toContain("sort_by=relevance");
+    expect(seenSearchUrls.at(-1)).toContain("source_id=chinatax_znhd");
+    await wrapper.get('select[aria-label="官方栏目"]').setValue("183");
+    await flushPromises();
+    expect(seenSearchUrls.at(-1)).toContain("category=183");
+    await wrapper.get(".tax-kb-filters__search input").setValue("未提交的草稿");
+    await wrapper.get('select[aria-label="排序"]').setValue("effective_from_desc");
+    await flushPromises();
+    expect(seenSearchUrls.at(-1)).toContain("sort_by=effective_from_desc");
+    expect(seenSearchUrls.at(-1)).toContain("q=%E5%A2%9E%E5%80%BC%E7%A8%8E");
+    await wrapper.findAll('[role="tab"]').find((b) => b.text() === "12366 办税指南")!.trigger("click");
+    await flushPromises();
+    expect(seenSearchUrls.at(-1)).toContain("source_id=chinatax_12366_guide");
+    expect(seenSearchUrls.at(-1)).not.toContain("region_code=");
+    expect(wrapper.find('select[aria-label="适用地区"]').exists()).toBe(false);
+    expect(new URLSearchParams(seenSearchUrls.at(-1)!.split("?")[1]).get("q")).toBe("增值税");
+    expect(wrapper.get('a[href="https://12366.chinatax.gov.cn/bsznBLH/main"]').text()).toContain("官网");
+
+    // 3) Switching query scope to "仅查本机" sends scope=local even while online mode stays enabled.
+    await wrapper.findAll('[aria-label="查询范围"] button').find((b) => b.text().includes("本地缓存"))!.trigger("click");
+    await flushPromises();
+    expect(seenSearchUrls.at(-1)).toContain("scope=local");
+    expect(wrapper.text()).toContain("本地缓存");
+
+    await wrapper.get("form.tax-kb-filters").trigger("submit");
+    await flushPromises();
+    expect(new URLSearchParams(seenSearchUrls.at(-1)!.split("?")[1]).get("q")).toBe("未提交的草稿");
+    await wrapper.get('[aria-label="查询范围"] button').trigger("click");
+    await flushPromises();
+    expect(seenSearchUrls.at(-1)).not.toContain("q=");
+    expect((wrapper.get(".tax-kb-filters__search input").element as HTMLInputElement).value).toBe("未提交的草稿");
+
+    // 4) Inline one-click "关闭知识库与日历联网" updates settings directly from the top bar.
+    await wrapper.findAll("button").find((b) => b.text() === "关闭知识库与日历联网")!.trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("本地缓存");
+    await wrapper.findAll("button").find((b) => b.text() === "开启联网")!.trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("联网查询");
+
+    // 5) "月度办税日历" tab mounts TaxFilingCalendarCard.
+    await wrapper.findAll('[role="tab"]').find((b) => b.text() === "月度办税日历")!.trigger("click");
+    await flushPromises();
+    expect(wrapper.findComponent(TaxFilingCalendarCard).exists()).toBe(true);
+    expect(seenCalendarUrls.length).toBeGreaterThan(0);
+
+    // 6) Return to All tab, open reader -> default copy includes full policy text + return template (zero MCP setup needed).
+    await wrapper.findAll('[role="tab"]').find((b) => b.text() === "综合检索")!.trigger("click");
+    await flushPromises();
+    await wrapper.findAll("button").find((b) => b.text() === "阅读原文")!.trigger("click");
+    await flushPromises();
+    await wrapper.findAll("button").find((b) => b.text().includes("复制给 AI / Agent 解读"))!.trigger("click");
+    await flushPromises();
+    expect(clipboardSpy).toHaveBeenCalledTimes(1);
+    const copied = String(clipboardSpy.mock.calls[0]?.[0] || "");
+    expect(copied).toContain("完整政策原文");
+    expect(copied).toContain("对月销售额10万元以下");
+    expect(copied).toContain("invoicehub.get_tax_policy_full");
+    expect(copied).toContain('region_code: "320000"');
+    expect(copied).toContain("续延通知");
+    expect(copied.indexOf("续延通知")).toBeLessThan(copied.indexOf("完整政策原文"));
+
     wrapper.unmount();
   });
 });

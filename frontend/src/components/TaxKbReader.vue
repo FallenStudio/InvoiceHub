@@ -3,12 +3,15 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { copyTextToClipboard } from "../settingsHelpers";
 import {
   AGENT_SOURCE_LABELS,
-  AUTHORITY_LABELS,
+  taxKbAuthorityLabel,
   EFFECTIVE_LABELS,
   RELATION_LABELS,
   REVIEW_STATUS_LABELS,
   extractTaxKbError,
-  regionLabel,
+  documentRegion,
+  isTaxForm,
+  formatKbBytes,
+  type TaxKbRelationItem,
   type TaxKbDocumentDetailPayload,
   type TaxKbInsightStep,
   type TaxKbNoteItem,
@@ -32,6 +35,8 @@ const props = withDefaults(
     loading: boolean;
     error: string;
     errorCode: string;
+    online?: boolean;
+    referenceUrl?: string;
     pinBusy?: boolean;
     companyName?: string | null;
     companyTaxpayerLabel?: string | null;
@@ -55,7 +60,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   back: [];
-  openDoc: [docId: string];
+  openDoc: [item: TaxKbRelationItem];
   togglePin: [docId: string, pinned: boolean];
   retry: [];
 }>();
@@ -69,18 +74,31 @@ const selectedDocNoteId = ref(props.initialNoteId);
 const highlightedBlockId = ref("");
 const clauseMissNote = ref("");
 const selectedExcerpt = ref("");
-const includeFullContext = ref(false);
+// Default ON so ordinary users with zero MCP setup can copy once and paste straight into any AI chat;
+// paired MCP users still receive doc_id + tool hints and may uncheck for a shorter prompt.
+const includeFullContext = ref(true);
 const insightModalOpen = ref(false);
 const noteModalOpen = ref(false);
 const editingNote = ref<TaxKbNoteItem | null>(null);
 const rightActionError = ref("");
 const rightNoteDetail = ref<TaxKbNoteItem | null>(null);
 const bodyContainer = ref<HTMLElement | null>(null);
+const backButton = ref<HTMLButtonElement | null>(null);
 let highlightTimer: ReturnType<typeof setTimeout> | undefined;
 let rightNoteTurn = 0;
 
 const doc = computed(() => props.detail?.document ?? null);
-const safeRawUrl = computed(() => sanitizeHttpsUrl(doc.value?.raw_url));
+const safeRawUrl = computed(() => safeHrefOf(doc.value));
+// A failed request has no detail. Only reuse the service-checked link from
+// the same result, never the previous article when following related links.
+const failedResult = computed(() => {
+  if (!props.error || !store.activeDocId) return null;
+  const matches = (item: { doc_id: string }) => item.doc_id === store.activeDocId;
+  return store.searchResult?.items.find(matches) ?? store.companyMatches?.items.find(matches);
+});
+const recoveryUrl = computed(() => sanitizeHttpsUrl(failedResult.value?.official_url || props.referenceUrl));
+const isForm = computed(() => isTaxForm(doc.value?.raw_url));
+const validity = computed(() => doc.value && (doc.value.validity_label || EFFECTIVE_LABELS[doc.value.effective_status]));
 const blocks = computed(() => parseTaxKbMarkdown(doc.value?.content_md ?? ""));
 const insight = computed(() => props.detail?.insight ?? null);
 const relatedQa = computed(() => props.detail?.related_qa ?? []);
@@ -121,7 +139,7 @@ async function loadRightNote(noteId: string): Promise<void> {
 
 const showRevisionBanner = computed(() => {
   if (!doc.value) return false;
-  return revisionAlerts.value.length > 0 || doc.value.effective_status !== "VALID";
+  return revisionAlerts.value.length > 0 || (!isForm.value && doc.value.effective_status !== "VALID");
 });
 
 const reviewTone = computed(() => {
@@ -137,6 +155,11 @@ watch(
     const prevDocId = prev?.[0];
     const prevScope = prev?.[3];
     if (docId !== prevDocId) {
+      if (docId) void nextTick(() => {
+        if (doc.value?.doc_id !== docId) return;
+        backButton.value?.focus({ preventScroll: true });
+        backButton.value?.scrollIntoView?.({ block: "start" });
+      });
       highlightedBlockId.value = "";
       clauseMissNote.value = "";
       selectedExcerpt.value = "";
@@ -208,7 +231,7 @@ async function copyAgentPrompt(options: {
     docId: doc.value.doc_id,
     title: doc.value.title,
     docNo: doc.value.doc_no,
-    effectiveStatus: EFFECTIVE_LABELS[doc.value.effective_status] ?? doc.value.effective_status,
+    effectiveStatus: validity.value || doc.value.effective_status,
     authorityLevel: doc.value.authority_level,
     selectedExcerpt: options.excerpt,
     clauseRef: options.clauseRef,
@@ -219,14 +242,20 @@ async function copyAgentPrompt(options: {
     fullContentMd: doc.value.content_md,
     contentHash: doc.value.content_hash,
     taxTags: doc.value.tax_tags,
+    regionCode: doc.value.region_code,
+    stale: props.detail?.stale,
+    revisionAlerts: revisionAlerts.value.map(alert => [
+      RELATION_LABELS[alert.relation_type] ?? alert.relation_type, alert.title, alert.doc_no,
+      alert.affected_clauses, alert.note,
+    ].filter(Boolean).join(" · ")),
     includeReturnTemplate: includeFullContext.value,
   });
   try {
     await copyTextToClipboard(prompt);
     toast(
       includeFullContext.value
-        ? "已复制包含政策全文与回填模板的 MCP 提问包"
-        : "已复制带原文上下文与 MCP 工具提示的问题模板",
+        ? "已复制问题与完整政策原文，可直接粘贴给任意 AI 或 Agent"
+        : "已复制精简提问（含文档编号与 MCP 工具提示）",
     );
   } catch {
     toast("写入剪贴板失败，请手动复制", "error");
@@ -253,8 +282,9 @@ async function jumpToClause(clauseRef: string): Promise<void> {
   el?.scrollIntoView?.({ behavior: "smooth", block: "center" });
 }
 
-function safeHrefOf(raw?: string | null): string {
-  return sanitizeHttpsUrl(raw);
+function safeHrefOf(item?: { official_url?: string | null; raw_url?: string | null } | null): string {
+  // Only older API responses omit the field. An explicit null rejects the link.
+  return sanitizeHttpsUrl(item?.official_url === undefined ? item?.raw_url : item.official_url);
 }
 
 function stepItemsWithLabels(steps: readonly TaxKbInsightStep[] | undefined): readonly TaxKbInsightStep[] {
@@ -345,13 +375,13 @@ async function onNoteSaved(saved: TaxKbNoteItem): Promise<void> {
   <section class="tax-kb-reader" aria-label="税务政策双栏阅读器">
     <div class="tax-kb-reader__bar">
       <div class="tax-kb-reader__bar-left">
-        <button type="button" class="ghost" @click="emit('back')">← 返回列表</button>
+        <button ref="backButton" type="button" class="ghost" @click="emit('back')">← 返回列表</button>
         <div v-if="doc" class="period-segment tax-kb-mobile-switch" role="group" aria-label="视图切换">
           <button
             type="button"
             :aria-pressed="mobilePane === 'original'"
             @click="mobilePane = 'original'"
-          >A 级原文</button>
+          >{{ doc.authority_level === 'A_STATUTE' ? 'A 级原文' : 'B 级原文' }}</button>
           <button
             type="button"
             :aria-pressed="mobilePane === 'insight'"
@@ -363,7 +393,7 @@ async function onNoteSaved(saved: TaxKbNoteItem): Promise<void> {
       <div v-if="doc" class="tax-kb-reader__bar-actions">
         <button
           type="button"
-          class="ghost"
+          class="ghost tax-kb-desktop-collapse"
           @click="rightCollapsed = !rightCollapsed"
         >{{ rightCollapsed ? "展开解读" : "收起解读" }}</button>
         <button
@@ -377,7 +407,7 @@ async function onNoteSaved(saved: TaxKbNoteItem): Promise<void> {
           type="button"
           class="primary"
           @click="copyAgentPrompt({})"
-        ><WorkspaceIcon name="copy" />复制给 Agent（含 MCP）</button>
+        ><WorkspaceIcon name="copy" />复制给 AI / Agent 解读</button>
         <a
           v-if="safeRawUrl"
           class="tax-kb-ext-link"
@@ -392,20 +422,13 @@ async function onNoteSaved(saved: TaxKbNoteItem): Promise<void> {
       <p class="muted">正在读取税务政策原文与关联图谱…</p>
     </div>
 
-    <div v-else-if="errorCode === 'TAX_KB_OFFLINE_UNCACHED'" class="empty-state tax-kb-reader__state" role="alert">
-      <b>当前离线或官方站点不可达，且本机未缓存此原文</b>
-      <p class="muted">{{ error || "当前文档仅在在线检索列表中出现，本机尚未缓存正文。请恢复网络连接或切换回在线模式后再阅读。" }}</p>
+    <div v-else-if="error || errorCode === 'TAX_KB_OFFLINE_UNCACHED'" class="empty-state tax-kb-reader__state" role="alert">
+      <b>{{ errorCode === 'TAX_KB_OFFLINE_UNCACHED' ? "本机未缓存此原文" : "暂时无法读取原文" }}</b>
+      <span v-if="failedResult">{{ failedResult.title }}</span>
+      <p v-if="error" class="muted">{{ error }}</p>
       <div class="actions">
         <button type="button" class="primary" @click="emit('retry')">重新尝试获取</button>
-        <button type="button" class="ghost" @click="emit('back')">返回列表</button>
-      </div>
-    </div>
-
-    <div v-else-if="error" class="tax-kb-reader__state">
-      <p class="banner banner--error" role="alert">{{ error }}</p>
-      <div class="actions">
-        <button type="button" @click="emit('retry')">重试</button>
-        <button type="button" class="ghost" @click="emit('back')">返回列表</button>
+        <a v-if="recoveryUrl" class="tax-kb-ext-link" :href="recoveryUrl" target="_blank" rel="noopener noreferrer">到官网查看原文 ↗</a>
       </div>
     </div>
 
@@ -413,7 +436,8 @@ async function onNoteSaved(saved: TaxKbNoteItem): Promise<void> {
       <div v-if="showRevisionBanner" class="tax-kb-alert" role="alert">
         <strong>政策效力与修订置顶提醒</strong>
         <p v-if="doc.effective_status !== 'VALID'">
-          当前文档效力状态：<strong>{{ EFFECTIVE_LABELS[doc.effective_status] ?? doc.effective_status }}</strong>，请务必对照现行有效文件执行。
+          当前文档效力为<strong>{{ validity }}</strong>，请对照现行有效文件核实。
+          <span v-if="doc.validity_note">官网说明 · {{ doc.validity_note }}</span>
         </p>
         <ul v-if="revisionAlerts.length">
           <li v-for="(alert, idx) in revisionAlerts" :key="`${alert.doc_id || 'rel'}-${idx}`">
@@ -425,8 +449,9 @@ async function onNoteSaved(saved: TaxKbNoteItem): Promise<void> {
               v-if="alert.doc_id"
               type="button"
               class="link"
-              @click="emit('openDoc', alert.doc_id)"
+              @click="emit('openDoc', alert)"
             >打开该文件</button>
+            <a v-if="safeHrefOf(alert)" :href="safeHrefOf(alert)" target="_blank" rel="noopener noreferrer">官方链接 ↗</a>
           </li>
         </ul>
       </div>
@@ -446,31 +471,44 @@ async function onNoteSaved(saved: TaxKbNoteItem): Promise<void> {
         <article
           ref="bodyContainer"
           class="tax-kb-original"
-          aria-label="A 级政策原文区"
+          :aria-label="taxKbAuthorityLabel(doc.authority_level, doc.raw_url) + '原文区'"
           @mouseup="captureSelection"
           @keyup="captureSelection"
         >
           <header class="tax-kb-doc-head">
             <div class="tax-kb-doc-head__badges">
               <span class="tag" :class="doc.authority_level === 'A_STATUTE' ? 'pill-ok' : ''">
-                {{ AUTHORITY_LABELS[doc.authority_level] ?? doc.authority_level }}
+                {{ taxKbAuthorityLabel(doc.authority_level, doc.raw_url) }}
               </span>
               <span
                 class="tag"
+                v-if="!isForm"
                 :class="doc.effective_status === 'VALID' ? 'pill-ok' : doc.effective_status === 'INVALID' ? 'pill-danger' : 'pill-warn'"
-              >{{ EFFECTIVE_LABELS[doc.effective_status] ?? doc.effective_status }}</span>
-              <span class="tag">{{ regionLabel(doc.region_code) }}</span>
+              >{{ validity }}</span>
+              <span v-if="documentRegion(doc) && !doc.issuer?.endsWith('/ 统一税费知识库')" class="tag">{{ documentRegion(doc) }}</span>
               <span v-for="t in doc.tax_tags" :key="t" class="tag">{{ t }}</span>
             </div>
             <h1>{{ doc.title }}</h1>
             <p class="muted tax-kb-doc-meta">
               <span v-if="doc.doc_no">文号：{{ doc.doc_no }} · </span>
-              <span>发文机关：{{ doc.issuer }}</span>
-              <span v-if="doc.publish_date"> · 发文：{{ doc.publish_date }}</span>
+              <span v-if="doc.issuer?.endsWith('/ 统一税费知识库') || doc.issuer === '12366 纳税服务平台'">来源站点 · {{ doc.issuer }}</span>
+              <span v-else-if="doc.issuer">发文机关：{{ doc.issuer }}</span>
+              <span v-if="doc.publish_date"> · {{ doc.raw_url.includes('/znhdzsknsrd/') ? '发文' : '发布' }} {{ doc.publish_date }}</span>
               <span v-if="doc.effective_from"> · 生效：{{ doc.effective_from }}</span>
               <span v-if="doc.effective_to"> · 失效：{{ doc.effective_to }}</span>
             </p>
           </header>
+
+          <p v-if="isForm" class="muted">此处仅展示原文文字。请到官网查看表格版式和填报要求。</p>
+          <section v-if="doc.attachments?.length || doc.attachments_unavailable" class="tax-kb-attachments" aria-label="官方附件">
+            <strong>官方附件</strong>
+            <span class="muted">{{ doc.attachments_unavailable ? "附件清单暂不可用，请到官网核对。" : "点击后从官网获取，文件未缓存。" }}</span>
+            <template v-for="file in doc.attachments" :key="file.url">
+              <a v-if="sanitizeHttpsUrl(file.url)" :href="sanitizeHttpsUrl(file.url)" target="_blank" rel="noopener noreferrer">
+                {{ file.name }}<span v-if="file.size_bytes != null"> · {{ formatKbBytes(file.size_bytes) }}</span> ↗
+              </a>
+            </template>
+          </section>
 
           <div v-if="selectedExcerpt" class="tax-kb-selection-bar" role="status">
             <span>已划选原文（{{ selectedExcerpt.length }} 字）：「{{ selectedExcerpt.slice(0, 60) }}{{ selectedExcerpt.length > 60 ? "…" : "" }}」</span>
@@ -495,8 +533,8 @@ async function onNoteSaved(saved: TaxKbNoteItem): Promise<void> {
 
         <aside v-if="!rightCollapsed" class="tax-kb-insight" :aria-label="`B 级辅助解读与${noteScopeLabel}笔记区`">
           <div class="tax-kb-isolation-header">
-            <strong>层级隔离说明：右侧为 B 级辅助参考与外部解读</strong>
-            <p class="muted">所有政策执行与算税口径严格以左侧官方原文为准，外部导读与笔记绝不自动升格为计税规则。</p>
+            <strong>要点解读与笔记（仅供参考，执行以官方原文为准）</strong>
+            <p class="muted">点击解读或笔记里的「依据」标签会自动高亮原文对应法条；辅助解读不会自动改变任何计税口径。</p>
             <div class="tabs tax-kb-right-tabs" role="tablist" aria-label="右侧解读页签">
               <button
                 type="button"
@@ -514,6 +552,44 @@ async function onNoteSaved(saved: TaxKbNoteItem): Promise<void> {
           </div>
 
           <p v-if="rightActionError" class="banner banner--error" role="alert">{{ rightActionError }}</p>
+
+          <section class="tax-kb-card tax-kb-ai-card" aria-label="AI 与 Agent 辅助解读">
+            <div class="tax-kb-ai-card__head">
+              <strong>AI / Agent 辅助解读（免配置即用）</strong>
+              <span class="tag pill-ok">免配置 · 支持 MCP</span>
+            </div>
+            <ol class="tax-kb-ai-steps">
+              <li>点下方问题一键复制（默认已附政策全文）</li>
+              <li>粘贴给常用 AI 或已配对本地 Agent</li>
+              <li>把有用结论存为笔记，点依据自动定位原文</li>
+            </ol>
+            <div class="tax-kb-quick-asks">
+              <button
+                type="button"
+                @click="copyAgentPrompt({ question: '请结合本公司纳税人身份与原文条款，逐条核对是否符合适用前提与限制条件。' })"
+              >结合本公司核对适用前提</button>
+              <button
+                type="button"
+                @click="copyAgentPrompt({ question: '请列出本政策对应的申报表栏次口径、留存备查资料与生效截止日期。' })"
+              >拆解申报口径与备查清单</button>
+              <button
+                type="button"
+                @click="copyAgentPrompt({ question: '请对照修订或废止关系，梳理新旧政策衔接边界与常见实务误区。' })"
+              >对比新旧政策衔接边界</button>
+            </div>
+            <div class="actions">
+              <button
+                type="button"
+                class="ghost"
+                :disabled="Boolean(notesReadonlyReason)"
+                @click="openCreateNoteModal"
+              >+ 把 AI 回复存为{{ noteScopeLabel }}笔记</button>
+            </div>
+            <label class="tax-kb-checkbox tax-kb-ai-toggle">
+              <input v-model="includeFullContext" type="checkbox">
+              <span>附带政策全文与笔记格式（无需 MCP）。仅当 AI 已连接到当前 InvoiceHub 并能读取这篇原文时，才建议取消勾选。</span>
+            </label>
+          </section>
 
           <template v-if="rightTab === 'insight'">
             <div class="tax-kb-card tax-kb-insight-actions">
@@ -611,11 +687,11 @@ async function onNoteSaved(saved: TaxKbNoteItem): Promise<void> {
                       v-if="qa.doc_id"
                       type="button"
                       class="link"
-                      @click="emit('openDoc', qa.doc_id)"
+                      @click="emit('openDoc', qa)"
                     >打开问答原文</button>
                     <a
-                      v-else-if="safeHrefOf(qa.raw_url)"
-                      :href="safeHrefOf(qa.raw_url)"
+                      v-if="safeHrefOf(qa)"
+                      :href="safeHrefOf(qa)"
                       target="_blank"
                       rel="noopener noreferrer"
                     >官方链接 ↗</a>
@@ -629,18 +705,18 @@ async function onNoteSaved(saved: TaxKbNoteItem): Promise<void> {
               <ul class="tax-kb-rel-list">
                 <li v-for="(rel, idx) in relatedOutgoing" :key="`${rel.doc_id || rel.doc_no || 'out'}-${idx}`">
                   <span class="tag">{{ RELATION_LABELS[rel.relation_type] ?? rel.relation_type }}</span>
-                  <span>{{ rel.title || rel.doc_no || "关联文件" }}</span>
+                  <span>{{ rel.title || rel.doc_no || rel.note || "关联文件" }}</span>
                   <span v-if="!rel.cached" class="tag">未缓存</span>
                   <div class="actions">
                     <button
-                      v-if="rel.doc_id"
+                      v-if="rel.doc_id && (rel.cached || online)"
                       type="button"
                       class="link"
-                      @click="emit('openDoc', rel.doc_id)"
-                    >打开文件</button>
+                      @click="emit('openDoc', rel)"
+                    >{{ rel.cached ? "打开文件" : "联网阅读" }}</button>
                     <a
-                      v-else-if="safeHrefOf(rel.raw_url)"
-                      :href="safeHrefOf(rel.raw_url)"
+                      v-if="safeHrefOf(rel)"
+                      :href="safeHrefOf(rel)"
                       target="_blank"
                       rel="noopener noreferrer"
                     >官方链接 ↗</a>
@@ -726,28 +802,6 @@ async function onNoteSaved(saved: TaxKbNoteItem): Promise<void> {
               </template>
             </div>
           </template>
-
-          <section class="tax-kb-card" aria-label="Agent 快捷提问">
-            <strong>复制给外部 Agent（经 MCP 只读查询）</strong>
-            <label class="tax-kb-checkbox">
-              <input v-model="includeFullContext" type="checkbox">
-              <span>附带当前全文与回填模板（未配对 MCP 时可直接粘贴给 AI）</span>
-            </label>
-            <div class="tax-kb-quick-asks">
-              <button
-                type="button"
-                @click="copyAgentPrompt({ question: '请结合本公司纳税人身份与原文条款，逐条核对是否符合适用前提与限制条件。' })"
-              >结合本公司核对适用前提</button>
-              <button
-                type="button"
-                @click="copyAgentPrompt({ question: '请列出本政策对应的申报表栏次口径、留存备查资料与生效截止日期。' })"
-              >拆解申报口径与备查清单</button>
-              <button
-                type="button"
-                @click="copyAgentPrompt({ question: '请对照修订或废止关系，梳理新旧政策衔接边界与常见实务误区。' })"
-              >对比新旧政策衔接边界</button>
-            </div>
-          </section>
 
           <p class="tax-kb-compliance-footer">
             合规声明：AI 预解读、全局解读笔记与外部 Agent 问答仅供参考，不构成税务裁定、申报依据或筹划建议；具体执行请以税务机关官方原文及主管税务机关口径为准。

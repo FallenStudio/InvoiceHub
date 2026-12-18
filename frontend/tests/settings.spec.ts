@@ -1004,6 +1004,24 @@ describe("native Vue WorkspaceSettings (WS-13)", () => {
     }
   });
 
+  it("hides unsupported knowledge stations without overwriting the original calendar preference", async () => {
+    const status = makeFixtures().taxKbStatus;
+    status.settings.default_region_code = "510000";
+    const { wrapper, requests } = await mountSettings("#tax-kb", req =>
+      req.url === "/api/v1/tax-kb/status" ? Response.json(status) : undefined);
+    const panel = wrapper.get("#ws-settings-panel-tax-kb");
+    const select = panel.get("select");
+    expect(select.findAll("option:not([disabled])")).toHaveLength(15);
+    expect(select.text()).not.toContain("四川");
+    expect(panel.text()).toContain("原默认地区四川省");
+    await panel.findAll("button").find(b => b.text() === "128 MiB")!.trigger("click");
+    await panel.findAll("button").find(b => b.text() === "保存知识库设置")!.trigger("click");
+    await flushPromises();
+    expect(requests.find(req => req.url === "/api/v1/tax-kb/cache/settings" && req.method === "PUT")?.body)
+      .toMatchObject({ default_region_code: "510000", cache_budget_mib: 128 });
+    wrapper.unmount();
+  });
+
   it("manages tax-kb cache settings, 409 CAS reload, clear/seed import, and probe without <code> leakage", async () => {
     let return409Once = false;
     const { wrapper, requests, fixtures } = await mountSettings("#tax-kb", (req) => {
@@ -1019,10 +1037,10 @@ describe("native Vue WorkspaceSettings (WS-13)", () => {
 
     const panel = wrapper.get("#ws-settings-panel-tax-kb");
     expect(panel.text()).toContain("国家税务总局");
-    expect(panel.text()).toContain("官方站点在线全文搜索端点尚未配置");
+    expect(panel.text()).toContain("综合联网检索暂不可用");
 
     // 1) Toggle offline + budget preset + save CAS.
-    await panel.findAll("button").find((b) => b.text() === "仅离线缓存")!.trigger("click");
+    await panel.findAll("button").find((b) => b.text() === "本地缓存")!.trigger("click");
     await panel.findAll("button").find((b) => b.text() === "128 MiB")!.trigger("click");
     await panel.findAll("button").find((b) => b.text() === "保存知识库设置")!.trigger("click");
     await flushPromises();
@@ -1058,7 +1076,18 @@ describe("native Vue WorkspaceSettings (WS-13)", () => {
     await flushPromises();
     expect(requests.some((req) => req.url === "/api/v1/tax-kb/seed/import" && req.method === "POST")).toBe(true);
 
-    await panel.findAll("button").find((b) => b.text() === "探测官方源状态")!.trigger("click");
+    const probe = () => panel.findAll("button").find((b) => b.text() === "探测官方源状态")!;
+    expect(probe().attributes("disabled")).toBeDefined();
+    expect(requests.some((req) => req.url.includes("probe=true"))).toBe(false);
+    await panel.findAll("button").find((b) => b.text() === "联网查询")!.trigger("click");
+    await panel.findAll("button").find((b) => b.text() === "保存知识库设置")!.trigger("click");
+    await flushPromises();
+    await panel.get("select").setValue("440300");
+    await flushPromises();
+    expect(panel.text()).toContain("深圳电子税务局");
+    expect(requests.some((req) => req.url.includes("probe=true"))).toBe(false);
+    await probe().trigger("click");
+    expect(requests.some((req) => req.url.endsWith("probe=true&region_code=440300"))).toBe(true);
     await flushPromises();
     expect(fixtures.taxKbStatus.sources[0]!.status).toBe("online");
 

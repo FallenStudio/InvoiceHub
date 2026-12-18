@@ -30,6 +30,7 @@ from invoice_hub.services.agent_store import (
     read_private,
 )
 from invoice_hub.services.errors import StaleInvoiceSelectionError
+from invoice_hub.targets.companies import taxpayer_type_for
 
 WAIT_TOOL = "invoicehub.wait_for_events"
 AUDIT_TYPES = ("agent.session_opened", "agent.session_closed", "agent.tool_called",
@@ -226,7 +227,7 @@ class AgentGateway:
         if set(secret) != {"key"} or not isinstance(secret["key"], str) or not re.fullmatch(r"[a-f0-9]{64}", secret["key"]):
             raise AgentError("AGENT_NOT_PAIRED")
         session = {"id": secrets.token_hex(16), "agent_id": aid, "token_hash": agent["token_hash"],
-                   "cancel": threading.Event(), "grants": [], "channel": channel,
+                   "source": source, "cancel": threading.Event(), "grants": [], "channel": channel,
                    "redactor": AgentRedactor(bytes.fromhex(secret["key"]))}
         with self.lock:
             if len(self.sessions) >= 16:
@@ -381,7 +382,9 @@ class AgentGateway:
             context = pending["context"]
             latest = self.store.read()
             self._agent(session, latest)
-            if latest["revision"] != pending["policy_revision"] or evaluate(latest["rules"], context)["action"] != "allow":
+            current = evaluate(latest["rules"], context)
+            unchanged = current == pending["decision"] if pending["decision"] else current["action"] == "allow"
+            if latest["revision"] != pending["policy_revision"] or current["action"] == "deny" or not unchanged:
                 raise AgentError("STALE_REVISION", status_code=409)
             if self.state.active_profile.id != context["target_id"]:
                 raise AgentError("STALE_REVISION", status_code=409)
@@ -414,7 +417,7 @@ class AgentGateway:
             self._audit("agent.prompt_resolved", pending["session"], request_id=rid,
                         tool=pending["context"]["tool"], status_code="PROPOSAL_RESOLVED", choice=choice)
 
-    def _create_tax_proposal(self, session, context, preview, commit, *, policy_revision):
+    def _create_tax_proposal(self, session, context, preview, commit, *, policy_revision, authorized_decision=None):
         with self.lock:
             self._expire_tax_proposals_locked()
             if len(self.pending) >= 16:
@@ -422,7 +425,8 @@ class AgentGateway:
             rid = secrets.token_hex(16)
             pending = {"choice": None, "deadline": time.monotonic() + self.approval_timeout,
                        "kind": "tax_proposal", "session": session, "context": context,
-                       "preview": preview, "commit": commit, "policy_revision": policy_revision}
+                       "preview": preview, "commit": commit, "policy_revision": policy_revision,
+                       "decision": authorized_decision}
             # Preview content is PII-screened before persistence. Only the local approvals
             # UI can release this write; no proposal data reaches the note or insight store yet.
             detail = {"agent_id": session["agent_id"], "tool": context["tool"], "target_id": context["target_id"],
@@ -581,7 +585,10 @@ class AgentGateway:
                 self._agent(session, latest)
                 if latest["revision"] != data["revision"]:
                     raise AgentError("STALE_REVISION", status_code=409)
-                result = self._dispatch(tool, args, session, context=context, policy_revision=data["revision"])
+                # once/session authorize this call only. Bind its evaluated rule to the
+                # pending proposal so explicit approval cannot outlive a changed/expired rule.
+                result = self._dispatch(tool, args, session, context=context, policy_revision=data["revision"],
+                                        authorized_decision=current)
                 if self.state.active_profile.id != args["target_id"]:
                     raise AgentError("STALE_REVISION", status_code=409)
                 latest = self.store.read()
@@ -589,7 +596,7 @@ class AgentGateway:
                 if latest["revision"] != data["revision"]:
                     raise AgentError("STALE_REVISION", status_code=409)
             self._bounded(result, decision["max_rows"])
-            result = session["redactor"].filter(result, args["detail_level"], decision["denied_fields"])
+            result = session["redactor"].filter(result, args["detail_level"], decision["denied_fields"], tool=tool)
             if len(encode(result)) > 2 * 1024 * 1024:
                 raise AgentError("RESPONSE_TOO_LARGE", status_code=413)
             return result
@@ -657,7 +664,7 @@ class AgentGateway:
             raise AgentError(code, status_code=status_code) from None
         raise AgentError("SERVICE_UNAVAILABLE", status_code=503) from None
 
-    def _dispatch(self, tool, args, session, *, context=None, policy_revision=None):
+    def _dispatch(self, tool, args, session, *, context=None, policy_revision=None, authorized_decision=None):
         state = self.state
         name = tool.removeprefix("invoicehub.")
         if name == "health":
@@ -698,21 +705,31 @@ class AgentGateway:
             if service is None:
                 raise AgentError("SERVICE_UNAVAILABLE", status_code=503)
             try:
-                result = service.search(args["query"], page=1, page_size=args["limit"],
+                if args["tax_type"] and args["scope"] != "local":
+                    raise AgentError("TAX_KB_FILTER_INVALID", status_code=422)
+                result = service.search(args["query"], page=args["page"], page_size=args["limit"],
+                    scope=args["scope"], source_id=args["source_id"], category=args["category"],
+                    sort_by=args["sort_by"], topic_id=args["topic_id"], browse=args["browse"],
                     region_code=args["region_code"], tax_tag=args["tax_type"],
                     authority_level=args["authority_level"], include_invalid=args["include_invalid"])
-                source_status = service.status()["sources"]
+                station = args["region_code"]
+                if not station or station == "000000":
+                    dedicated = args["source_id"] == "chinatax_znhd"
+                    station = "000000" if dedicated else getattr(service.provider, "default_znhd_region", "000000")
+                source_status = service.status(region_code=station)["sources"]
+            except AgentError:
+                raise
             except Exception as exc:
                 self._raise_tax_error(exc)
             mode = {"online": "online_live", "cache_fresh": "cache_fresh", "offline_cache": "offline_cache",
-                    "local_cache": "offline_cache"}.get(result["mode"], "offline_cache")
+                    "local_cache": "offline_cache"}.get(result["mode"], result["mode"])
             return {**result, "mode": mode, "source_status": source_status}
         if name == "get_tax_policy_full":
             service = getattr(self, "tax_kb", None)
             if service is None:
                 raise AgentError("SERVICE_UNAVAILABLE", status_code=503)
             try:
-                result = service.document(args["doc_id"])
+                result = service.document(args["doc_id"], local_only=args["local_only"])
             except Exception as exc:
                 self._raise_tax_error(exc)
             # Preserve the entire source body. The shared response byte limit fails closed
@@ -741,8 +758,16 @@ class AgentGateway:
                     related_docs=args["related_docs"], tax_tags=args["tax_tags"], expected_revision=args["expected_revision"])
             except Exception as exc:
                 self._raise_tax_error(exc)
-            return self._create_tax_proposal(session, context, proposal,
-                lambda approval_id: notes.commit(proposal, approval_id=approval_id), policy_revision=policy_revision)
+            proposal["agent_source"] = "claude_code" if session["source"] == "claude" else session["source"]
+
+            def commit_note(approval_id):
+                saved = notes.commit(proposal, approval_id=approval_id)
+                # Pin only after the atomic note and receipt exist, as for UI saves.
+                self.tax_kb._pin_related_docs_after_write(proposal["related_docs"])
+                return saved
+
+            return self._create_tax_proposal(session, context, proposal, commit_note, policy_revision=policy_revision,
+                                             authorized_decision=authorized_decision)
         if name == "propose_tax_insight":
             service = getattr(self, "tax_kb", None)
             if service is None:
@@ -768,6 +793,7 @@ class AgentGateway:
             except Exception as exc:
                 self._raise_tax_error(exc)
             def commit_insight(approval_id):
+                notes._guard(json.dumps(raw, ensure_ascii=False))
                 latest = service.document(args["doc_id"])
                 latest_doc = latest["document"]
                 if (latest_doc["content_hash"] != preview["content_hash"] or
@@ -776,7 +802,8 @@ class AgentGateway:
                     raise AgentError("TAX_KB_STALE_REFERENCE", status_code=409)
                 return service.cache.put_insight_for_approval(args["doc_id"], raw,
                     expected_content_hash=preview["content_hash"], approval_id=approval_id)
-            return self._create_tax_proposal(session, context, preview, commit_insight, policy_revision=policy_revision)
+            return self._create_tax_proposal(session, context, preview, commit_insight, policy_revision=policy_revision,
+                                             authorized_decision=authorized_decision)
         if name == "get_company_tax_profile":
             company_id = args["company_id"]
             if not company_id:
@@ -784,12 +811,18 @@ class AgentGateway:
             company = state.companies.get_company(company_id)["company"]
             period = args["period"]
             tax = state.company_views.tax.get(company_id, start=period, end=period) if period else state.company_views.tax.get(company_id)
-            missing = ["地区码", "会计准则", "税费种认定"]
+            fields = {"region_code": "地区码", "accounting_standard": "会计准则", "industry": "行业"}
+            dimensions = {key: company.get(key) or None for key in fields}
+            identity = taxpayer_type_for(company.get("taxpayer_periods") or [], period) if period else company.get("current_taxpayer_type")
+            missing = [label for key, label in fields.items() if not dimensions[key]]
+            missing.append("税费种认定")
+            if not identity:
+                missing.append("纳税人身份")
             return {"company_id": company_id, "period": period or None,
                     "taxpayer_periods": company.get("taxpayer_periods"),
                     "current_taxpayer_type": company.get("current_taxpayer_type"),
                     "current_taxpayer_label": company.get("current_taxpayer_label"),
-                    "region_code": None, "accounting_standard": None, "tax_types": None,
+                    **dimensions, "period_taxpayer_type": identity, "tax_types": None,
                     "b8": tax, "missing_fields": missing,
                     "limitations": ["当前 B8 仅为手工记录及显式假设测算，不是完整税务政策引擎。"]}
         if name == "explain_tax_estimate":
@@ -809,6 +842,6 @@ class AgentGateway:
                     "limitations": tax.get("limitations", [])}
         task = state.get_task(args["task_id"])
         detail = task["detail"]
-        if detail.get("target_id") != args["target_id"] or (task["task_type"] == "agent_approval" and detail.get("agent_id") != session["agent_id"]):
+        if detail.get("target_id") != args["target_id"] or (task["task_type"] in {"agent_approval", "agent_tax_proposal"} and detail.get("agent_id") != session["agent_id"]):
             raise AgentError("SCOPE_DENIED")
         return task

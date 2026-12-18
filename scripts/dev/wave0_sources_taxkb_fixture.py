@@ -6,6 +6,7 @@ import hashlib
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from urllib.parse import parse_qs
 
 import uvicorn
 
@@ -13,6 +14,7 @@ from invoice_hub.api.app import create_app
 from invoice_hub.monitoring.state import MonitorState
 from invoice_hub.monitoring.sync import MonitorSynchronizer
 from invoice_hub.services.background_sync import BackgroundSyncService
+from invoice_hub.services.tax_kb_providers import OfficialWhitelistProvider, Response
 from invoice_hub.targets import target_profile_for
 from invoice_hub.targets.companies import company_taxpayer_for
 
@@ -206,6 +208,134 @@ def create_fixture(root: Path):
     app.state.tax_kb.import_seed(_build_synthetic_seed())
     # Prevent DELETE /notes from sending synthetic E2E artifacts to the user's real OS Trash.
     app.state.tax_kb.notes._trash_fn = lambda path: path.unlink() or "deleted"
+    # Install deterministic offline synthetic transports for the three login-free sources so real
+    # Chrome E2E validates calendar + online/local search without touching external internet hosts.
+    incomplete_articles = {99016}
+
+    def _knowledge_row(n: int) -> dict:
+        row = {"id": 99000 + n, "question": f"合成增值税办理事项（第 {n} 项）", "field": 184, "zsqy": [12703]}
+        samples = {
+            1: {"question": "关于增值税申报资料的公告（合成示例）", "field": 180,
+                "fwzh": "国税函〔2099〕1号", "fwrq": "2099-01-09"},
+            2: {"question": "如何查看已提交的增值税申报表？（合成示例）", "field": 181},
+            3: {"question": "增值税申报资料清单（合成示例）", "field": 182},
+            4: {"question": "增值税申报表及附列资料（合成示例）", "field": 183},
+        }
+        return row | samples.get(n, {})
+
+    def _synthetic_get(url: str, _headers: dict) -> Response:
+        if "/bsznBLH/getOneBszn?" in url:
+            body = ('<div class="articletitle"><h1>合成增值税办税指南</h1></div>'
+                    '<div class="articlecon"><p>【办理材料】</p><p>合成正文与办理资料。</p>'
+                    '<a href="/sscx/detail?code=law-synthetic&amp;flag=1">合成法条依据</a></div>')
+            return Response(200, {"content-type": "text/html; charset=utf-8"}, body.encode(), url)
+        if url.startswith("https://www.chinatax.gov.cn/search5/search/s?"):
+            payload = {
+                "searchResultAll": {
+                    "searchTotal": [
+                        {
+                            "title": "关于增值税小规模纳税人减免增值税政策的合成公告",
+                            "url": "http://fgk.chinatax.gov.cn/zcfgk/c102416/c5210457/content.html",
+                            "column": "政策法规",
+                            "pubName": "财政部 国家税务总局",
+                            "cwrq": "2023-08-02 00:00:00",
+                            "content": "财政部 税务总局公告2023年第19号 合成在线政策摘要",
+                        }
+                    ]
+                }
+            }
+            return Response(200, {"content-type": "application/json"}, json.dumps(payload).encode("utf-8"), url)
+        return Response(200, {"content-type": "text/html; charset=utf-8"}, b"<html><title>ok</title></html>", url)
+
+    def _synthetic_post(url: str, _headers: dict, body: bytes) -> Response:
+        form = parse_qs(body.decode("utf-8"))
+        if url.endswith("/getAllGroupList"):
+            return Response(200, {}, b'{"Response":{"Data":[{"children":[{"value":12704},{"value":12745}]}]}}', url)
+        if url.endswith("/queryCLassesTree"):
+            tree = [{"label": "业务主题", "value": 37290, "parentId": 0, "children": [
+                {"label": "政策法规", "value": 123, "parentId": 37290, "children": [
+                    {"label": "增值税", "value": 456, "parentId": 123}]}]}]
+            return Response(200, {}, json.dumps({"Response": {"Data": tree}}).encode(), url)
+        if url.endswith("/bsznBLH/getbxznMlList"):
+            return Response(200, {}, json.dumps({"json": {"bxznMlList": [{"BH": "505", "MC": "1-申报纳税"}]}}).encode(), url)
+        if url.endswith("/sscx/toFjList"):
+            entry = {"fileid": "555", "fileglid": "law-synthetic", "filename": "合成说明.pdf"}
+            return Response(200, {}, json.dumps({"fj_list_flag": 1, "fj_list": [entry]}).encode(), url)
+        if url == "https://12366.chinatax.gov.cn/sscx/toDetail":
+            bean = {"ZLCODE": "law-synthetic", "ZLFLAG": "1", "ZLTITLE": "增值税合成法条",
+                    "ZLWH": "国税函〔2026〕1号", "ZLBFRQ": "2026-06-01", "ZLDQMC": "合成地区", "ZLCLJNR": "<p>合成正文与办理资料。</p>"}
+            return Response(200, {}, json.dumps({"bean": bean}).encode(), url)
+        if url == "https://12366.chinatax.gov.cn/bsznBLH/getbsznList":
+            row = {"MLMC": "申报纳税-增值税申报", "BH": "guide-synthetic", "BT": "合成增值税办税指南", "FBSJ": "2026-05-01"}
+            payload = {"json": {"searchResultVO": {"pageContent": [row]}}}
+            return Response(200, {"content-type": "application/json"}, json.dumps(payload).encode(), url)
+        if url == "https://12366.chinatax.gov.cn/sscx/search":
+            row = {"ZLCODE": "law-synthetic", "ZLFLAG": "1", "ZLTITLE": "增值税合成法条",
+                   "ZLWH": "国税函〔2026〕1号", "ZLBFRQ": "2026/6/1"}
+            return Response(200, {"content-type": "application/json"}, json.dumps({"pageContent": [row]}).encode(), url)
+        if url == "https://12366.chinatax.gov.cn/bsfw/calendar/getCalendarListForMonth":
+            month_raw = (form.get("ny") or ["202612"])[0]
+            ym = f"{month_raw[:4]}-{month_raw[4:6]}" if len(month_raw) == 6 else "2026-12"
+            ssjg = (form.get("ssjg") or [""])[0]
+            authority = "江苏省税务局" if ssjg == "132000000" else "国家税务总局"
+            payload = {
+                "statusCode": "200",
+                "json": {
+                    "list": [
+                        {"rlid": "c1", "bssz": "增值税、消费税及附加税费申报", "bskssj": f"{ym}-01 00:00:00", "bsjssj": f"{ym}-15 00:00:00", "ssjg": ssjg or "000000000", "ssjgmc": authority, "bz": "按月/按季申报纳税人"},
+                        {"rlid": "c2", "bssz": "企业所得税预缴申报", "bskssj": f"{ym}-01 00:00:00", "bsjssj": f"{ym}-15 00:00:00", "ssjg": ssjg or "000000000", "ssjgmc": authority, "bz": ""},
+                        {"rlid": "c3", "bssz": "个人所得税扣缴申报", "bskssj": f"{ym}-01 00:00:00", "bsjssj": f"{ym}-15 00:00:00", "ssjg": ssjg or "000000000", "ssjgmc": authority, "bz": ""},
+                        {"rlid": "c4", "bssz": "用人单位社会保险费申报缴纳", "bskssj": f"{ym}-01 00:00:00", "bsjssj": f"{ym}-25 00:00:00", "ssjg": ssjg or "000000000", "ssjgmc": authority, "bz": ""},
+                        {"rlid": "c5", "bssz": "数电票蓝字发票开具与红字确认常年提醒", "bskssj": "2024-01-01 00:00:00", "bsjssj": "2029-12-31 00:00:00", "ssjg": ssjg or "000000000", "ssjgmc": authority, "bz": "常年办税事项"},
+                    ]
+                },
+            }
+            return Response(200, {"content-type": "application/json"}, json.dumps(payload).encode("utf-8"), url)
+        if "znhd." in url and url.endswith("/search/v1/listKnowledge"):
+            request = json.loads(body)
+            if request["Field"] == "180":
+                data = {"PageNumber": 1, "Total": 1, "List": [_knowledge_row(1) | {"ztfl": [456], "yxx": 964}]}
+                return Response(200, {}, json.dumps({"Response": {"Data": data}}).encode(), url)
+            if request["PageSize"] == 10 and not request["Field"]:
+                page = request["PageNumber"]
+                rows = [_knowledge_row(n) for n in range((page - 1) * 10 + 1, min(page * 10, 23) + 1)]
+                data = {"PageNumber": page, "PageSize": 10, "Total": 23, "List": rows}
+                return Response(200, {}, json.dumps({"Response": {"Data": data}}).encode(), url)
+            payload = {
+                "Response": {"Error": None, "Data": {"List": [{
+                    "id": "99001", "question": "12366问答：增值税小规模纳税人免税优惠如何适用？",
+                    "field": "181",
+                }]}},
+            }
+            return Response(200, {"content-type": "application/json"}, json.dumps(payload).encode("utf-8"), url)
+        if "znhd." in url and url.endswith("/getAnswerAndQuestionByDomainId"):
+            kid = json.loads(body)["KnowledgeId"]
+            article = _knowledge_row(kid - 99000)
+            data = {
+                "knowledgeVO": {"Id": kid, "OpenToField": f",{article['field']},"},
+                "questionList": [{"Question": article["question"]}],
+                "answerList": [{"Answer": "<p>本页为合成的办理流程与申请材料说明。</p>"}],
+            }
+            if kid == 99001:
+                data["materialList"] = [{"Name": "合成附件.xlsx", "FileSize": 2048, "Del": False,
+                                         "Path": "https://static.tpass.chinatax.gov.cn/znhd/znzsNsrd/gy/v1/download/"
+                                                 "upload/material/1/20261201/" + "a" * 32 + ".xlsx"}]
+            if kid in incomplete_articles:
+                incomplete_articles.remove(kid)
+                data["answerList"] = []
+            return Response(200, {}, json.dumps({"Response": {"Data": data}}).encode(), url)
+        if "znhd." in url and url.endswith("/getAnnotationById"):
+            return Response(200, {}, b'{"Response":{"Data":[]}}', url)
+        return Response(404, {}, b"", url)
+
+    app.state.tax_kb.provider = OfficialWhitelistProvider(
+        transport=_synthetic_get,
+        post_transport=_synthetic_post,
+        resolver=lambda _host: ["114.114.114.114"],
+        query_guard=app.state.tax_kb._guard,
+        fgk_enabled=True,
+        znhd_enabled=True,
+    )
     from invoice_hub.storage.tax_kb_cache import doc_key_for
 
     base_doc_id = doc_key_for(BASE_DOC_URL)

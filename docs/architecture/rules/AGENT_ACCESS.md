@@ -13,6 +13,8 @@
 
 ## 配对、规则与返回数据
 
+税务工具仅在公开法规返回分组保留原文和来源字段，私有笔记、导读与公司自由文本继续脱敏。先执行字段禁用。提案按配对来源记名，仅所属 Agent 可查任务。临时访问判定只绑定该次提案，批准前重验规则判定与版本，不能替代保存批准。
+
 - 配对先零写 preview，再生成 5 分钟有效的一次性确认码；确认在领域 RLock → `bookkeeping_write_lock` 下复核 revision / preview hash / 无链接路径后提交。长期令牌与 HMAC 密钥只进私有文件；SQLite 只存令牌哈希及元数据。规则、吊销也使用同一双锁与 CAS；损坏设置或凭据保留原状并拒写。
 - 默认无规则为 ask；先取最具体规则，同等具体程度按 deny > ask > allow，字段关闭取并集、限额取最小值。明细粒度为 summary_only / redacted / full，不能用较低粒度的 allow 读取更高粒度。
 - ask 任务只保存工具名与范围，默认等待 10 分钟，支持 once / session / hour / always / deny；hour / always 落设置，session 仅当前会话有效。超时携带 request_id，查询既有回执，不自动重提。吊销使活跃会话失效并关闭通道。 税务提案另用 `agent_tax_proposal`：只接受 approve/deny，预览正文由服务端闭包绑定；批准前不写笔记/洞察，批准时复核策略 revision 与 TargetProfile，笔记再校验 PII、法规快照与 CAS。批准先持久化 `proposal_approving`，税务页未知响应查询同一回执、不重发；过期提案在审批列表读取或新提案入队时终结为 `proposal_timeout` 并释放名额；重启时 pending 任务标记 `approval_interrupted`；approving 任务先按 request ID 查目标存储收据，有则恢复为 `proposal_saved`，无则标记 `approval_interrupted`，绝不自动重放。笔记将收据与正文原子替换，导读卡将收据与数据放入同一 SQLite 事务。

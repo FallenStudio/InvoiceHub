@@ -1287,8 +1287,9 @@ def test_skin_api_defaults_to_no_skin_and_enables_builtin(tmp_path: Path, monkey
     assert all(item["read_only"] is True for item in skins["skins"] if item["builtin"])
     builtins = {item["id"]: item for item in skins["skins"] if item["builtin"]}
     assert set(builtins) == {"animal-island", "ink-pulse", "website-dark"}
-    assert builtins["ink-pulse"]["version"] == "1.4.0"
+    assert builtins["ink-pulse"]["version"] == "1.5.0"
     builtin = builtins["animal-island"]
+    assert builtin["version"] == "2.2.0"
 
     css = client.get(builtin["stylesheet_url"])
     assert css.status_code == 200

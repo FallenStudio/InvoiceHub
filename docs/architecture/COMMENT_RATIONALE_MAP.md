@@ -1,5 +1,9 @@
 # InvoiceHub 注释与设计原因地图
 
+## 2026-12-18 税务授权和公开正文
+
+`agent_gateway.py` 将访问放行时的规则判定绑定到单次提案，保存前复核策略版本、有效判定、会话与目录。仅检查永久 allow 会误拒 once/session。公开法规、笔记和导读可有同名字段，`AgentRedactor.filter` 依工具和返回分组识别公开原文，字段禁用仍先执行。守护见 `test_agent_gateway.py`、`test_agent_policy.py` 及 `n1_automation_agent_e2e.mjs`。
+
 ## 2026-12-14 电税防误写
 
 `etax_readonly.py` 在建锁目录前先验主体，锁内重读公司。WS-07 小计跳过未知值，比较前必须检查清单证据。TAX-01 只读模式绕开建库和迁移。`guard()` 分层：凭据与红区完整模块名全局递归硬拒，短动作词拦截键名、控制字段与独立动词值，仅对顶层 `snapshots` 下精确只读证据路径（含合法 `TAX_TYPES`）放行正常业务描述，防止控制字段嵌套同名后缀绕过。税费与申报分属两个文件，写税费前把原字节原子备份为普通文件，第二步失败用备份回滚；进程中断保留标志并阻止重放，不能承诺跨文件断电原子性。仅社保回写不改税费记录与 revision。守护见 `test_etax_readonly.py`。
@@ -42,12 +46,33 @@
 | `AgentGateway._expire_tax_proposal_locked/_create_tax_proposal/resolve` | 税务提案没有等待中的 MCP 调用线程负责超时收尾；审批列表读取与新提案入队都需清除过期项并写入终态，否则 UI 可继续显示待处理且 16 项上限会被永久占满。批准只引用服务端闭包绑定的预览，不接受客户端重放正文，并重核 policy revision 与当前 TargetProfile；写入前先持久化 `proposal_approving`，让 UI 的未知回执可查询且避免重放，重启时核对目标存储的同 ID 收据：已写入则恢复 saved，无收据才转为中断；禁止在结果未知时盲目重放。 | `test_tax_proposal_timeout_is_persisted_and_removed_from_pending`、`test_tax_proposal_receipt_recovers_after_commit_exception_and_is_not_replayed`、`test_tax_proposal_restart_recovers_only_with_destination_receipt`、TAX MCP 收据测试 |
 | `TaxKnowledgeNotes._commit_locked`、`propose_tax_insight` 提交闭包 | 提案与批准之间法规可能被修订、废止或切换效力；仅比较原文 hash 不足以识别关系图变化，因此批准时复核 `effective_status` 与 revision/repeal alert，并在笔记写入边界再次扫描 PII/CAS。失败时不得写盘。税务页使用受限纯文本预览而非执行 Agent Markdown；审批网络结果未知时只查同一任务，不自动重发。 | `tests/test_tax_mcp_tools.py` |
 
+## 2026-12-16 月历、官方来源与查询顺序
+
+| 文件与符号 | 原因与不变量 | 守护 |
+|---|---|---|
+| `tax_kb_http.py`、`tax_kb_providers.py::_execute_https_request` | 同站换栏复用建连开销。代理隧道绑定目标，不能跨站借用。连接异常不重发，每次仍先校验地址。 | `test_connections_recheck_host_and_isolate_proxy_and_idle_tunnels`、`test_incomplete_or_failed_response_closes_without_replaying` |
+| `taxKb.ts`、`TaxKnowledgeBase.vue`、`taxKbMarkdown.ts` | 查询菜单与文档地区、历史默认值分开。删除按钮消失前恢复输入焦点，否则 Esc 失效。全文不依赖配对实例的缓存。 | `tax-kb.spec.ts`、`settings.spec.ts`、`wave0_sources_taxkb_e2e.mjs` |
+| `tax_kb_catalog.py::guide_matches` / `tax_kb.py::catalog` | 指南列表的 MLBH 可能为空，只能核对目录名路径或已观察到的注销别名。地区树不能代替业务、场景主题。禁用客户端随意提交编号。 | `test_regional_catalog_browse_page_identity_and_observations`、`test_guide_directory_matches_real_path_shape_and_follows_only_an_explicit_official_reference` |
+| `tax_kb.py::_fetch/_reference`、`tax_kb_catalog.py::attachments` | 链接不授权自动抓取。引文须从官网父文档复核，附件仅供点击，附件清单不可用不阻断原文。 | `test_forms_require_matching_title_and_real_table_and_keep_only_verified_files`、`test_znhd_material_links_dates_and_same_site_citations` |
+| `tax_kb_cache.py::_db/search` | v3 扩展列与版本一起迁移，AUTO-04 旁路必须保持原库字节和边车文件不变。 | `test_cache_v2_readonly_is_byte_stable_then_v3_accounts_for_extras`、`test_cache_migration_rolls_back_new_columns_and_retries_cleanly` |
+| `tax_kb_cache.py::store_search` / `stores/taxKb.ts::openDocument` | 列表快照寿命短于正文。发现官网效力、标题或日期变更时持久标记原文过期，防止快照淘汰后旧正文重新被判为新鲜，离线重读旧正文不能覆盖新日期。 | `test_znhd_material_links_dates_and_same_site_citations`、`frontend/tests/tax-kb.spec.ts` |
+| `tax_kb_providers.py::_page_total` / `tax_kb.py::search` | 官网原始总数决定翻页，页内不可读项不能提前截断后页。页码、页长与来源独立缓存，错页不缓存。 | `test_official_pages_reuse_only_same_source_page_and_size`、`test_inconsistent_official_page_is_retryable_and_skipped_rows_preserve_next_page` |
+| `tax_kb.py::_official_link/_fetch` | 保留已有文档、钉选和笔记键，浏览器单独转到详情。开头注释可引用其他公告，优先使用同篇同网址快照中的官方文号。 | `test_znhd_online_search_detail_relations_and_12366_calendar` |
+| `tax_kb_providers.py::_search_12366/_fetch_12366_law` | 官方页面按 `ZLFLAG` 选择 `ZLBFRQ` 或 `ZLFBRQ` 作为显示日期，只把已知 `ZLSFYX` 值映射为效力状态。详情仍核对编号和类型并拒绝空正文，避免错把引用字段、未知枚举或错误页写入缓存。 | `test_12366_specialized_sources_read_public_results_and_fail_closed`、`test_12366_detail_checks_public_record_identity_and_rejects_empty_body`、`test_12366_effective_status_maps_only_known_codes` |
+| `TaxKbReader.vue::failedResult` / `tax_kb.py::document` | 空正文和错编号也可能来自可用的站点。提示核对原文，只有同一文档 ID 的官网链接能用于失败页，防止用户打开上一条资料。 | `test_12366_answer_omits_cited_number_and_failed_read_retries_same_article`、`tax-kb.spec.ts`、`wave0_sources_taxkb_e2e.mjs` |
+| `TaxKnowledgeBase.vue::changePage/backToList` | 翻页和原页重试沿用已提交词。返回聚焦原条目，保留草稿和当前位置。 | `tax-kb.spec.ts`、`wave0_sources_taxkb_e2e.mjs` |
+| `TaxKnowledgeBase.vue::setSearchScope` / `taxKb.ts::search` | 草稿只由检索或常用词提交。本地转联网清空已提交词，防止自动发送本地输入。发请求时清旧结果，避免错误下误点上一批。 | `tax-kb.spec.ts`、`wave0_sources_taxkb_e2e.mjs` |
+| `TaxFilingCalendarCard.vue::isOffline` | 用户选择本地才限制联网，来源不可达仍须可刷新。 | `tax-kb.spec.ts` |
+| `TaxFilingCalendarCard.vue::calendar` / `onDateLeave` | 按真实截止日标记；离开日期后留短暂过渡让浮层保持可读。切换月份或数据范围时关闭旧事项。 | `frontend/tests/tax-kb.spec.ts`、`wave0_sources_taxkb_e2e.mjs` |
+| `tax_kb.py::search/document`、`tax_kb_cache.py::search` | 本地序先于限量，合并序先于分页。变更排序复用相同官方请求，12366 法规和其他类型显示日期不同，只在官网当前页排序。显式本地阅读不得刷新过期全文。 | `test_search_sort_deduplicates_before_pagination_and_reuses_online_candidates` |
+| `tax_kb_providers.py::_search_12366/fetch_document` | 两项 12366 专项只发受控表单，官方正文必须来自已核对的正文容器或匹配编号的动态正文，避免把错误页或导航当原文。 | `test_12366_specialized_sources_read_public_results_and_fail_closed` |
+
 ## 2026-12-08 税务知识库在线三源与全局笔记安全边界（TAX-01 / W0-4）
 
 | 文件与符号 | 原因与不变量 | 守护 |
 |---|---|---|
 | `tax_kb_providers.py::ZNHD_PROVINCES`、`validate_url` | 仅对精确枚举的 36 个省级 `znhd` 主机放行 `:8443`，禁止通配符；常规 7 个官方根域继续锁定 `:443`，防止端口越权。 | `test_znhd_36_province_allowlist_ports_and_gzip_bomb_guard` |
-| `tax_kb_providers.py::decompress_response_body` | 实测江苏等节点在未请求 gzip 时也返回 gzip 压缩体；必须边解压边计数至 2 MiB 上限，防压缩炸弹耗尽内存。 | `test_znhd_36_province_allowlist_ports_and_gzip_bomb_guard` |
+| `tax_kb_providers.py::_run_hop` / `decompress_response_body` | HTTPS 传输层保留压缩响应原体，统一由请求 hop 限额解压一次并清除失效的压缩响应头。江苏等节点即使未请求 gzip 也可能返回压缩体，解压始终边计数至 2 MiB，避免双重解压和压缩炸弹。 | `test_default_https_transport_decompresses_gzip_once`、`test_znhd_36_province_allowlist_ports_and_gzip_bomb_guard` |
 | `tax_kb_notes.py::TaxKnowledgeNotesStore` / `TaxKnowledgeNotes` | 纯标准库兼容 YAML 与 JSON Frontmatter（均属 YAML 1.2 子集），共享 `notes/*.md` 目录且跨编辑保留 `approval_ids` 收据；`lstat` 禁符号链接 + 拒覆写损坏文件 + `revision` CAS，避免引入新依赖或静默覆盖受损笔记。 | `test_notes_store_frontmatter_path_safety_and_cas`、`tests/test_tax_mcp_tools.py` |
 | `tax_kb.py::TaxKnowledgeService.create_note` / `update_note` | 剥离 Frontmatter 后再过 `check_outbound_query`，防止元数据里的 24 位 hex `doc_id` 触发长编号误报，同时确保正文/标题零公司 PII；清缓存绝不删笔记。 | `test_global_notes_survive_cache_clear_enforce_zero_pii_and_detect_stale_refs` |
 
@@ -79,7 +104,7 @@
 | `tax_kb_providers.py::_Sanitizer`、`_escape_markup` | 只保留文本，丢弃全部标签、属性与链接；实体解码后的 `<script>` 文本重新转义，任何 Markdown 渲染器都读不到标签。 | XSS 用例 |
 | `tax_kb_providers.py::classify` | 误判为 A 级会让解读支撑计税规则，误判为 B 级只多一次人工复核，因此无文号一律 B。 | 写穿用例 A 级断言、`link_rule` B 级拒绝 |
 | `tax_kb_providers.py::OfficialWhitelistProvider.search_endpoints` | 默认空：官方检索页结构未经实站核验，宁可报告 `TAX_KB_ONLINE_SEARCH_UNCONFIGURED` 并降级，也不猜测入口。打开已知 URL 与种子不受影响。 | HTTP 契约用例 |
-| `tax_kb_cache.py::doc_key_for`、`candidate` | API 只收不透明 id，未缓存文档必须先出现在检索候选中，路由不能被当作白名单站点任意路径的抓取代理。 | 未知 id 404 |
+| `tax_kb_cache.py::doc_key_for`、`candidate` | API 只收不透明 id，未缓存文档须有检索候选，或由已缓存官网父文档的出站引用、原网址和目标哈希共同确认，路由不能被当作白名单站点任意路径的抓取代理。 | 未知 id 404 |
 | `tax_kb_cache.py::_evict`、`_check_pin_room`、`set_budget` | 钉选豁免 LRU，所以钉选总量必须受上限约束，否则上限永远无法兑现。 | LRU 用例 |
 | `tax_kb_cache.py::put_insight` | 失败写入在同一事务内会被回滚，置 `stale` 必须另起事务才能留下。 | `clause_ref` 用例 |
 | `tax_kb.py::TaxKnowledgeService.document` | 过期但可读时返回旧全文并标 `stale`；未缓存时报 503，不返回空正文冒充成功。 | 写穿→断网用例 |
@@ -1036,6 +1061,16 @@ macOS 单实例插件 2.4.3 按 Bundle ID 在系统临时目录寻址，跨 HOME
 | `frontend/src/components/invoicing/DraftPlan.vue` | 电税 `credit_quota` 仅只读参考，不进 `PlanRequest`；重载前清旧值、卸载递增轮次防晚到覆写、非本期加 `.overview-notice--warn`、遇 `ETAX_RECOVERY_REQUIRED` 给独立提醒。 | `frontend/tests/invoicing-drafts.spec.ts` |
 | `frontend/src/styles.css` 与 `prototype.css` 的 `animal-island` 令牌 | 原 `--ws-accent-ink` 与 `--ws-primary-ink` 浅米色配主色实测对比度约 3.16:1，未达 WCAG 4.5:1；两处均改为 `#10111a`（5.68:1）后五外观含满载抽屉主按钮断言通过。 | `cost_v2_e2e.mjs::assertDecorativeSkinSemantics` |
 | `web/static/skins/{ink-pulse,animal-island}/skin.css` | 经典裸元素（`button`/`.btn`/`.panel`/`.banner`/`input`/`select`/`textarea`/`.tabs`/`.tab`/`.shell` 等）若不加 `:where(body:not([data-page="workspace"]))` 零特异度隔离，会在工作区与 `WsModal` 中压死语义态规则或将桌面高度撑出 28–30px；严禁用 `:not(...)` 叠高通用规则特异度。`animal-island` 经典首页 `.watch-dir-history__label` 须用深棕 `#5a3b24` 保对比度。 | `cost_v2_e2e.mjs`、`wave4_native_skins_e2e.mjs`、`classic_home_e2e.mjs` 与视觉 QA |
+| 两款皮肤的工作区背景与欢迎卡 | 经典品牌最小宽度会撑满 72px 导航栏。工作区将底纹放在独立背景层，卡角禁止命中，避免遮住文字或抢占点击。成本标题须检查可见的 `.module-context h2`，缓存的公司详情标题可能隐藏。 | `cost_v2_e2e.mjs`、`wave4_native_skins_e2e.mjs` |
 | `frontend/src/costWorkbench.css`、`CostCart.vue` | 390px 窄屏抽屉必须 `100vw` 满宽、模板/文件字段单列垂直堆叠、6 列拆票表有界横滚并配滑屏提示，避免表单与数据列截断溢出。 | `cost_v2_e2e.mjs` 390×844 满载 `cart-mobile` 与视觉 QA |
 | `frontend/src/stores/taxKb.ts`、`TaxKnowledgeBase.vue`、`TaxKbNoteEditorModal.vue` | `useTaxKbStore` 多实例挂载若靠单一全局 `notesCompanyId` 会导致切视图/切公司串域或错写公司隐私到全局；所有笔记动作显式传 `noteCompanyId`、切换即递增轮次清旧列表、编辑弹窗打开时快照 `draftCompanyId`（漂移即锁存）、服务器只读/缺失目录禁写。 | `frontend/tests/tax-kb.spec.ts` |
 | `src/invoice_hub/invoicing/templates.py` | 三类辅助模板与原双模板均须在单元格写入前拒绝 Excel 公式前缀（`= + - @ \t \r` 及去前导空白 `=`）并显式设 `cell.data_type = "s"`；`fill_template` 必须将 `all_text` 透传给 `_verify_round_trip`（始终拒 `data_type == "f"`，全文本模式校验 `data_type == "s"` 与 `@`）；正则加 `re.ASCII`、日期用 `datetime.strptime` 校验真实日历、金额拒 `Decimal("-0.00")`。 | `tests/test_invoicing_templates.py` |
+
+## 2026-12-16 税务三源补齐与低门槛交互不变量
+
+| 位置 | 原因 / 不变量 | 守护 |
+|---|---|---|
+| `services/tax_kb_providers.py::ZNHD_PROVINCES`、`resolve_province_for_region` | 12366 月度办税日历实测要求官方 `provinces.json` 的 9 位 `ssjg` 编码（如江苏 `132000000`），旧 11 位编码会静默返回空列表；地市 6 位码须自动回退至所属省级编码，返回项按当月截止征期优先于跨年常年事项排序。 | `test_fgk_online_search_clean_arc_cont_parse_local_scope_and_9digit_calendar` |
+| `services/tax_kb_providers.py::_search_fgk`、`parse_html` | 总局法规库 `search5` 须传单栏目 `column=政策法规`（逗号拼接会被服务端忽略并混入新闻）；仅允许对精确白名单主机的 `http://` 链接升级为 `https://` 并再过 `validate_url()`；详情页优先取 `<meta name="ArticleTitle">` 与 `<div class="arc_cont">` 滤除网站导航/登录杂项。 | `test_fgk_online_search_clean_arc_cont_parse_local_scope_and_9digit_calendar` |
+| `services/tax_kb.py::search`、`frontend/src/stores/taxKb.ts` | `scope="local"` 即使在 `online_enabled=True` 时也绝不触发上游网络请求；前端 `loadStatus` / `search` / `loadCalendar` 均校验返回体核心形状，避免起始页挂载日历卡在精简桩测试中崩溃。 | `test_tax_kb.py`、`frontend/tests/tax-kb.spec.ts`、`frontend/tests/app.spec.ts` |
+| `TaxKbReader.vue`、`frontend/src/prototype.css` | `includeFullContext` 默认开启使普通用户免配置 MCP 即可一键复制完整政策原文提问（同时保留 `doc_id` 与 MCP 提示）；`.tax-kb-shell` 与 `.tax-kb-reader` 必须声明 `grid-template-columns: minmax(0, 1fr)` 且长状态徽标允许折行，防止 390px 隐式轨道被长徽标撑出视口右边界；`.tax-kb-md__block` 移除背景色慢过渡避免深浅切换捕获低对比中间帧。 | `frontend/tests/tax-kb.spec.ts`、`wave0_sources_taxkb_e2e.mjs` 右边界溢出断言与视觉 QA |

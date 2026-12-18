@@ -718,9 +718,9 @@ class TaxKnowledgeNotes:
                 row = current["document"]
                 ref_hash = ref.get("content_hash") or ref.get("source_content_hash") or ""
                 ref_eff = ref.get("effective_status") or ref.get("source_effective_status") or ""
-                if row["content_hash"] != ref_hash:
+                if ref_hash and row["content_hash"] != ref_hash:
                     reasons.append("content_hash_changed")
-                if row["effective_status"] != ref_eff:
+                if row["effective_status"] in ("PARTIAL", "INVALID") or (ref_eff and row["effective_status"] != ref_eff):
                     reasons.append("effective_status_changed")
                 if current.get("revision_alerts"):
                     reasons.append("revision_or_repeal_alert")
@@ -777,8 +777,8 @@ class TaxKnowledgeNotes:
             raise TaxNoteError("TAX_NOTE_INVALID", "关联法规列表无效。")
         if isinstance(expected_revision, bool) or not isinstance(expected_revision, int) or expected_revision < 0:
             raise TaxNoteError("TAX_NOTE_INVALID", "笔记版本号无效。")
-        if tax_tags is not None and (not isinstance(tax_tags, list) or len(tax_tags) > 32 or
-                not all(isinstance(tag, str) and 0 < len(tag.strip()) <= 64 for tag in tax_tags)):
+        if tax_tags is not None and (not isinstance(tax_tags, list) or len(tax_tags) > 20 or
+                not all(isinstance(tag, str) and 0 < len(tag.strip()) <= 30 for tag in tax_tags)):
             raise TaxNoteError("TAX_NOTE_INVALID", "税种标签无效。")
         refs = []
         for ref in related_docs:
@@ -791,8 +791,9 @@ class TaxKnowledgeNotes:
             refs.append({
                 "doc_id": row["doc_key"], "content_hash": row["content_hash"],
                 "effective_status": row["effective_status"], "doc_no": row["doc_no"],
+                "authority_level": row["authority_level"], "title": row["title"],
             })
-        self._guard(title + "\n" + content_md)
+        self._guard("\n".join([note_id, title, content_md, *(tax_tags or [])]))
         path = self._path(note_id)
         current = self._parse(path)["metadata"].get("revision", 0) if path.exists() else 0
         if current != expected_revision:
@@ -800,7 +801,7 @@ class TaxKnowledgeNotes:
                                current_revision=current)
         return {
             "note_id": note_id, "title": title.strip(), "content_md": content_md,
-            "related_docs": refs, "tax_tags": sorted(set(tax_tags or [])), "expected_revision": expected_revision,
+            "related_docs": refs, "tax_tags": sorted({tag.strip() for tag in tax_tags or []}), "expected_revision": expected_revision,
         }
 
     def commit(self, proposal: dict, *, approval_id: str | None = None) -> dict:
@@ -850,7 +851,7 @@ class TaxKnowledgeNotes:
                 raise TaxNoteError("TAX_NOTE_STALE_REVISION", "笔记已被修改，请重新读取后再提案。", 409,
                                    current_revision=current_revision)
             # Re-run PII and source snapshot checks at the approval boundary, not just proposal creation.
-            self._guard(proposal["title"] + "\n" + proposal["content_md"])
+            self._guard("\n".join([proposal["note_id"], proposal["title"], proposal["content_md"], *proposal["tax_tags"]]))
             for ref in proposal["related_docs"]:
                 current = self.cache.document(ref["doc_id"], touch=False)
                 if current is None or current["document"]["content_hash"] != ref["content_hash"] or \
@@ -870,7 +871,7 @@ class TaxKnowledgeNotes:
                 "updated_at": stamp,
                 "revision": current_revision + 1,
                 "author_kind": "external_agent",
-                "agent_source": "other",
+                "agent_source": proposal.get("agent_source", "other"),
                 "review_status": "ai_draft",
                 "source": "external_agent",
                 "region_code": str((existing["metadata"].get("region_code") if existing else "") or "000000"),

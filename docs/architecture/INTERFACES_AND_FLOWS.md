@@ -1,5 +1,9 @@
 # InvoiceHub 接口与运行流程
 
+## 2026-12-18 税务检索与提案回执
+
+`search_tax_kb` 将 `scope/page/limit/source_id/category/topic_id/browse/sort_by` 转交同一知识库服务。单源官网翻页须指定 online 和来源，排序范围见 `sort_scope`。税种标签仅接受 local，错误组合返回 `TAX_KB_FILTER_INVALID`。来源状态按所选地区与单源或综合节点读取。全文支持 `local_only`。导读省略版本时用 `external-v1`。提案返回 `pending_approval` 和 `request_id`，人工批准或查询同号已保存回执后触发 `workspace:tax-kb-updated`，仅重读当前全局笔记页，保留筛选、页码与公司草稿。
+
 <a id="etax-flow"></a>
 
 ## 2026-12-14 AUTO-04 本地电税证据
@@ -234,10 +238,11 @@ SQLite 审计类型为 `agent.session_opened/closed`、`agent.tool_called`、`ag
 
 | 接口 | 语义 |
 |---|---|
-| `GET /api/v1/tax-kb/status` | 运行模式 `online_first` / `offline_only`、`online_search_configured`（默认启用 `znhd` 后为 `true`）、`znhd_province_count`（36）、8 个白名单源最近状态、`cache` 占用与 `notes`（`count`/`stale_count`/`corrupt_count`/`path_hint`）汇总及设置；只有 `?probe=true` 才联网探测。 |
-| `GET /api/v1/tax-kb/documents` | `q≤100`、`authority_level`、`source_type`、`region_code`（含全国 `000000` 与 36 省级代码）、`tax_tag`、`effective_status`、`include_invalid`、`page`、`page_size≤100`。联网优先查询 `znhd.<省>.chinatax.gov.cn:8443`（与可选 `search_endpoints`），30 分钟搜索 TTL 缓存命中标 `cache_fresh`；断网/关闭联网/失败降级 `offline_cache`；出站与入站均执行 `check_outbound_query` 零 PII 拦截（422 `TAX_KB_QUERY_PII`）。 |
-| `GET /api/v1/tax-kb/documents/{doc_id}` | `doc_id` 为外部键 SHA-256 前 24 位，只接受缓存或检索候选中的 id（含 `znhd` `:8443` 文档，拉取正文并映射 `getAnnotationById` 答复依据关系）。新鲜缓存 `mode=cache`；过期按需刷新，联网失败返回旧全文标 `stale:true`、`mode=offline_cache`；未缓存且离线 → 503 `TAX_KB_OFFLINE_UNCACHED`；未知 id → 404。 |
-| `GET /api/v1/tax-kb/calendar` | 查询 12366 免登录月度办税日历（`month=YYYY-MM`、`region_code`），30 分钟 TTL 缓存；空列表诚实返回 `status="unannounced"` 与提醒文案（绝不视作无需申报）；离线/不可达返回 `status="offline"`。 |
+| `GET /api/v1/tax-kb/status` | 运行模式 `online_first` / `offline_only`、`online_search_configured`、`fgk_search_enabled`、`znhd_search_enabled`、`znhd_province_count`（36）、`calendar_enabled`、8 个白名单源最近状态、`cache` 占用与 `notes`（`count`/`stale_count`/`corrupt_count`/`path_hint`）汇总及设置；可选 `region_code` 选择节点，响应含所选地区、节点域名、`last_checked_at`、最近成功时间及错误。仅开启联网并显式 `probe=true` 时探测，优先核验选定节点地区树。 |
+| `GET /api/v1/tax-kb/catalog` | `source_id=chinatax_znhd` 或 `chinatax_12366_guide`，可选 `region_code`。默认 `scope=local` 只查近期目录，显式 `online` 才能按需拉取。返回 `mode` 及 `items[{id,parent_id,label,group,category}]`。无近期目录且禁用联网返回 503 `TAX_KB_OFFLINE_UNCACHED`。 |
+| `GET /api/v1/tax-kb/documents` | `q≤100`、`scope=online\|local\|auto`、`source_id`（`chinatax_znhd` / `chinatax_12366_guide` / `chinatax_12366_law`）、统一知识库 `category=180…184`、可选 `topic_id` 以及权威、地区、税种、效力、分页筛选。`online` 只显示当前官方候选，缓存仅补候选详情，失败显示 `online_unavailable`。`local` 只读本机，`auto` 保留兼容的合并和降级行为。排序参数 `sort_by` 支持发布升/降、生效降序、相关、权威与钉选缓存优先，非法值返回 422 `TAX_KB_FILTER_INVALID`。日期空值后置。显式 `browse=true` 仅允许空关键词联网浏览所选栏目或指南目录。目录 ID 必须来自当前站点未过期的目录，主源同时核对栏目。切源不触发空词浏览。排序范围 `sort_scope=page` 指当前官网页，`results` 指保留来源顺序或对本次候选排序。单源 `online` 按 `page/page_size` 只请求目标页，返回 `official_total` 和 `total` 为官网总条数，`items` 为本页去重、核验后的可读结果。未提供总数时 `official_total=null`，只显示可识别首页。错页或总数矛盾返回 `online_unavailable / TAX_KB_PAGE_MISMATCH`。综合与本地先去重排序再分页。未指定来源的显式联网检索通过 `notice` 说明只显示部分候选，包括零条时。响应含 `effective_from` 与白名单核对的 `official_url`。官方检索快照沿用 30 分钟 TTL，入站和出站执行防 PII 校验。 |
+| `GET /api/v1/tax-kb/documents/{doc_id}` | `doc_id` 为外部键 SHA-256 前 24 位，只接受缓存、检索候选或经 `referrer` 指定的官方父文档中已核对的引文 id（含 `fgk.chinatax.gov.cn` 与 `znhd` `:8443` 文档，前者提取 `<meta name="ArticleTitle">` 与 `<div class="arc_cont">` 纯净正文，后者映射 `getAnnotationById` 答复依据关系）。新鲜缓存 `mode=cache`；过期按需刷新，联网失败返回旧全文标 `stale:true`、`mode=offline_cache`；未缓存且离线 → 503 `TAX_KB_OFFLINE_UNCACHED`；未知 id → 404。使用 `scope=local` 读取过期缓存时标 `stale:true` 且跳过上游刷新。12366 指南从 `.articlecon` 提取正文。税法查询通过 `POST /sscx/toDetail` 校验编号、类型后读取 `ZLCLJNR`。统一库保留含栏目的 `raw_url` 作本地键，文档和关联入口另发 `official_url` 指向 `/znhdzsknsrd/detail?id=…`。表证单书 `flag=5` 浏览器走 `/sscx/bzdsDetail`。原文支持 `validity_label`、`validity_note`、`region_label` 和 `attachments[{name,size_bytes,url}]`，清单读取失败时标记 `attachments_unavailable`，不下载附件。笔记已缓存引用、修订及关联文件另含 `official_url`。 |
+| `GET /api/v1/tax-kb/calendar` | 查询 12366 免登录月度办税日历（`month=YYYY-MM`、`region_code`，地市码经 `resolve_province_for_region` 映射至 36 省 9 位官方 `ssjg` 编码并返 `region_label`），结果按当月截止征期优先于跨年常年事项排序，30 分钟 TTL 缓存；空列表诚实返回 `status="unannounced"` 与提醒文案（绝不视作无需申报）；离线/不可达返回 `status="offline"`。 |
 | `GET /api/v1/tax-kb/companies/{company_id}/matches` | 只在本机缓存中匹配并附 `match_reasons`：纳税人身份标签 + 可选 `region_code` 的精确地区码、本省 `XX0000` 与全国 `000000` 范围 + 可选 `accounting_standard_label` / `industry` 的文档标签字面命中；未知维度列入 `unavailable_dimensions`（税费种认定仍未知）；不联网。 |
 | `PUT /api/v1/tax-kb/cache/settings` | `{revision, cache_budget_mib 16–256, online_enabled, default_region_code}`；revision 不符 409 `TAX_KB_REVISION_CONFLICT`；新上限低于钉选占用 409 `TAX_KB_BUDGET_BELOW_PINNED`；调小立即回收未钉选项。 |
 | `POST /api/v1/tax-kb/documents/{doc_id}/pin` | `{pinned: bool}`；钉选总量将超上限 409 `TAX_KB_PIN_BUDGET`；未缓存 404。 |
@@ -255,7 +260,9 @@ SQLite 审计类型为 `agent.session_opened/closed`、`agent.tool_called`、`ag
 | `PUT /api/v1/companies/{company_id}/tax-kb/notes/{note_id}` | 更新公司级笔记（同目录共享 `RLock` + 只读来源 409 拦截 + 写后延迟 pin），校验 `revision`（409 `TAX_KB_NOTE_REVISION_CONFLICT`）。 |
 | `DELETE /api/v1/companies/{company_id}/tax-kb/notes/{note_id}` | 移除本公司笔记，支持可选 `?revision=` CAS 与只读来源 409 拦截；**禁止回收站失败后降级永久 `unlink()`**（不可用时返 `409 TAX_KB_NOTE_TRASH_UNAVAILABLE`），不影响其它公司或全局笔记。 |
 
-`api/routes/tax_kb.py` 共注册 20 条路由（15 条全局 + 5 条公司级笔记）。写端点经 `_require_same_origin_write`（跨源 403），非 JSON 415、超限 413、JSON 重复键 400（`TAX_KB_BODY_INVALID`）。联网只发生在用户检索、打开全文、查办税日历或 `probe=true` 时，没有后台任务。前端 `frontend/src/api/client.ts` 与 `stores/taxKb.ts` 经 `/workspace/tax-kb`、做账「税费 › 公开税法知识库 / 本公司适用政策」及设置 `#tax-kb` 消费上述路由：列表支持 4 个 Tab（含「解读笔记」）、阅读器右栏升级为「结构化导读与 12366」|「解读笔记（N）」双标签同屏对照、笔记 `[依据：...]` 点击定位左栏原文、提供导读/笔记弹窗、独立笔记切双栏对照及「附带全文与回填模板」开关，保持零 `v-html` 与 `https://` 外链白名单。
+常用词由 `TaxKnowledgeBase` 的“+”管理，点击词条才复用现有检索请求。查询和设置使用 `TAX_KB_QUERY_REGIONS`。旧默认地区不可选时明示改用总局查询，保存其他设置仍传原地区。复制全文不会发起 MCP 调用，精简模式提示收件端使用同一实例。连接复用不改变 API、检索快照或失败重试语义。
+
+`api/routes/tax_kb.py` 共注册 21 条路由（16 条全局 + 5 条公司级笔记）。写端点经 `_require_same_origin_write`（跨源 403），非 JSON 415、超限 413、JSON 重复键 400（`TAX_KB_BODY_INVALID`）。联网只发生在用户检索、浏览栏目或目录、打开原文或引文、查办税日历或 `probe=true` 时，没有后台任务。前端 `frontend/src/api/client.ts` 与 `stores/taxKb.ts` 经起始页顶部 `<TaxFilingCalendarCard>`（位于 `.ws-start-welcome` 上方，离线时提供一键开启联网）、侧栏常驻「税务知识库 · 办税日历」按钮、`/workspace/tax-kb`、做账「税费 › 公开税法知识库 / 本公司适用政策」及设置 `#tax-kb`（新增免登录三源能力总览条）消费上述路由：默认进入统一税费知识库的 5 个官方栏目，另有综合、原文、问答、两个 12366 专项、日历与笔记标签。起始页与标签月历共用七列网格、300 ms 鼠标浮层和点击明细。知识库和设置只显示「联网查询 / 本地缓存」两态，结果支持六种排序及白名单官网链接。本地转联网不提交草稿，换序与切栏目沿用已提交词，失败清旧结果。专项不显示地区筛选，标签及效力仅本地可选。主源每页 10 条，12366 两专项每页 20 条。结果栏显示主源检索范围，多页时可直接输入页码。原文读取失败时通过当前文档 ID 取同条结果的 `official_url`，无核验链接不展示跳转。翻页时使用已提交词，失败保留重试和回到第一页，阅读返回定位原条目。13 地直达、江苏网页限制与其他地区隐藏规则见[官网核验](../TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md#tax-04-verification)。来源无法访问时日历允许刷新。正文与移动端分段按实际 A/B 级标记；阅读器右栏首屏置顶「AI / Agent 辅助解读（免配置即用）」3 步指引（默认勾选附带政策全文与回填模板）与「结构化导读与 12366」|「解读笔记（N）」双标签同屏对照、笔记 `[依据：...]` 点击定位原文，保持零 `v-html` 与 `https://` 外链白名单。
 
 笔记页签在有公司上下文时提供「全局解读笔记 / 本公司资料夹笔记」显式作用域切换：前端所有笔记动作显式传递 `noteCompanyId`（不依赖全局单例串域）、切换作用域即递增请求轮次并清空旧列表、编辑弹窗打开时即快照 `draftCompanyId`（若起草期间作用域漂移则锁定保存防错写）、对只读服务器来源或缺失目录公司禁用新建/编辑/删除并给明示提示，且弹窗/卡片文案按当前域动态显示「本公司」或「全局」；公司级笔记可含本公司信息，全局笔记仍强制零 PII。
 
@@ -1020,6 +1027,8 @@ python -m invoice_hub.bank.voucher_cli export --company <公司资料夹> [--dra
 纳税人类型以公司清单为准（2026-11-10 用户决定）：活动 `watch_dir` 所在公司在当月有登记时，`GET /api/v1/cost-analysis*` 的 `reference_tax_profile.taxpayer_type` 取自清单，新增字段 `taxpayer_source`（`company_registry/cost_settings/default`）与 `company_name`；`POST /api/v1/cost-analysis/reference-status` 提交不同的 `tax_profile.taxpayer_type` 返回 400，销项税率仍可保存。清单增删改使活动公司当月类型变化时，写接口响应带 `cost_workbook: {refreshed, reason}`（`sync_running` 表示正在同步、由该次同步写入，`no_cost_detail` 表示尚无成本明细）。
 
 ### 3.6 皮肤
+
+[WS-15](../PRODUCT_BACKLOG.md#ws-15) 复用首屏 `#activeSkinStylesheet` 与设置页预加载。Ink Pulse 1.5.0 和 Animal Island 2.2.0 的版本由清单与服务同步，CSS 的 `?v=` 仍由文件修改时间与大小生成。工作区背景和欢迎卡随样式表切换，恢复模式不加载皮肤。
 
 | 方法与路径 | AppState 入口 | 主要请求/返回 | HTTP 语义 |
 |---|---|---|---|

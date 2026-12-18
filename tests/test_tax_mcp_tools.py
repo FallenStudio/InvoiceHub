@@ -93,6 +93,9 @@ def test_note_approval_rechecks_pii_and_revision_graph_and_rejects_unsafe_ids(tm
 
 def test_note_proposal_rejects_invalid_revision_and_tags(tmp_path):
     notes, _cache = make_notes(tmp_path)
+    with pytest.raises(TaxNoteError, match="敏感"):
+        notes.propose(note_id="synthetic-notes", title="标题", content_md="正文。", related_docs=[],
+                      tax_tags=["Synthetic Example LLC"])
     for extras in ({"expected_revision": True}, {"tax_tags": [None]}):
         with pytest.raises(TaxNoteError):
             notes.propose(note_id="synthetic-notes", title="标题", content_md="正文。", related_docs=[], **extras)

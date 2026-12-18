@@ -52,17 +52,21 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <section class="tax-proposal-approvals" aria-labelledby="tax-proposal-approvals-title">
+  <section
+    class="tax-proposal-approvals"
+    :class="{ 'tax-proposal-approvals--empty': !tasks.length && !error && !store.approvalsError && !notice }"
+    aria-labelledby="tax-proposal-approvals-title"
+  >
     <header class="tax-proposal-approvals__header">
       <div>
         <h3 id="tax-proposal-approvals-title">外部 Agent 税务提案</h3>
-        <p class="muted">只显示待确认的法规解读与全局笔记。批准前不会写入；内容按纯文本预览。</p>
+        <p v-if="tasks.length || error || store.approvalsError || notice" class="muted">只显示待确认的法规解读与全局笔记。批准前不会写入；内容按纯文本预览。</p>
+        <p v-else-if="!store.approvalsLoading" class="muted">当前没有待确认的税务提案（批准前不会自动写入）。</p>
       </div>
       <button type="button" class="ghost" :disabled="store.approvalsLoading" @click="store.loadApprovals(false)">{{ store.approvalsLoading ? "刷新中…" : "刷新审批" }}</button>
     </header>
     <p v-if="error || store.approvalsError" class="banner banner--error" role="alert">{{ error || store.approvalsError }}</p>
     <p v-if="notice" class="overview-notice" role="status">{{ notice }}</p>
-    <p v-if="!tasks.length && !store.approvalsLoading && !store.approvalsError" class="muted">当前没有待确认的税务提案。</p>
     <article v-for="task in tasks" :key="task.task_id" class="tax-proposal-card">
       <header class="tax-proposal-card__header">
         <div>

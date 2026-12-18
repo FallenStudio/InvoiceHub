@@ -9,7 +9,7 @@ import {
   type TaxKbNoteItem,
   useTaxKbStore,
 } from "../stores/taxKb";
-import { parseTaxKbMarkdown } from "../taxKbMarkdown";
+import { parseTaxKbMarkdown, sanitizeHttpsUrl } from "../taxKbMarkdown";
 import { toast } from "../toast";
 import TaxKbMarkdownView from "./TaxKbMarkdownView.vue";
 import WsModal from "./WsModal.vue";
@@ -128,10 +128,10 @@ async function confirmDelete(): Promise<void> {
       <p v-if="actionError" class="banner banner--error" role="alert">{{ actionError }}</p>
 
       <div v-if="note.stale_refs.length" class="tax-kb-alert" role="alert">
-        <strong>所引政策已发生变更或修订，请重新核对笔记内容</strong>
+        <strong>所引政策需要重新核对</strong>
         <ul>
           <li v-for="ref in note.stale_refs" :key="ref.doc_id">
-            <span class="tag pill-danger">引用已变化</span>
+            <span class="tag pill-danger">{{ ref.current_effective_status === null ? "暂时无法核对" : "引用已变化" }}</span>
             <span>{{ ref.title }}</span>
             <span v-if="ref.doc_no" class="muted">（{{ ref.doc_no }}）</span>
             <span class="muted">— {{ ref.reasons.join("；") }}</span>
@@ -195,6 +195,8 @@ async function confirmDelete(): Promise<void> {
                   class="primary"
                   @click="emit('openCompare', ref.doc_id, note.note_id)"
                 >对照阅读原文 + 本篇笔记</button>
+                <a v-if="sanitizeHttpsUrl(ref.official_url)" class="tax-cal-card__ext"
+                  :href="sanitizeHttpsUrl(ref.official_url)" target="_blank" rel="noopener noreferrer">查看官网 ↗</a>
               </div>
             </li>
           </ul>
