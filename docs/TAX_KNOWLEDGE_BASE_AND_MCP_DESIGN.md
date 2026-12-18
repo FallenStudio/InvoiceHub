@@ -1,4 +1,6 @@
-# 税务工作台公开知识库、12366 业务问答与 Agent MCP 联动设计（未实现）
+# 税务工作台公开知识库、12366 业务问答与 Agent MCP 联动设计与开发记录
+
+> **2026-12-17 开发线现状** 统一库、12366 办税指南与税法查询已实现按需检索、分页及原文阅读。总局、江苏、上海为重点验证范围。下文早期方案保留原决策时间，当前实现和限制以[本次核验记录](#tax-04-verification)、[接口](architecture/INTERFACES_AND_FLOWS.md)和[实现状态](../IMPLEMENTATION_STATUS.md)为准。
 
 > **实现进度（2026-12-09）**：TAX-02 开发线已接入 8 个后端税务 MCP 工具、`agent_tax_proposal` approve/deny API 与税务知识库最小纯文本审批卡片；法规全文、笔记 PII/CAS/法规快照及审批超时有合成回归。真实浏览器审批、真实站点和 WorkBuddy/Codex/Claude Code 端到端仍未完成，详见 [实现状态](../IMPLEMENTATION_STATUS.md) 与 [TAX-02 backlog](PRODUCT_BACKLOG.md#tax-02)。
 
@@ -9,6 +11,97 @@
 > 配套阅读：[税务工作台设计](TAX_WORKBENCH_DESIGN.md) · [算法与政策规格](TAX_ALGORITHMS_AND_POLICY.md) · [政策来源与核验](TAX_POLICY_SOURCES_AND_REVIEW.md) · [价值评估与就绪度](TAX_WORKBENCH_VALUE_AND_READINESS.md) · [Agent 接入设计](AGENT_ACCESS_DESIGN.md) · [自动化工作台与财税专业化设计](AUTOMATION_WORKFLOWS_AND_SPECIALIZATION_DESIGN.md)。
 
 ---
+
+<a id="tax-04-verification"></a>
+
+## TAX-04 公开协议核验（2026-12-16 至 2026-12-17）
+
+2026-12-16 使用独立、未登录的 Chrome 和只含通用关键词的公开请求抽查。仅记录协议、数量和匹配情况。以下数字是当天样本，官网后续更新会改变命中数与顺序。公开页面检查和隔离合成回归分开进行。
+
+### 总局、江苏、上海优先核对
+
+在隔离的本机应用中逐一选择范围，输入“增值税”，各读两页，每页 10 条。三个范围均能打开第 2 页中的一篇原文，再按栏目浏览表证单书，打开其中一项，看到 1 条附件信息，最后切至本地缓存重开同一篇。地区顺序只影响选项排列，不改用户保存的默认地区。
+
+| 应用检索范围 | 公开数据节点与 `Zsqy` | 补充核对 |
+|---|---|---|
+| 总局 | 北京 `[12703]` | 官网总局范围首屏与应用标题匹配 10/10。北京站只承担请求，不增加北京地方范围。 |
+| 总局 + 江苏 | 江苏 `[12703,12717]` | 另读江苏年度缴费工资申报问答。江苏电税入口与知识库网页在本次环境返回 403，无法比对网页首屏。官网按钮明示北京参考，查询数据不切换到北京。 |
+| 总局 + 上海 | 上海 `[12703,12716]` | 另读上海本地问答。官网需同时勾选总局和上海，首屏标题匹配 10/10。 |
+
+同词翻页时，江苏总数曾从 359 变为 515，上海曾从 4473 变为 4475。界面沿用新页总数并提示可能有遗漏或重复。单次匹配不保证官网排序或总数长期固定。
+
+2026-12-17 用最新服务和空缓存补测五个栏目。政策法规按主题“征收环节”（38427）浏览，其余四个栏目按栏目浏览。三个范围的 15 组首屏各返回 10 条，逐条核对站点与栏目，再逐组打开首篇，确认标题匹配、正文非空、仅本机重开内容一致。这 15 篇均标为全国，江苏、上海的地方资料另由上表所列问答覆盖。
+
+| 本次返回的官网总数 | 政策法规指定主题 | 问题解答 | 常用资料 | 表证单书 | 办税指南 |
+|---|---:|---:|---:|---:|---:|
+| 总局 | 11 | 10638 | 408 | 374 | 197 |
+| 总局 + 江苏 | 11 | 11460 | 450 | 378 | 200 |
+| 总局 + 上海 | 12 | 11584 | 478 | 504 | 197 |
+
+表内为官网在本次请求返回的总数，只读取各组首页及样本正文。结果不能用于推算地方独有资料数量。
+
+### 预览复测与解读交接（2026-12-17）
+
+隔离配置下，依次用“增值税”查询各站第一页、切换栏目、原样重复最后一条。下表记录本机 API 往返时间，单位为毫秒。前三列均返回在线结果，最后一列命中有效快照。每个格子仅测一次，含当时网络延迟，不含浏览器绘制。
+
+| 查询范围 | 首次查询 | 政策法规 | 问题解答 | 重复问题解答 |
+|---|---:|---:|---:|---:|
+| 总局 | 3029 | 1014 | 1072 | 11 |
+| 总局与江苏 | 3385 | 1246 | 937 | 10 |
+| 总局与上海 | 3331 | 1763 | 1328 | 12 |
+
+常用词栏末尾的“+”管理浏览器本地词表。输入、保存、删除不发起检索，点词才按当前查询范围提交。自定义词最多 20 个，每个最多 30 个字符。存储失败须提示并保留原列表。
+
+复制内容先提示修订、废止和旧副本，再交付原文。回填模板依据文档元数据生成地区和税种，缺失时不补猜。精简提问依赖同一运行实例的 `invoicehub.get_tax_policy_full`，需要当前 `target_id` 和对应 `doc_id`。核对工具目录、网关配对和文档可用性须分别取证。本次用配置所指的脚本在临时目录完成初始化并列出该工具，未在真实 WorkBuddy 对话中调用。
+
+### 检索、分页和原文
+
+| 来源 | 实站样本与实现范围 |
+|---|---|
+| 统一税费知识库 | 官网通过 `getZzksyUrl` 加载本省 `znhd:8443`。检索使用 `search/v1/listKnowledge` 的 `PageNumber/PageSize` 与 `Response.Data.{PageNumber,PageSize,Total,List}`。主库页面每页 10 条。官网默认范围为总局。选省后要在官网同时勾选总局和当地，才与应用范围一致。北京、上海用“增值税”在上述范围分别返回 520、4473 条。两地各取前两页，提供方和官网响应的 40 个 ID 及顺序逐一相同。 |
+| 统一库详情 | 隔离 Chrome 打开旧的 `/znhdzsknsrd/?id=…&field=…` 时进入索引。点击北京检索结果后，实际原文地址为 `/znhdzsknsrd/detail?id=…`。保留前者作本地键，按已校验的主机与数字 ID 生成后者。政策法规的 `fwzh/fwrq` 提供文号和发文日期。同一条目开头的注释可能引用其他文件，不得拿引用文号当作自身文号。仅见创建或更新时间时留空。 |
+| 12366 办税指南 | `POST /bsznBLH/getbsznList` 发送 `bt/pageIndex/pageSize`，读取 `json.searchResultVO` 中的 `cupage/totalRow/pageContent` 及 `BH/BT/FBSJ`。“增值税”返回 25 条，两页分别 20 和 5 条。详情 `GET /bsznBLH/getOneBszn?bh=…` 取 `.articletitle` 的一级标题和明确的发布日期、`.articlecon` 正文。样本出现目录与详情日期不一致，阅读后优先展示详情日期。 |
+| 12366 税法查询 | `POST /sscx/search` 发送 Base64 UTF-8 `keywords`、`page/pageSize`，读取 `cupage/totalRow/pageContent`。“增值税”返回 2195 条，前两页各 20 条。法规显示 `ZLBFRQ`，其他类别显示 `ZLFBRQ`，混合查询不再透传统一的发布日期排序。浏览器 `/sscx/detail?code=…&flag=…` 样本只含空正文容器，应用按官方页面使用的 `POST /sscx/toDetail` 读取 `bean`，核对 `ZLCODE/ZLFLAG` 后解析正文与元数据。不把问答引用的文号当作自身文号。`flag=5` 按表证单书专页及动态数据校验，见下文。 |
+
+三源分别抽查第 2 页中的一条公开资料，完成应用服务检索、读取和本地重开。主库该次另用每页 20 条的 API 参数抽查政策文号。各单源沿用官网分页，自定义排序限本页，日期缺失置后。综合检索和兼容 `auto` 保持有限候选合并。未启用后台翻页或全文抓取。
+
+### 目录、效力与附件
+
+- 统一库的 `getAllGroupList` 返回地区树。`queryCLassesTree` 提供业务根 37290 与场景根 37291，含根分别 1367 和 796 个节点。总局、江苏、上海各读到 2163 个节点。业务用 `Ztfl=[[id],[]]`，场景用 `Ztfl=[[],[id]]`。北京站样本主题 38427 共 11 条，两页分别 10 和 1 条，场景 38612 返回 29 条。只允许从当前站点有效目录选取，未选择栏目或指南事项时不触发空词浏览。
+- 统一库政策法规的 `yxx=963/964/965/966` 分别展示全文有效、已修改、全文失效、全文废止。已修改无法确定剩余效力，保留 `UNKNOWN`。统一库 `materialList` 核对未删除标记、名称与固定下载路径。法规抽样 3 项附件，表证单书抽样 1 项。
+- 12366 的 `getbxznMlList` 返回 15 项，`getbsznList` 传 `mlbh`。列表 `MLBH` 为空时，核对 `MLMC` 路径或已确认的“清税注销-税务注销”别名。“信息报告”样本 37 条，前两页各取 10 条，首篇识别 11 个事项小节。
+- 12366 的 `toFjList` 按所选编号核对 `fileglid` 与数字文件编号。法规样本含 10 项附件。一次问答的附件清单单独失败，正文仍可读，另一个“附表”样本详情超时。附件仅保留名称、可选大小与链接，未拉取二进制文件。引文从官方父文档解析，主动点击后才核对并读取。
+- 目录最多保留 4 份、30 分钟，不加入文档候选。v3 普通打开时在事务中增列并更新版本，失败回滚。AUTO-04 只读查询不迁移。新列表明确改变原文日期、标题或效力时，标记已缓存的同篇正文过期。用户打开时才刷新，旧副本继续标为过期。
+
+### 从检索到核对原文的合成验收
+
+- 在主源检索时，结果栏显示总局或总局加当地的范围，站点名称独立列出。综合检索、政策原文与实务问答只展示部分候选，页面提示切换至可逐页查阅的来源。
+- 使用合成法规、问答、常用资料、表证单书和指南检查标签及文号。五种外观的 1440×900 与 390×844 首屏均可见首条标题及阅读按钮。测试从顶部按回车跳至末页，再从页尾回到首页。
+- 阅读上海站第 2 页第 15 项后返回。第 16 项第一次只返回标题，页面显示该条目的官网详情链接。点击重试可读正文，返回时焦点定位第 16 项。这个失败场景由离线夹具模拟。
+
+### 36 地直达复核
+
+36 地分别在未登录 Chrome 打开电税入口，核对可交互页面、对应站点接口及“增值税”首屏 10 个标题。常规抽查使用官网默认的总局范围，未逐站完成地方范围比对。深圳本次通过，已加入直达。
+
+| 本次观察 | 地区 |
+|---|---|
+| 13 地通过并开放直达 | 北京、深圳、山西、辽宁、上海、福建、厦门、河南、广西、海南、云南、甘肃、青海 |
+| 外壳返回 200，未确认可用列表 | 内蒙古、广东、湖北、重庆、贵州 |
+| HTTP 412 | 天津、河北、吉林、黑龙江、宁波、安徽、山东、青岛、湖南、宁夏、新疆 |
+| 其他非成功响应 | 浙江与江苏 403、大连 510、西藏 404 |
+| 空响应或超时 | 江西、四川、陕西 |
+
+全国使用北京站的总局范围。2026-12-17 根据预览反馈，检索与设置只列总局、江苏及已通过的 13 地。江苏查询使用江苏数据节点，网页明示北京参考。其余 22 地不再列入查询菜单。历史笔记和月历仍能读取原地区，旧默认值需用户主动改选并保存才会变更。入口状态只代表本次环境，不能据此推断某地业务停服。浏览器固定地址与服务端白名单独立，服务端未开放 `etax.*`。出站沿用防 PII、公开地址校验、禁止 POST 跳转及 2 MiB 解压上限。
+
+后续优先复查江苏网页，再检查其他未通过站点。没有验证每篇文件、全部页次、税种代码表及所有地区适用范围。
+
+### 12366 税法查询脚本交叉核对
+
+2026-12-16 只读检查官方 `zsk_search.js` 后确认，列表脚本对 `ZLFLAG == '1'` 使用 `ZLBFRQ` 显示发文日期，其它类别使用 `ZLFBRQ`；`ZLSFYX` 的 `0/1/2` 分别显示为有效、全文无效、部分有效。`flag=5` 的浏览器详情路由为 `/sscx/bzdsDetail`。另以通用关键词读取一个公开法规的搜索行与 `toDetail` 响应，确认 `ZLFWDW`、`ZLDQMC`、`ZLSZ`、`ZLSXRQ`、`ZLWXYY` 等键出现在该详情结构中，法规样本的 `ZLBFRQ` 为 `2007-02-14`，`ZLFBRQ` 为 `2012-10-23`。
+
+提供方现按法规类型映射 `ZLBFRQ`，按其它类别映射 `ZLFBRQ`，并把已确认的 `ZLSFYX`、`ZLSXRQ` 与 `ZLFWDW` 写入既有缓存字段。样本中的 `ZLDQMC` 是多个地区的名称，`ZLSZ` 是代码值，二者仍需官方对照表后才能转成地区码或税种标签。页面仅展示 `ZLDQMC` 原文，`ZLWXYY` 在无效或部分有效时作为说明保存。混合类别采用本页排序。
+
+以“申报表”检索 `flag=5` 样本，`toDetail` 返回表证单书，提取非交互表格正文 1008 字，支持本地重开。核对列表标题、编号、类型、表证单书分类和表格标题，保留 `/sscx/bzdsDetail` 作为浏览器入口。不按政策原文分级，不推断效力。另一条超时样本仍需复查。
 
 ## 1. 背景、已确认决策与「双核」定位
 
@@ -88,7 +181,7 @@ flowchart TB
 
 ## 3. 数据库与缓存索引设计（SQLite 有界缓存核心表 + FTS5）
 
-SQLite Schema 仍保持标准关系语义（兼容未来扩展云端索引），并在原文、关系、预解读与覆盖状态表基础上增加 **LRU 容量控制、钉选标记与搜索 TTL 缓存字段**：
+下列 SQL 为结构示意。开发线 v3 的列、索引、迁移和只读行为以 [tax_kb_cache.py](../src/invoice_hub/storage/tax_kb_cache.py) 为准。
 
 ```sql
 -- 1. 已缓存/钉选的公开法规与 12366 问答表（仅存用户查过、匹配过或手动钉选的适量文档）
@@ -116,6 +209,7 @@ CREATE TABLE tax_kb_documents (
     ),
     content_md TEXT NOT NULL,               -- 清洗后的完整 Markdown 正文（全文直塞唯一真值源）
     raw_url TEXT NOT NULL,                  -- 官方原文链接（合规必备）
+    extras_json TEXT NOT NULL DEFAULT '{}', -- 官网效力说明、地区名称、附件元数据
     byte_size INTEGER NOT NULL,             -- 本条正文及关联记录估算占用字节（LRU 预算核算）
     cache_pinned INTEGER NOT NULL DEFAULT 0,-- 1=用户/核心规则钉选离线保留，不参与 LRU 淘汰
     fetch_mode TEXT NOT NULL CHECK (
@@ -190,6 +284,7 @@ CREATE TABLE tax_kb_source_status (
     authority_level TEXT NOT NULL,
     region_code TEXT NOT NULL DEFAULT '000000',
     last_online_ok_at TEXT,
+    last_checked_at TEXT,                   -- 最近观察，含失败。统一库按主机区分记录
     last_error TEXT,
     status TEXT NOT NULL CHECK (status IN ('online', 'degraded', 'offline'))
 );
@@ -265,7 +360,7 @@ related_docs:
        - **统一税费知识库（`znhd.<省>.chinatax.gov.cn:8443/zsknsrd/api/zsknsrdsjjsService/...`）**：纯 `POST application/json`、无 Cookie、无动态签名，响应为明文 `Response.{RequestId, Error, Data}`（江苏/北京 1:1 同构，单个省级节点即包含总局 `12703` 与地方知识共 6.3 万余条）。① `knClasses/v1/getAllGroupList` / `queryCLassesTree` 取地区/主题树；② `search/v1/listKnowledge` 统一检索 5 大栏目（`Field`：`""`=全部、`180`=政策法规、`181`=问题解答、`182`=常用资料、`183`=表证单书、`184`=办税指南），检索词非空时必须携带 `Range: [1, 2, 6]` 与整数 `Zsqy` 地区 ID（如 `[12703]` 或 `[12703, <省ID>]`）；③ `knKnowledge/v1/getAnswerAndQuestionByDomainId`（`{"KnowledgeId": <int>}`）取完整正文并经 `_Sanitizer` 转纯 Markdown；④ `knKnowledge/v1/getAnnotationById`（`{"KnowledgeId": <int>}`）取「答复依据」关联文件直接写入 `tax_kb_relations`；
        - **Gzip 解压防护**：实测部分省级节点（如江苏）在未声明 `Accept-Encoding` 时也会返回 gzip 压缩体，传输层须安全检测 `\x1f\x8b` / `Content-Encoding: gzip` 并强制设定**解压后体积上限（`<= 2 MiB`，防 gzip 炸弹）**；
        - **权威分级保守原则**：`znhd` 栏目 `181/182/183/184` 一律保守归为 B 级（`B_OFFICIAL_QA` / `B_INTERPRETATION`）；`Field=180` 仅当提取到法定发文字号且标题不含“解读/答记者问”时归 `A_STATUTE`（优先回源或核对 `fgk.chinatax.gov.cn`），无契约测试前不从普通正文文字猜推断效力；
-       - **总局法规库与 12366 办税日历**：`fgk.chinatax.gov.cn`（+ `www.chinatax.gov.cn/search5/search/s`）作为 A 级原文主源；`12366.chinatax.gov.cn/bsfw/calendar/getCalendarListForMonth`（表单 `ssjg=<省unitcode>&bssj=YYYY-MM`，免费且免 Cookie）对接 D3 征期日历（空月显式提示“官方日历未公布/待核实”，绝不视作无需申报）；**已弃用旧版 `12366 /sscx/main` 失效详情入口**（实测免登录返回 400/空页面），原 `/bsznBLH/main` 作为次级备选（已被 `znhd Field=184` 覆盖）；
+       - **总局法规库与 12366 办税日历**：`fgk.chinatax.gov.cn`（+ `www.chinatax.gov.cn/search5/search/s`）作为 A 级原文主源；`12366.chinatax.gov.cn/bsfw/calendar/getCalendarListForMonth`（表单 `ssjg=<省unitcode>&bssj=YYYY-MM`，免费且免 Cookie）对接 D3 征期日历（空月显式提示“官方日历未公布/待核实”，绝不视作无需申报）；旧接入记录曾停用 `12366 /sscx`，2026-12-16 已复核并接入其公开搜索与标准详情；`/bsznBLH/main` 作为独立专项。见[本轮实站记录](#tax-04-verification)；
      - 内置单源请求超时（如 `8s`）与并发/节流限速（`<= 2` 并发）；对返还 HTML 严格清洗为无脚本纯净 Markdown（防 XSS），提取文号并写入 `doc_no_norm`。
    - **`RemoteIndexProvider`（可选扩展，衔接 Phase K3）**：若后续部署或发布了极轻量的公共政策索引/单篇分片源（如静态索引 JSON + 预加工单篇 JSON，非全量单体 DB），可切换该提供方直接拉取预检验的三层结构化卡片与修订图谱，复用同一本地缓存层。
 2. **隐私外发门禁（No-PII Query Guard）**：
@@ -316,8 +411,8 @@ related_docs:
 
 | MCP 工具名 | 核心参数 | 返回内容（富语义 + 依据链） | 关键防幻觉约束 |
 |---|---|---|---|
-| `invoicehub.search_tax_kb` | `query`, `region_code?`, `tax_type?`, `authority_level?`, `as_of_date?`, `include_invalid=false`, `limit<=20` | 联网/缓存检索候选列表：含 `doc_id`、`authority_level(A/B)`、`doc_no`、`effective_status`、`one_sentence`、`raw_url`、命中条款摘要、当前 `mode(online_live \| cache_fresh \| offline_cache)` 与 `source_status` | 显式标注检索模式与源状态；离线降级模式下提醒 Agent“仅在已缓存子集中检索”，禁止断言官方未发布新政；查询词脱敏拦截企业 PII |
-| `invoicehub.get_tax_policy_full` | `doc_id`, `include_relations=true`, `include_related_qa=true` | 按需联网获取或读本地缓存的**完整 `content_md` 原文（绝不切片）** + **置顶修订/废止警告清单** + 三层结构化要点 + 关联 12366 问答 + 官方原文 URL | 离线且未命中缓存时返回明确错误 `TAX_KB_OFFLINE_UNCACHED`；工具说明强制 Agent 先核对 `amendments_and_repeals` 再引用正文条款，避免遗漏“但书” |
+| `invoicehub.search_tax_kb` | `query`, `scope?`, `region_code?`, `source_id?`, `category?`, `topic_id?`, `browse?`, `sort_by?`, `page=1`, `tax_type?`（仅本地）, `authority_level?`, `include_invalid=false`, `limit<=20` | 联网/缓存检索候选列表：含 `doc_id`、`authority_level(A/B)`、`doc_no`、`effective_status`、`one_sentence`、`raw_url`、命中条款摘要、当前 `mode(online_live \| cache_fresh \| offline_cache)` 与 `source_status` | 显式标注检索模式与源状态；离线降级模式下提醒 Agent“仅在已缓存子集中检索”，禁止断言官方未发布新政；查询词脱敏拦截企业 PII |
+| `invoicehub.get_tax_policy_full` | `doc_id`, `local_only=false`, `include_relations=true`, `include_related_qa=true` | 按需联网获取或读本地缓存的**完整 `content_md` 原文（绝不切片）** + **置顶修订/废止警告清单** + 三层结构化要点 + 关联 12366 问答 + 官方原文 URL | 离线且未命中缓存时返回明确错误 `TAX_KB_OFFLINE_UNCACHED`；工具说明强制 Agent 先核对 `amendments_and_repeals` 再引用正文条款，避免遗漏“但书” |
 | `invoicehub.get_company_tax_profile` | `company_id`, `period?` | 当前公司**脱敏税务画像**：版本化纳税人身份史、地区代码、行业、会计准则、税费种认定、B8 已申报/已缴/手工测算状态、以及（若 `AUTO-04` 已同步）异常凭证/优惠资格提示 | 受 §5.4/§5.6 严格控制：默认脱敏（不返真实公司名、税号、原票明细与私密路径）；未知项一律返回 `null` + `missing_fields`，不补默认值 |
 | `invoicehub.explain_tax_estimate` | `company_id`, `month`, `tax_type` | 返回后端确定性算税的 `CalculationTrace`、输入来源、阻断 `blockers` 及关联 `rule_id / doc_no` | 让外部 Agent 基于后端真实算式逐行带教小白，严禁 Agent 自行编造计算过程 |
 | `invoicehub.list_tax_notes` | `q?`, `doc_id?`, `tax_tag?`, `limit<=20` | 列出已归档的全局解读笔记摘要、`related_docs` 与实时 `stale_refs` 标记（L0 只读） | 便于外部 Agent 复用用户已保存的全局笔记，避免重复作答并及时发现引用法规已修订 |

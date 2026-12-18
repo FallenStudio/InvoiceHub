@@ -128,7 +128,7 @@ body::after {
   backdrop-filter: blur(10px);
 }
 
-.brand {
+:where(body:not([data-page="workspace"])) .brand {
   min-width: 285px;
 }
 
@@ -1039,7 +1039,7 @@ body[data-page="settings"] .settings-inline-link {
   color: #1f735b;
 }
 
-.empty-state {
+:where(body:not([data-page="workspace"])) .empty-state {
   color: var(--muted);
   font-weight: 800;
 }
@@ -1178,8 +1178,8 @@ body[data-page] .topbar :is(.appearance-toggle, .system-power) {
   box-shadow: none;
   letter-spacing: 0;
 }
-body[data-page] .appearance-toggle { color: var(--island-mint-dark); }
-body[data-page] .appearance-toggle:hover:not(:disabled) { color: #185844; background: #dff3d2; }
+body[data-page]:where(:not([data-page="workspace"])) .appearance-toggle { color: var(--island-mint-dark); }
+body[data-page]:where(:not([data-page="workspace"])) .appearance-toggle:hover:not(:disabled) { color: #185844; background: #dff3d2; }
 .document-batch { border-color: var(--island-mint-dark); }
 .document-batch__scroll { background: var(--surface); scrollbar-color: var(--island-mint-dark) var(--surface-2); }
 body[data-page] .document-preview-scroll .document-table,
@@ -1270,7 +1270,7 @@ body[data-page] .document-preview-scroll .document-total-amount { color: #202020
     gap: 14px;
   }
 
-  .brand {
+  :where(body:not([data-page="workspace"])) .brand {
     min-width: 0;
   }
 }
@@ -1312,23 +1312,97 @@ body[data-page] .document-preview-scroll .document-total-amount { color: #202020
   }
 }
 
-/* Workspace harmonization (body[data-page="workspace"]):
-   Keep Animal Island's warm cream/mint palette tokens while letting prototype.css & component CSS
-   drive workspace controls directly (classic bare rules above are isolated via :where). */
+/* Classic decorations use the viewport. Isolate their negative layer on the body
+   so Vue overlays keep their original stacking order, including teleported dialogs. */
 html[data-active-skin="animal-island"]:has(body[data-page="workspace"]) {
   overflow-x: clip;
+  /* Resolve aliases such as --danger and --ws-success-bg on the same root. */
+  --muted: #674e32;
+  --green: #20663e;
+  --amber: #854407;
+  --red: #a33130;
 }
 
 html[data-active-skin="animal-island"] body[data-page="workspace"] {
+  isolation: isolate;
   overflow-x: clip;
   overflow-y: hidden;
-  background: var(--bg);
   font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", Arial, sans-serif;
+  background:
+    linear-gradient(180deg, rgba(255, 248, 219, .78), rgba(239, 228, 189, .68)),
+    url("textures/leaf-confetti.png") center / 240px,
+    url("textures/paper-grain.png") center / 180px,
+    var(--bg);
 }
 
 html[data-active-skin="animal-island"] body[data-page="workspace"]::before,
 html[data-active-skin="animal-island"] body[data-page="workspace"]::after {
-  display: none;
+  z-index: -1;
+  opacity: 0.26;
+}
+
+:where(html[data-active-skin="animal-island"] body[data-page="workspace"]) :is(.rail, .ws-sidebar, .ws-tabbar) {
+  background-image:
+    linear-gradient(rgba(255, 248, 219, .62), rgba(255, 248, 219, .62)),
+    url("textures/paper-grain.png");
+  background-size: auto, 180px 180px;
+}
+
+:where(html[data-active-skin="animal-island"] body[data-page="workspace"]) .ws-sidebar {
+  background-position: center, 38% 72%;
+}
+
+:where(html[data-active-skin="animal-island"] body[data-page="workspace"]) :is(.module-context h2, .ws-start-welcome h1, .module-empty h2) {
+  font-family: var(--island-font);
+}
+
+/* The welcome card sits below the calendar. Keep the artwork inside its upper
+   corners and outside the text column, without clipping keyboard focus rings. */
+:where(html[data-active-skin="animal-island"] body[data-page="workspace"]) .ws-start-welcome {
+  position: relative;
+  background-image:
+    linear-gradient(transparent, rgba(255, 248, 219, .8) 30%),
+    radial-gradient(ellipse 35% 46% at bottom right, #6fc7a43b 98%, transparent),
+    radial-gradient(ellipse 28% 30% at bottom left, #f7c85342 98%, transparent),
+    url("textures/leaf-confetti.png"), url("textures/paper-grain.png");
+}
+
+:where(html[data-active-skin="animal-island"] body[data-page="workspace"]) .ws-start-welcome::before,
+:where(html[data-active-skin="animal-island"] body[data-page="workspace"]) .ws-start-welcome::after {
+  content: "";
+  position: absolute;
+  top: 6px;
+  width: min(24%, 172px);
+  height: 68px;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse at 18% 46%, var(--island-mint-dark) 0 9%, transparent 10%),
+    radial-gradient(ellipse at 38% 69%, var(--island-mint) 0 12%, transparent 13%),
+    radial-gradient(circle at 53% 35%, var(--island-yellow) 0 7%, transparent 8%),
+    radial-gradient(circle at 72% 60%, var(--island-coral) 0 4%, transparent 5%);
+  mask-image: linear-gradient(110deg, black 48%, transparent 88%);
+}
+
+:where(html[data-active-skin="animal-island"] body[data-page="workspace"]) .ws-start-welcome::before {
+  left: 6px;
+  transform: rotate(-12deg);
+}
+
+:where(html[data-active-skin="animal-island"] body[data-page="workspace"]) .ws-start-welcome::after {
+  right: 6px;
+  transform: scaleX(-1) rotate(-12deg);
+}
+
+@media (max-width: 640px) {
+  html[data-active-skin="animal-island"] body[data-page="workspace"]::before,
+  html[data-active-skin="animal-island"] body[data-page="workspace"]::after {
+    opacity: 0.12;
+  }
+
+  :where(html[data-active-skin="animal-island"] body[data-page="workspace"]) .ws-start-welcome::before,
+  :where(html[data-active-skin="animal-island"] body[data-page="workspace"]) .ws-start-welcome::after {
+    height: 48px;
+  }
 }
 
 html[data-active-skin="animal-island"] body[data-page="workspace"] input:is([type="checkbox"], [type="radio"]) {

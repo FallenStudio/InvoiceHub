@@ -118,6 +118,9 @@ await runBrowserScenario({
     await activityModal.waitFor({ state: 'hidden' });
 
     // 4. N1-2: Real-time SSE Global Ask-Card Modal for agent_tax_proposal -> plain-text preview -> approve -> verified saved note.
+    await page.goto(base + '/workspace/tax-kb');
+    await page.getByRole('tab', { name: /解读笔记/ }).click();
+    await page.getByText(/暂无符合条件的全局解读笔记/).waitFor();
     const enqueueResp = await page.request.post(`${base}/__n1_fixture__/enqueue_tax_proposal`);
     assert.equal(enqueueResp.status(), 200);
     const enqueueData = await enqueueResp.json();
@@ -133,6 +136,7 @@ await runBrowserScenario({
     await askModal.getByRole('button', { name: '批准并保存', exact: true }).click();
     await askModal.waitFor({ state: 'hidden', timeout: 8000 });
 
+    await page.getByText('E2E 外部 Agent 合成税务解读', { exact: true }).first().waitFor();
     // Verify committed note is immediately readable via REST API.
     const notesResp = await page.request.get(`${base}/api/v1/tax-kb/notes`);
     const notesData = await notesResp.json();

@@ -357,7 +357,11 @@ export const useAgentsStore = defineStore("agents", () => {
   }
 
   async function getApproval(requestId: string): Promise<AgentApprovalTask> {
-    return await request<AgentApprovalTask>(`/api/v1/agents/approvals/${encodeURIComponent(requestId)}`);
+    const task = await request<AgentApprovalTask>(`/api/v1/agents/approvals/${encodeURIComponent(requestId)}`);
+    if (task.task_id === requestId && task.status === "proposal_saved") {
+      window.dispatchEvent(new Event("workspace:tax-kb-updated"));
+    }
+    return task;
   }
 
   function approvalDisabled(id: string): boolean {

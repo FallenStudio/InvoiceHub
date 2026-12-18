@@ -3,12 +3,15 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { copyTextToClipboard } from "../settingsHelpers";
 import {
   AGENT_SOURCE_LABELS,
-  AUTHORITY_LABELS,
+  taxKbAuthorityLabel,
   EFFECTIVE_LABELS,
   RELATION_LABELS,
   REVIEW_STATUS_LABELS,
   extractTaxKbError,
-  regionLabel,
+  documentRegion,
+  isTaxForm,
+  formatKbBytes,
+  type TaxKbRelationItem,
   type TaxKbDocumentDetailPayload,
   type TaxKbInsightStep,
   type TaxKbNoteItem,
@@ -32,6 +35,8 @@ const props = withDefaults(
     loading: boolean;
     error: string;
     errorCode: string;
+    online?: boolean;
+    referenceUrl?: string;
     pinBusy?: boolean;
     companyName?: string | null;
     companyTaxpayerLabel?: string | null;
@@ -55,7 +60,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   back: [];
-  openDoc: [docId: string];
+  openDoc: [item: TaxKbRelationItem];
   togglePin: [docId: string, pinned: boolean];
   retry: [];
 }>();
@@ -78,11 +83,22 @@ const editingNote = ref<TaxKbNoteItem | null>(null);
 const rightActionError = ref("");
 const rightNoteDetail = ref<TaxKbNoteItem | null>(null);
 const bodyContainer = ref<HTMLElement | null>(null);
+const backButton = ref<HTMLButtonElement | null>(null);
 let highlightTimer: ReturnType<typeof setTimeout> | undefined;
 let rightNoteTurn = 0;
 
 const doc = computed(() => props.detail?.document ?? null);
-const safeRawUrl = computed(() => sanitizeHttpsUrl(doc.value?.raw_url));
+const safeRawUrl = computed(() => safeHrefOf(doc.value));
+// A failed request has no detail. Only reuse the service-checked link from
+// the same result, never the previous article when following related links.
+const failedResult = computed(() => {
+  if (!props.error || !store.activeDocId) return null;
+  const matches = (item: { doc_id: string }) => item.doc_id === store.activeDocId;
+  return store.searchResult?.items.find(matches) ?? store.companyMatches?.items.find(matches);
+});
+const recoveryUrl = computed(() => sanitizeHttpsUrl(failedResult.value?.official_url || props.referenceUrl));
+const isForm = computed(() => isTaxForm(doc.value?.raw_url));
+const validity = computed(() => doc.value && (doc.value.validity_label || EFFECTIVE_LABELS[doc.value.effective_status]));
 const blocks = computed(() => parseTaxKbMarkdown(doc.value?.content_md ?? ""));
 const insight = computed(() => props.detail?.insight ?? null);
 const relatedQa = computed(() => props.detail?.related_qa ?? []);
@@ -123,7 +139,7 @@ async function loadRightNote(noteId: string): Promise<void> {
 
 const showRevisionBanner = computed(() => {
   if (!doc.value) return false;
-  return revisionAlerts.value.length > 0 || doc.value.effective_status !== "VALID";
+  return revisionAlerts.value.length > 0 || (!isForm.value && doc.value.effective_status !== "VALID");
 });
 
 const reviewTone = computed(() => {
@@ -139,6 +155,11 @@ watch(
     const prevDocId = prev?.[0];
     const prevScope = prev?.[3];
     if (docId !== prevDocId) {
+      if (docId) void nextTick(() => {
+        if (doc.value?.doc_id !== docId) return;
+        backButton.value?.focus({ preventScroll: true });
+        backButton.value?.scrollIntoView?.({ block: "start" });
+      });
       highlightedBlockId.value = "";
       clauseMissNote.value = "";
       selectedExcerpt.value = "";
@@ -210,7 +231,7 @@ async function copyAgentPrompt(options: {
     docId: doc.value.doc_id,
     title: doc.value.title,
     docNo: doc.value.doc_no,
-    effectiveStatus: EFFECTIVE_LABELS[doc.value.effective_status] ?? doc.value.effective_status,
+    effectiveStatus: validity.value || doc.value.effective_status,
     authorityLevel: doc.value.authority_level,
     selectedExcerpt: options.excerpt,
     clauseRef: options.clauseRef,
@@ -221,6 +242,12 @@ async function copyAgentPrompt(options: {
     fullContentMd: doc.value.content_md,
     contentHash: doc.value.content_hash,
     taxTags: doc.value.tax_tags,
+    regionCode: doc.value.region_code,
+    stale: props.detail?.stale,
+    revisionAlerts: revisionAlerts.value.map(alert => [
+      RELATION_LABELS[alert.relation_type] ?? alert.relation_type, alert.title, alert.doc_no,
+      alert.affected_clauses, alert.note,
+    ].filter(Boolean).join(" · ")),
     includeReturnTemplate: includeFullContext.value,
   });
   try {
@@ -255,8 +282,9 @@ async function jumpToClause(clauseRef: string): Promise<void> {
   el?.scrollIntoView?.({ behavior: "smooth", block: "center" });
 }
 
-function safeHrefOf(raw?: string | null): string {
-  return sanitizeHttpsUrl(raw);
+function safeHrefOf(item?: { official_url?: string | null; raw_url?: string | null } | null): string {
+  // Only older API responses omit the field. An explicit null rejects the link.
+  return sanitizeHttpsUrl(item?.official_url === undefined ? item?.raw_url : item.official_url);
 }
 
 function stepItemsWithLabels(steps: readonly TaxKbInsightStep[] | undefined): readonly TaxKbInsightStep[] {
@@ -347,13 +375,13 @@ async function onNoteSaved(saved: TaxKbNoteItem): Promise<void> {
   <section class="tax-kb-reader" aria-label="税务政策双栏阅读器">
     <div class="tax-kb-reader__bar">
       <div class="tax-kb-reader__bar-left">
-        <button type="button" class="ghost" @click="emit('back')">← 返回列表</button>
+        <button ref="backButton" type="button" class="ghost" @click="emit('back')">← 返回列表</button>
         <div v-if="doc" class="period-segment tax-kb-mobile-switch" role="group" aria-label="视图切换">
           <button
             type="button"
             :aria-pressed="mobilePane === 'original'"
             @click="mobilePane = 'original'"
-          >A 级原文</button>
+          >{{ doc.authority_level === 'A_STATUTE' ? 'A 级原文' : 'B 级原文' }}</button>
           <button
             type="button"
             :aria-pressed="mobilePane === 'insight'"
@@ -394,20 +422,13 @@ async function onNoteSaved(saved: TaxKbNoteItem): Promise<void> {
       <p class="muted">正在读取税务政策原文与关联图谱…</p>
     </div>
 
-    <div v-else-if="errorCode === 'TAX_KB_OFFLINE_UNCACHED'" class="empty-state tax-kb-reader__state" role="alert">
-      <b>当前离线或官方站点不可达，且本机未缓存此原文</b>
-      <p class="muted">{{ error || "当前文档仅在在线检索列表中出现，本机尚未缓存正文。请恢复网络连接或切换回在线模式后再阅读。" }}</p>
+    <div v-else-if="error || errorCode === 'TAX_KB_OFFLINE_UNCACHED'" class="empty-state tax-kb-reader__state" role="alert">
+      <b>{{ errorCode === 'TAX_KB_OFFLINE_UNCACHED' ? "本机未缓存此原文" : "暂时无法读取原文" }}</b>
+      <span v-if="failedResult">{{ failedResult.title }}</span>
+      <p v-if="error" class="muted">{{ error }}</p>
       <div class="actions">
         <button type="button" class="primary" @click="emit('retry')">重新尝试获取</button>
-        <button type="button" class="ghost" @click="emit('back')">返回列表</button>
-      </div>
-    </div>
-
-    <div v-else-if="error" class="tax-kb-reader__state">
-      <p class="banner banner--error" role="alert">{{ error }}</p>
-      <div class="actions">
-        <button type="button" @click="emit('retry')">重试</button>
-        <button type="button" class="ghost" @click="emit('back')">返回列表</button>
+        <a v-if="recoveryUrl" class="tax-kb-ext-link" :href="recoveryUrl" target="_blank" rel="noopener noreferrer">到官网查看原文 ↗</a>
       </div>
     </div>
 
@@ -415,7 +436,8 @@ async function onNoteSaved(saved: TaxKbNoteItem): Promise<void> {
       <div v-if="showRevisionBanner" class="tax-kb-alert" role="alert">
         <strong>政策效力与修订置顶提醒</strong>
         <p v-if="doc.effective_status !== 'VALID'">
-          当前文档效力状态：<strong>{{ EFFECTIVE_LABELS[doc.effective_status] ?? doc.effective_status }}</strong>，请务必对照现行有效文件执行。
+          当前文档效力为<strong>{{ validity }}</strong>，请对照现行有效文件核实。
+          <span v-if="doc.validity_note">官网说明 · {{ doc.validity_note }}</span>
         </p>
         <ul v-if="revisionAlerts.length">
           <li v-for="(alert, idx) in revisionAlerts" :key="`${alert.doc_id || 'rel'}-${idx}`">
@@ -427,8 +449,9 @@ async function onNoteSaved(saved: TaxKbNoteItem): Promise<void> {
               v-if="alert.doc_id"
               type="button"
               class="link"
-              @click="emit('openDoc', alert.doc_id)"
+              @click="emit('openDoc', alert)"
             >打开该文件</button>
+            <a v-if="safeHrefOf(alert)" :href="safeHrefOf(alert)" target="_blank" rel="noopener noreferrer">官方链接 ↗</a>
           </li>
         </ul>
       </div>
@@ -448,31 +471,44 @@ async function onNoteSaved(saved: TaxKbNoteItem): Promise<void> {
         <article
           ref="bodyContainer"
           class="tax-kb-original"
-          aria-label="A 级政策原文区"
+          :aria-label="taxKbAuthorityLabel(doc.authority_level, doc.raw_url) + '原文区'"
           @mouseup="captureSelection"
           @keyup="captureSelection"
         >
           <header class="tax-kb-doc-head">
             <div class="tax-kb-doc-head__badges">
               <span class="tag" :class="doc.authority_level === 'A_STATUTE' ? 'pill-ok' : ''">
-                {{ AUTHORITY_LABELS[doc.authority_level] ?? doc.authority_level }}
+                {{ taxKbAuthorityLabel(doc.authority_level, doc.raw_url) }}
               </span>
               <span
                 class="tag"
+                v-if="!isForm"
                 :class="doc.effective_status === 'VALID' ? 'pill-ok' : doc.effective_status === 'INVALID' ? 'pill-danger' : 'pill-warn'"
-              >{{ EFFECTIVE_LABELS[doc.effective_status] ?? doc.effective_status }}</span>
-              <span class="tag">{{ regionLabel(doc.region_code) }}</span>
+              >{{ validity }}</span>
+              <span v-if="documentRegion(doc) && !doc.issuer?.endsWith('/ 统一税费知识库')" class="tag">{{ documentRegion(doc) }}</span>
               <span v-for="t in doc.tax_tags" :key="t" class="tag">{{ t }}</span>
             </div>
             <h1>{{ doc.title }}</h1>
             <p class="muted tax-kb-doc-meta">
               <span v-if="doc.doc_no">文号：{{ doc.doc_no }} · </span>
-              <span>发文机关：{{ doc.issuer }}</span>
-              <span v-if="doc.publish_date"> · 发文：{{ doc.publish_date }}</span>
+              <span v-if="doc.issuer?.endsWith('/ 统一税费知识库') || doc.issuer === '12366 纳税服务平台'">来源站点 · {{ doc.issuer }}</span>
+              <span v-else-if="doc.issuer">发文机关：{{ doc.issuer }}</span>
+              <span v-if="doc.publish_date"> · {{ doc.raw_url.includes('/znhdzsknsrd/') ? '发文' : '发布' }} {{ doc.publish_date }}</span>
               <span v-if="doc.effective_from"> · 生效：{{ doc.effective_from }}</span>
               <span v-if="doc.effective_to"> · 失效：{{ doc.effective_to }}</span>
             </p>
           </header>
+
+          <p v-if="isForm" class="muted">此处仅展示原文文字。请到官网查看表格版式和填报要求。</p>
+          <section v-if="doc.attachments?.length || doc.attachments_unavailable" class="tax-kb-attachments" aria-label="官方附件">
+            <strong>官方附件</strong>
+            <span class="muted">{{ doc.attachments_unavailable ? "附件清单暂不可用，请到官网核对。" : "点击后从官网获取，文件未缓存。" }}</span>
+            <template v-for="file in doc.attachments" :key="file.url">
+              <a v-if="sanitizeHttpsUrl(file.url)" :href="sanitizeHttpsUrl(file.url)" target="_blank" rel="noopener noreferrer">
+                {{ file.name }}<span v-if="file.size_bytes != null"> · {{ formatKbBytes(file.size_bytes) }}</span> ↗
+              </a>
+            </template>
+          </section>
 
           <div v-if="selectedExcerpt" class="tax-kb-selection-bar" role="status">
             <span>已划选原文（{{ selectedExcerpt.length }} 字）：「{{ selectedExcerpt.slice(0, 60) }}{{ selectedExcerpt.length > 60 ? "…" : "" }}」</span>
@@ -551,7 +587,7 @@ async function onNoteSaved(saved: TaxKbNoteItem): Promise<void> {
             </div>
             <label class="tax-kb-checkbox tax-kb-ai-toggle">
               <input v-model="includeFullContext" type="checkbox">
-              <span>附带政策全文与笔记格式（默认开启，免配置 MCP 即可直接提问；已配对本地 MCP 时可取消以精简字数）</span>
+              <span>附带政策全文与笔记格式（无需 MCP）。仅当 AI 已连接到当前 InvoiceHub 并能读取这篇原文时，才建议取消勾选。</span>
             </label>
           </section>
 
@@ -651,11 +687,11 @@ async function onNoteSaved(saved: TaxKbNoteItem): Promise<void> {
                       v-if="qa.doc_id"
                       type="button"
                       class="link"
-                      @click="emit('openDoc', qa.doc_id)"
+                      @click="emit('openDoc', qa)"
                     >打开问答原文</button>
                     <a
-                      v-else-if="safeHrefOf(qa.raw_url)"
-                      :href="safeHrefOf(qa.raw_url)"
+                      v-if="safeHrefOf(qa)"
+                      :href="safeHrefOf(qa)"
                       target="_blank"
                       rel="noopener noreferrer"
                     >官方链接 ↗</a>
@@ -669,18 +705,18 @@ async function onNoteSaved(saved: TaxKbNoteItem): Promise<void> {
               <ul class="tax-kb-rel-list">
                 <li v-for="(rel, idx) in relatedOutgoing" :key="`${rel.doc_id || rel.doc_no || 'out'}-${idx}`">
                   <span class="tag">{{ RELATION_LABELS[rel.relation_type] ?? rel.relation_type }}</span>
-                  <span>{{ rel.title || rel.doc_no || "关联文件" }}</span>
+                  <span>{{ rel.title || rel.doc_no || rel.note || "关联文件" }}</span>
                   <span v-if="!rel.cached" class="tag">未缓存</span>
                   <div class="actions">
                     <button
-                      v-if="rel.doc_id"
+                      v-if="rel.doc_id && (rel.cached || online)"
                       type="button"
                       class="link"
-                      @click="emit('openDoc', rel.doc_id)"
-                    >打开文件</button>
+                      @click="emit('openDoc', rel)"
+                    >{{ rel.cached ? "打开文件" : "联网阅读" }}</button>
                     <a
-                      v-else-if="safeHrefOf(rel.raw_url)"
-                      :href="safeHrefOf(rel.raw_url)"
+                      v-if="safeHrefOf(rel)"
+                      :href="safeHrefOf(rel)"
                       target="_blank"
                       rel="noopener noreferrer"
                     >官方链接 ↗</a>

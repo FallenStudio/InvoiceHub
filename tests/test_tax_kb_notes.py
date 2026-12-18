@@ -175,6 +175,9 @@ def test_global_notes_survive_cache_clear_enforce_zero_pii_and_detect_stale_refs
     assert service.list_notes()["total"] == 1
     assert service.get_note("pasted-vat-note")["title"] == "粘贴的小规模免税口径笔记"
 
+    missing = service.get_note("pasted-vat-note")["stale_refs"][0]
+    assert missing["current_effective_status"] is None and "无法核对" in missing["reasons"][0]
+
     # Re-seed with updated original text hash -> stale_refs triggers immediately.
     _seed_doc(service, content_md="第一条 月销售额20万元以下免征增值税（已修订）。")
     stale_note = service.get_note("pasted-vat-note")

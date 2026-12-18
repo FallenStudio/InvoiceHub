@@ -11,13 +11,20 @@ import os
 import re
 import threading
 from collections.abc import Callable
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from invoice_hub.services.company_directory_guard import directory_entry
 from invoice_hub.services.company_registry import CompanyRegistryError
+from invoice_hub.services.tax_kb_catalog import GUIDE_SOURCE, cached_attachments
 from invoice_hub.services.tax_kb_providers import (
+    FORM_PATH,
     SOURCES,
+    TAX_12366,
+    TAX_12366_DETAIL_PATHS,
+    ZNHD_BY_REGION,
+    ZNHD_FIELDS,
     ZNHD_HOSTS,
     NotModified,
     OfficialWhitelistProvider,
@@ -26,6 +33,8 @@ from invoice_hub.services.tax_kb_providers import (
     TaxKnowledgeProvider,
     UrlBlocked,
     check_outbound_query,
+    normalize_doc_no,
+    readable_reference,
     resolve_province_for_region,
     source_for_host,
     validate_url,
@@ -36,6 +45,7 @@ from invoice_hub.storage.tax_kb_cache import (
     MAX_BUDGET,
     MIB,
     MIN_BUDGET,
+    SEARCH_SORTS,
     SOURCE_TYPES,
     TaxKnowledgeCache,
     TaxKnowledgeCacheError,
@@ -77,11 +87,87 @@ def _doc_id(value: str) -> str:
     return value
 
 
+def _official_link(url: str) -> str | None:
+    try:
+        target = validate_url(url)
+    except UrlBlocked:
+        return None
+    parts = urlsplit(target)
+    # The original URL (including field) is the cache, note and relation key.
+    # Only the browser uses /detail, otherwise the official SPA opens its index.
+    if parts.hostname in ZNHD_HOSTS and parts.path == "/znhdzsknsrd/":
+        match = re.fullmatch(r"id=([1-9][0-9]{0,18})(?:&field=18[0-4])?", parts.query)
+        if not match:
+            return None
+        return f"https://{parts.netloc}/znhdzsknsrd/detail?id={match[1]}"
+    if parts.hostname == "12366.chinatax.gov.cn" and parts.path == "/sscx/detail" and parts.query.endswith("&flag=5"):
+        return f"{TAX_12366}{FORM_PATH}?{parts.query}" if readable_reference(target) else None
+    return target
+
+
+def _station(code: str | None):
+    if not code or code == "000000":
+        return ZNHD_BY_REGION["110000"]
+    province = resolve_province_for_region(code)
+    if not province:
+        raise TaxKnowledgeError("TAX_KB_FILTER_INVALID", "请选择已接入的地区。")
+    return province
+
+
 def _list_view(row: dict) -> dict:
+    extras = json.loads(row.get("extras_json") or "{}")
     return {"doc_id": row["doc_key"], "title": row["title"], "doc_no": row["doc_no"], "authority_level": row["authority_level"],
+            "validity_label": extras.get("validity_label"), "region_label": extras.get("region_label"),
             "source_type": row["source_type"], "issuer": row["issuer"], "publish_date": row["publish_date"],
+            "effective_from": row["effective_from"],
             "effective_status": row["effective_status"], "region_code": row["region_code"], "tax_tags": json.loads(row["tax_tags_json"]),
-            "raw_url": row["raw_url"], "cached": True, "pinned": bool(row["cache_pinned"]), "byte_size": row["byte_size"]}
+            "raw_url": row["raw_url"], "official_url": _official_link(row["raw_url"]),
+            "cached": True, "pinned": bool(row["cache_pinned"]), "byte_size": row["byte_size"]}
+
+
+def _online_view(item: dict, cached: dict | None) -> dict:
+    view = _list_view(cached) if cached else {
+        "cached": False, "pinned": False, "effective_status": "UNKNOWN", "issuer": None,
+        "effective_from": None, "publish_date": None, "region_code": None, "doc_no": None,
+    }
+    # Online pages own their row identity and current status. A stored
+    # article can supplement missing fields, not replace a new page with
+    # yesterday's title, authority or validity (notably the old yxx mapping).
+    # A legacy HTML search hit has only link text. Its missing document
+    # number cannot demote a statute classified from the full text.
+    if cached and item.get("source_id") not in ("chinatax_znhd", *TAX_12366_DETAIL_PATHS):
+        return view | {"source_id": item.get("source_id")}
+    for key, value in item.items():
+        if key not in ("external_key", "metadata_version") and value is not None:
+            view[key] = value
+    if item.get("source_id") == "chinatax_znhd":
+        view["doc_no"] = item.get("doc_no")
+        view["validity_label"] = item.get("validity_label")
+        view["publish_date"] = item.get("publish_date")
+    elif item.get("source_id") == GUIDE_SOURCE and cached and cached["publish_date"] and cached["title"] == item["title"]:
+        view["publish_date"] = cached["publish_date"]
+    view["official_url"] = _official_link(item["raw_url"])
+    return view
+
+
+def _date_rank(value: str | None) -> int | None:
+    if not isinstance(value, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+        return None
+    try:
+        return date.fromisoformat(value).toordinal()
+    except ValueError:
+        return None
+
+
+def _document_sort_key(item: dict, sort_by: str) -> tuple:
+    field = "effective_from" if sort_by == "effective_from_desc" else "publish_date"
+    day = _date_rank(item.get(field))
+    date_key = (day is None, (day or 0) if sort_by == "publish_date_asc" else -(day or 0), item["doc_id"])
+    if sort_by == "authority":
+        return (item["authority_level"] != "A_STATUTE", *date_key)
+    if sort_by == "pinned_cached":
+        return (not item["pinned"], not item["cached"], *date_key)
+    return date_key
 
 
 class TaxKnowledgeService:
@@ -104,6 +190,10 @@ class TaxKnowledgeService:
         self._company_notes_lock = threading.Lock()
         self._company_notes_stores: dict[Path, TaxKnowledgeNotesStore] = {}
         self.provider = provider or OfficialWhitelistProvider(query_guard=self._guard)
+
+    def close(self) -> None:
+        if isinstance(self.provider, OfficialWhitelistProvider):
+            self.provider.close()
 
     # ---- guards and settings ------------------------------------------------------------
 
@@ -140,8 +230,9 @@ class TaxKnowledgeService:
         region = body.get("default_region_code", current["default_region_code"])
         if type(budget) is not int or not MIN_BUDGET // MIB <= budget <= MAX_BUDGET // MIB:
             raise TaxKnowledgeError("TAX_KB_BUDGET_INVALID", "缓存上限必须是 16–256 之间的整数（MiB）。")
-        if type(online) is not bool or not isinstance(region, str) or not re.fullmatch(r"\d{6}", region):
+        if type(online) is not bool or not isinstance(region, str) or not re.fullmatch(r"[0-9]{6}", region):
             raise TaxKnowledgeError("TAX_KB_SETTINGS_INVALID", "联网开关或默认地区码无效。")
+        _station(region)
         try:
             result = self.cache.set_budget(budget * MIB)
         except TaxKnowledgeCacheError as exc:
@@ -217,29 +308,68 @@ class TaxKnowledgeService:
         scope_id = self._normalize_company_scope(company_id)
         return self.notes if scope_id is None else self._company_notes_store(scope_id)
 
-    def status(self, *, probe: bool = False) -> dict:
+    def status(self, *, probe: bool = False, region_code: str = "") -> dict:
         online = self._online()
+        selected = region_code or self.settings()["default_region_code"]
+        # An old unrecognized setting must still allow opening Settings to fix it.
+        if not region_code and selected != "000000" and not resolve_province_for_region(selected):
+            if probe:
+                raise TaxKnowledgeError("TAX_KB_FILTER_INVALID", "请先选择有效的节点地区。")
+            selected = "000000"
+        province = _station(selected)
+        host = f"znhd.{province.slug}.chinatax.gov.cn"
+
+        def status_key(source_id: str) -> str:
+            return f"{source_id}:{host}" if source_id == "chinatax_znhd" else source_id
+
         if probe and online:
-            # Probing is an explicit user action; nothing here runs on a timer.
-            for source_id, result in self.provider.check_source_health().items():
+            try:
+                self._guard("")
+                observations = self.provider.check_source_health(selected)
+            except ProviderUnavailable as exc:
+                raise TaxKnowledgeError(exc.code, exc.message, 503) from None
+            for source_id, result in observations.items():
                 source = next(item for item in SOURCES if item.source_id == source_id)
-                self.cache.record_source(source_id, source.name, source.authority_level, ok=result["ok"], error=result["error"])
+                self.cache.record_source(status_key(source_id), source.name, source.authority_level, ok=result["ok"], error=result["error"])
         recorded = self.cache.source_status()
-        sources = [{"source_id": source.source_id, "name": source.name,
-                    "host": f"{source.host}:{source.port}" if source.port != 443 else source.host,
-                    "authority_level": source.authority_level,
-                    "status": recorded.get(source.source_id, {}).get("status", "unknown"),
-                    "last_online_ok_at": recorded.get(source.source_id, {}).get("last_online_ok_at"),
-                    "last_error": recorded.get(source.source_id, {}).get("last_error")} for source in SOURCES]
+        sources = []
+        for source in SOURCES:
+            row = recorded.get(status_key(source.source_id), {})
+            regional = source.source_id == "chinatax_znhd"
+            sources.append({"source_id": source.source_id, "name": f"{province.label}公开数据节点" if regional else source.name,
+                            "host": f"{host}:8443" if regional else source.host,
+                            "authority_level": source.authority_level, "status": row.get("status", "unknown"),
+                            "last_online_ok_at": row.get("last_online_ok_at"), "last_checked_at": row.get("last_checked_at"),
+                            "last_error": row.get("last_error")})
         return {"mode": "online_first" if online else "offline_only", "provider": self.provider.name,
                 "online_search_configured": self.provider.search_configured(),
                 "fgk_search_enabled": bool(getattr(self.provider, "fgk_enabled", False)),
                 "znhd_search_enabled": bool(getattr(self.provider, "znhd_enabled", False)),
                 "calendar_enabled": True,
                 "znhd_province_count": len(ZNHD_HOSTS),
-                "sources": sources, "cache": self._cache_view(), "notes": self._notes_summary(), "settings": self.settings()}
+                "region_code": selected, "sources": sources, "cache": self._cache_view(), "notes": self._notes_summary(),
+                "settings": self.settings()}
 
     # ---- search -------------------------------------------------------------------------
+
+    def catalog(self, source_id: str, region_code: str = "000000", *, local_only: bool = False) -> dict:
+        if source_id not in ("chinatax_znhd", GUIDE_SOURCE):
+            raise TaxKnowledgeError("TAX_KB_FILTER_INVALID", "该来源不提供目录。")
+        region = _station(region_code).region_code if source_id == "chinatax_znhd" else "000000"
+        key = f"catalog:{self.provider.name}:{source_id}:{region}"
+        nodes = self.cache.cached_search(key)
+        if nodes is not None:
+            return {"mode": "cache_fresh", "items": nodes}
+        if local_only or not self._online():
+            raise TaxKnowledgeError("TAX_KB_OFFLINE_UNCACHED", "本机没有近期目录，请联网后再打开。", 503)
+        if not isinstance(self.provider, OfficialWhitelistProvider):
+            raise TaxKnowledgeError("TAX_KB_ONLINE_SEARCH_UNCONFIGURED", "当前来源不支持目录。", 503)
+        try:
+            nodes = self.provider.fetch_catalog(source_id, region)
+        except (ProviderUnavailable, UrlBlocked) as exc:
+            raise TaxKnowledgeError(exc.code, "暂时无法读取官网目录，请重试。", 503) from None
+        self.cache.store_auxiliary(key, nodes)
+        return {"mode": "online", "items": nodes}
 
     @staticmethod
     def _filters(raw: dict) -> dict:
@@ -251,18 +381,33 @@ class TaxKnowledgeService:
             raise TaxKnowledgeError("TAX_KB_FILTER_INVALID", "地区码必须是 6 位数字。")
         if filters["tax_tag"] is not None and len(filters["tax_tag"]) > 30:
             raise TaxKnowledgeError("TAX_KB_FILTER_INVALID", "税种标签过长。")
+        if source_id := raw.get("source_id"):
+            if source_id not in (*TAX_12366_DETAIL_PATHS, "chinatax_znhd"):
+                raise TaxKnowledgeError("TAX_KB_FILTER_INVALID", "检索来源无效。")
+            filters["source_id"] = source_id
+        if category := raw.get("category"):
+            if source_id != "chinatax_znhd" or category not in ZNHD_FIELDS:
+                raise TaxKnowledgeError("TAX_KB_FILTER_INVALID", "知识库栏目无效。")
+            filters["category"] = category
         filters["include_invalid"] = bool(raw.get("include_invalid"))
         return filters
 
-    def search(self, query: str = "", *, page: int = 1, page_size: int = 20, scope: str = "auto", **raw_filters) -> dict:
+    def search(
+        self, query: str = "", *, page: int = 1, page_size: int = 20, scope: str = "auto",
+        sort_by: str | None = None, browse: bool = False, topic_id: str = "", **raw_filters,
+    ) -> dict:
         query = (query or "").strip()
         if len(query) > 100 or re.search(r"[\x00-\x1f\x7f]", query):
             raise TaxKnowledgeError("TAX_KB_QUERY_INVALID", "检索词需为 100 个字符以内的单行文本。")
-        if page < 1 or not 1 <= page_size <= 100:
+        if page < 1 or not 1 <= page_size <= 100 or page * page_size > 2_147_483_647:
             raise TaxKnowledgeError("TAX_KB_QUERY_INVALID", "分页参数无效。")
         clean_scope = (scope or "auto").strip().lower()
         if clean_scope not in ("auto", "online", "local"):
             raise TaxKnowledgeError("TAX_KB_FILTER_INVALID", "查询范围无效，仅支持 auto、online 或 local。")
+        if sort_by is None:
+            sort_by = "relevance" if query else "publish_date_desc"
+        if sort_by not in SEARCH_SORTS:
+            raise TaxKnowledgeError("TAX_KB_FILTER_INVALID", "排序方式无效。")
         filters = self._filters(raw_filters)
         names = self._company_names()
         try:
@@ -272,13 +417,50 @@ class TaxKnowledgeService:
             raise TaxKnowledgeError("TAX_KB_QUERY_PII", "检索词含有企业身份或业务数据，请改用政策关键词、文号或税种。", 422,
                                     reasons=exc.reasons) from None
         mode, reason, items = "local_cache", None, None
-        if clean_scope != "local" and query and self._online():
-            key = hashlib.sha256(json.dumps([self.provider.name, query, filters], ensure_ascii=False, sort_keys=True).encode()).hexdigest()
-            items = self.cache.cached_search(key)
+        strict_online = clean_scope == "online"
+        source_id = filters.get("source_id")
+        if strict_online and source_id == "chinatax_znhd":
+            _station(filters["region_code"])
+        # No implicit browse on mount, tab, scope or region changes. Only a
+        # deliberate column/directory action may send an empty search.
+        if browse and (query or not strict_online or not (filters.get("category") or topic_id)):
+            raise TaxKnowledgeError("TAX_KB_FILTER_INVALID", "浏览时请明确选择官方栏目或目录。")
+        if topic_id:
+            if (not strict_online or source_id not in ("chinatax_znhd", GUIDE_SOURCE)
+                    or not (query or browse) or not re.fullmatch(r"[1-9][0-9]{0,6}", topic_id)):
+                raise TaxKnowledgeError("TAX_KB_FILTER_INVALID", "目录筛选无效。")
+            # Never send an arbitrary client-supplied number to a public site.
+            catalog = self.catalog(str(source_id), filters.get("region_code") or "000000", local_only=True)
+            node = next((row for row in catalog["items"] if row["id"] == topic_id), None)
+            if not node or (source_id != GUIDE_SOURCE and (not node["parent_id"] or not filters.get("category")
+                            or node["category"] and node["category"] != filters["category"])):
+                raise TaxKnowledgeError("TAX_KB_FILTER_INVALID", "请重新选择当前站点和栏目下的目录。")
+            filters.update(topic_id=node["id"], topic_group=node["group"])
+            if source_id == GUIDE_SOURCE:
+                filters["topic_label"] = node["label"]
+        page_info = None
+        # An individual official list has its own page boundaries. Combined
+        # searches (including legacy auto) still merge and sort before slicing.
+        page_provider = self.provider if strict_online and source_id and isinstance(self.provider, OfficialWhitelistProvider) else None
+        if clean_scope != "local" and (query or browse) and self._online():
+            identity = [self.provider.name, query, filters]
+            if page_provider:
+                identity.append({"page": page, "page_size": page_size, "version": 2})
+            key = hashlib.sha256(json.dumps(identity, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+            snapshot = self.cache.cached_search(key)
+            if isinstance(snapshot, dict):
+                items, page_info = snapshot["items"], snapshot["page_info"]
+            else:
+                items = snapshot
             mode = "cache_fresh"
             if items is None:
                 try:
-                    found = self.provider.search(query, filters)
+                    if page_provider:
+                        result = page_provider.search_page(query, filters, page, page_size)
+                        found = result.items
+                        page_info = {"total": result.total, "rows": result.row_count}
+                    else:
+                        found = self.provider.search(query, filters)
                 except (ProviderUnavailable, UrlBlocked) as exc:
                     mode, reason = "offline_cache", exc.code
                 except QueryRejected as exc:
@@ -299,7 +481,12 @@ class TaxKnowledgeService:
                                     "source_id",
                                     "issuer",
                                     "publish_date",
+                                    "effective_from",
+                                    "effective_status",
+                                    "validity_label",
                                     "region_code",
+                                    "region_label",
+                                    "metadata_version",
                                 )
                                 if key in item
                             },
@@ -308,54 +495,85 @@ class TaxKnowledgeService:
                         if (not filters["authority_level"] or item["authority_level"] == filters["authority_level"])
                         and (not filters["source_type"] or item["source_type"] == filters["source_type"])
                     ]
-                    self.cache.store_search(key, items)
+                    self.cache.store_search(key, items, page_info=page_info)
                     mode = "online"
-        elif clean_scope != "local" and query:
+        elif clean_scope != "local" and (query or browse):
             mode, reason = "offline_cache", "TAX_KB_ONLINE_DISABLED"
-        local = self.cache.search(query, filters=filters, limit=500)
+        local_filters = filters
+        if source_id in TAX_12366_DETAIL_PATHS:
+            local_filters = filters | {"source_url_prefix": f"{TAX_12366}{TAX_12366_DETAIL_PATHS[source_id]}?"}
+        local = [] if strict_online else self.cache.search(query, filters=local_filters, limit=500, sort_by=sort_by)
+        if strict_online and items is None:
+            mode = "online_unavailable" if reason else "online_query_required"
         if items is None:
             merged = [_list_view(row) for row in local]
         else:
-            cached = self.cache.by_doc_keys([item["doc_id"] for item in items])
-            merged = [
-                _list_view(cached[item["doc_id"]])
-                if item["doc_id"] in cached
-                else {
-                    "doc_id": item["doc_id"],
-                    "title": item["title"],
-                    "doc_no": item["doc_no"],
-                    "authority_level": item["authority_level"],
-                    "source_type": item["source_type"],
-                    "raw_url": item["raw_url"],
-                    "source_id": item.get("source_id"),
-                    "issuer": item.get("issuer"),
-                    "publish_date": item.get("publish_date"),
-                    "region_code": item.get("region_code"),
-                    "cached": False,
-                    "pinned": False,
-                }
-                for item in items
-            ]
-            seen = {item["doc_id"] for item in merged}
-            merged += [_list_view(row) for row in local if row["doc_key"] not in seen]
-        start = (page - 1) * page_size
+            unique: dict[str, dict] = {}
+            for item in items:
+                unique.setdefault(item["doc_id"], item)
+            cached = self.cache.by_doc_keys(list(unique))
+            merged = [_online_view(item, cached.get(item["doc_id"])) for item in unique.values()]
+            merged += [_list_view(row) for row in local if row["doc_key"] not in unique]
+        for item in merged:
+            for field in ("publish_date", "effective_from"):
+                if _date_rank(item.get(field)) is None:
+                    item[field] = None
+        if sort_by != "relevance":
+            merged.sort(key=lambda item: _document_sort_key(item, sort_by))
+        start = 0 if page_info is not None else (page - 1) * page_size
+        total = len(merged)
         notice = OFFLINE_NOTICE.format(count=self.cache.stats()["document_count"]) if mode in ("offline_cache", "local_cache") else ""
-        return {"mode": mode, "scope": clean_scope, "degraded_reason": reason, "notice": notice, "total": len(merged), "page": page,
-                "page_size": page_size, "items": merged[start:start + page_size]}
+        if mode == "online_unavailable":
+            notice = "当前无法完成官方联网查询，可切换到「本地缓存」查阅已存文档，或前往官网核对。"
+            if reason == "TAX_KB_PAGE_MISMATCH":
+                notice = "官网返回的页码或条数与请求不符，请重试或回到第一页。"
+        if page_info is not None:
+            messages = []
+            if page_info["total"] is None:
+                messages.append("官网未提供总数，仅显示本页。")
+            else:
+                total = page_info["total"]
+            if (page_info["total"] is None or total > page_size) and sort_by != "relevance":
+                messages.append("当前排序仅适用于本页。")
+            if skipped := page_info["rows"] - len(merged):
+                messages.append(f"本页有 {skipped} 条重复或暂不能展示的记录，可到官网核对。")
+            notice = "".join(messages)
+        elif source_id and mode in ("online", "cache_fresh"):
+            notice = "仅展示官网首页与本次候选，排序限于本次结果。"
+        elif strict_online and mode in ("online", "cache_fresh"):
+            # Combined tabs only merge a limited set of hits. Their count
+            # cannot be treated as an official total, even when it is zero.
+            notice = "本栏目仅汇总部分结果。要逐页查阅，请切换到「税费知识库」或 12366 专项。"
+        return {"mode": mode, "scope": clean_scope, "degraded_reason": reason, "notice": notice, "total": total, "page": page,
+                "official_total": page_info["total"] if page_info is not None else None,
+                "sort_scope": "page" if page_info is not None and sort_by != "relevance" else "results",
+                "page_size": page_size, "sort_by": sort_by, "items": merged[start:start + page_size]}
 
     # ---- document detail ----------------------------------------------------------------
 
     def _record(self, url: str, *, ok: bool, error: str = "") -> None:
-        from urllib.parse import urlsplit
-
-        source = source_for_host(urlsplit(url).hostname or "")
+        host = urlsplit(url).hostname or ""
+        source = source_for_host(host)
         if source:
-            self.cache.record_source(source.source_id, source.name, source.authority_level, ok=ok, error=error)
+            source_id = f"{source.source_id}:{host}" if host in ZNHD_HOSTS else source.source_id
+            self.cache.record_source(source_id, source.name, source.authority_level, ok=ok, error=error)
 
     def _fetch(self, url: str, external_key: str, etag: str | None, pinned: bool | None) -> str:
         """Returns ``"updated"`` or ``"not_modified"``; provider errors propagate to the caller."""
         try:
+            self._guard("")
             fetched = self.provider.fetch_document(url, etag)
+            if fetched.get("source_id") == "chinatax_12366_law" and isinstance(self.provider, OfficialWhitelistProvider):
+                if urlsplit(url).query.endswith("&flag=5"):
+                    candidate = self.cache.candidate(doc_key_for(external_key))
+                    if not candidate or candidate["raw_url"] != url or candidate["title"] != fetched["title"]:
+                        raise ProviderUnavailable("TAX_KB_UPSTREAM_ERROR", "表证单书标题与所选条目不符。")
+                try:
+                    fetched["attachments"] = self.provider.law_attachments(url)
+                except (ProviderUnavailable, UrlBlocked):
+                    # The already verified article remains readable if just
+                    # the separate attachment index is unavailable.
+                    fetched["attachments_unavailable"] = True
         except NotModified:
             self._record(url, ok=True)
             return "not_modified"
@@ -365,13 +583,45 @@ class TaxKnowledgeService:
         self._record(url, ok=True)
         # Keep the id the user clicked even if the page redirected to its canonical address.
         fetched["external_key"] = external_key
+        if fetched.get("source_id") == "chinatax_znhd":
+            # Official detail often starts with notes about another statute.
+            # Only the same live candidate can supply this document's own number.
+            hit = self.cache.search_metadata(doc_key_for(external_key), url)
+            if (hit and hit.get("source_id") == "chinatax_znhd" and hit.get("title") == fetched["title"]
+                    and hit.get("metadata_version") == 2):
+                fetched["effective_status"] = hit["effective_status"]
+                fetched["validity_label"] = hit.get("validity_label")
+                if hit.get("doc_no"):
+                    fetched["doc_no"] = hit["doc_no"]
+                    fetched["doc_no_norm"] = normalize_doc_no(hit["doc_no"])
+                    for key in ("issuer", "authority_level", "source_type"):
+                        fetched[key] = hit[key]
+                if _date_rank(hit.get("publish_date")) is not None:
+                    fetched["publish_date"] = hit["publish_date"]
+                if hit.get("region_code"):
+                    fetched["region_code"] = hit["region_code"]
+        if fetched.get("source_id") in TAX_12366_DETAIL_PATHS and not fetched.get("publish_date"):
+            published = self.cache.search_publication_date(doc_key_for(external_key), url)
+            if _date_rank(published) is not None:
+                fetched["publish_date"] = published
         try:
             self.cache.upsert(fetched, "official_online", pinned=pinned)
         except TaxKnowledgeCacheError as exc:
             raise TaxKnowledgeError(exc.code, exc.message, exc.status_code) from None
         return "updated"
 
-    def document(self, doc_id: str) -> dict:
+    def _reference(self, parent_id: str, doc_id: str) -> dict | None:
+        # Re-resolve from the saved parent on click. A note, seed, guessed
+        # hash or URL supplied by the client cannot authorize a new fetch.
+        parent = self.cache.document(_doc_id(parent_id), touch=False)
+        if parent and parent["document"]["fetch_mode"] == "official_online":
+            for link in parent["relations"]["outgoing"]:
+                target = link.get("raw_url")
+                if target and readable_reference(target) and doc_key_for(target) == doc_id:
+                    return {"raw_url": target, "external_key": target}
+        return None
+
+    def document(self, doc_id: str, *, local_only: bool = False, referrer: str = "") -> dict:
         doc_id = _doc_id(doc_id)
         detail = self.cache.document(doc_id)
         if detail is not None:
@@ -379,6 +629,8 @@ class TaxKnowledgeService:
             fresh = row["expires_at"] is None or row["expires_at"] > self.cache.stamp()
             if fresh:
                 return self._detail_view(detail, mode="cache", stale=False)
+            if local_only:
+                return self._detail_view(detail, mode="offline_cache", stale=True, reason="TAX_KB_LOCAL_ONLY")
             if not self._online():
                 return self._detail_view(detail, mode="offline_cache", stale=True, reason="TAX_KB_ONLINE_DISABLED")
             try:
@@ -389,7 +641,9 @@ class TaxKnowledgeService:
             if outcome == "not_modified":
                 self.cache.renew(doc_id)
             return self._detail_view(self.cache.document(doc_id), mode="online", stale=False)
-        candidate = self.cache.candidate(doc_id)
+        if local_only:
+            raise TaxKnowledgeError("TAX_KB_OFFLINE_UNCACHED", "本地缓存中没有这篇文档。", 503)
+        candidate = self._reference(referrer, doc_id) if referrer else self.cache.candidate(doc_id)
         if candidate is None:
             raise TaxKnowledgeError("TAX_KB_NOT_FOUND", "没有找到这篇文档，请重新检索。", 404)
         if not self._online():
@@ -397,12 +651,19 @@ class TaxKnowledgeService:
         try:
             self._fetch(candidate["raw_url"], candidate["external_key"], None, None)
         except (ProviderUnavailable, UrlBlocked) as exc:
-            # Never return an empty body that looks like a successful read.
-            raise TaxKnowledgeError("TAX_KB_OFFLINE_UNCACHED", "官方站点暂时无法访问且本机没有缓存这篇文档。", 503, upstream=exc.code) from None
+            # An empty or mismatched article can come from a reachable site.
+            # Retain the public error code but don't diagnose an outage for it.
+            message = "暂时无法从官网获取原文，请稍后重试。"
+            if exc.code in ("TAX_KB_UPSTREAM_ERROR", "TAX_KB_UPSTREAM_UNSUPPORTED", "TAX_KB_UPSTREAM_NOT_FOUND"):
+                message = "未能核对这篇资料的正文，请到官网查看或稍后重试。"
+            raise TaxKnowledgeError("TAX_KB_OFFLINE_UNCACHED", message, 503, upstream=exc.code) from None
         return self._detail_view(self.cache.document(doc_id), mode="online", stale=False)
 
     @staticmethod
-    def _detail_view(detail: dict, *, mode: str, stale: bool, reason: str | None = None) -> dict:
+    def _detail_view(detail: dict | None, *, mode: str, stale: bool, reason: str | None = None) -> dict:
+        if detail is None:
+            # A concurrent cache clear can remove a just-fetched article.
+            raise TaxKnowledgeError("TAX_KB_NOT_FOUND", "文档已从缓存移除，请重新检索。", 404)
         row = detail["document"]
         insight = detail["insight"]
         if insight is not None:
@@ -411,6 +672,21 @@ class TaxKnowledgeService:
                                               "effective_from", "effective_to", "effective_status", "region_code", "content_md",
                                               "raw_url", "content_hash", "fetch_mode", "fetched_at", "expires_at", "byte_size")}
         document |= {"doc_id": row["doc_key"], "tax_tags": json.loads(row["tax_tags_json"]), "pinned": bool(row["cache_pinned"])}
+        document["official_url"] = _official_link(row["raw_url"])
+        extras = json.loads(row.get("extras_json") or "{}")
+        document["attachments"] = []
+        if row["fetch_mode"] == "official_online" and readable_reference(row["raw_url"]):
+            document["attachments"] = cached_attachments(
+                extras.get("attachments"), law=row["raw_url"].startswith(TAX_12366 + "/sscx/"))
+        for key in ("validity_label", "validity_note", "region_label", "attachments_unavailable"):
+            if key in extras:
+                document[key] = extras[key]
+        for link in [*detail["related_qa"], *detail["revision_alerts"], *detail["relations"]["incoming"],
+                     *detail["relations"]["outgoing"]]:
+            if link.get("raw_url"):
+                link["official_url"] = _official_link(link["raw_url"])
+                if link.get("cached") is False and row["fetch_mode"] == "official_online" and readable_reference(link["raw_url"]):
+                    link["doc_id"] = doc_key_for(link["raw_url"])
         return {"mode": mode, "stale": stale, "degraded_reason": reason, "document": document,
                 "revision_alerts": detail["revision_alerts"], "related_qa": detail["related_qa"], "relations": detail["relations"],
                 "insight": insight, "linked_rules": detail["linked_rules"]}
@@ -428,7 +704,7 @@ class TaxKnowledgeService:
         label = company.get("current_taxpayer_label") if taxpayer else None
         # Region, accounting standard and industry are optional registry fields; a missing
         # value stays unknown (never assumed) and is disclosed in `unavailable_dimensions`.
-        # Optional fields are matched only against literal document tags, never inferred.
+        # Only literal tags or official titles provide candidates, never a tax determination.
         region = str(company.get("region_code") or "").strip() or None
         standard = str(company.get("accounting_standard") or "").strip() or None
         standard_label = str(company.get("accounting_standard_label") or "").strip() or None
@@ -456,11 +732,13 @@ class TaxKnowledgeService:
                 region_codes.append(province)
             if region not in region_codes:
                 region_codes.append(region)
-        rows = self.cache.documents_with_tags(tags, region_codes, limit) if tags else []
+        rows, untagged = self.cache.documents_with_tags(tags, region_codes, limit)
         items = []
         for row in rows:
             row_tags = set(json.loads(row["tax_tags_json"]))
             reasons = []
+            for hit in row["title_hits"]:
+                reasons.append(f"官网标题含「{hit}」，请核对适用条件")
             if label and label in row_tags:
                 reasons.append(f"纳税人身份「{label}」与文档税种标签一致")
             if standard_label and standard_label in row_tags:
@@ -476,7 +754,8 @@ class TaxKnowledgeService:
             items.append({**_list_view(row), "match_reasons": reasons})
         return {"mode": "local_cache", "company_id": company_id, "dimensions": dimensions, "unavailable_dimensions": unavailable,
                 "items": items,
-                "notice": "只在本机已缓存文档中按已登记的地区码、会计准则、行业与纳税人身份标签匹配，没有向公网发送任何公司信息。"}
+                "untagged_count": untagged,
+                "notice": f"仅在本机按地区、标签和官网标题查找候选，未向公网发送公司信息。范围内有 {untagged} 篇无标签，未命中不代表不适用。"}
 
     # ---- cache management ---------------------------------------------------------------
 
@@ -551,6 +830,7 @@ class TaxKnowledgeService:
                 "source_url": "https://12366.chinatax.gov.cn/bsfw/calendar/main",
             }
         try:
+            self._guard("")
             fetched = self.provider.fetch_calendar(month, region)
         except (ProviderUnavailable, UrlBlocked) as exc:
             self._record("https://12366.chinatax.gov.cn/bsfw/calendar/getCalendarListForMonth", ok=False, error=exc.code)
@@ -566,15 +846,7 @@ class TaxKnowledgeService:
                 "source_url": "https://12366.chinatax.gov.cn/bsfw/calendar/main",
             }
         self._record("https://12366.chinatax.gov.cn/bsfw/calendar/getCalendarListForMonth", ok=True)
-        # Store as a non-candidate payload in tax_kb_search_cache without polluting tax_kb_candidates.
-        with self.cache._lock, self.cache._db() as db:
-            from invoice_hub.storage.tax_kb_cache import SEARCH_TTL
-
-            now = self.cache.stamp()
-            db.execute(
-                "INSERT OR REPLACE INTO tax_kb_search_cache VALUES (?, ?, ?, ?)",
-                (key, json.dumps([fetched], ensure_ascii=False), now, self.cache.stamp(SEARCH_TTL)),
-            )
+        self.cache.store_auxiliary(key, [fetched])
         return {**fetched, "mode": "online"}
 
     # ---- K1.5 insights & global Markdown notes ------------------------------------------
@@ -661,13 +933,16 @@ class TaxKnowledgeService:
             doc_id = ref["doc_id"]
             detail = self.cache.document(doc_id, touch=False)
             if detail is None:
+                stale.append({"doc_id": doc_id, "doc_no": ref.get("doc_no"), "title": ref.get("title") or doc_id,
+                              "current_effective_status": None, "reasons": ["本机未缓存原文，暂时无法核对"]})
                 continue
             row = detail["document"]
             reasons: list[str] = []
             saved_hash = ref.get("source_content_hash") or ""
             if saved_hash and row["content_hash"] != saved_hash:
                 reasons.append("正文内容哈希已更新")
-            if row["effective_status"] in ("PARTIAL", "INVALID"):
+            if row["effective_status"] in ("PARTIAL", "INVALID") or (
+                    ref.get("source_effective_status") and ref["source_effective_status"] != row["effective_status"]):
                 reasons.append(f"效力状态已变为 {row['effective_status']}")
             alerts = detail.get("revision_alerts") or []
             if alerts:
@@ -689,6 +964,7 @@ class TaxKnowledgeService:
             {
                 **ref,
                 "cached": ref["doc_id"] in cached_map,
+                "official_url": _official_link(cached_map[ref["doc_id"]]["raw_url"]) if ref["doc_id"] in cached_map else None,
                 "current_effective_status": cached_map[ref["doc_id"]]["effective_status"]
                 if ref["doc_id"] in cached_map else None,
                 "current_title": cached_map[ref["doc_id"]]["title"] if ref["doc_id"] in cached_map else ref.get("title"),

@@ -2,7 +2,7 @@
 
 > **当前状态总览**（按日期的历史阶段演进已统一收拢至 [CHANGELOG.md](../CHANGELOG.md)，本页只描述当前架构与有效边界）
 >
-> - **版本与基线**　[版本源](../src/invoice_hub/version.py)为 `1.0.0 / stable`。公开 main 源自脱敏根提交。本地开发主集成线为 `codex/n2-unified-integration`（含 N0/N1/BE-P4-05/COST-09/BE-P4-06 后端），其上尚有未合流 N2 的 `codex/be-p4-06-etax-frontend` 与 `codex/v1.2-closure`。精确提交与未提交范围见[分支状态](BRANCH_STATUS.md)。
+> - **版本与基线**　[版本源](../src/invoice_hub/version.py)为 `1.0.0 / stable`。公开 main 源自脱敏根提交。本地开发主集成线为 `codex/n2-unified-integration`（含 N0/N1/BE-P4-05/COST-09/BE-P4-06 前后端及 v1.2 收口），税务三源及 TAX-03/04/05 接续在其上独立分支推进。精确提交与未提交范围见[分支状态](BRANCH_STATUS.md)。
 > - **共享业务核心**：Python/FastAPI `/api/v1` + 独立 monitor daemon + Vue 3 工作区（`frontend/` → `web/static/app/`，桌面默认进入 `/workspace/`，与经典 `/` 互切）+ 经典页面（单据、成本 v1、做账、OCR、一致性、设置）+ 独立产品官网（`/website/`）。
 > - **已落地核心能力**：
 >   - **发票与提取底座**：PDF/OFD/XML 提取与成品油/电费等特定业务分类、同票家族纠偏、解析器版本感知自动重算、OFD 专用 Java 21 / OFDRW 渲染预览（[OFD 预览说明](OFD_PREVIEW.md)）、渐进分页读取（`storage/read_views.py`）、临时识别弹窗与勾选批量操作/原生回收站（[勾选工作流](architecture/AGENT_TASK_MAP.md#task-selection-workflow)）。
@@ -24,6 +24,8 @@ BE-P4-01 在 N0 接入[本机 Agent L0 网关](architecture/rules/AGENT_ACCESS.m
 BE-P4-02 接续 Agent 开发线。网关从同一 SQLite 事件库读取活动目录的允许类型，提供有界等待与 MCP 资源通知。会话、调用及授权审计以最小元数据写入同库，活动查询由管理路由提供。详见[事件与活动接口](architecture/INTERFACES_AND_FLOWS.md#agent-events-activity)。
 
 BE-P4-03/04 的公开知识库、独立笔记和税务提案共享[人工审批与收据规则](architecture/rules/TAX_WORKBENCH.md)。成本单票预检与模板下载走 [成本路由](../src/invoice_hub/api/routes/costs.py)。BE-P4-05 的[服务端计划与暂存](architecture/INTERFACES_AND_FLOWS.md#invoice-draft-flow)及本地单票工作台均已在 N2 接入。
+
+税务知识库开发线为[统一税费知识库、12366 两专项与本机缓存](TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md#tax-04-verification)提供独立查询入口，起始页与知识库共用办税月历。三源单独联网检索按需翻页，支持主源主题、指南目录、表证单书、附件元数据及点击阅读引文。优先实测总局、江苏、上海，13 地电税网页开放直达。江苏查询使用江苏数据，网页受限时提供北京参考。其余 22 地暂不列入查询菜单。官方请求按站点与代理短时复用连接，常用词仅保存在当前浏览器。
 
 ## 开发工具接力入口
 

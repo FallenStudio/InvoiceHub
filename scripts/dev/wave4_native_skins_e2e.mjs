@@ -1,6 +1,6 @@
 /** Real Chromium + isolated FastAPI regression for Wave 4 (W4-1 native modules + W4-2 skins/projects/classic index). */
 import assert from 'node:assert/strict';
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { runBrowserScenario } from './browser_e2e_support.mjs';
 
@@ -10,7 +10,7 @@ await runBrowserScenario({
   name: 'wave4-native-skins',
   fixture: 'wave4_native_skins_fixture.py',
   prefix: 'WAVE4_E2E',
-  run: async ({ page, base, output }) => {
+  run: async ({ page, base, output, repo }) => {
     page.on('pageerror', (error) => issues.push(`pageerror: ${error.message}`));
     page.on('console', (message) => {
       if (message.type() === 'error') {
@@ -129,7 +129,7 @@ await runBrowserScenario({
     await projectDialog.waitFor({ state: 'hidden' });
     await page.getByText('经典批量项目').first().waitFor({ state: 'visible' });
 
-    // 4. Five appearances (default light, website-dark, ink-pulse, animal-island, ?no_skin=1) at 1280x800 & 390x844.
+    // 4. Five appearances (default light, website-dark, ink-pulse, animal-island, ?no_skin=1) at 1440x900, 1280x800 & 390x844.
     const skinChecks = [
       { name: 'light', enable: 'reset', url: `${base}/workspace/` },
       { name: 'website-dark', enable: 'website-dark', url: `${base}/workspace/` },
@@ -143,16 +143,47 @@ await runBrowserScenario({
       } else if (check.enable) {
         await page.evaluate((id) => fetch(`/api/v1/skins/${id}/enable`, { method: 'POST', credentials: 'same-origin' }), check.enable);
       }
-      for (const vp of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
+      for (const vp of [{ width: 1440, height: 900 }, { width: 1280, height: 800 }, { width: 390, height: 844 }]) {
+        await page.emulateMedia({ reducedMotion: vp.width === 390 ? 'reduce' : 'no-preference' });
         await page.setViewportSize(vp);
         await page.goto(check.url);
         await page.locator('.rail').waitFor({ state: 'visible' });
         if (check.enable && check.enable !== 'reset') {
           await page.waitForFunction((expected) => document.documentElement.dataset.activeSkin === expected, check.enable);
         }
-        if (check.name === 'no-skin') {
+        if (check.name === 'no-skin' || check.name === 'light') {
+          assert.equal(await page.locator('#activeSkinStylesheet').count(), 0);
           assert.equal(await page.evaluate(() => document.documentElement.dataset.activeSkin ?? ''), '');
         }
+        // Home opens the monitored company once per visit. Exercise its real close
+        // action before checking the artwork that only appears with no tabs.
+        await page.locator('.ws-tab__close').click();
+        const welcome = page.locator('.ws-start-welcome');
+        await welcome.waitFor();
+        await page.evaluate(() => document.fonts.ready);
+        if (check.name === 'ink-pulse' || check.name === 'animal-island') {
+          const href = await page.locator('#activeSkinStylesheet').getAttribute('href');
+          assert.match(href, /skin\.css\?v=.+/);
+          const url = new URL(href, base);
+          assert.equal(url.origin, base);
+          assert.equal(url.pathname, '/api/v1/skins/' + check.name + '/files/skin.css');
+          const response = await page.request.get(url.href);
+          assert.deepEqual(await response.body(), await readFile(resolve(repo, 'web/static/skins', check.name, 'skin.css')));
+          const art = await welcome.evaluate(el => {
+            const style = getComputedStyle(el, '::before');
+            return { mask: style.maskImage, hit: style.pointerEvents, animation: style.animationName,
+              width: document.querySelector('.rail .brand').getBoundingClientRect().width };
+          });
+          assert.match(art.mask, check.name === 'ink-pulse' ? /ink-splatter-atlas/ : /linear-gradient/);
+          assert.equal(art.hit, 'none');
+          assert.equal(art.animation, 'none');
+          assert.equal(art.width, vp.width === 390 ? 40 : 44);
+          await welcome.screenshot({ path: resolve(output, `welcome-${check.name}-${vp.width}.png`) });
+          await page.locator('.ws-content').evaluate(el => el.scrollTop = 0);
+        } else {
+          assert.equal(await welcome.evaluate(el => getComputedStyle(el, '::before').maskImage), 'none');
+        }
+        await page.screenshot({ path: resolve(output, `home-${check.name}-${vp.width}.png`) });
         await assertNoOverflow(`${check.name}-${vp.width}`);
       }
     }
@@ -165,6 +196,17 @@ await runBrowserScenario({
       await other.locator('input[name="workspaceAppIconChoice"]').first().waitFor();
       assert.deepEqual(await other.locator('input[name="workspaceAppIconChoice"]').evaluateAll(
         inputs => inputs.map(input => input.value).sort()), ['orange', 'teal', 'violet', 'website']);
+      // Switch in-place with the recovery tab still open. It must stay unstyled.
+      for (const skin of ['ink-pulse', 'animal-island']) {
+        await other.locator(`input[name="workspaceSkinChoice"][value="${skin}"]`).check();
+        await other.getByRole('button', { name: '启用选中皮肤' }).click();
+        await other.waitForFunction(id => document.documentElement.dataset.activeSkin === id, skin);
+        assert.equal(await other.locator('#activeSkinStylesheet').count(), 1);
+        assert.equal(await page.locator('#activeSkinStylesheet').count(), 0);
+      }
+      await other.getByRole('button', { name: '恢复默认外观', exact: true }).click();
+      await other.waitForFunction(() => !document.documentElement.dataset.activeSkin);
+      assert.equal(await other.locator('#activeSkinStylesheet').count(), 0);
       const original = await page.locator('#appIconLink').getAttribute('href');
       await other.locator('input[name="workspaceAppIconChoice"][value="teal"]').check();
       await page.waitForFunction(old => {

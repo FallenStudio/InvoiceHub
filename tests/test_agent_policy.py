@@ -55,3 +55,19 @@ def test_dynamic_names_and_unknown_numeric_fields_are_never_literal():
     text = json.dumps(AgentRedactor(b"test-key").filter(payload, "redacted", []), ensure_ascii=False)
     assert all(secret not in text for secret in ("synthetic_party", "合成客户名称", "123456789012345678", "987654321012345678", "1111222233334444"))
     assert "1.23" in text
+
+
+def test_tax_public_body_does_not_unmask_insight_note_or_company_fields():
+    redactor = AgentRedactor(b"test-key")
+    raw = {"document": {"content_md": "公开第一条", "doc_id": "a" * 24},
+           "insight": {"one_sentence": "私人解读", "content_md": "自定义文本"}}
+    result = redactor.filter(raw, "redacted", [], tool="invoicehub.get_tax_policy_full")
+    assert result["document"] == raw["document"]
+    assert "私人解读" not in str(result) and "自定义文本" not in str(result)
+    assert "公开第一条" not in str(redactor.filter(raw, "summary_only", [], tool="invoicehub.get_tax_policy_full"))
+    assert "公开第一条" not in str(redactor.filter(raw, "redacted", [], tool="invoicehub.get_tax_note"))
+    profile = {"industry": "合成公司", "region_code": "320000", "accounting_standard": "enterprise",
+               "period_taxpayer_type": "small_scale", "missing_fields": ["税费种认定"]}
+    result = redactor.filter(profile, "redacted", ["accounting_standard"], tool="invoicehub.get_company_tax_profile")
+    assert result["period_taxpayer_type"] == "small_scale" and result["missing_fields"] == ["税费种认定"]
+    assert "合成公司" not in str(result) and "320000" not in str(result) and "accounting_standard" not in result

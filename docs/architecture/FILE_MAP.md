@@ -1,5 +1,18 @@
 # InvoiceHub 完整文件地图
 
+## 2026-12-16 税务月历、来源与排序（TAX-03 / TAX-04 / TAX-05）
+
+| 入口 | 本次职责 |
+|---|---|
+| `src/invoice_hub/services/tax_kb_http.py` | 单次 HTTPS 请求处理与空闲连接管理。由 `tax_kb_providers.py` 驱动，应用退出时由 `TaxKnowledgeService.close` 回收。 |
+| `frontend/src/taxKbMarkdown.ts`、`TaxKbReader.vue` | 全文与精简提问、修订提醒、回填笔记的文档地区和税种。 |
+| `src/invoice_hub/services/tax_kb_catalog.py` | 纯解析模块。校验统一库业务与场景树、12366 指南目录归属，识别事项小节，净化两类供用户点击的附件元数据。 |
+| `frontend/src/components/TaxKbNoteViewer.vue`、`TaxKbReader.vue` | 已缓存笔记引用、修订、引文官网入口，点击未缓存引文携带父文档编号，阅读器展示附件和原文效力说明。 |
+| `frontend/src/components/TaxKbReader.vue`、`frontend/src/stores/taxKb.ts` | 原文级别和栏目标签与列表一致，切换文档清旧详情，阅读后回显缓存，读取失败按文档 ID 核对官网入口。 |
+| `frontend/src/components/TaxFilingCalendarCard.vue`、`frontend/src/prototype.css` | 七列网格、截止事项聚合、视口约束的悬浮详情、触屏点击和非当月事项。 |
+| `TaxKnowledgeBase.vue`、`SettingsTaxKbPanel.vue`、`frontend/src/stores/taxKb.ts` | 两种查询模式、主源选栏、两个专项与官网入口、查询和阅读传参及排序。常用词由浏览器本地管理。检索与设置共用 15 个范围，总局、江苏、上海优先，目录按需展开，设置按所选地区探测。按已复核地区提供电税入口，列表分列查询范围和站点，支持顶部跳页、原页重试及阅读返回定位。 |
+| `src/invoice_hub/services/tax_kb_providers.py`、`services/tax_kb.py`、`storage/tax_kb_cache.py`、`api/routes/tax_kb.py` | 12366 公开搜索与净化正文、统一知识库栏目适配、本机缓存与官方候选隔离、排序与官网 URL 校验。三源按需分页、分页面缓存、动态法条详情、文号与发文日期核对。目录查询、引用核验与 v3 缓存增量迁移。 |
+
 ## 2026-12-16 税务公开知识库三源补齐、起始页办税日历布局与低门槛交互优化（TAX-01，`codex/tax-kb-three-sources-and-ux` 未合流 N2）
 
 | 文件 | 职责与联动 |
@@ -14,7 +27,7 @@
 ## 2026-12-15 v1.2 缺陷与衔接收口（已合流本地 N2）
 
 - 成本参考（BUG-07/08）：`src/invoice_hub/projections/{cost_analysis,costs}.py` 共用 `_invoice_status()` 与 `_reference_key_values` 空白折叠分组键，回归见 `tests/test_summary_and_costs.py`。
-- TAX-01 三字段与公司级解读笔记：`src/invoice_hub/services/{company_registry,company_detection}.py`、`frontend/src/components/CompanySettings.vue` 增可选三字段；`src/invoice_hub/api/routes/tax_kb.py`（共 20 条路由）、`services/tax_kb.py`（接入 `company_views.require_local_source` 与按目录共享 `RLock`）、`storage/tax_kb_notes.py`（回收站禁降级 `unlink()`、悬空/祖先符号链接检查、可选 `DELETE ?revision=` CAS）与 `frontend/src/{stores/taxKb.ts,components/{WorkspaceModule,TaxKnowledgeBase,TaxKbReader,TaxKbNoteViewer,TaxKbNoteEditorModal}.vue}` 实现显式作用域、弹窗快照锁存与只读来源拦截；回归见 `tests/test_tax_kb*.py`、`frontend/tests/tax-kb.spec.ts`。
+- TAX-01 三字段与公司级解读笔记：`src/invoice_hub/services/{company_registry,company_detection}.py`、`frontend/src/components/CompanySettings.vue` 增可选三字段；`src/invoice_hub/api/routes/tax_kb.py`（该次收口共 20 条，开发线新增目录后共 21 条）、`services/tax_kb.py`（接入 `company_views.require_local_source` 与按目录共享 `RLock`）、`storage/tax_kb_notes.py`（回收站禁降级 `unlink()`、悬空/祖先符号链接检查、可选 `DELETE ?revision=` CAS）与 `frontend/src/{stores/taxKb.ts,components/{WorkspaceModule,TaxKnowledgeBase,TaxKbReader,TaxKbNoteViewer,TaxKbNoteEditorModal}.vue}` 实现显式作用域、弹窗快照锁存与只读来源拦截；回归见 `tests/test_tax_kb*.py`、`frontend/tests/tax-kb.spec.ts`。
 - AUTO-02/04 模板、额度参考与分卷：`src/invoice_hub/invoicing/templates.py` 增三类辅助模板及公式注入/`all_text` 读回防护；`src/invoice_hub/api/routes/invoicing.py`（共 12 条路由含 `GET .../storage`）与 `services/invoicing_staging.py` 实现 fail-closed 容量查询与原子预检历史分卷；`frontend/src/components/invoicing/{DraftPlan,DraftDesk,useDraft}.*` 增 `credit_quota` 只读参考、`ETAX_RECOVERY_REQUIRED` 提醒与写后容量刷新；回归见 `tests/test_invoicing_{templates,workflow}.py`、`frontend/tests/invoicing-drafts.spec.ts`。
 - BUG-09 装饰皮肤与 ENG-06 静态门禁：`web/static/skins/{ink-pulse,animal-island}/skin.css` 经典裸元素与 `.shell` 改为 `:where(body:not([data-page="workspace"]))` 隔离，`frontend/src/{styles,prototype,costWorkbench}.css`、`CostCart.vue`、`services/skins.py`（清空 `HIDDEN_BUILTIN_SKINS`）与 `scripts/dev/cost_v2_e2e.mjs`（五外观与满载弹窗对比度断言）完成收口；`pyproject.toml`、`requirements/lint-tools*` 与 `.github/workflows/ci.yml` 启用 ruff `B904/B905/E4/I` 与 5 服务模块 `mypy`（`check_untyped_defs = true`）。
 
@@ -140,7 +153,7 @@
 | `src/invoice_hub/storage/tax_kb_notes.py` | `TaxKnowledgeNotesStore`：纯标准库 YAML Frontmatter 解析/序列化、安全 `note_id` 路径隔离与符号链接拒绝、原子写入、`revision` CAS（409）与独立于 `cache.sqlite` 的 `notes/*.md` 仓储。 |
 | `src/invoice_hub/services/tax_kb_providers.py` | 新增 36 省 `znhd.<省>.chinatax.gov.cn:8443` 精确白名单与端口隔离、2 MiB 流式 gzip 防炸弹解压、`https_post_transport`、`znhd` 检索/正文/答复依据关联解析与 `12366` 月度办税日历适配。 |
 | `src/invoice_hub/services/tax_kb.py` | 集成 `TaxKnowledgeNotesStore`、`calendar`（TTL 缓存与诚实未公布态）、`put_insight`（零 PII + `clause_ref` 机检 + 联动钉选）及全局笔记 CRUD 与实时 `stale_refs` 验鲜。 |
-| `src/invoice_hub/api/routes/tax_kb.py` | 扩展至 20 条路由（15 条全局 `/api/v1/tax-kb/*` + 5 条公司级 `/api/v1/companies/{company_id}/tax-kb/notes*`），支持可选 `DELETE ?revision=` CAS，维持同源写保护、JSON 重复键拒绝（400）与大小限额。 |
+| `src/invoice_hub/api/routes/tax_kb.py` | 扩展至 21 条路由（16 条全局 `/api/v1/tax-kb/*` + 5 条公司级 `/api/v1/companies/{company_id}/tax-kb/notes*`），支持可选 `DELETE ?revision=` CAS，维持同源写保护、JSON 重复键拒绝（400）与大小限额。 |
 | `tests/test_tax_kb.py`、`tests/test_tax_kb_notes.py` | 补齐 36 省 `:8443` 白名单/gzip 炸弹/`znhd`/`12366`/公司三字段本地匹配合成单测，及全局与公司级笔记只读来源 409/共享写锁/回收站禁永久删除/悬空及祖先符号链接/重复键/防路径穿越/零 PII/`stale_refs`/清缓存保留/CAS 409/同源测试。 |
 | `frontend/src/components/TaxKbMarkdownView.vue` | 共享无 `v-html` 受控 Markdown 块级渲染器（支持笔记内 `[依据：...]` 按钮触发左栏条款高亮）。 |
 | `frontend/src/components/TaxKbNoteEditorModal.vue` | `WsModal` 全局/本公司笔记新建/粘贴 `.md`/编辑弹窗（打开时快照 `draftCompanyId` 漂移锁存、按域显示文案、自动预填关联文档、零 PII 拦截提示与联动钉选）。 |
@@ -1318,8 +1331,8 @@
 
 | 文件 | 职责与关系 |
 |---|---|
-| `web/static/skins/animal-island/skin.json` | 内置皮肤 manifest，声明 id/name/version/entry；由 SkinService 读取。 |
-| `web/static/skins/animal-island/skin.css` | 仅覆盖既有变量和选择器；引用同包字体、纹理；经典裸元素与 `.shell` 使用 `:where(body:not([data-page="workspace"]))` 零特异度隔离工作区，经典首页 `.watch-dir-history__label` 用深棕 `#5a3b24`。 |
+| `web/static/skins/animal-island/skin.json` | 内置 Animal Island 2.2.0 清单，与 SkinService 版本和静态契约同步。 |
+| `web/static/skins/animal-island/skin.css` | 仅覆盖既有变量和选择器；引用同包字体、纹理；经典裸元素与 `.shell` 使用 `:where(body:not([data-page="workspace"]))` 零特异度隔离工作区，工作区使用纸纹、渐隐叶片和本地标题字体，经典首页 `.watch-dir-history__label` 用深棕 `#5a3b24`。 |
 | `web/static/skins/animal-island/asset-sources.json` | 字体和原创纹理的来源/许可记录。 |
 | `web/static/skins/animal-island/fonts/noto-sans-sc-ui.woff2` | 本地 UI 字体子集；仅由 skin.css 相对引用。 |
 | `web/static/skins/animal-island/fonts/nunito-ui.woff2` | 本地拉丁 UI 字体子集；仅由 skin.css 相对引用。 |
@@ -1327,8 +1340,8 @@
 | `web/static/skins/animal-island/fonts/zen-maru-ui-700.woff2` | 本地粗体字重子集。 |
 | `web/static/skins/animal-island/textures/leaf-confetti.png` | 原创叶片纹理；不能替换为未授权游戏素材。 |
 | `web/static/skins/animal-island/textures/paper-grain.png` | 原创纸张纹理；由 skin.css 相对引用。 |
-| `web/static/skins/ink-pulse/skin.json` | 内置 Ink Pulse `1.3.0` manifest。 | 与 SkinService 内置版本和静态契约同步。 |
-| `web/static/skins/ink-pulse/skin.css` | 分类、勾选详情、成本明细和关闭弹窗的深色印刷皮肤覆盖；经典裸元素与 `.shell` 使用 `:where(body:not([data-page="workspace"]))` 零特异度隔离工作区。 | 不改变业务 DOM；必须保留 `?no_skin=1`。 |
+| `web/static/skins/ink-pulse/skin.json` | 内置 Ink Pulse `1.5.0` manifest。 | 与 SkinService 内置版本和静态契约同步。 |
+| `web/static/skins/ink-pulse/skin.css` | 分类、勾选详情、成本明细和关闭弹窗的深色印刷皮肤覆盖；经典裸元素与 `.shell` 使用 `:where(body:not([data-page="workspace"]))` 零特异度隔离工作区，工作区恢复本地墨场、喷墨蒙版和低对比印刷纹理。 | 不改变业务 DOM；装饰层位于 Vue 应用后方，不覆盖按钮、数字或票面；必须保留 `?no_skin=1`。 |
 | `web/static/skins/ink-pulse/asset-sources.json` | Ink Pulse 字体和原创纹理来源/许可。 | 发布与皮肤安全审查使用。 |
 | `web/static/skins/ink-pulse/fonts/OFL-DelaGothicOne.txt` | Dela Gothic One OFL 许可。 | 与对应本地字体文件一起分发。 |
 | `web/static/skins/ink-pulse/fonts/OFL-ZCOOLKuaiLe.txt` | ZCOOL KuaiLe OFL 许可。 | 与对应本地字体文件一起分发。 |

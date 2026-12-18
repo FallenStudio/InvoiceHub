@@ -55,7 +55,7 @@ await runBrowserScenario({ name: 'cost-v2', fixture: 'cost_v2_fixture.py', prefi
     return (l1 + .05) / (l2 + .05);
   };
   async function assertDecorativeSkinSemantics(skin) {
-    const styles = await page.evaluate(() => {
+    const styles = await page.locator(".workspace-module:visible .module-context h2").evaluate(heading => {
       const read = selector => {
         const el = document.querySelector(selector);
         if (!el) return null;
@@ -69,7 +69,23 @@ await runBrowserScenario({ name: 'cost-v2', fixture: 'cost_v2_fixture.py', prefi
           minHeight: cs.minHeight,
         };
       };
+      const body = getComputedStyle(document.body);
+      const mask = getComputedStyle(document.body, '::before');
+      const sidebar = getComputedStyle(document.querySelector('.ws-sidebar'));
+      const title = getComputedStyle(heading);
       return {
+        atmosphere: {
+          bodyBackground: body.backgroundImage,
+          maskDisplay: mask.display,
+          maskImage: String(mask.maskImage || mask.webkitMaskImage || ''),
+          sidebarBackground: sidebar.backgroundImage,
+          titleFont: title.fontFamily,
+          backdrop: body.backgroundColor,
+          warning: read('.cost-v2 .warnings'),
+          metric: getComputedStyle(document.querySelector('.cost-metrics strong')).fontVariantNumeric,
+          table: read('.cost-reference'),
+          note: read('.cost-reference small'),
+        },
         active: read('.rail-link.router-link-exact-active'),
         inactiveRail: read('.rail-link:not(.router-link-exact-active)'),
         link: read('.cost-link'),
@@ -78,6 +94,21 @@ await runBrowserScenario({ name: 'cost-v2', fixture: 'cost_v2_fixture.py', prefi
         cart: read('.cost-metrics .cost-cart-open'),
       };
     });
+    assert(styles.atmosphere.bodyBackground.includes(skin === 'ink-pulse' ? 'ink-field-v1.webp' : 'leaf-confetti.png'),
+      `${skin}: workspace backdrop texture missing`);
+    assert.notEqual(styles.atmosphere.maskDisplay, 'none', `${skin}: workspace atmosphere mask is hidden`);
+    if (skin === 'ink-pulse') {
+      assert(styles.atmosphere.maskImage.includes('ink-splatter-atlas-v1.png'), 'ink-pulse: workspace splatter mask missing');
+      assert(styles.atmosphere.sidebarBackground.includes('panel-print-v1.webp'), 'ink-pulse: workspace print texture missing');
+      assert(styles.atmosphere.titleFont.includes('Ink Pulse Dela'), 'ink-pulse: display typeface not applied to workspace title');
+    } else {
+      assert(styles.atmosphere.sidebarBackground.includes('paper-grain.png'), 'animal-island: workspace paper texture missing');
+      assert(styles.atmosphere.titleFont.includes('AnimalIslandMaru'), 'animal-island: display typeface not applied to workspace title');
+    }
+    const { backdrop, warning, metric, table, note } = styles.atmosphere;
+    assert.equal(metric, 'tabular-nums', skin + ': KPI digits no longer align');
+    assert(contrastRatio(warning.color, backdrop) >= 4.5, skin + ': warning text too faint');
+    assert(contrastRatio(note.color, table.background) >= 4.5, skin + ': table notes too faint');
     assert(styles.active, `${skin}: active rail link missing`);
     assert(contrastRatio(styles.active.background, styles.active.color) >= 4.5,
       `${skin}: active nav contrast ${contrastRatio(styles.active.background, styles.active.color)}`);
@@ -291,7 +322,7 @@ w.close()`, output], { cwd: repo });
   await service.getByRole('button', { name: '品目类型与服务收入…', exact: true }).click();
   await modal.getByLabel('类型 合成施工服务', { exact: true }).waitFor();
   assert.equal(await modal.getByLabel('类型 合成施工服务', { exact: true }).inputValue(), 'service');
-  assert.equal(await page.locator('link[data-active-skin]').count(), 0);
+  assert.equal(await page.locator('#activeSkinStylesheet').count(), 0);
   await page.setViewportSize({ width: 390, height: 844 });
   await capture('classification-no-skin-mobile');
   await modal.getByRole('button', { name: '关闭', exact: true }).click();
@@ -336,6 +367,8 @@ w.close()`, output], { cwd: repo });
       await stock.locator('tbody input[type="checkbox"]').first().uncheck();
     }
     await page.setViewportSize({width:390,height:844});
+    await checkWidth();
+    if (skin === 'ink-pulse' || skin === 'animal-island') await assertDecorativeSkinSemantics(skin);
     await capture("reference-"+skin+"-mobile");
     if (skin === "no-skin") {
       await stock.locator("tbody tr").first().getByRole("button",{name:/^加价率/}).click();

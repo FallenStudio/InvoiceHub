@@ -169,6 +169,7 @@ def create_app(
             yield
         finally:
             await run_in_threadpool(gateway.close)
+            await run_in_threadpool(tax_kb.close)
             await run_in_threadpool(state.company_views.refresh.close)
             await run_in_threadpool(sources.close)
             await run_in_threadpool(temporary.close)

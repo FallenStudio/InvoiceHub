@@ -147,10 +147,17 @@ await runBrowserScenario({ name: 'classic-home', fixture: 'classic_home_fixture.
     await page.locator('#filterResetBtn').click();
     await reset;
     await waitCount(100);
-    await capture('classic-light');
+    async function captureBoth(label) {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await capture(label);
+      await page.setViewportSize({ width: 390, height: 844 });
+      await capture(label + '-mobile');
+      await page.setViewportSize({ width: 1440, height: 900 });
+    }
+    await captureBoth('classic-light');
     await page.locator('#appearanceToggle').click();
     await page.waitForFunction(() => document.documentElement.dataset.activeSkin === 'website-dark');
-    await capture('classic-dark');
+    await captureBoth('classic-dark');
     for (const skin of ['ink-pulse', 'animal-island']) {
       await page.evaluate(async skin => {
         const response = await fetch(`/api/v1/skins/${skin}/enable`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
@@ -158,14 +165,13 @@ await runBrowserScenario({ name: 'classic-home', fixture: 'classic_home_fixture.
       }, skin);
       await page.reload();
       await waitCount(100);
-      await capture(`classic-${skin}`);
+      assert.equal(await page.locator('#activeSkinStylesheet').getAttribute('data-skin-id'), skin);
+      await captureBoth(`classic-${skin}`);
     }
-    await page.setViewportSize({ width: 390, height: 844 });
-    await capture('classic-mobile');
     await page.goto(`${base}/?no_skin=1`);
     await waitCount(100);
-    assert.equal(await page.locator('link[data-active-skin]').count(), 0);
-    await capture('classic-no-skin-mobile');
+    assert.equal(await page.locator('#activeSkinStylesheet').count(), 0);
+    await captureBoth('classic-no-skin');
     const served = await page.evaluate(async () => {
       const src = document.querySelector('script[src*="page-index.js"]').src;
       return { src, js: await (await fetch(src)).text() };

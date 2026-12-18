@@ -1748,7 +1748,7 @@ def test_animal_island_skin_is_css_only_and_token_driven() -> None:
     assert "https://" not in skin_css.lower()
     assert "nintendo" not in skin_css.lower()
     assert "animal crossing" not in skin_css.lower()
-    assert "2.1.0" in manifest
+    assert "2.2.0" in manifest
 
     urls = re.findall(r"url\(\s*['\"]?([^'\")]+)['\"]?\s*\)", skin_css)
     assert urls
@@ -2008,7 +2008,8 @@ def test_ink_pulse_skin_is_original_css_only_and_token_driven() -> None:
     assert "@keyframes ink-pulse-page-in" in skin_css
     assert "animation: ink-pulse-page-in 190ms ease-out both;" in skin_css
     assert "@media (prefers-reduced-motion: reduce)" in skin_css
-    assert "1.4.0" in manifest
+    assert "1.5.0" in manifest
+    # The original asset inventory retains the version at which it was created.
     assert '"version": "1.4.0"' in sources
     assert 'body[data-page] .topbar :is(.appearance-toggle, .system-power)' in skin_css
     assert '.document-batch__scroll' in skin_css

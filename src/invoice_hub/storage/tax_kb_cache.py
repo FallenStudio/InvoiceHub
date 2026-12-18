@@ -24,10 +24,22 @@ SEARCH_TTL = timedelta(minutes=30)
 DOCUMENT_TTL = timedelta(days=7)
 MAX_SEARCH_ROWS = 500
 MAX_CANDIDATES = 5000
-SCHEMA_VERSION = "2"
+SCHEMA_VERSION = "3"
 
 AUTHORITY_LEVELS = ("A_STATUTE", "B_OFFICIAL_QA", "B_INTERPRETATION")
 SOURCE_TYPES = ("REGULATION", "FAQ", "INTERPRETATION")
+SEARCH_SORTS = (
+    "publish_date_desc", "publish_date_asc", "effective_from_desc", "relevance", "authority", "pinned_cached",
+)
+_PUBLISH_DAY = "CASE WHEN date(d.publish_date, '+0 days') = d.publish_date THEN d.publish_date END"
+_EFFECTIVE_DAY = "CASE WHEN date(d.effective_from, '+0 days') = d.effective_from THEN d.effective_from END"
+_SEARCH_SQL_SORT = {
+    "publish_date_desc": f"{_PUBLISH_DAY} DESC NULLS LAST",
+    "publish_date_asc": f"{_PUBLISH_DAY} ASC NULLS LAST",
+    "effective_from_desc": f"{_EFFECTIVE_DAY} DESC NULLS LAST",
+    "authority": f"(d.authority_level = 'A_STATUTE') DESC, {_PUBLISH_DAY} DESC NULLS LAST",
+    "pinned_cached": f"d.cache_pinned DESC, {_PUBLISH_DAY} DESC NULLS LAST",
+}
 EFFECTIVE_STATUSES = ("VALID", "PARTIAL", "INVALID", "PENDING", "UNKNOWN")
 FETCH_MODES = ("official_online", "remote_index", "curated_seed")
 RELATION_TYPES = ("AMENDS", "REPEALS_FULL", "REPEALS_PARTIAL", "INTERPRETS", "CITES", "SUPERSEDES")
@@ -53,6 +65,7 @@ CREATE TABLE IF NOT EXISTS tax_kb_documents (
     effective_from TEXT,
     effective_to TEXT,
     effective_status TEXT NOT NULL DEFAULT 'UNKNOWN' CHECK (effective_status IN {EFFECTIVE_STATUSES}),
+    extras_json TEXT NOT NULL DEFAULT '{{}}',
     content_md TEXT NOT NULL,
     raw_url TEXT NOT NULL,
     byte_size INTEGER NOT NULL,
@@ -132,6 +145,7 @@ CREATE TABLE IF NOT EXISTS tax_kb_source_status (
     authority_level TEXT NOT NULL,
     region_code TEXT NOT NULL DEFAULT '000000',
     last_online_ok_at TEXT,
+    last_checked_at TEXT,
     last_error TEXT,
     status TEXT NOT NULL CHECK (status IN ('online', 'degraded', 'offline'))
 );
@@ -210,7 +224,7 @@ def clean_document(raw: dict, fetch_mode: str) -> dict:
     if not isinstance(tags, list) or len(tags) > 20 or not all(isinstance(tag, str) and 0 < len(tag) <= 30 for tag in tags):
         raise TaxKnowledgeCacheError("TAX_KB_INVALID_DOCUMENT", "税种标签格式无效。")
     raw_url = _text(raw.get("raw_url"), "raw_url", limit=2048)
-    if not raw_url.startswith("https://"):
+    if not raw_url or not raw_url.startswith("https://"):
         raise TaxKnowledgeCacheError("TAX_KB_INVALID_DOCUMENT", "原文链接必须是 HTTPS。")
     document = {
         "external_key": _text(raw.get("external_key") or raw_url, "external_key", limit=2048),
@@ -231,11 +245,19 @@ def clean_document(raw: dict, fetch_mode: str) -> dict:
         "fetch_mode": fetch_mode,
         "etag": _text(raw.get("etag"), "etag", limit=500, required=False),
     }
+    # These fields come only from verified online parsers. Imported seeds
+    # cannot inject a download URL or a source-specific validity explanation.
+    extras = {}
+    if fetch_mode == "official_online":
+        for key in ("attachments", "attachments_unavailable", "validity_note", "validity_label", "region_label"):
+            if raw.get(key):
+                extras[key] = raw[key]
+    document["extras_json"] = json.dumps(extras, ensure_ascii=False, separators=(",", ":"))
     document["content_hash"] = content_hash_for(document["issuer"], document["title"], document["content_md"])
     document["doc_key"] = doc_key_for(document["external_key"])
     relations = [_clean_relation(item) for item in raw.get("relations") or []]
     document["byte_size"] = 256 + sum(len(str(document[key] or "").encode("utf-8")) for key in (
-        "external_key", "doc_no", "title", "tax_tags_json", "issuer", "content_md", "raw_url")) + sum(
+        "external_key", "doc_no", "title", "tax_tags_json", "issuer", "content_md", "raw_url", "extras_json")) + sum(
         len(json.dumps(item, ensure_ascii=False).encode("utf-8")) for item in relations)
     return {"document": document, "relations": relations}
 
@@ -310,11 +332,19 @@ class TaxKnowledgeCache:
             if not self._ready:
                 connection.execute("PRAGMA journal_mode=WAL")
                 connection.executescript(SCHEMA)
-                insight_columns = {row[1] for row in connection.execute("PRAGMA table_info(tax_kb_insights)")}
-                if "approval_id" not in insight_columns:
-                    connection.execute("ALTER TABLE tax_kb_insights ADD COLUMN approval_id TEXT")
+                # Additive migration only on a normal open. Keep the ALTERs
+                # and version atomic; AUTO-04's readonly search bypasses _db.
+                connection.execute("BEGIN IMMEDIATE")
+                for table, column, definition in (
+                    ("tax_kb_insights", "approval_id", "TEXT"),
+                    ("tax_kb_documents", "extras_json", "TEXT NOT NULL DEFAULT '{}'"),
+                    ("tax_kb_source_status", "last_checked_at", "TEXT"),
+                ):
+                    if column not in {row[1] for row in connection.execute(f"PRAGMA table_info({table})")}:
+                        connection.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
                 connection.execute("INSERT INTO tax_kb_meta VALUES ('schema_version', ?) "
-                                   "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (SCHEMA_VERSION,))
+                                   "ON CONFLICT(key) DO UPDATE SET value=excluded.value "
+                                   "WHERE CAST(tax_kb_meta.value AS INTEGER) < ?", (SCHEMA_VERSION, int(SCHEMA_VERSION)))
                 connection.execute("INSERT OR IGNORE INTO tax_kb_meta VALUES ('budget_bytes', ?)", (str(DEFAULT_BUDGET),))
                 connection.commit()
                 self._ready = True
@@ -562,7 +592,7 @@ class TaxKnowledgeCache:
         return view | {"doc_id": item.get("to_doc_key"), "title": item.get("to_title"), "doc_no": item["to_doc_no_raw"],
                        "raw_url": item["to_raw_url"], "cached": item.get("to_doc_key") is not None}
 
-    def search(self, query: str, *, filters: dict, limit: int, readonly: bool = False) -> list[dict]:
+    def search(self, query: str, *, filters: dict, limit: int, readonly: bool = False, sort_by: str = "relevance") -> list[dict]:
         """Search only the cached subset. Trigram FTS needs three characters; shorter terms use LIKE."""
         where, params = ["1=1"], []
         for key in ("authority_level", "source_type", "effective_status"):
@@ -575,20 +605,36 @@ class TaxKnowledgeCache:
         if filters.get("tax_tag"):
             where.append("EXISTS (SELECT 1 FROM json_each(d.tax_tags_json) WHERE value=?)")
             params.append(filters["tax_tag"])
+        if source_url_prefix := filters.get("source_url_prefix"):
+            where.append("instr(d.raw_url, ?) = 1")
+            params.append(source_url_prefix)
+        if filters.get("source_id") == "chinatax_znhd":
+            where.append("d.raw_url LIKE 'https://znhd.%:8443/znhdzsknsrd/?id=%'")
+            if category := filters.get("category"):
+                where.append("d.raw_url LIKE ?")
+                params.append(f"%&field={category}")
         if not filters.get("include_invalid") and not filters.get("effective_status"):
             where.append("d.effective_status != 'INVALID'")
         terms = [term for term in query.split() if term]
-        if terms and all(len(term) >= 3 for term in terms):
+        use_fts = bool(terms) and all(len(term) >= 3 for term in terms)
+        # Sort before LIMIT so a local document with the best date or pin state
+        # can enter the candidate set even if its FTS rank is low.
+        order_by = _SEARCH_SQL_SORT.get(sort_by)
+        if order_by is not None:
+            order_by += ", d.doc_key"
+        else:
+            order_by = "bm25(tax_kb_fts), d.publish_date DESC, d.id DESC" if use_fts else "d.publish_date DESC, d.id DESC"
+        if use_fts:
             match = " AND ".join('"' + term.replace('"', '""') + '"' for term in terms)
             sql = ("SELECT d.* FROM tax_kb_fts f JOIN tax_kb_documents d ON d.id=f.rowid WHERE tax_kb_fts MATCH ? AND "
-                   + " AND ".join(where) + " ORDER BY bm25(tax_kb_fts), d.publish_date DESC LIMIT ?")
+                   + " AND ".join(where) + f" ORDER BY {order_by} LIMIT ?")
             params = [match, *params, limit]
         else:
             for term in terms:
                 escaped = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
                 where.append("(d.title LIKE ? ESCAPE '\\' OR d.doc_no_norm LIKE ? ESCAPE '\\' OR d.content_md LIKE ? ESCAPE '\\')")
                 params.extend([f"%{escaped}%"] * 3)
-            sql = "SELECT d.* FROM tax_kb_documents d WHERE " + " AND ".join(where) + " ORDER BY d.publish_date DESC, d.id DESC LIMIT ?"
+            sql = "SELECT d.* FROM tax_kb_documents d WHERE " + " AND ".join(where) + f" ORDER BY {order_by} LIMIT ?"
             params.append(limit)
         if readonly:
             # AUTO-04 must not run _db's schema migrations or create a missing
@@ -614,32 +660,94 @@ class TaxKnowledgeCache:
             rows = db.execute(f"SELECT * FROM tax_kb_documents WHERE doc_key IN ({', '.join('?' * len(keys))})", keys)
             return {row["doc_key"]: dict(row) for row in rows}
 
-    def documents_with_tags(self, tags: list[str], region_codes: list[str], limit: int) -> list[dict]:
+    def documents_with_tags(self, tags: list[str], region_codes: list[str], limit: int) -> tuple[list[dict], int]:
         with self._lock, self._db() as db:
             rows = db.execute(
                 "SELECT * FROM tax_kb_documents WHERE effective_status != 'INVALID' AND region_code IN "
                 f"({', '.join('?' * len(region_codes))}) ORDER BY publish_date DESC, id DESC", region_codes).fetchall()
         wanted = set(tags)
-        return [dict(row) for row in rows if wanted & set(json.loads(row["tax_tags_json"]))][:limit]
+        matches = []
+        untagged = 0
+        for row in rows:
+            labels = set(json.loads(row["tax_tags_json"]))
+            if not labels:
+                untagged += 1
+            # Official pages often lack tags. Keep literal title hits separate from
+            # stored labels and never persist company attributes into the shared cache.
+            title_hits = []
+            if row["fetch_mode"] == "official_online":
+                title_hits = [tag for tag in tags if len(tag) >= 2 and tag in row["title"] and tag not in labels]
+            if (wanted & labels or title_hits) and len(matches) < limit:
+                matches.append({**dict(row), "title_hits": title_hits})
+        return matches, untagged
 
     # ---- search TTL cache and candidate registry ----------------------------------------
 
-    def cached_search(self, query_key: str) -> list[dict] | None:
+    def cached_search(self, query_key: str) -> list[dict] | dict | None:
         with self._lock, self._db() as db:
             row = db.execute("SELECT results_json, expires_at FROM tax_kb_search_cache WHERE query_key=?", (query_key,)).fetchone()
         if not row or row["expires_at"] <= self.stamp():
             return None
         return json.loads(row["results_json"])
 
-    def store_search(self, query_key: str, results: list[dict]) -> None:
-        now = self.stamp()
+    def search_publication_date(self, doc_key: str, url: str) -> str | None:
+        return (self.search_metadata(doc_key, url) or {}).get("publish_date")
+
+    def search_metadata(self, doc_key: str, url: str) -> dict | None:
+        # A matching title alone is insufficient. Search both the legacy
+        # arrays and the paged snapshots, using the exact candidate identity.
         with self._lock, self._db() as db:
-            db.execute("DELETE FROM tax_kb_search_cache WHERE expires_at <= ?", (now,))
-            db.execute("INSERT OR REPLACE INTO tax_kb_search_cache VALUES (?, ?, ?, ?)",
-                       (query_key, json.dumps(results, ensure_ascii=False), now, self.stamp(SEARCH_TTL)))
-            db.execute("DELETE FROM tax_kb_search_cache WHERE query_key NOT IN (SELECT query_key FROM tax_kb_search_cache "
-                       "ORDER BY fetched_at DESC LIMIT ?)", (MAX_SEARCH_ROWS,))
+            row = db.execute(
+                "SELECT item.value "
+                "FROM tax_kb_search_cache AS s, json_each(s.results_json, "
+                "CASE json_type(s.results_json) WHEN 'object' THEN '$.items' ELSE '$' END) AS item "
+                "WHERE s.expires_at > ? AND instr(s.results_json, ?) > 0 "
+                "AND json_extract(item.value, '$.doc_id') = ? AND json_extract(item.value, '$.raw_url') = ? "
+                "ORDER BY s.fetched_at DESC, s.rowid DESC LIMIT 1",
+                (self.stamp(), doc_key, doc_key, url),
+            ).fetchone()
+        return json.loads(row[0]) if row else None
+
+    def _store_snapshot(self, db: sqlite3.Connection, query_key: str, payload: object) -> str:
+        now = self.stamp()
+        db.execute("DELETE FROM tax_kb_search_cache WHERE expires_at <= ?", (now,))
+        db.execute("INSERT OR REPLACE INTO tax_kb_search_cache VALUES (?, ?, ?, ?)",
+                   (query_key, json.dumps(payload, ensure_ascii=False), now, self.stamp(SEARCH_TTL)))
+        db.execute("DELETE FROM tax_kb_search_cache WHERE query_key NOT IN (SELECT query_key FROM tax_kb_search_cache "
+                   "ORDER BY fetched_at DESC, rowid DESC LIMIT ?)", (MAX_SEARCH_ROWS,))
+        return now
+
+    def store_auxiliary(self, query_key: str, payload: list[dict]) -> None:
+        # Public trees and calendars share the TTL but never register article
+        # candidates. Limit the larger directory snapshots independently.
+        with self._lock, self._db() as db:
+            self._store_snapshot(db, query_key, payload)
+            if query_key.startswith("catalog:"):
+                db.execute("DELETE FROM tax_kb_search_cache WHERE query_key GLOB 'catalog:*' AND query_key NOT IN "
+                           "(SELECT query_key FROM tax_kb_search_cache WHERE query_key GLOB 'catalog:*' "
+                           "ORDER BY fetched_at DESC, rowid DESC LIMIT 4)")
+
+    def store_search(self, query_key: str, results: list[dict], *, page_info: dict | None = None) -> None:
+        # Keep the official count and the corresponding page in one TTL snapshot.
+        # Old lists and calendar entries remain readable without a schema migration.
+        payload = {"page_info": page_info, "items": results} if page_info is not None else results
+        with self._lock, self._db() as db:
+            now = self._store_snapshot(db, query_key, payload)
             for item in results:
+                # A revocation must outlive the short search snapshot. Expire
+                # only the matching online copy; the reader refreshes on click
+                # and can still show a marked stale copy offline.
+                if item.get("source_id") in ("chinatax_znhd", "chinatax_12366_law"):
+                    status = item.get("effective_status")
+                    db.execute(
+                        "UPDATE tax_kb_documents SET expires_at=:now WHERE doc_key=:doc_id AND raw_url=:raw_url "
+                        "AND fetch_mode='official_online' AND expires_at>:now AND (title<>:title "
+                        "OR (:published IS NOT NULL AND publish_date IS NOT :published) "
+                        "OR (:status IS NOT NULL AND effective_status<>:status) "
+                        "OR (:label IS NOT NULL AND json_extract(extras_json, '$.validity_label') IS NOT :label))",
+                        {**item, "now": now, "published": item.get("publish_date"),
+                         "status": status if status != "UNKNOWN" else None, "label": item.get("validity_label")},
+                    )
                 db.execute("INSERT OR REPLACE INTO tax_kb_candidates VALUES (?, ?, ?, ?, ?, ?, ?)",
                            (item["doc_id"], item["external_key"], item["raw_url"], item["title"], item["authority_level"],
                             item["source_type"], now))
@@ -657,11 +765,11 @@ class TaxKnowledgeCache:
     def record_source(self, source_id: str, name: str, authority: str, *, ok: bool, error: str = "") -> None:
         now = self.stamp()
         with self._lock, self._db() as db:
-            db.execute("INSERT INTO tax_kb_source_status (source_id, source_name, authority_level, last_online_ok_at, last_error, status) "
-                       "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(source_id) DO UPDATE SET source_name=excluded.source_name, "
+            db.execute("INSERT INTO tax_kb_source_status (source_id, source_name, authority_level, last_online_ok_at, last_error, status, last_checked_at) "
+                       "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(source_id) DO UPDATE SET source_name=excluded.source_name, "
                        "authority_level=excluded.authority_level, last_online_ok_at=COALESCE(excluded.last_online_ok_at, last_online_ok_at), "
-                       "last_error=excluded.last_error, status=excluded.status",
-                       (source_id, name, authority, now if ok else None, None if ok else error[:200], "online" if ok else "offline"))
+                       "last_error=excluded.last_error, status=excluded.status, last_checked_at=excluded.last_checked_at",
+                       (source_id, name, authority, now if ok else None, None if ok else error[:200], "online" if ok else "offline", now))
 
     def source_status(self) -> dict[str, dict]:
         with self._lock, self._db() as db:

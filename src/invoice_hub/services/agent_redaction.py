@@ -28,6 +28,26 @@ FIELD_KEYS = IDENTITY_KEYS | SUMMARY_KEYS | set("""ok status items detail rows i
     amount_excluding_tax amount_including_tax tax_amount gross_amount source_invoice_key""".split())
 
 
+# Scope these field names to the TAX contracts. A note, insight or proposal may
+# also carry content_md/title, but only public source records can expose them.
+PUBLIC_FIELDS = set("""doc_id title doc_no doc_no_norm authority_level source_type issuer publish_date effective_from
+    effective_to effective_status region_code content_md raw_url official_url content_hash fetch_mode fetched_at
+    expires_at tax_tags validity_label validity_note region_label source_id host last_online_ok_at last_checked_at
+    relation_type affected_clauses label url""".split())
+TAX_FIELDS = PUBLIC_FIELDS | set("""document mode scope degraded_reason notice official_total sort_scope sort_by
+    cached pinned byte_size stale attachments attachments_unavailable revision_alerts related_qa relations incoming
+    outgoing insight linked_rules amendments_and_repeals source_status metadata note_id review_status related_docs
+    stale_refs reasons missing_fields taxpayer_periods current_taxpayer_type current_taxpayer_label period_taxpayer_type
+    taxpayer_type accounting_standard industry tax_types b8 limitations month tax_type source_kind trace_id
+    one_sentence applicability_checklist action_steps pitfalls cpa_notes model_version prompt_version clause_ref
+    missing source declared paid estimated estimate tax_total tax_basis closing_credit snapshot_id excludes rule_bundle
+    form_mapping filing_deadline algorithm_id steps blockers explanation request_id preview expected_revision agent_source author_kind""".split())
+TAX_TOOLS = {"invoicehub." + name for name in (
+    "search_tax_kb", "get_tax_policy_full", "list_tax_notes", "get_tax_note", "get_company_tax_profile",
+    "explain_tax_estimate", "propose_tax_note", "propose_tax_insight",
+)}
+
+
 class AgentRedactor:
     def __init__(self, key: bytes):
         self.key = key
@@ -41,24 +61,35 @@ class AgentRedactor:
                 raise AgentError("STALE_REVISION", status_code=409) from None
         return value
 
-    def filter(self, payload: dict, level: str, denied_fields: list[str]) -> dict:
+    def filter(self, payload: dict, level: str, denied_fields: list[str], *, tool: str = "") -> dict:
         view = RedactedView(self.key, own_names=set(), own_accounts=set())
 
-        def collect(value):
+        def collect(value, root=""):
             if isinstance(value, dict):
                 for key, item in value.items():
+                    # Source names are public agencies that also occur verbatim in statutes.
+                    if tool == "invoicehub.search_tax_kb" and root == "source_status" and key == "name":
+                        continue
+                    if tool == "invoicehub.get_company_tax_profile" and not root and key == "accounting_standard":
+                        continue
                     if isinstance(item, (str, int)) and not isinstance(item, bool) and (any(word in str(key).lower() for word in
                             ("name", "seller", "buyer", "person", "account", "tax_id", "path", "销售方", "购买方", "税号", "姓名", "账号"))):
                         if item:
                             view.sensitive[str(item)] = "业务标识"
-                    collect(item)
+                    collect(item, root or key)
             elif isinstance(value, list):
                 for item in value:
-                    collect(item)
+                    collect(item, root)
 
         collect(payload)
 
-        def walk(value, key="", summary=False):
+        tax = tool in TAX_TOOLS
+        public_roots = {
+            "invoicehub.search_tax_kb": {"items", "source_status"},
+            "invoicehub.get_tax_policy_full": {"document", "relations", "revision_alerts", "related_qa", "amendments_and_repeals"},
+        }.get(tool, set())
+
+        def walk(value, key="", summary=False, root=""):
             if isinstance(value, dict):
                 result = {}
                 for k, v in value.items():
@@ -67,15 +98,15 @@ class AgentRedactor:
                         continue
                     # Projection groups may use a party or project name as a key.
                     # Only machine field names remain literal in a redacted view.
-                    alias = k if level == "full" or summary or k in FIELD_KEYS else view.ident(k, "分组")
-                    result[alias] = walk(v, k, summary)
+                    alias = k if level == "full" or summary or k in FIELD_KEYS or (tax and k in TAX_FIELDS) else view.ident(k, "分组")
+                    result[alias] = walk(v, k, summary, root or k)
                 return result
             if isinstance(value, list):
-                return [] if summary else [walk(v, key) for v in value]
+                return [] if summary else [walk(v, key, root=root) for v in value]
             if value is None or isinstance(value, bool):
                 return value
             if isinstance(value, (int, float, Decimal)):
-                if level == "full" or key in NUMERIC_KEYS or key in IDENTITY_KEYS:
+                if level == "full" or (tax and key in {"official_total", "byte_size", "expected_revision"}) or key in NUMERIC_KEYS or key in IDENTITY_KEYS:
                     return str(value) if isinstance(value, Decimal) else value
                 return view.ident(str(value), "标识")
             if not isinstance(value, str):
@@ -84,6 +115,28 @@ class AgentRedactor:
                 return value if key in NUMERIC_KEYS and NUMBER.fullmatch(value) else None
             if level == "full":
                 return value
+            if tax:
+                if root in public_roots and (key in PUBLIC_FIELDS or (root == "source_status" and key == "name")):
+                    return value
+                if key in {"doc_id", "request_id", "content_hash"} and re.fullmatch(r"[0-9a-f]{24}|[0-9a-f]{32}|[0-9a-f]{64}", value):
+                    return value
+                if key == "note_id" and re.fullmatch(r"[a-z0-9][a-z0-9_-]{1,63}", value):
+                    return value
+                if tool in {"invoicehub.get_company_tax_profile", "invoicehub.explain_tax_estimate"}:
+                    if key == "code" and re.fullmatch(r"TAX_[A-Z_]+", value):
+                        return value
+                    if key == "algorithm_id" and value == "vat-general-manual-balance-v1":
+                        return value
+                    if key in {"month", "effective_from"} and DATE.fullmatch(value):
+                        return value
+                if key in {"mode", "scope", "sort_by", "sort_scope", "degraded_reason", "status", "review_status",
+                           "effective_status", "reasons", "current_taxpayer_type", "period_taxpayer_type", "taxpayer_type",
+                           "accounting_standard", "tax_type", "source_kind", "algorithm_id"} and re.fullmatch(r"[a-zA-Z_]{1,64}", value):
+                    return value
+                if key == "missing_fields" and value in {"地区码", "会计准则", "行业", "税费种认定", "纳税人身份"}:
+                    return value
+                if key == "current_taxpayer_label" and value in {"一般纳税人", "小规模纳税人", "未设置"}:
+                    return value
             if key in IDENTITY_KEYS or (key in NUMERIC_KEYS and NUMBER.fullmatch(value)) or (key in DATE_KEYS and DATE.fullmatch(value)):
                 # Identifier fields have fixed shapes; free text cannot masquerade as an ID.
                 if key in IDENTITY_KEYS and not re.fullmatch(r"[a-zA-Z0-9_:.\-]{1,128}", value):

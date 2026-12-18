@@ -454,3 +454,70 @@ def test_active_endpoint_is_preserved_and_crash_leftovers_are_diagnosed(hub):
         assert state.get_task("orphan")["status"] == "approval_interrupted"
     finally:
         replacement.close()
+
+
+@pytest.mark.parametrize("choice", ["once", "session"])
+def test_tax_temporary_access_still_needs_explicit_approval(hub, choice):
+    gateway, _, _ = hub
+    session = pair(gateway)[0]
+    rules(gateway, [{"module": "tax_kb", "action": "ask", "detail_level": "full"}])
+    with ThreadPoolExecutor() as pool:
+        pending = pool.submit(call, gateway, session, "propose_tax_note", note_id="test-note",
+                              title="合成笔记", content_md="仅供复核")
+        gateway.resolve(wait_pending(gateway)["task_id"], choice)
+        rid = pending.result()["request_id"]
+    assert not gateway.tax_notes.list()["items"]
+    assert gateway.resolve(rid, "approve")["status"] == "saved"
+    assert gateway.tax_notes.get("test-note")["metadata"]["agent_source"] == "codex"
+
+
+def test_redacted_tax_search_read_approve_and_deny_fields(hub, monkeypatch):
+    gateway, _, _ = hub
+    session = pair(gateway, level="redacted")[0]
+    other = pair(gateway, level="redacted", source="claude")[0]
+    rules(gateway, [{"module": "*", "action": "allow", "detail_level": "redacted"}])
+    monkeypatch.setattr(gateway.tax_kb.provider, "search", lambda *a: pytest.fail("local read attempted network"))
+    for n in (1, 2):
+        gateway.tax_kb.cache.upsert({
+            "raw_url": f"https://fgk.chinatax.gov.cn/synthetic/{n}", "source_type": "REGULATION",
+            "authority_level": "A_STATUTE", "issuer": "合成机关", "title": f"测试公告{n}",
+            "publish_date": f"2026-01-0{n}", "content_md": "第一条 " + "合成条款" * 5000,
+        }, "curated_seed")
+    args = {"detail_level": "redacted"}
+    result = call(gateway, session, "search_tax_kb", query="公告", scope="local", page=2,
+                  sort_by="publish_date_desc", limit=1, region_code="310000", **args)
+    assert result["items"][0]["title"] == "测试公告1"
+    assert any("shanghai" in row["host"] for row in result["source_status"])
+    doc_id = result["items"][0]["doc_id"]
+    doc = call(gateway, session, "get_tax_policy_full", doc_id=doc_id, local_only=True, **args)
+    assert doc["document"]["content_md"] == "第一条 " + "合成条款" * 5000
+    proposal = call(gateway, session, "propose_tax_note", title="合成标题", content_md="内部解读",
+                    note_id="sample-note", related_docs=[{"doc_id": doc_id}], **args)
+    assert "内部解读" not in json.dumps(proposal, ensure_ascii=False)
+    rid = proposal["request_id"]
+    with pytest.raises(AgentError, match="SCOPE_DENIED"):
+        call(gateway, other, "get_task", task_id=rid, **args)
+    assert gateway.resolve(rid, "approve")["status"] == "saved"
+    assert gateway.tax_kb.get_note("sample-note")["agent_source"] == "codex"
+    assert gateway.tax_kb.document(doc_id, local_only=True)["document"]["pinned"]
+    rules(gateway, [{"module": "*", "action": "allow", "detail_level": "redacted", "denied_fields": ["content_md"]}])
+    assert "content_md" not in call(gateway, session, "get_tax_policy_full", doc_id=doc_id, local_only=True, **args)["document"]
+    with pytest.raises(AgentError, match="TAX_KB_FILTER_INVALID"):
+        call(gateway, session, "search_tax_kb", query="公告", tax_type="增值税", **args)
+
+
+def test_tax_proposal_rechecks_policy_and_registered_names(hub, monkeypatch):
+    gateway, _, _ = hub
+    session = pair(gateway)[0]
+    rules(gateway, [{"module": "tax_kb", "action": "allow", "detail_level": "full"}])
+    args = {"note_id": "test-note", "title": "合成笔记", "content_md": "公开资料", "tax_tags": ["合成商贸有限公司"]}
+    rid = call(gateway, session, "propose_tax_note", **args)["request_id"]
+    rules(gateway, [{"module": "tax_kb", "action": "deny"}])
+    with pytest.raises(AgentError, match="STALE_REVISION"):
+        gateway.resolve(rid, "approve")
+    rules(gateway, [{"module": "tax_kb", "action": "allow", "detail_level": "full"}])
+    rid = call(gateway, session, "propose_tax_note", **args)["request_id"]
+    monkeypatch.setattr(gateway.tax_notes.companies, "list_companies", lambda: {"companies": [{"name": args["tax_tags"][0]}]})
+    with pytest.raises(AgentError, match="TAX_NOTE_PII_REJECTED"):
+        gateway.resolve(rid, "approve")
+    assert not gateway.tax_notes.list()["items"]

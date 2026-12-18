@@ -4,8 +4,13 @@ import { ApiError } from "../api/client";
 import { errorText } from "../format";
 import {
   AUTHORITY_LABELS,
+  normalizeTaxKbProvinceCode,
+  regionLabel,
+  taxKbOfficialStation,
+  taxKbQueryRegion,
   SOURCE_STATUS_LABELS,
-  TAX_KB_REGIONS,
+  TAX_KB_QUERY_REGIONS,
+  TAX_KB_SPECIALIZED_SOURCES,
   formatKbBytes,
   useTaxKbStore,
 } from "../stores/taxKb";
@@ -22,6 +27,8 @@ const store = useTaxKbStore();
 const onlineEnabled = ref(true);
 const budgetMib = ref(64);
 const defaultRegionCode = ref("000000");
+const queryRegion = computed(() => taxKbQueryRegion(defaultRegionCode.value));
+const previousDefault = computed(() => normalizeTaxKbProvinceCode(defaultRegionCode.value) !== queryRegion.value);
 const dirty = ref(false);
 const actionError = ref("");
 const actionNotice = ref("");
@@ -41,34 +48,46 @@ const usagePercent = computed(() => {
   return Math.min(100, Math.round((cache.used_bytes / cache.budget_bytes) * 100));
 });
 
-const threeSources = computed(() => {
+const officialSources = computed(() => {
   const s = store.status;
   const offline = s?.mode === "offline_only";
   const fgkOn = !offline && (s?.fgk_search_enabled ?? Boolean(s?.online_search_configured));
   const znhdOn = !offline && (s?.znhd_search_enabled ?? Boolean(s?.online_search_configured));
+  const station = taxKbOfficialStation(queryRegion.value);
   const calOn = !offline && (s?.calendar_enabled ?? true);
   return [
     {
       id: "fgk",
-      title: "1. 总局政策法规库",
+      title: "总局政策法规库",
+      url: "https://fgk.chinatax.gov.cn/",
       desc: "免登录在线检索 A 级政策法规并提取纯净原文",
       active: fgkOn,
-      badge: offline ? "当前仅离线" : fgkOn ? "已接入" : "未开启",
+      badge: offline ? "本地缓存" : fgkOn ? "已接入" : "未开启",
     },
     {
       id: "znhd",
-      title: `2. ${s?.znhd_province_count ?? 36} 省统一税费知识库`,
-      desc: "按省市免登录检索法规与 12366 实务问答",
+      title: "统一税费知识库",
+      url: station.url,
+      linkLabel: `${station.label} ↗`,
+      desc: queryRegion.value === "320000" ? "查询使用江苏数据节点。江苏网页入口受限，提供北京站供参考。"
+        : `已开放总局和 ${TAX_KB_QUERY_REGIONS.length - 1} 个地方范围，可检索法规、问答、指南与资料。`,
       active: znhdOn,
-      badge: offline ? "当前仅离线" : znhdOn ? "已接入" : "未开启",
+      badge: offline ? "本地缓存" : znhdOn ? "已接入" : "未开启",
     },
     {
       id: "calendar",
-      title: "3. 12366 月度办税日历",
-      desc: "首页起始页与知识库按月展示全国及省级征期",
+      title: "12366 月度办税日历",
+      url: "https://12366.chinatax.gov.cn/bsfw/calendar/main",
+      desc: "起始页与知识库按月展示全国及省级征期",
       active: calOn,
-      badge: offline ? "当前仅离线" : calOn ? "已接入" : "未开启",
+      badge: offline ? "本地缓存" : calOn ? "已接入" : "未开启",
     },
+    ...Object.entries(TAX_KB_SPECIALIZED_SOURCES).map(([id, source]) => ({
+      id, title: source.label, url: source.url,
+      desc: "免登录查询并按需读取官方正文",
+      active: !offline,
+      badge: offline ? "本地缓存" : "已接入",
+    })),
   ];
 });
 
@@ -120,8 +139,9 @@ async function saveSettings(): Promise<void> {
 async function probeSources(): Promise<void> {
   actionError.value = "";
   actionNotice.value = "";
-  const updated = await store.loadStatus(true);
-  if (updated) {
+  const region = queryRegion.value;
+  const updated = await store.loadStatus(true, region);
+  if (updated?.mode === "online_first" && region === queryRegion.value) {
     actionNotice.value = "已完成官方白名单源连通状态探测。";
   }
 }
@@ -173,7 +193,7 @@ async function onSeedFileChange(event: Event): Promise<void> {
     <div class="settings-panel__head settings-panel__head--split">
       <div>
         <h3>税务知识库</h3>
-        <p>默认免登录直连官方法规库、36 省知识库与 12366 办税日历，并把看过的政策自动缓存在本机；不需要登录电子税务局，也不会外发公司隐私。</p>
+        <p>免登录查询官方法规库、统一税费知识库与 12366 办税日历。阅读过的政策会自动缓存在本机。</p>
       </div>
       <button type="button" class="primary" @click="emit('openReader')">打开知识库阅读器</button>
     </div>
@@ -186,7 +206,7 @@ async function onSeedFileChange(event: Event): Promise<void> {
       <div class="settings-card__head">
         <div>
           <h4>联网方式与默认设置</h4>
-          <p>日常推荐保持「联网优先 + 本机缓存」；内网或无网办公时可一键改为「仅离线缓存」（在知识库顶部也能随时切换）。</p>
+          <p>「联网查询」按需搜索官方公开来源。「本地缓存」查阅已保存的政策和问答。</p>
         </div>
       </div>
 
@@ -199,21 +219,24 @@ async function onSeedFileChange(event: Event): Promise<void> {
               :aria-pressed="onlineEnabled"
               :disabled="store.settingsSaving"
               @click="onlineEnabled = true; dirty = true"
-            >联网优先 + 本机缓存</button>
+            >联网查询</button>
             <button
               type="button"
               :aria-pressed="!onlineEnabled"
               :disabled="store.settingsSaving"
               @click="onlineEnabled = false; dirty = true"
-            >仅离线缓存</button>
+            >本地缓存</button>
           </div>
         </div>
 
         <label class="field">
           <span>默认政策与办税日历地区</span>
-          <select v-model="defaultRegionCode" :disabled="store.settingsSaving" @change="dirty = true">
-            <option v-for="reg in TAX_KB_REGIONS" :key="reg.code" :value="reg.code">{{ reg.label }}</option>
+          <select :value="previousDefault ? '' : queryRegion" :disabled="store.settingsSaving"
+            @change="defaultRegionCode = ($event.target as HTMLSelectElement).value; dirty = true; actionNotice = ''; store.loadStatus(false, defaultRegionCode)">
+            <option v-if="previousDefault" disabled value="">政策用总局，日历沿用原地区</option>
+            <option v-for="reg in TAX_KB_QUERY_REGIONS" :key="reg.code" :value="reg.code">{{ reg.label }}</option>
           </select>
+          <span v-if="previousDefault" class="muted">原默认地区{{ regionLabel(defaultRegionCode) }}暂未开放检索。选择新地区并保存后，办税日历也会更新。</span>
         </label>
       </div>
 
@@ -257,24 +280,25 @@ async function onSeedFileChange(event: Event): Promise<void> {
     <article class="settings-card">
       <div class="settings-card__head settings-card__head--split">
         <div>
-          <h4>免登录官方三源状态</h4>
+          <h4>免登录官方来源状态</h4>
           <p>所有联网请求仅限国家税务总局、财政部与 12366 官方 HTTPS 白名单；搜索前自动拦截公司名、税号和金额。</p>
         </div>
         <button
           type="button"
-          :disabled="store.statusLoading"
+          :disabled="store.statusLoading || !onlineEnabled || store.status?.mode !== 'online_first'"
           :aria-busy="store.statusLoading"
           @click="probeSources"
         >{{ store.statusLoading ? "探测中…" : "探测官方源状态" }}</button>
       </div>
 
-      <div class="tax-kb-three-sources" aria-label="免登录官方三源总览">
-        <div v-for="item in threeSources" :key="item.id" class="tax-kb-three-sources__item">
+      <div class="tax-kb-three-sources" aria-label="免登录官方来源">
+        <div v-for="item in officialSources" :key="item.id" class="tax-kb-three-sources__item">
           <div class="tax-kb-three-sources__top">
             <strong>{{ item.title }}</strong>
             <span class="tag" :class="item.active ? 'pill-ok' : 'pill-warn'">{{ item.badge }}</span>
           </div>
           <p class="muted">{{ item.desc }}</p>
+          <a class="tax-cal-card__ext" :href="item.url" target="_blank" rel="noopener noreferrer">{{ "linkLabel" in item ? item.linkLabel : "查看官网 ↗" }}</a>
         </div>
       </div>
 
@@ -283,10 +307,11 @@ async function onSeedFileChange(event: Event): Promise<void> {
         class="overview-notice overview-notice--warn"
         role="status"
       >
-        当前官方站点在线全文搜索端点尚未配置，关键词检索将在本机已缓存与种子文档内执行；已获官方链接的按需打开与钉选不受影响。
+        综合联网检索暂不可用。可选择 12366 专项来源，或切到本地缓存查阅已存文档。
       </p>
 
-      <div v-if="store.status?.sources?.length" class="tax-kb-sources-table-wrap">
+      <p v-if="!onlineEnabled || store.status?.mode === 'offline_only'" class="muted">本地缓存模式不探测官网，表中仅显示历史记录。</p>
+      <div v-if="store.status?.sources?.length && (!store.status.region_code || store.status.region_code === queryRegion)" class="tax-kb-sources-table-wrap">
         <table class="tax-kb-sources-table">
           <thead>
             <tr>
@@ -294,7 +319,7 @@ async function onSeedFileChange(event: Event): Promise<void> {
               <th>域名</th>
               <th>权威等级</th>
               <th>连通状态</th>
-              <th>最近成功 / 诊断</th>
+              <th>最近检查 / 诊断</th>
             </tr>
           </thead>
           <tbody>
@@ -308,7 +333,9 @@ async function onSeedFileChange(event: Event): Promise<void> {
                   :class="src.status === 'online' ? 'pill-ok' : src.status === 'offline' ? 'pill-danger' : ''"
                 >{{ SOURCE_STATUS_LABELS[src.status] ?? src.status }}</span>
               </td>
-              <td class="muted">{{ src.last_error || src.last_online_ok_at || "尚未探测" }}</td>
+              <td class="muted">{{ src.last_checked_at || src.last_online_ok_at || "尚未探测" }}
+                <span v-if="src.last_error"> · {{ src.last_error }}</span>
+              </td>
             </tr>
           </tbody>
         </table>

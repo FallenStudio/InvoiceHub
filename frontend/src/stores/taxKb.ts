@@ -14,6 +14,7 @@ export interface TaxKbSourceStatusItem {
   host: string;
   authority_level: TaxKbAuthorityLevel;
   status: "online" | "degraded" | "offline" | "unknown";
+  last_checked_at?: string | null;
   last_online_ok_at: string | null;
   last_error: string | null;
 }
@@ -44,6 +45,7 @@ export interface TaxKbNotesSummary {
 }
 
 export interface TaxKbStatusPayload {
+  region_code?: string;
   mode: "online_first" | "offline_only";
   provider: string;
   online_search_configured: boolean;
@@ -58,6 +60,7 @@ export interface TaxKbStatusPayload {
 }
 
 export interface TaxKbNoteRelatedDoc {
+  official_url?: string | null;
   doc_id: string;
   doc_no?: string | null;
   authority_level?: TaxKbAuthorityLevel;
@@ -73,7 +76,7 @@ export interface TaxKbNoteStaleRef {
   doc_id: string;
   doc_no?: string | null;
   title: string;
-  current_effective_status: TaxKbEffectiveStatus;
+  current_effective_status: TaxKbEffectiveStatus | null;
   reasons: string[];
 }
 
@@ -168,7 +171,17 @@ export interface TaxKbCalendarPayload {
   source_url: string;
 }
 
+export interface TaxKbCatalogNode {
+  id: string;
+  parent_id: string;
+  label: string;
+  group: "business" | "scene" | "guide";
+  category: string;
+}
+
 export interface TaxKbListItem {
+  region_label?: string | null;
+  validity_label?: string | null;
   doc_id: string;
   title: string;
   doc_no: string | null;
@@ -176,10 +189,12 @@ export interface TaxKbListItem {
   source_type: TaxKbSourceType;
   source_id?: string | null;
   raw_url: string;
+  official_url?: string | null;
   cached: boolean;
   pinned: boolean;
   issuer?: string;
   publish_date?: string | null;
+  effective_from?: string | null;
   effective_status?: TaxKbEffectiveStatus;
   region_code?: string;
   tax_tags?: string[];
@@ -187,19 +202,32 @@ export interface TaxKbListItem {
 }
 
 export type TaxKbSearchScope = "auto" | "online" | "local";
+export const TAX_KB_SORT_LABELS = {
+  publish_date_desc: "最新发布",
+  publish_date_asc: "最早发布",
+  effective_from_desc: "最新生效",
+  relevance: "综合相关",
+  authority: "权威优先",
+  pinned_cached: "钉选与缓存优先",
+} as const;
+export type TaxKbSort = keyof typeof TAX_KB_SORT_LABELS;
 
 export interface TaxKbSearchPayload {
-  mode: "local_cache" | "cache_fresh" | "online" | "offline_cache";
+  mode: "local_cache" | "cache_fresh" | "online" | "offline_cache" | "online_query_required" | "online_unavailable";
   scope?: TaxKbSearchScope;
+  sort_scope?: "page" | "results";
+  sort_by?: TaxKbSort;
   degraded_reason: string | null;
   notice: string;
   total: number;
+  official_total?: number | null;
   page: number;
   page_size: number;
   items: TaxKbListItem[];
 }
 
 export interface TaxKbRelationItem {
+  official_url?: string | null;
   doc_id: string | null;
   title: string | null;
   doc_no: string | null;
@@ -253,8 +281,14 @@ export interface TaxKbDocumentDetailPayload {
     effective_to: string | null;
     effective_status: TaxKbEffectiveStatus;
     region_code: string;
+    region_label?: string | null;
+    validity_label?: string | null;
+    validity_note?: string;
+    attachments?: Array<{ name: string; url: string; size_bytes: number | null }>;
+    attachments_unavailable?: boolean;
     content_md: string;
     raw_url: string;
+    official_url?: string | null;
     content_hash: string;
     fetch_mode: string;
     fetched_at: string;
@@ -297,6 +331,11 @@ export interface TaxKbCompanyMatchesPayload {
 export interface TaxKbSearchParams {
   q?: string;
   scope?: TaxKbSearchScope;
+  sort_by?: TaxKbSort;
+  source_id?: TaxKbSearchSource;
+  category?: string;
+  topic_id?: string;
+  browse?: boolean;
   authority_level?: "" | TaxKbAuthorityLevel;
   source_type?: "" | TaxKbSourceType;
   region_code?: string;
@@ -413,14 +452,98 @@ export const TAX_KB_QUICK_QUERIES: ReadonlyArray<string> = [
   "六税两费",
 ];
 
+const QUICK_QUERIES_KEY = "invoicehub.taxKb.quickQueries.v1";
+export const MAX_QUICK_QUERIES = 20;
+export const MAX_QUICK_QUERY_LENGTH = 30;
+
+function cleanQuickQuery(raw: unknown, existing: readonly string[]): string {
+  if (typeof raw !== "string" || /[\x00-\x1f\x7f]/.test(raw)) return "";
+  const term = raw.trim().replace(/\s+/g, " ");
+  if (!term || term.length > MAX_QUICK_QUERY_LENGTH) return "";
+  return [...TAX_KB_QUICK_QUERIES, ...existing].some(item => item.toLowerCase() === term.toLowerCase()) ? "" : term;
+}
+
+function loadQuickQueries(): string[] {
+  const terms: string[] = [];
+  try {
+    const data: unknown = JSON.parse(localStorage.getItem(QUICK_QUERIES_KEY) ?? "[]");
+    if (Array.isArray(data)) {
+      for (const item of data.slice(0, MAX_QUICK_QUERIES)) {
+        const term = cleanQuickQuery(item, terms);
+        if (term) terms.push(term);
+      }
+    }
+  } catch {
+    // A browser with storage disabled can still search using the built-in terms.
+  }
+  return terms;
+}
+
 export const TAX_KB_SOURCE_LABELS: Record<string, string> = {
   chinatax_fgk: "总局法规库",
   chinatax_znhd: "统一税费知识库",
   chinatax_12366: "12366 平台",
+  chinatax_12366_guide: "12366 办税指南",
+  chinatax_12366_law: "12366 税法查询",
   chinatax: "国家税务总局",
   mof: "财政部",
   mof_szs: "财政部税政司",
 };
+
+export const TAX_KB_SPECIALIZED_SOURCES = {
+  chinatax_12366_guide: { label: "12366 办税指南", url: "https://12366.chinatax.gov.cn/bsznBLH/main" },
+  chinatax_12366_law: { label: "12366 税法查询", url: "https://12366.chinatax.gov.cn/sscx/main" },
+} as const;
+export type TaxKbSpecializedSource = keyof typeof TAX_KB_SPECIALIZED_SOURCES;
+export type TaxKbSearchSource = "chinatax_znhd" | TaxKbSpecializedSource;
+// Only publish an etax link after checking both the rendered public page and
+// its same-region list. These browser links do not extend the server allowlist.
+const verifiedEtaxStations: Record<string, [string, string]> = {
+  "110000": ["beijing", "北京"],
+  "140000": ["shanxi", "山西"],
+  "210000": ["liaoning", "辽宁"],
+  "310000": ["shanghai", "上海"],
+  "350000": ["fujian", "福建"],
+  "350200": ["xiamen", "厦门"],
+  "410000": ["henan", "河南"],
+  "440300": ["shenzhen", "深圳"],
+  "450000": ["guangxi", "广西"],
+  "460000": ["hainan", "海南"],
+  "530000": ["yunnan", "云南"],
+  "620000": ["gansu", "甘肃"],
+  "630000": ["qinghai", "青海"],
+};
+
+// Jiangsu's public data works independently of its restricted browser entry.
+// Keep the full code table for calendar, notes and previously saved documents.
+const frequentRegions = ["000000", "320000", "310000"];
+export const TAX_KB_QUERY_REGIONS = [
+  ...frequentRegions.map(code => TAX_KB_REGIONS.find(item => item.code === code)!),
+  ...TAX_KB_REGIONS.filter(item => !frequentRegions.includes(item.code) && Object.hasOwn(verifiedEtaxStations, item.code)),
+];
+
+export function taxKbQueryRegion(region?: string): string {
+  const code = normalizeTaxKbProvinceCode(region);
+  return TAX_KB_QUERY_REGIONS.some(item => item.code === code) ? code : "000000";
+}
+
+export function taxKbOfficialStation(region?: string) {
+  const code = normalizeTaxKbProvinceCode(region);
+  const verified = verifiedEtaxStations[code];
+  const [slug, name] = verified ?? verifiedEtaxStations["110000"]!;
+  return {
+    url: `https://etax.${slug}.chinatax.gov.cn:8443/xxbg/view/sfxc/#/swxc/zsk?noHeaderAndFooter=N`,
+    label: `${name}电子税务局税费知识库`,
+    fallback: code !== "000000" && !verified,
+  };
+}
+export const TAX_KB_CATEGORIES = {
+  180: "政策法规",
+  181: "问题解答",
+  182: "常用资料",
+  183: "表证单书",
+  184: "办税指南",
+} as const;
 
 export function normalizeTaxKbProvinceCode(code?: string | null): string {
   const cleaned = String(code || "").trim();
@@ -433,12 +556,41 @@ export function normalizeTaxKbProvinceCode(code?: string | null): string {
 export function taxKbSourceLabel(sourceId?: string | null, rawUrl?: string | null): string {
   if (sourceId && TAX_KB_SOURCE_LABELS[sourceId]) return TAX_KB_SOURCE_LABELS[sourceId]!;
   const url = String(rawUrl || "").toLowerCase();
+  if (url.startsWith("https://12366.chinatax.gov.cn/bsznblh/getonebszn?")) return "12366 办税指南";
+  if (url.startsWith("https://12366.chinatax.gov.cn/sscx/detail?")) return "12366 税法查询";
   if (url.includes("fgk.chinatax.gov.cn")) return "总局法规库";
   if (url.includes("znhd.") && url.includes("chinatax.gov.cn")) return "统一税费知识库";
   if (url.includes("12366.chinatax.gov.cn")) return "12366 平台";
   if (url.includes("mof.gov.cn")) return "财政部";
   if (url.includes("chinatax.gov.cn")) return "国家税务总局";
   return "";
+}
+
+export function isTaxForm(url?: string | null): boolean {
+  return Boolean(url?.endsWith("&field=183") || (url?.startsWith("https://12366.chinatax.gov.cn/sscx/detail?") && url.endsWith("&flag=5")));
+}
+
+export function taxKbAuthorityLabel(level: TaxKbAuthorityLevel, url?: string | null): string {
+  // The authority level is shared by forms, guides and interpretations.
+  // Preserve it and name the official column from the internal document key.
+  if (isTaxForm(url))
+    return "B 级 · 官方表证单书";
+  const field = url?.match(/\/znhdzsknsrd\/\?id=\d+&field=(18[1-4])$/)?.[1];
+  if (field && level !== "A_STATUTE") {
+    const label = TAX_KB_CATEGORIES[Number(field) as keyof typeof TAX_KB_CATEGORIES];
+    return `B 级 · 官方${label}`;
+  }
+  if (level === "B_INTERPRETATION" && taxKbSourceLabel(null, url) === TAX_KB_SPECIALIZED_SOURCES.chinatax_12366_guide.label)
+    return "B 级 · 官方办税指南";
+  return AUTHORITY_LABELS[level] ?? level;
+}
+
+export function documentRegion(item: { region_label?: string | null; region_code?: string; raw_url: string }): string {
+  if (item.region_label) return item.region_label;
+  // 12366 supplies area names, not administrative codes. A cache default
+  // of 000000 on a law is insufficient evidence of nationwide applicability.
+  if (item.raw_url?.startsWith("https://12366.chinatax.gov.cn/sscx/")) return "";
+  return item.region_code === "000000" ? "全国" : item.region_code ? regionLabel(item.region_code) : "";
 }
 
 export function regionLabel(code?: string | null): string {
@@ -480,6 +632,29 @@ export function extractTaxKbError(cause: unknown): {
 }
 
 export const useTaxKbStore = defineStore("taxKb", () => {
+  // Save only words added explicitly, never search history or an unfinished draft.
+  const customQueries = ref(loadQuickQueries());
+  function saveQuickQueries(terms: string[]): string {
+    try {
+      localStorage.setItem(QUICK_QUERIES_KEY, JSON.stringify(terms));
+      customQueries.value = terms;
+      return "";
+    } catch {
+      return "浏览器未能保存常用词，请检查本地存储权限或可用空间。";
+    }
+  }
+
+  function addQuickQuery(raw: string): string {
+    if (customQueries.value.length >= MAX_QUICK_QUERIES) return "常用词已满，请先移除一个自定义词。";
+    const term = cleanQuickQuery(raw, customQueries.value);
+    if (!term) return "请填写未重复的单行常用词，最多 30 个字符。";
+    return saveQuickQueries([...customQueries.value, term]);
+  }
+
+  function removeQuickQuery(term: string): string {
+    return saveQuickQueries(customQueries.value.filter(item => item !== term));
+  }
+
   const status = ref<TaxKbStatusPayload | null>(null);
   const statusLoading = ref(false);
   const statusError = ref("");
@@ -564,15 +739,26 @@ export const useTaxKbStore = defineStore("taxKb", () => {
   let noteTurn = 0;
   let calendarTurn = 0;
 
-  async function loadStatus(probe = false): Promise<TaxKbStatusPayload | null> {
+  async function loadCatalog(source: TaxKbSearchSource, region: string): Promise<TaxKbCatalogNode[]> {
+    const params = new URLSearchParams({ scope: "online", source_id: source });
+    if (region) params.set("region_code", region);
+    const data = await request<{ items: TaxKbCatalogNode[] }>(`/api/v1/tax-kb/catalog?${params}`);
+    if (!Array.isArray(data?.items) || !data.items.length) throw new Error("未获取到官网目录，请重试。");
+    return data.items;
+  }
+
+  async function loadStatus(probe = false, region = ""): Promise<TaxKbStatusPayload | null> {
     const turn = ++statusTurn;
     statusLoading.value = true;
     statusError.value = "";
     try {
-      const data = await request<TaxKbStatusPayload>(`/api/v1/tax-kb/status${probe ? "?probe=true" : ""}`);
+      const query = new URLSearchParams();
+      if (probe) query.set("probe", "true");
+      if (region) query.set("region_code", region);
+      const data = await request<TaxKbStatusPayload>(`/api/v1/tax-kb/status${query.size ? "?" + query : ""}`);
       const valid = Boolean(data && typeof data.mode === "string" && data.cache && data.settings);
       if (turn === statusTurn && valid) status.value = data;
-      return valid ? data : null;
+      return valid && turn === statusTurn ? data : null;
     } catch (cause) {
       if (turn === statusTurn) statusError.value = extractTaxKbError(cause).message;
       return null;
@@ -583,6 +769,9 @@ export const useTaxKbStore = defineStore("taxKb", () => {
 
   async function search(params: TaxKbSearchParams = {}): Promise<TaxKbSearchPayload | null> {
     const turn = ++searchTurn;
+    // The visible controls already describe the new request. Never leave the
+    // last successful result under another source or a rejected query.
+    searchResult.value = null;
     searchLoading.value = true;
     searchError.value = "";
     searchErrorCode.value = "";
@@ -590,6 +779,11 @@ export const useTaxKbStore = defineStore("taxKb", () => {
     const query = new URLSearchParams();
     if (params.q?.trim()) query.set("q", params.q.trim());
     if (params.scope && params.scope !== "auto") query.set("scope", params.scope);
+    if (params.sort_by) query.set("sort_by", params.sort_by);
+    if (params.source_id) query.set("source_id", params.source_id);
+    if (params.category) query.set("category", params.category);
+    if (params.browse) query.set("browse", "true");
+    if (params.topic_id) query.set("topic_id", params.topic_id);
     if (params.authority_level) query.set("authority_level", params.authority_level);
     if (params.source_type) query.set("source_type", params.source_type);
     if (params.region_code) query.set("region_code", params.region_code);
@@ -602,9 +796,14 @@ export const useTaxKbStore = defineStore("taxKb", () => {
 
     try {
       const data = await request<TaxKbSearchPayload>(`/api/v1/tax-kb/documents${qs ? `?${qs}` : ""}`);
-      const valid = Boolean(data && Array.isArray(data.items));
-      if (turn === searchTurn && valid) searchResult.value = data;
-      return valid ? data : null;
+      const valid = Boolean(data && Array.isArray(data.items)
+        && data.page === (params.page ?? 1) && Number.isSafeInteger(data.total) && data.total >= 0
+        && Number.isSafeInteger(data.page_size) && data.page_size > 0);
+      if (turn === searchTurn) {
+        if (valid) searchResult.value = data;
+        else searchError.value = "无法读取检索结果，请重新检索。";
+      }
+      return valid && turn === searchTurn ? data : null;
     } catch (cause) {
       if (turn === searchTurn) {
         const parsed = extractTaxKbError(cause);
@@ -618,15 +817,31 @@ export const useTaxKbStore = defineStore("taxKb", () => {
     }
   }
 
-  async function openDocument(docId: string): Promise<TaxKbDocumentDetailPayload | null> {
+  async function openDocument(docId: string, scope: "auto" | "local" = "auto", referrer = ""): Promise<TaxKbDocumentDetailPayload | null> {
     const turn = ++docTurn;
     activeDocId.value = docId;
+    docDetail.value = null;
     docLoading.value = true;
     docError.value = "";
     docErrorCode.value = "";
     try {
-      const data = await request<TaxKbDocumentDetailPayload>(`/api/v1/tax-kb/documents/${encodeURIComponent(docId)}`);
-      if (turn === docTurn) docDetail.value = data;
+      const suffix = scope === "local" ? "?scope=local" : referrer ? `?referrer=${encodeURIComponent(referrer)}` : "";
+      const data = await request<TaxKbDocumentDetailPayload>(`/api/v1/tax-kb/documents/${encodeURIComponent(docId)}${suffix}`);
+      if (data?.document?.doc_id !== docId) throw new Error("原文与所选文档不符，请重试。");
+      if (turn === docTurn) {
+        docDetail.value = data;
+        // A successful read writes through to the local cache. Reflect that on
+        // return without issuing another official search or replacing the list.
+        const hit = searchResult.value?.items.find(item => item.doc_id === docId);
+        if (hit && data.document?.doc_id === docId) {
+          hit.cached = true;
+          hit.pinned = data.document.pinned;
+          // A 12366 guide can show a newer date on its article than in the
+          // directory. On return keep the date the reader just verified.
+          // A failed refresh can return a stale body with an older date.
+          if (!data.stale && data.document.publish_date) hit.publish_date = data.document.publish_date;
+        }
+      }
       return data;
     } catch (cause) {
       if (turn === docTurn) {
@@ -643,6 +858,7 @@ export const useTaxKbStore = defineStore("taxKb", () => {
 
   function clearDocument(): void {
     docTurn += 1;
+    docLoading.value = false;
     activeDocId.value = "";
     docDetail.value = null;
     docError.value = "";
@@ -982,13 +1198,17 @@ export const useTaxKbStore = defineStore("taxKb", () => {
   async function loadCalendar(month: string, regionCode = "000000"): Promise<TaxKbCalendarPayload | null> {
     const turn = ++calendarTurn;
     calendarLoading.value = true;
+    calendarData.value = null;
     calendarError.value = "";
     try {
       const data = await request<TaxKbCalendarPayload>(
         `/api/v1/tax-kb/calendar?month=${encodeURIComponent(month)}&region_code=${encodeURIComponent(regionCode)}`,
       );
       const valid = Boolean(data && typeof data.status === "string" && Array.isArray(data.items));
-      if (turn === calendarTurn && valid) calendarData.value = data;
+      if (turn === calendarTurn) {
+        if (valid) calendarData.value = data;
+        else calendarError.value = "未收到有效的办税日历。";
+      }
       return valid ? data : null;
     } catch (cause) {
       if (turn === calendarTurn) calendarError.value = extractTaxKbError(cause).message;
@@ -999,6 +1219,9 @@ export const useTaxKbStore = defineStore("taxKb", () => {
   }
 
   return {
+    customQueries,
+    addQuickQuery,
+    removeQuickQuery,
     status,
     statusLoading,
     statusError,
@@ -1037,6 +1260,7 @@ export const useTaxKbStore = defineStore("taxKb", () => {
     clearBusy,
     seedBusy,
     loadStatus,
+    loadCatalog,
     search,
     openDocument,
     clearDocument,
