@@ -55,13 +55,14 @@ export interface AgentPairingTicket {
 export interface AgentAdapterItem {
   source: AgentSource;
   detected: boolean;
+  binding?: "missing" | "current" | "manual" | "outdated" | "external" | "conflict" | "invalid";
   transport: "stdio";
   state: AgentAdapterState;
 }
 
 export interface AgentAdapterPreview {
   source: AgentSource;
-  operation: "install" | "remove";
+  operation: "install" | "refresh" | "remove";
   install_skill: boolean;
   revision: number;
   after_hash: string;
@@ -72,7 +73,7 @@ export interface AgentAdapterPreview {
 export interface AgentAdapterApplyResult {
   ok: true;
   source: AgentSource;
-  operation: "install" | "remove";
+  operation: "install" | "refresh" | "remove";
   config_hash: string;
   restart_client: boolean;
 }
@@ -224,6 +225,9 @@ export function formatAgentError(cause: unknown): string {
     APPROVAL_DENIED: "该请求已被拒绝。",
     AGENT_LIMIT_EXCEEDED: "超出该 Agent 允许的行数上限或每日调用额度。",
     AGENT_BUSY: "当前活跃 Agent 会话或待处理审批已达上限，请稍后再试。",
+    ADAPTER_ALREADY_CURRENT: "当前条目无需更新。若需更新配套 Skill，请勾选同步处理。",
+    ADAPTER_ENTRY_CONFLICT: "同名条目或 Skill 已变化。已保留原文件，请先核对配置。",
+    ADAPTER_CONFIG_INVALID: "无法安全解析配置文件，已停止修改。",
     ADAPTER_CONFLICT: "目标客户端配置文件在预览后已被外部修改，请重新预览。",
     ADAPTER_TARGET_UNSAFE: "目标客户端配置路径不安全（拒绝符号链接或受限位置）。",
     RECOVERY_REQUIRED: "该客户端存在未收束的配置变更，请先核查备份后再操作。",
@@ -459,7 +463,7 @@ export const useAgentsStore = defineStore("agents", () => {
 
   async function previewAdapter(
     source: AgentSource,
-    operation: "install" | "remove",
+    operation: "install" | "refresh" | "remove",
     installSkill: boolean,
   ): Promise<AgentAdapterPreview> {
     return await request<AgentAdapterPreview>("/api/v1/agents/adapters/preview", {

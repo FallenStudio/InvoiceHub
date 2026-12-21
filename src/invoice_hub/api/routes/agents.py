@@ -1,6 +1,8 @@
 """Same-origin local management only; never accepts an Agent token over HTTP."""
 from __future__ import annotations
 
+import re
+
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
@@ -8,6 +10,7 @@ from starlette.concurrency import run_in_threadpool
 
 from invoice_hub.api.common import _require_same_origin_write
 from invoice_hub.mcp.transport import decode
+from invoice_hub.platform import host_rpc
 from invoice_hub.services.agent_policy import AgentError
 
 
@@ -89,6 +92,27 @@ def router(gateway, adapters) -> APIRouter:
     async def simulate(request: Request, agent_id: str):
         data = await body(request)
         return await call(lambda: gateway.simulate(agent_id, data))
+
+    @routes.post("/presets/prepare")
+    async def prepare_preset(request: Request):
+        data = await body(request)
+        return await call(lambda: gateway.presets.prepare(**data))
+
+    @routes.post("/presets/launch")
+    async def launch_preset(request: Request):
+        # Opening a native client requires an explicit loopback Origin even for
+        # callers which can use the other management routes without a browser.
+        origin = request.headers.get("origin", "")
+        if (not re.fullmatch(r"http://(?:127\.0\.0\.1|localhost|\[::1\])(?::[0-9]{1,5})?", origin)
+                or (host_rpc.is_configured() and origin != host_rpc.HOST_RPC_EXPECTED_ORIGIN)):
+            raise HTTPException(403, "客户端打开请求来源无效")
+        data = await body(request)
+        return await call(lambda: gateway.presets.launch(**data))
+
+    @routes.post("/presets/receipt")
+    async def read_preset(request: Request):
+        data = await body(request)
+        return await call(lambda: gateway.presets.read(**data))
 
     @routes.get("/adapters")
     async def detect():

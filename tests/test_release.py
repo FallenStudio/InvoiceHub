@@ -83,6 +83,29 @@ def _runtime(root: Path, lock: Path) -> Path:
     return runtime
 
 
+def test_core_tracks_and_ships_mcp_with_the_application(tmp_path):
+    source, runtime, lock = _inputs(tmp_path)
+    paths = ["scripts/tools/invoicehub.py", "src/invoice_hub/mcp/client.py",
+             "src/invoice_hub/mcp/protocol.py", "src/invoice_hub/mcp/presets.py",
+             "src/invoice_hub/services/agent_gateway.py", "src/invoice_hub/services/agent_adapters.py"]
+    repo = Path(__file__).resolve().parents[1]
+    previous = deterministic_build_id(source)
+    # Each change must affect release identity, even when the product version
+    # is unchanged. Verify the archive carries the same launcher and gateway.
+    for name in paths:
+        target = source / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes((repo / name).read_bytes())
+        changed = deterministic_build_id(source)
+        assert changed != previous, name
+        previous = changed
+    built = build_core(source, tmp_path / "dist-mcp", runtime_dir=runtime,
+                       dependency_lock=lock, source_commit=COMMIT, source_timestamp=SOURCE_TIMESTAMP)
+    with ZipFile(built.archive_path) as archive:
+        for name in paths:
+            assert archive.read(name) == (repo / name).read_bytes()
+
+
 def test_core_identity_ignores_editable_install_metadata_but_tracks_source(tmp_path):
     root = _release_source(tmp_path)
     original = deterministic_build_id(root)

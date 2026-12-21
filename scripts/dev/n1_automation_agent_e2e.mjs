@@ -1,6 +1,7 @@
 /** Real Chrome + isolated FastAPI regression for N1-1 (Automation dropdown + 15-section Settings registry/filter) & N1-2 (Agent/MCP panel, Global Ask-Card via SSE, Activity modal). */
 import assert from 'node:assert/strict';
-import { writeFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { runBrowserScenario } from './browser_e2e_support.mjs';
 
@@ -10,7 +11,7 @@ await runBrowserScenario({
   name: 'n1-automation-agent',
   fixture: 'n1_automation_agent_fixture.py',
   prefix: 'N1_AUTOMATION_AGENT_E2E',
-  run: async ({ page, base, output }) => {
+  run: async ({ page, base, output, repo, python, dataRoot }) => {
     page.on('pageerror', (error) => issues.push(error.message));
     page.on('console', (message) => {
       if (message.type() === 'error') issues.push(message.text());
@@ -101,6 +102,53 @@ await runBrowserScenario({
     await diffModal.getByRole('button', { name: '确认应用变更', exact: true }).click();
     await diffModal.waitFor({ state: 'hidden' });
     await agentPanel.getByText('请重启 WorkBuddy 客户端').waitFor();
+
+    // Exercise the generated instruction with a real stdio process, without launching the desktop client.
+    const presets = agentPanel.locator('.preset-tasks');
+    await presets.getByLabel('预制任务类型').selectOption('invoices');
+    await presets.getByLabel('开票月份').fill('2026-12');
+    await presets.getByRole('button', { name: '生成任务指令' }).click();
+    await presets.getByText(/等待客户端调用/).waitFor();
+    const prompt = await presets.getByLabel('任务指令').inputValue();
+    assert(prompt.includes('invoicehub.preset_invoices'));
+    const args = JSON.parse(prompt.match(/\{[^}]+\}/)[0]);
+    assert.match(args.receipt_id, /^[0-9a-f]{32}$/);
+    assert.equal(args.period, '2026-12');
+    assert.equal(await presets.getByText('已收到网关摘要').count(), 0);
+    // The fixture forbids OS dispatch. Keep the real clipboard untouched as well.
+    await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', {
+      configurable: true, value: { writeText: async () => {} },
+    }));
+    const openClient = presets.getByRole('button', { name: '复制并打开 WorkBuddy' });
+    await openClient.click();
+    await presets.getByText(/当前环境已停用自动打开/).waitFor();
+    assert(await openClient.isDisabled());
+    assert.equal(await presets.getByText('已收到网关摘要').count(), 0);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await assertNoOverflow('preset-launch-mobile');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await assertNoOverflow('preset-launch-desktop');
+    await page.evaluate(() => Reflect.deleteProperty(navigator, 'clipboard'));
+    const home = resolve(dataRoot, 'fake_home');
+    const config = JSON.parse(await readFile(resolve(home, '.workbuddy/mcp.json'), 'utf8'));
+    const entry = config.mcpServers.invoicehub;
+    const launcher = resolve(repo, 'scripts/tools/invoicehub.py');
+    assert.deepEqual(entry.args.slice(0, 5), [launcher, 'mcp', '--source', 'workbuddy', '--runtime-dir']);
+    const input = [
+      { id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25', clientInfo: { name: 'qa', version: '1' }, capabilities: {} } },
+      { method: 'notifications/initialized' },
+      { id: 2, method: 'tools/call', params: { name: 'invoicehub.preset_invoices', arguments: args } },
+    ].map(req => JSON.stringify({ jsonrpc: '2.0', ...req }) + '\n').join('');
+    const stdout = execFileSync(python, [launcher, 'mcp', '--source', 'workbuddy', '--runtime-dir', entry.args[5]], {
+      cwd: home, env: { ...process.env, HOME: home, USERPROFILE: home }, input, timeout: 15000, encoding: 'utf8',
+    });
+    assert.equal(JSON.parse(stdout.trim().split('\n').at(-1)).result.structuredContent.summary.total_amount, '1130.00');
+    await presets.getByText('已收到网关摘要').waitFor({ timeout: 10000 });
+    await presets.getByText('1130.00').waitFor();
+    await assertNoOverflow('preset-completed');
+    await page.screenshot({ path: resolve(output, 'n1-preset.png'), fullPage: true });
+    await presets.getByLabel('预制任务类型').selectOption('health');
+    assert.equal(await presets.getByText('已收到网关摘要').count(), 0);
 
     // Policy preset + Permission simulator
     await agentPanel.getByRole('button', { name: '脱敏只读放行', exact: true }).click();

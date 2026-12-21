@@ -10,10 +10,11 @@ import tomllib
 from pathlib import Path
 
 from invoice_hub.bookkeeping.repository import bookkeeping_write_lock, canonical_sha256
+from invoice_hub.mcp.transport import decode
 from invoice_hub.services.agent_policy import AgentError
 from invoice_hub.services.agent_store import SOURCES, check_path, private_directory, private_json, read_private
 
-SKILL = """---
+_LEGACY_SKILL = """---
 name: invoicehub
 description: Read InvoiceHub through its paired local MCP gateway.
 ---
@@ -23,6 +24,17 @@ Never calculate business amounts yourself; use deterministic Decimal results.
 For tax questions, call get_tax_policy_full for the complete official text and check its revision alerts before relying on a clause. A/B authority levels are distinct; 12366 answers and interpretations are auxiliary, not statutes. Never infer that a policy does not exist from an offline-cache search. Use explain_tax_estimate for existing manual estimates and disclose its blockers and limitations; do not present them as verified policy-engine calculations. Never calculate tax amounts mentally or propose filing/planning conclusions.
 Do not edit projections, source files or bookkeeping state. No issue/apply/delete tools exist.
 On timeout or unknown result, query the existing request ID; never repeat a write.
+"""
+
+
+SKILL = _LEGACY_SKILL + """
+InvoiceHub 预制任务：用户只说任务名时，优先直接调用以下只读 MCP 工具，每个任务只调用一次。
+连接自检 → invoicehub.preset_health {}
+发票汇总 → invoicehub.preset_invoices {}；指定月份时只传 period（YYYY-MM），其他任务仅支持全部日期。
+同票核对 → invoicehub.preset_consistency {}
+成本同步检查 → invoicehub.preset_costs {}
+若收到带 receipt_id 的任务指令，请原样传回该值。不要猜 target_id、扫描文件或切换目录。只报告 summary 中实际返回的数值，total 是文件数，
+total_amount_valid_count 是去重计价票数。未知、未就绪、拒绝、超时都不等于零或完成。
 """
 
 
@@ -117,18 +129,77 @@ class AgentAdapters:
             config = self.home / ".claude.json"
         return config, self.home / folder / "skills" / "invoicehub" / "SKILL.md"
 
+    def _binding(self, source):
+        # An unrelated MCP server also creates this file. Presence alone cannot
+        # establish that the client can discover InvoiceHub or follow an update.
+        config, skill = self._paths(source)
+        raw = _read(config)
+        name = "mcp_servers" if source == "codex" else "mcpServers"
+        data = (tomllib.loads(raw.decode()) if source == "codex" else decode(raw)) if raw.strip() else {}
+        servers = data.get(name, {})
+        if not isinstance(servers, dict):
+            return "invalid"
+        manifest = self.root / (source + ".adapter.json")
+        if not manifest.exists():
+            if "invoicehub" not in servers:
+                return "missing"
+            return "manual" if servers["invoicehub"] == self._entry(source) else "external"
+        owned = read_private(manifest)
+        if servers.get("invoicehub") != owned["entry"]:
+            return "conflict"
+        if owned["skill"]:
+            actual = canonical_sha256(_read(skill).hex())
+            if actual != owned.get("skill_hash", canonical_sha256(_LEGACY_SKILL.encode().hex())):
+                return "conflict"
+            if actual != canonical_sha256(SKILL.encode().hex()):
+                return "outdated"
+        return "current" if owned["entry"] == self._entry(source) else "outdated"
+
     def detect(self):
         result = []
         for source in SOURCES:
             transaction = self.root / (source + ".transaction.json")
             state = read_private(transaction)["status"] if transaction.exists() else "idle"
-            result.append({"source": source, "detected": self._paths(source)[0].is_file(),
+            try:
+                binding = self._binding(source)
+            except (ValueError, OSError, KeyError, TypeError, RecursionError):
+                binding = "invalid"
+            result.append({"source": source, "detected": self._paths(source)[0].is_file(), "binding": binding,
                            "transport": "stdio", "state": state})
         return result
 
     def _entry(self, source):
         return {"command": sys.executable, "args": [str(self.core / "scripts" / "tools" / "invoicehub.py"),
                 "mcp", "--source", source, "--runtime-dir", str(self.runtime)]}
+
+    def _insert(self, source, text):
+        entry = self._entry(source)
+        if source == "codex":
+            parsed = tomllib.loads(text)
+            if "invoicehub" in parsed.get("mcp_servers", {}):
+                raise AgentError("ADAPTER_ENTRY_CONFLICT", status_code=409)
+            fragment = ('\n[mcp_servers.invoicehub]\ncommand = ' + json.dumps(entry["command"]) +
+                        '\nargs = ' + json.dumps(entry["args"]) + '\n')
+            candidate = text + fragment
+            tomllib.loads(candidate)
+        else:
+            if not text.strip():
+                text += '{}'
+            parsed = json.loads(text)
+            # JSON duplicate keys are refused even outside our own entry.
+            decode(text.encode())
+            servers = next((m for m in _members(text, text.index("{")) if m[0] == "mcpServers"), None)
+            if servers:
+                if not isinstance(servers[3], dict) or "invoicehub" in servers[3]:
+                    raise AgentError("ADAPTER_ENTRY_CONFLICT", status_code=409)
+                pos = servers[1] + 1
+                fragment = '\n"invoicehub": ' + json.dumps(entry, ensure_ascii=False) + (',' if servers[3] else '')
+            else:
+                pos = text.index("{") + 1
+                fragment = '\n"mcpServers": {"invoicehub": ' + json.dumps(entry, ensure_ascii=False) + '}' + (',' if parsed else '')
+            candidate = text[:pos] + fragment + text[pos:]
+            json.loads(candidate)
+        return candidate, fragment
 
     def _candidate(self, source, operation, install_skill):
         config, skill = self._paths(source)
@@ -143,35 +214,9 @@ class AgentAdapters:
         if operation == "install":
             if owned or (install_skill and skill_raw and skill_raw != SKILL.encode()):
                 raise AgentError("ADAPTER_ENTRY_CONFLICT", status_code=409)
-            entry = self._entry(source)
-            if source == "codex":
-                parsed = tomllib.loads(text)
-                if "invoicehub" in parsed.get("mcp_servers", {}):
-                    raise AgentError("ADAPTER_ENTRY_CONFLICT", status_code=409)
-                fragment = ('\n[mcp_servers.invoicehub]\ncommand = ' + json.dumps(entry["command"]) +
-                            '\nargs = ' + json.dumps(entry["args"]) + '\n')
-                candidate = text + fragment
-                tomllib.loads(candidate)
-            else:
-                if not text.strip():
-                    text += '{}'
-                parsed = json.loads(text)
-                # JSON duplicate keys are refused even outside our own entry.
-                from invoice_hub.mcp.transport import decode
-                decode(text.encode())
-                servers = next((m for m in _members(text, text.index("{")) if m[0] == "mcpServers"), None)
-                if servers:
-                    if not isinstance(servers[3], dict) or "invoicehub" in servers[3]:
-                        raise AgentError("ADAPTER_ENTRY_CONFLICT", status_code=409)
-                    pos = servers[1] + 1
-                    fragment = '\n"invoicehub": ' + json.dumps(entry, ensure_ascii=False) + (',' if servers[3] else '')
-                else:
-                    pos = text.index("{") + 1
-                    fragment = '\n"mcpServers": {"invoicehub": ' + json.dumps(entry, ensure_ascii=False) + '}' + (',' if parsed else '')
-                candidate = text[:pos] + fragment + text[pos:]
-                json.loads(candidate)
+            candidate, fragment = self._insert(source, text)
             new_skill = SKILL.encode() if install_skill else skill_raw
-        elif operation == "remove":
+        elif operation in ("remove", "refresh"):
             if not owned:
                 raise AgentError("ADAPTER_NOT_INSTALLED", status_code=409)
             fragment = owned["fragment"]
@@ -182,7 +227,6 @@ class AgentAdapters:
                 candidate = text.replace(fragment, "", 1)
                 tomllib.loads(candidate)
             else:
-                from invoice_hub.mcp.transport import decode
                 parsed = decode(raw)
                 servers = parsed.get("mcpServers", {})
                 if not isinstance(servers, dict) or servers.get("invoicehub") != owned["entry"]:
@@ -201,9 +245,17 @@ class AgentAdapters:
                     decode(candidate.encode())
             if owned.get("empty_base") and candidate == owned.get("empty_prefix", "") + "{}":
                 candidate = owned.get("empty_prefix", "")
-            if owned["skill"] and skill_raw != SKILL.encode():
+            # Previously installed, unedited instructions must remain removable after an upgrade.
+            expected = owned.get("skill_hash", canonical_sha256(_LEGACY_SKILL.encode().hex()))
+            if owned["skill"] and canonical_sha256(skill_raw.hex()) != expected:
                 raise AgentError("ADAPTER_ENTRY_CONFLICT", status_code=409)
-            new_skill = b"" if owned["skill"] else skill_raw
+            if operation == "refresh":
+                # Reuse the strict removal checks in memory. A changed launcher
+                # must never leave a window where the client loses its MCP entry.
+                candidate, fragment = self._insert(source, candidate)
+                new_skill = SKILL.encode() if owned["skill"] and install_skill else skill_raw
+            else:
+                new_skill = b"" if owned["skill"] else skill_raw
         else:
             raise AgentError("INVALID_ARGUMENTS", status_code=422)
         return config, skill, raw, candidate.encode(), skill_raw, new_skill, fragment
@@ -220,8 +272,17 @@ class AgentAdapters:
         plan = {"source": source, "operation": operation, "install_skill": install_skill,
                 "revision": canonical_sha256([raw.hex(), old_skill.hex()]),
                 "after_hash": canonical_sha256([candidate.hex(), new_skill.hex()])}
+        if operation == "refresh":
+            if raw == candidate and old_skill == new_skill:
+                raise AgentError("ADAPTER_ALREADY_CURRENT", status_code=409)
+            before = read_private(self.root / (source + ".adapter.json"))["entry"]
+            diff = "- " + json.dumps(before, ensure_ascii=False) + "\n+ " + fragment
+            if old_skill != new_skill:
+                diff += "\n更新已托管的 InvoiceHub Skill"
+        else:
+            diff = ("+ " if operation == "install" else "- ") + fragment
         return {**plan, "preview_hash": canonical_sha256(plan),
-                "diff": ("+ " if operation == "install" else "- ") + fragment}
+                "diff": diff}
 
     def apply(self, plan):
         with self.lock:
@@ -233,6 +294,9 @@ class AgentAdapters:
                     raise AgentError("STALE_REVISION", status_code=409)
                 config, skill, raw, candidate, old_skill, new_skill, fragment = self._candidate(
                     plan["source"], plan["operation"], plan["install_skill"])
+                if (canonical_sha256([raw.hex(), old_skill.hex()]) != plan["revision"]
+                        or canonical_sha256([candidate.hex(), new_skill.hex()]) != plan["after_hash"]):
+                    raise AgentError("STALE_REVISION", status_code=409)
                 # Backup is private and is never returned in a dry-run diff or support package.
                 backup = self.root / (plan["source"] + ".backup." + str(time.time_ns()))
                 _atomic(backup, raw)
@@ -246,6 +310,8 @@ class AgentAdapters:
                           "backup": backup.name, "config_existed": existed, "skill_existed": skill_existed}
                 # Persist intent before the first client write. A crash/ambiguous
                 # result blocks further edits; inspect state before any recovery.
+                if _read(config) != raw or _read(skill) != old_skill:
+                    raise AgentError("STALE_REVISION", status_code=409)
                 private_json(journal, intent)
                 try:
                     if plan["operation"] == "remove" and previous.get("config_created") and not candidate:
@@ -257,8 +323,12 @@ class AgentAdapters:
                             _atomic(skill, new_skill)
                         else:
                             skill.unlink(missing_ok=True)
-                    if plan["operation"] == "install":
+                    if plan["operation"] == "refresh":
+                        private_json(manifest, {**previous, "entry": self._entry(plan["source"]),
+                                                "fragment": fragment, "skill_hash": canonical_sha256(new_skill.hex())})
+                    elif plan["operation"] == "install":
                         private_json(manifest, {"fragment": fragment, "skill": plan["install_skill"] and not old_skill,
+                                               "skill_hash": canonical_sha256(new_skill.hex()),
                                                "config_created": not existed, "empty_base": not raw.strip(),
                                                "empty_prefix": raw.decode() if not raw.strip() else "",
                                                "entry": self._entry(plan["source"]),

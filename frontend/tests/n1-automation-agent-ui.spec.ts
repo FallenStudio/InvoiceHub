@@ -3,6 +3,7 @@ import { createPinia, setActivePinia } from "pinia";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory } from "vue-router";
 import App from "../src/App.vue";
+import * as settingsHelpers from "../src/settingsHelpers";
 import AgentActivityModal from "../src/components/AgentActivityModal.vue";
 import AgentApprovalModal from "../src/components/AgentApprovalModal.vue";
 import SettingsAgentPanel from "../src/components/SettingsAgentPanel.vue";
@@ -197,7 +198,7 @@ describe("N1-2: SettingsAgentPanel (pairing, revoke, adapters, rules CAS, simula
     };
     const adapters = [
       { source: "workbuddy" as const, detected: true, transport: "stdio" as const, state: "idle" as const },
-      { source: "codex" as const, detected: true, transport: "stdio" as const, state: "completed" as const },
+      { source: "codex" as const, detected: true, transport: "stdio" as const, state: "completed" as const, binding: "outdated" },
       { source: "claude" as const, detected: false, transport: "stdio" as const, state: "recovery_required" as const },
     ];
     let forceRules409Once = false;
@@ -343,6 +344,13 @@ describe("N1-2: SettingsAgentPanel (pairing, revoke, adapters, rules CAS, simula
     await wrapper.findAll("button").find((b) => b.text() === "确认应用变更")!.trigger("click");
     await flushPromises();
     expect(wrapper.text()).toContain("请重启 WorkBuddy 客户端");
+
+    await adapterCards[1]!.findAll("button").find((b) => b.text() === "预览更新")!.trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("配置更新预演");
+    await wrapper.findAll("button").find((b) => b.text() === "确认应用变更")!.trigger("click");
+    await flushPromises();
+    expect(calls).toContainEqual(expect.objectContaining({ url: "/api/v1/agents/adapters/apply", body: expect.objectContaining({ operation: "refresh" }) }));
 
     // 4) Policy rule preset 409 CAS reload -> retry succeeds.
     forceRules409Once = true;
@@ -536,5 +544,72 @@ describe("N1-2: Global Ask-Card Modal & Agent Activity Audit Modal", () => {
     expect(wrapper.findAll("tbody tr")).toHaveLength(1);
 
     wrapper.unmount();
+  });
+});
+
+describe("预制任务交接", () => {
+  it("仅移交当前回执，分开显示系统和复制结果，忽略切换目录前的回执", async () => {
+    const { default: AgentPresetTasks } = await import("../src/components/AgentPresetTasks.vue");
+    setActivePinia(createPinia());
+    const store = useAgentsStore();
+    store.state = {
+      status: "running", revision: 1, version: 1, rules: [],
+      agents: {
+        a: { source: "codex", target_id: "one", revoked: false, created_at: 1, level: "L0" },
+        b: { source: "claude", target_id: "one", revoked: false, created_at: 1, level: "L0" },
+      },
+    };
+    let finish!: (res: Response) => void;
+    const pending = new Promise<Response>(resolve => { finish = resolve; });
+    const receipt_id = "a".repeat(32);
+    const prompt = "连接自检 " + receipt_id;
+    let launches = 0;
+    const fetch = vi.fn((url: string, options: RequestInit) => {
+      if (url.endsWith("/prepare")) return Promise.resolve(jsonResp({ receipt_id, prompt }));
+      if (url.endsWith("/launch")) {
+        expect(JSON.parse(options.body as string)).toEqual({ receipt_id });
+        return Promise.resolve(jsonResp({ launch_status: ++launches === 1 ? "submitted" : "unavailable" }));
+      }
+      return pending;
+    });
+    vi.stubGlobal("fetch", fetch);
+    const clipboard = vi.spyOn(settingsHelpers, "copyTextToClipboard")
+      .mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("blocked"));
+    const view = mount(AgentPresetTasks, { props: { active: true, target: "one" } });
+    try {
+      expect(view.get("button").attributes("disabled")).toBeDefined();
+      store.adapters = [{ source: "codex", detected: true, binding: "missing", transport: "stdio", state: "idle" }];
+      await view.get("select").setValue("codex");
+      expect(view.text()).toContain("缺少 InvoiceHub 条目");
+      expect(view.get("button").attributes("disabled")).toBeDefined();
+      store.adapters[0]!.binding = "current";
+      for (const client of ["codex", "claude"]) {
+        await view.get("select").setValue(client);
+        await view.get("button").trigger("click");
+        await flushPromises();
+        expect(view.find("a").exists()).toBe(false);
+        expect((view.get("textarea").element as HTMLTextAreaElement).value).toBe(prompt);
+        const open = view.findAll("button").find(btn => btn.text().startsWith("复制并打开"))!;
+        await open.trigger("click");
+        await flushPromises();
+        expect(open.attributes("disabled")).toBeDefined();
+        expect(clipboard).toHaveBeenLastCalledWith(prompt);
+        expect(view.text()).toContain(client === "codex" ? "系统已接受打开请求" : "系统未能打开 Claude Code");
+        expect(view.text()).toContain(client === "codex" ? "指令已复制" : "自动复制失败");
+        if (client === "claude") expect(view.text()).toContain("HUB_ACCESS_DENIED");
+        expect(view.text()).not.toContain("已收到网关摘要");
+        expect(view.text()).toContain("等待客户端调用");
+      }
+      await view.findAll("button").find(btn => btn.text() === "查询回执")!.trigger("click");
+      await view.setProps({ target: "two" });
+      finish(jsonResp({ status: "completed", summary: { ok: true } }));
+      await flushPromises();
+      expect(view.text()).toContain("请先为当前目录配对");
+      expect(view.text()).not.toContain("已收到网关摘要");
+      expect(fetch).toHaveBeenCalledTimes(5);
+      expect(launches).toBe(2);
+    } finally {
+      view.unmount();
+    }
   });
 });
