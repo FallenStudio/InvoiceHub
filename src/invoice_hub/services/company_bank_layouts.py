@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import secrets
 import threading
 import time
@@ -14,9 +15,9 @@ from invoice_hub.bank.layouts import (
     Table,
     account_fixed,
     evaluate,
-    fingerprint,
     guess_mapping,
     read_table,
+    receipt_records,
     statement,
     validate_mapping,
 )
@@ -61,20 +62,31 @@ class BankLayoutService:
         for key, layout in data["layouts"].items():
             if (not isinstance(layout, dict) or not isinstance(layout.get("columns"), list)
                     or any(not isinstance(c, str) for c in layout["columns"])
-                    or fingerprint(layout["columns"]) != key or not isinstance(layout.get("mapping"), dict)
-                    or not isinstance(layout.get("direction"), dict) or not isinstance(layout.get("layout_hash"), str)):
+                    or layout.get("kind", "statement") not in ("statement", "receipt")
+                    or not isinstance(layout.get("mapping"), dict) or not isinstance(layout.get("layout_hash"), str)):
                 raise ValueError("银行版式档案损坏，未覆盖。")
-            direction = layout["direction"]
-            if (set(direction) != {"reverse", "sign"} or type(direction["reverse"]) is not bool
+            signature = layout.get("pdf_signature", "")
+            if not isinstance(signature, str) or (signature and not re.fullmatch("[a-f0-9]{64}", signature)):
+                raise ValueError("银行版式来源标记损坏。")
+            table = Table(layout["columns"], [], "", kind=layout.get("kind", "statement"), pdf_signature=signature)
+            if table.key != key:
+                raise ValueError("版式指纹损坏。")
+            validate_mapping(table, layout["mapping"])
+            if table.kind == "receipt":
+                if layout.get("direction") is not None or layout.get("account_fixed", "") != "":
+                    raise ValueError("回单版式不得固化方向或本方账号。")
+                continue
+            direction = layout.get("direction")
+            if (not isinstance(direction, dict) or set(direction) != {"reverse", "sign"} or type(direction["reverse"]) is not bool
                     or type(direction["sign"]) is not int or direction["sign"] not in {-1, 1}):
                 raise ValueError("银行版式方向损坏，未覆盖。")
-            validate_mapping(Table(layout["columns"], [], ""), layout["mapping"])
             account_fixed(layout.get("account_fixed", ""))
         return data
 
     def _put(self, cache: OrderedDict, key: str, value: dict) -> None:
         with self._lock:
             cache[key] = value
+            cache.move_to_end(key)
             while len(cache) > 4096:
                 cache.popitem(last=False)
 
@@ -131,42 +143,80 @@ class BankLayoutService:
             raise CompanyRegistryError("BANK_LAYOUT_STALE", "源文件已变化，请重新列出文件。", status_code=409)
         return root, read_table(path, raw), ref["relative"]
 
-    def preview(self, company_id: str, body: dict) -> dict:
+    def preview(self, company_id: str, body: dict, *, agent: bool = False) -> dict:
         token = str(body.get("file_ref") or "")
         root, table, name = self._table(company_id, token)
         state = self._state(root)
-        profile = state["layouts"].get(fingerprint(table.columns))
+        profile = state["layouts"].get(table.key)
         fixed = account_fixed(body.get("account_fixed", profile.get("account_fixed", "") if profile else ""))
         mapping = body.get("mapping")
-        mapping = mapping if mapping is not None else profile["mapping"] if profile else guess_mapping(table.columns)
+        if body.get("use_agent") is True:
+            with self._lock:
+                prior = next((p for p in reversed(self.plans.values()) if p.get("agent") and p["file_ref"] == token
+                              and p["company_id"] == company_id and p["sha256"] == table.sha256
+                              and p["revision"] == state["revision"] and p["expires"] > time.monotonic()), None)
+            if not prior:
+                raise ValueError("未找到当前文件的有效 Agent 建议，请先调用只读试算。")
+            mapping = prior["mapping"]
+        guess = guess_mapping(table.columns, kind=table.kind)
+        mapping = mapping if mapping is not None else profile["mapping"] if profile else guess
+        baseline = None
+        blockers = []
         try:
-            evaluated = evaluate(table, mapping)
-            chain = {key: evaluated[key] for key in ("ok", "breaks", "direction")}
+            if table.kind == "receipt":
+                if fixed:
+                    raise ValueError("回单不得固定账号。")
+                receipt_records(table, mapping, source_file="", accounts=set())
+                chain = {"ok": True, "breaks": [], "direction": None}
+            else:
+                evaluated = evaluate(table, mapping)
+                chain = {key: evaluated[key] for key in ("ok", "breaks", "direction")}
+                baseline = evaluated["baseline"]
+                if chain["ok"]:
+                    try:
+                        statement(table, mapping, chain["direction"], source_file="", account_fixed=fixed)
+                    except ValueError as exc:
+                        blockers.append(str(exc))
         except ValueError as exc:
             chain = {"ok": False, "breaks": [{"row": None, "message": str(exc)}], "direction": None}
-        # Save also builds the statement (single explicit account). Run the same check here
-        # so the page cannot show a savable chain that save() would then reject.
-        blockers = []
-        if chain["ok"]:
-            try:
-                statement(table, mapping, chain["direction"], source_file="", account_fixed=fixed)
-            except ValueError as exc:
-                blockers.append(str(exc))
         # The hash binds the chosen mapping AND current bytes. Save rereads them; an old
         # preview cannot bless a changed file, mapping, folder or registry binding.
-        plan = {"company_id": company_id, "file_ref": token, "sha256": table.sha256,
+        plan = {"agent": agent, "company_id": company_id, "file_ref": token, "sha256": table.sha256,
                 "root_identity": directory_entry(root),
                 "mapping": mapping, "account_fixed": fixed, "direction": chain["direction"], "revision": state["revision"]}
         layout_hash = hashlib.sha256(json.dumps(plan, sort_keys=True).encode()).hexdigest()
-        self._put(self.plans, layout_hash, {**plan, "expires": time.monotonic() + 300})
-        return {"ok": True, "name": name, "columns": table.columns, "guessed_mapping": mapping, "account_fixed": fixed,
+        # L0 may only keep a short-lived valid candidate. The UI re-parses it
+        # into a distinct user preview before it can ever reach save().
+        if not agent or (chain["ok"] and not blockers):
+            self._put(self.plans, layout_hash, {**plan, "expires": time.monotonic() + 300})
+        return {"ok": True, "kind": table.kind, "baseline": baseline, "row_count": len(table.rows),
+                "dictionary": guess, "name": name, "columns": table.columns, "guessed_mapping": mapping, "account_fixed": fixed,
                 "balance_chain": chain, "save_blockers": blockers, "layout_hash": layout_hash, "revision": state["revision"],
-                "profile_applied": profile is not None, "fields": list(FIELDS),
-                "sample_rows": [{"row": line, "values": cells} for line, cells in table.rows[:5]]}
+                "profile_applied": profile is not None and profile["mapping"] == mapping, "fields": list(table.fields),
+                "sample_rows": [{"row": line, "page": table.pages.get(line), "values": cells} for line, cells in table.rows[:5]]}
+
+    def agent_preview(self, company_id: str, token: str, mapping: dict | None, *, full: bool) -> dict:
+        """One UI-selected file. Neither sample cells nor a save capability leave the service."""
+        value = self.preview(company_id, {"file_ref": token, "mapping": mapping}, agent=True)
+        columns = []
+        for i, label in enumerate(value["columns"]):
+            values = [r["values"][i] for r in value["sample_rows"] if r["values"][i]]
+            column = {"index": i, "metadata": label.startswith("表外·"),
+                      "numeric": bool(values) and all(re.fullmatch(r"[+-]?[0-9,.]+", v) for v in values),
+                      "date_like": bool(values) and all(re.match(r"^\d{4}[-/年.]?\d{2}[-/月.]?\d{2}", v) for v in values),
+                      "constant": len(set(values)) == 1, "has_blanks": len(values) < len(value["sample_rows"])}
+            if full:
+                column["label"] = label[:80]
+            columns.append(column)
+        return {"ok": value["balance_chain"]["ok"] and not value["save_blockers"], "row_count": value["row_count"],
+                "receipt": value["kind"] == "receipt", "columns": columns, "fields": value["fields"],
+                "mapping": {k: i for k, i in value["guessed_mapping"].items() if k in value["fields"]},
+                "verified": bool((value["baseline"] or {}).get("verified")), "blocked": bool(value["save_blockers"]),
+                "break_rows": [r["row"] for r in value["balance_chain"]["breaks"] if r["row"] is not None]}
 
     def save(self, company_id: str, body: dict) -> dict:
         plan = self.plans.get(str(body.get("layout_hash") or ""))
-        if not plan or plan["company_id"] != company_id or plan["expires"] < time.monotonic():
+        if not plan or plan.get("agent") or plan["company_id"] != company_id or plan["expires"] < time.monotonic():
             raise CompanyRegistryError("BANK_LAYOUT_STALE", "预览已失效，请重新预览。", status_code=409)
         lock_dir = self.registry.registry_path.parent / "company-p2-locks" / company_id
         with bookkeeping_write_lock(lock_dir):
@@ -176,13 +226,18 @@ class BankLayoutService:
             if (table.sha256 != plan["sha256"] or body.get("mapping") != plan["mapping"] or state["revision"] != plan["revision"]
                     or account_fixed(body.get("account_fixed", "")) != plan["account_fixed"]):
                 raise CompanyRegistryError("BANK_LAYOUT_STALE", "列映射或文件已变化，请重新预览。", status_code=409)
-            result = evaluate(table, body["mapping"])
-            if not result["ok"] or result["direction"] != plan["direction"]:
-                raise ValueError("余额链未通过或方向不唯一，禁止保存。")
-            # Account identity must be explicit before downstream ledgers can consume this layout.
-            statement(table, body["mapping"], result["direction"], source_file="", account_fixed=plan["account_fixed"])
-            state["layouts"][fingerprint(table.columns)] = {"columns": table.columns, "mapping": body["mapping"],
-                                                          "direction": result["direction"], "account_fixed": plan["account_fixed"], "layout_hash": body["layout_hash"]}
+            if table.kind == "receipt":
+                if plan["account_fixed"]:
+                    raise ValueError("回单不得固定账号。")
+                receipt_records(table, body["mapping"], source_file="", accounts=set())
+            else:
+                if not plan["direction"]:
+                    raise ValueError("余额链未通过或方向不唯一，禁止保存。")
+                statement(table, body["mapping"], plan["direction"], source_file="", account_fixed=plan["account_fixed"])
+            state["layouts"][table.key] = {"columns": table.columns, "kind": table.kind, "mapping": body["mapping"],
+                                           "pdf_signature": table.pdf_signature,
+                                           "direction": plan["direction"], "account_fixed": plan["account_fixed"],
+                                           "layout_hash": body["layout_hash"]}
             state["revision"] += 1
             # Keep the confirmed root on the plan: concurrent listings may evict
             # the short-lived file reference after _table has already validated it.

@@ -27,12 +27,13 @@ def recognize(path: Path, profiles: dict) -> dict:
         chain = [item for item in issues if item.code in {"ROW_BALANCE_MISMATCH", "CLOSING_MISMATCH"}]
         footer = [item for item in issues if item.code in {"DEBIT_TOTAL_MISMATCH", "CREDIT_TOTAL_MISMATCH"}]
         has_footer = any(page.debit_total is not None or page.credit_total is not None for page in statement.pages)
+        totals_ok = bool(statement.baseline and not {"收入合计", "支出合计"}.intersection(statement.baseline["missing"]))
         row_numbers = {row.row_id: row.seq for row in statement.rows}
         return {"kind": "confirmed" if statement.adapter == "confirmed-layout-v1" else "builtin",
-                "rows": len(statement.rows), "chain_ok": not chain,
+                "baseline": statement.baseline, "rows": len(statement.rows), "chain_ok": not chain,
                 "breaks": [{"row": row_numbers.get(item.row_id), "message": item.message} for item in chain + footer],
-                "footer": {"ok": not footer if has_footer else None,
-                           "message": "页脚合计成立" if has_footer and not footer else "页脚合计不符" if footer else "未提供可核对页脚"},
+                "footer": {"ok": not footer if has_footer or totals_ok else None,
+                           "message": "页脚合计成立" if has_footer and not footer else "页脚合计不符" if footer else "表外合计成立" if totals_ok else "未提供可核对页脚"},
                 "message": ""}
     if any(source.kind == "回单" for source in data.sources):
         return {**unavailable("电子回单，不是对账单"), "kind": "receipt"}
@@ -40,12 +41,14 @@ def recognize(path: Path, profiles: dict) -> dict:
         absolute = path.absolute()
         raw = read_relative(Path(absolute.anchor), absolute.relative_to(absolute.anchor).as_posix())
         table = read_table(path, raw)
+        if table.kind == "receipt":
+            return {**unavailable("电子回单，请确认收付款字段。"), "kind": "unrecognized", "rows": len(table.rows)}
         result = evaluate(table, guess_mapping(table.columns))
-        return {"kind": "unrecognized", "rows": len(table.rows), "chain_ok": result["ok"],
+        return {"kind": "unrecognized", "baseline": result["baseline"], "rows": len(table.rows), "chain_ok": result["ok"],
                 "breaks": result["breaks"], "footer": result["footer"],
                 "message": data.sources[0].note if data.sources else "版式未确认"}
     except (ValueError, OSError):
-        return {**unavailable("未识别为支持的对账单表格，请核对原件。"), "kind": "unrecognized"}
+        return {**unavailable(data.sources[0].note if data.sources else "请核对原件。"), "kind": "unrecognized"}
 
 
 def _worker(sender, paths: list[str], profiles: dict) -> None:

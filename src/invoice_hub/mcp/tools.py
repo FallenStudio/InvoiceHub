@@ -46,6 +46,11 @@ DEFINITIONS = {
     "vouchers": ("bookkeeping", dict(status=TEXT, tier=TEXT)),
     "accounts": ("bookkeeping", dict(q=TEXT, limit=(int, Field(default=200, ge=1, le=200)))),
     "mapping_rules_preview": ("bookkeeping", dict(candidate=(dict, Field(default_factory=dict)))),
+    "bank_layout_preview": ("bank", dict(
+        file_ref=(str, Field(pattern=r"^[A-Za-z0-9_-]{32}$", description="银行版式弹窗提供的临时引用，必须同时传 company_id。")),
+        mapping=(dict[str, int] | None, Field(default=None, max_length=30,
+            description="先省略查看结构，再传完整的标准字段到从零开始列号的映射。仅试算，用户在原弹窗带入并确认。")),
+    )),
     "bridge_status": ("monitor", {}),
     "wait_for_events": ("events", dict(
         after_seq=(int, Field(ge=0, le=2**63 - 1)),

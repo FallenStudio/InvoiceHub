@@ -54,6 +54,7 @@ class StatementRow:
     reference: str
     flow_no: str
     counterparty: Counterparty = field(default_factory=Counterparty)
+    own_account: str = ""
 
     @property
     def amount(self) -> Decimal:
@@ -89,6 +90,7 @@ class BankStatement:
     closing: Decimal | None
     pages: list[StatementPage]
     rows: list[StatementRow]
+    baseline: dict | None = None
 
 
 @dataclass
@@ -128,7 +130,7 @@ class BankReceipt:
     @property
     def flow_key(self) -> str:
         # 中国银行回单流水号形如 `140684425-924`，对账单只显示短横线前的部分。
-        return self.flow_no.split("-", 1)[0]
+        return self.flow_no.split("-", 1)[0] if self.adapter == "boc" else self.flow_no
 
 
 @dataclass

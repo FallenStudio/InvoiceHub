@@ -48,7 +48,13 @@ def router() -> APIRouter:
     async def preview_layout(request: Request, company_id: str):
         _require_same_origin_write(request)
         body = await _body(request)
-        return await _call(lambda: _state(request).company_views.bank_layouts.preview(company_id, body))
+        state = _state(request)
+        def inspect():
+            result = state.company_views.bank_layouts.preview(company_id, body)
+            if state.companies.get_company(company_id)["company"].get("monitored"):
+                result["agent_target"] = state.active_profile.id
+            return result
+        return await _call(inspect)
 
     @routes.post("/api/v1/companies/{company_id}/bank-layouts")
     async def save_layout(request: Request, company_id: str):

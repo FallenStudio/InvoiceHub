@@ -35,7 +35,9 @@ def check_statement(statement: BankStatement) -> list[CheckIssue]:
             CheckIssue("错误", "CLOSING_MISMATCH", f"末行余额 {running} 与对账期末余额 {statement.closing} 不符", sid)
         )
     for page in statement.pages:
-        page_rows = [r for r in statement.rows if r.page == page.page]
+        # Page 0 denotes a whole-document total. Keep the real page on every
+        # transaction so voucher evidence still opens the correct source page.
+        page_rows = statement.rows if page.page == 0 else [r for r in statement.rows if r.page == page.page]
         if page.debit_total is not None:
             debit = money(sum((r.outflow for r in page_rows), Decimal("0")))
             if debit != page.debit_total:

@@ -72,6 +72,8 @@ class AgentRedactor:
                         continue
                     if tool == "invoicehub.get_company_tax_profile" and not root and key == "accounting_standard":
                         continue
+                    if tool == "invoicehub.bank_layout_preview" and root == "mapping" and type(item) is int:
+                        continue  # Column indexes are not account numbers.
                     if isinstance(item, (str, int)) and not isinstance(item, bool) and (any(word in str(key).lower() for word in
                             ("name", "seller", "buyer", "person", "account", "tax_id", "path", "销售方", "购买方", "税号", "姓名", "账号"))):
                         if item:
@@ -83,6 +85,12 @@ class AgentRedactor:
 
         collect(payload)
 
+        bank = tool == "invoicehub.bank_layout_preview"
+        if bank:
+            from invoice_hub.bank.layouts import FIELDS, pdf_layout
+            bank_fields = set(FIELDS) | set(pdf_layout.META) | set(pdf_layout.RECEIPT)
+            bank_keys = bank_fields | {"columns", "index", "mapping", "numeric", "date_like", "constant",
+                                       "has_blanks", "verified", "blocked", "break_rows", "receipt"}
         tax = tool in TAX_TOOLS
         public_roots = {
             "invoicehub.search_tax_kb": {"items", "source_status"},
@@ -98,7 +106,7 @@ class AgentRedactor:
                         continue
                     # Projection groups may use a party or project name as a key.
                     # Only machine field names remain literal in a redacted view.
-                    alias = k if level == "full" or summary or k in FIELD_KEYS or (tax and k in TAX_FIELDS) else view.ident(k, "分组")
+                    alias = k if level == "full" or summary or k in FIELD_KEYS or (tax and k in TAX_FIELDS) or (bank and k in bank_keys) else view.ident(k, "分组")
                     result[alias] = walk(v, k, summary, root or k)
                 return result
             if isinstance(value, list):
@@ -106,6 +114,8 @@ class AgentRedactor:
             if value is None or isinstance(value, bool):
                 return value
             if isinstance(value, (int, float, Decimal)):
+                if bank and (key in {"index", "break_rows"} or (root == "mapping" and key in bank_fields)):
+                    return value
                 if level == "full" or (tax and key in {"official_total", "byte_size", "expected_revision"}) or key in NUMERIC_KEYS or key in IDENTITY_KEYS:
                     return str(value) if isinstance(value, Decimal) else value
                 return view.ident(str(value), "标识")
@@ -114,6 +124,8 @@ class AgentRedactor:
             if summary:
                 return value if key in NUMERIC_KEYS and NUMBER.fullmatch(value) else None
             if level == "full":
+                return value
+            if bank and key == "fields" and value in bank_fields:
                 return value
             if tax:
                 if root in public_roots and (key in PUBLIC_FIELDS or (root == "source_status" and key == "name")):
