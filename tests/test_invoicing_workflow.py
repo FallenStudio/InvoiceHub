@@ -102,6 +102,10 @@ def test_receipt_and_estimate_are_atomic_and_sales_take_over(flow, env):
     view = _read_stock(client, base)
     row = next(r for r in view["items"] if r["key"] == key)
     assert row["state"] == "auto_reconciled" and row["remaining_quantity"] == "7.5"
+    assert send("draft/plans?with_sales=true")["plans"][0]["candidate_numbers"] == ["12345678901234567890"]
+    candidates = send("draft/plans/" + confirm["plan_hash"] + "/candidates")
+    assert candidates["items"][0]["number"] == "12345678901234567890"
+    assert "购方" in candidates["items"][0]["differences"]
     assert not send("draft/confirm", confirm)["changed"]
     _save_estimates(client, base, view, {key: "3"})
     assert send("draft/plans/" + confirm["plan_hash"])["receipt"] == result["receipt"]
