@@ -1,24 +1,33 @@
 # InvoiceHub 实现状态
 
-**截至 2026-12-14，公开版本为 v1.0.0。** [版本源](src/invoice_hub/version.py)仍为 `1.0.0 / stable`。下表按代码所在位置区分进度。目标版本见[开发顺序](docs/PRODUCT_BACKLOG.md#next-delivery)，提交与工作区见[分支记录](docs/BRANCH_STATUS.md)，历次验证见[变更日志](CHANGELOG.md)。
+[文档导航](docs/README.md) · [开发顺序](docs/PRODUCT_BACKLOG.md#next-delivery) · [分支与提交](docs/BRANCH_STATUS.md) · [验收缺口](docs/MIGRATION_GAP_CHECKLIST.md) · [变更日志](CHANGELOG.md)
+
+**2026-12-16 核对。** [版本源](src/invoice_hub/version.py)为 `1.0.0 / stable`。下载版以 [v1.0.0 说明](README.md)为准。下文描述预制任务工作树及其集成起点，其他开发分支的后续改动单列在[分支记录](docs/BRANCH_STATUS.md)。
+
+<a id="agent-status"></a>
+
+## Agent 与 MCP 在哪个版本可用
+
+| 所在版本 | 可用范围 |
+|---|---|
+| v1.0.0 与本地 `main` | 不含网关和「Agent 与 MCP」设置 |
+| 本地集成线 N2（含 N0、N1） | 已实现本机 MCP 与 CLI、配对与吊销、读取授权、脱敏、三客户端配置、事件订阅与审计。工作区有设置、全局审批和活动面板。税务工具包括六项查询和两项需人工批准的提案 |
+| `codex/agent-preset-tasks` 的未提交增量 | 增加[四项只读预制任务](docs/AGENT_ACCESS_DESIGN.md#presets)、设置页发起与回执、客户端配置更新和工具目录刷新。仅检出分支提交不含这部分改动 |
+
+[如何配对](docs/AGENT_ACCESS_DESIGN.md#connect) · [三款客户端各测到哪一步](docs/AGENT_ACCESS_DESIGN.md#client-acceptance) · [待验场景](docs/MIGRATION_GAP_CHECKLIST.md#agent-gaps)。通用 L1/L2 写工具、真实账套与系统操作均未开放。
 
 ## v1.0.0 之后的开发增量
 
-2026-12-14 已合流本地 N2：[BE-P4-06 后端](docs/architecture/INTERFACES_AND_FLOWS.md#etax-flow)支持七类本地快照、申报前逐栏分差、异常凭证红灯与回执预演确认（前端另票）。无浏览器采集、自动申报、真实账套写入或 MCP 写工具。
-
-2026-12-14 已合流本地 N2：在经典页与工作区暂时隐藏 Ink Pulse 和 Animal Island（保留资产与旧偏好，回落浅色）；工作区首屏与跨标签通知联动更新 `#appIconLink`；Tauri 桌面宿主改为主线程串行单次合成，同步更新窗口、任务栏、托盘与 macOS Dock。[图标与皮肤验收缺口](docs/MIGRATION_GAP_CHECKLIST.md)仍保留双平台实测。
-
 | 模块 | 已集成到本地 N2（含 N0/N1/BE-P4-05），未进 main | 尚未集成或待验收 |
 |---|---|---|
+| [电税只读](docs/architecture/INTERFACES_AND_FLOWS.md#etax-flow) | 此工作树已有七类本地快照、申报前逐栏分差、异常凭证红灯与回执预演确认后端 | 本工作树未包含后续 N2 前端。无浏览器采集、自动申报或账套写入 |
+| [图标与皮肤](docs/MIGRATION_GAP_CHECKLIST.md) | 经典页和工作区暂时隐藏两款装饰皮肤，保留资产与偏好。页面和宿主图标联动 | 双平台实测待补 |
 | 工作区与设置 | 原生业务模块与皮肤适配、预览与通知、监控同步修正、15 项设置中心与筛选、关于页离线文档及致谢免责、支持包脱敏、自动化下拉导航 | 待桌面外链、下载与原生交互验收 |
 | 成本与模板 | [波次 1 后端](docs/architecture/INTERFACES_AND_FLOWS.md#cost-wave1)与[波次 2 工作台](docs/architecture/INTERFACES_AND_FLOWS.md#cost-wave2)均已合流 N2：四台账、三种口径、五类规则模板、多票拆分、三层脱敏推荐与批次核销，单票高级预检与独立 `/costs` 保留 | 已通过独立复核与合成 Chrome E2E（装饰皮肤样式权重与窄屏视觉微调登记为 [BUG-09](docs/PRODUCT_BACKLOG.md#bug-09)）；待真实业务副本、官方空表上传电税与双平台验收。无自动开具 |
 | 开票草稿 | AUTO-02 规则与双模板、[逐行读回校验](src/invoice_hub/services/invoicing_automation.py)及本地公司[核准档案/计划/读回/暂存/确认/四态列表/同品目分批核销 HTTP 工作流](docs/architecture/INTERFACES_AND_FLOWS.md#invoice-draft-flow)与单票草稿工作台界面；单票桥接独立保留 | 仅限本地公司企业购方应税蓝字单票；前端工作台已通过独立复核与合成 Chrome 回归并合流 N2，另待官方编码树、真实业务副本、真实门户验收。不开放 MCP 写入，无自动开具 |
 | 服务器来源 | SFTP 系统凭据、来源绑定和只读消费已接入。可靠游标协议有合成适配器 | 标准 SMB/SFTP 仍核对目录。待实服、凭据库、权限变化及真实性能复验 |
-| 本机 Agent | 配对、授权规则、14 个基础只读工具、事件等待与订阅、审计分页、三客户端配置适配器、N1 `#agent` 管理与全局审批/活动面板 | 待 WorkBuddy、Codex、Claude Code 实机及 Windows SID / 管道验收。L1/L2 未开放 |
-| 税务知识 | 三源适配、双栏阅读、有界缓存、独立全局笔记、8 个税务 MCP 工具与全局/页内共用审批卡。批准前复核权限、法规快照与版本，按收据恢复 | 待真实站点与客户端联调。公司 B8 仅支持手工记录与显式假设测算，D0–D5、行业图谱原型与电税取数均未上线 |
+| 税务知识 | 三源适配、双栏阅读、有界缓存、独立全局笔记和[税务 MCP](docs/TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md#tax-tools)。批准提案前复核权限、法规快照与版本 | 实站及税务问答端到端待验。公司 B8 仅支持手工记录与显式假设测算，完整政策引擎仍属设计 |
 | 质量与发布 | 扩展 ruff 检查、复用等价成本计算、补充 macOS 隔离启动诊断 | Gatekeeper 终止带隔离属性的样本，尚无隔离 health、monitor 与退出证据。Windows 安装器改造延后 |
-
-N1 独立检出后通过合成 Chrome 回归，BE-P4-05 第 2 部分本地公司 HTTP 工作流与本地单票草稿界面均已合流 N2 并通过独立复核与合成 Chrome 回归，保留成本模板入口。正式开具由人工完成，电税只读页仍仅展示边界。
 
 ## 多公司工作区当前汇总
 
@@ -53,4 +62,5 @@ N1 独立检出后通过合成 Chrome 回归，BE-P4-05 第 2 部分本地公司
 - Tauri 2 在固定 `127.0.0.1:8766` 校验后端归属，支持桌面和浏览器。关闭窗口、停止 localhost、停止 monitor 是独立操作。详见[平台架构](docs/architecture/PLATFORM_ARCHITECTURE.md)与[监控规则](docs/architecture/rules/MONITORING.md)。
 - 当前发行禁用宿主自动安装更新，未发布公开 Feed。L10-E 仅验证不可安装的恢复样本，internal-alpha 的构建和烟测不证明产品更新、签名或公证通过。详见[更新体系](docs/release/UPDATE_SYSTEM.md)与[发行规则](docs/architecture/rules/RELEASE.md)。
 - [通用任务交接](docs/AGENT_HANDOFF.md)是仓库外的开发工具，与产品的[本机 Agent 网关](docs/architecture/rules/AGENT_ACCESS.md)分开。真实资料、凭据、旧私有历史和交接日志不进入公开输入。
-- [任务导航](docs/architecture/AGENT_TASK_MAP.md#quick-lookup)列出各功能规则及最低验收。自动化记录不替代真实默认配置、Windows BAT、浏览器前台、系统原生弹窗和双平台成品验收。真实账套操作须另行明确授权。
+- 维护仓库的 Agent 按[开工步骤](docs/architecture/AGENT_TASK_MAP.md#task-start)定位规则和最低验收，按[收尾清单](docs/architecture/AGENT_TASK_MAP.md#task-closeout)主动更新文档。检查工具只读比对任务起点，异常关闭后由接手者补查。
+- 自动化记录不替代真实默认配置、Windows BAT、浏览器前台、系统原生弹窗和双平台成品验收。真实账套操作须另行明确授权。

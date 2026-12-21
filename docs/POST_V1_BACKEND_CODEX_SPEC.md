@@ -9,7 +9,7 @@
 ### 不重复派发的事项
 
 - **已完成编码、待真机/真实副本验收的清单**：`BUG-01`、`BUG-03`、`BUG-04`、`BUG-05`（核心已修，销售方科目映射待取得授权样本）、`BUG-06`、`ENG-10` 以及[迁移缺口清单](MIGRATION_GAP_CHECKLIST.md#ws-real-acceptance)剩余 22/37 项真实业务核验，**不作为重复编码修复任务派发**。
-- **继续暂缓项**：`AGENT-03`（Agent L1/L2 写工具及应用内审批）、`BE-P2-02`（新版稳定后再评估）、`BUG-07/08`（仅登记）与 `FEEDBACK-01`（公网反馈中转服务上线与实网验收）维持暂缓，待只读与核心流程稳定后再另行排期。
+- **继续暂缓**　`AGENT-03` 涉及通用 L1/L2 写工具及对应写入审批。现有读取授权和税务提案审批已接入。`BE-P2-02` 待新版稳定后再评估，`BUG-07/08` 仅登记，`FEEDBACK-01` 公网中转上线与实网验收仍暂缓。
 
 ---
 
@@ -39,7 +39,7 @@
 |---|---|---|
 | A · 质量 | BE-P2-01 已补隔离启动诊断。BE-P2-03 已做首批 ruff 检查和等价成本函数提取 | 隔离 DMG 生命周期实测、ENG-06 后续检查。BE-P2-02 暂缓 |
 | B · 来源 | BE-P3-01 → 02 → 03 已进 N0 | 系统凭据库、公司绑定与实服复验。游标免枚举仅有合成证据 |
-| C · 只读与草稿 | BE-P4-01 → 02，01 + 03 → 04 均已集成 | 05 前后端与 06 本地后端均已入 N2，06 前端视图另票 |
+| C · 只读与草稿 | BE-P4-01 至 04 已集成 | 05 前后端与 06 后端在本工作树，06 前端在[后续 N2](BRANCH_STATUS.md)。联调分支还有[客户端增量](../IMPLEMENTATION_STATUS.md#agent-status) |
 | D · 税务与实务 | BE-P5A-01 依赖政策签署，02 依赖 K1。BE-P5B-03 复用凭据库，04 接 P4-05，05 接银行版式及 P4-01/02 | 按已验证样本分票。辅助纠错先有银行版式与只读审计，不开放通用写工具 |
 
 ## 四、Wave A（Phase 2 收尾）详细开工规格
@@ -112,35 +112,23 @@
 
 ---
 
-## 六、Wave C（Phase 4：Agent MCP 网关、税务只读知识库与首条自动化流）详细开工规格
+## 六、Wave C 已实现范围与后续规格
+
+网关、订阅、知识库与税务工具已有实现。以下按编号列出复核入口。工作树间差异见[分支记录](BRANCH_STATUS.md)。
 
 ### `BE-P4-01` Agent MCP 网关、CLI 入口、配对与灵活控制模型（`AGENT-01`，P1）
 
-> 基础网关已进入 N0。按[接入规则](architecture/rules/AGENT_ACCESS.md)复核客户端、授权、审计和平台差异。
+> [本机只读网关](architecture/INTERFACES_AND_FLOWS.md#agent-gateway)和[设置、询问与审计界面](architecture/INTERFACES_AND_FLOWS.md#agent-ui)均在集成线。按[接入规则](architecture/rules/AGENT_ACCESS.md)复核授权及平台差异。
 
 - **必读文档**：[AGENT_ACCESS_DESIGN.md](AGENT_ACCESS_DESIGN.md)（§1–§7、§9） · [AGENTS.md](../AGENTS.md)（遵守“项目边界”的本机 L0 例外）。
-- **实现落点**：
-  1. **CLI 与分发**：在 `pyproject.toml` 注册 `[project.scripts]` `invoicehub = "invoice_hub.cli:main"`，新建 `src/invoice_hub/cli.py` 支持 `invoicehub mcp --source <agent>` 与 `invoicehub agent call <tool> --json <payload>`，并纳入 `src/invoice_hub/release/build_core.py` 打包清单；
-  2. **MCP 协议层（新建 `src/invoice_hub/mcp/`）**：`protocol.py`（stdio JSON-RPC 2.0 MCP 帧收发）、`client.py`（连接本机网关；InvoiceHub 未启动立即返回结构化 `HUB_NOT_RUNNING`，绝不阻塞或自动拉起后台）、`tools.py`（工具 Schema 与“业务字段是数据而非指令”边界声明）；
-  3. **本机安全网关（新建 `src/invoice_hub/services/agent_gateway.py`）**：
-     - 通道：macOS 使用 `runtime/local_state/agent/gateway.sock`（目录权限 `0700`、socket `0600`），Windows 使用限定当前用户 SID 的 Named Pipe；**严禁新开 TCP 监听端口，严禁放宽 HTTP `_require_same_origin_write`**；
-     - 挂载到 `app.state.agent_gateway`，并在 `api/app.py` `lifespan` 启停；
-     - 配对与吊销：生成一次性配对码，确认后签发长期令牌（明文 `0600` 存本地私有文件，`SQLiteRepository` 仅存哈希与元数据）；吊销立即踢断活跃会话；
-     - **L0 只读工具全复用现有服务**：`health`、`list_invoices`（强制 `page_size <= 200`）、`invoice_detail`、`selection_summary`、`cost_view`、`consistency_report`、`document_preview`、`business_dossier`、`bookkeeping_state`、`vouchers`、`accounts`、`mapping_rules_preview`、`bridge_status`、`get_task` 全部直调 `AppState` 领域服务，禁止另写第二套 SQL 或投影读取；真实账套导入/apply、回收站删除、`server/shutdown`、`update/*`、皮肤导入、原生选择器、`open-file`/`open-location` 物理禁暴露。
-  4. **灵活策略与脱敏引擎（新建 `src/invoice_hub/services/agent_policy.py`、`agent_redaction.py`）**：
-     - 规则维度：`agent_id × scope(target_id/company_id, period) × module × detail_level(summary_only|redacted|full) × denied_fields × limits → allow|ask|deny`；判定优先级 `deny > ask > allow`，具体规则优先于通配规则，未命中默认 `ask`；
-     - `ask` 流程写入 SQLite 任务并挂起等待（默认 10 分钟超时返回 `APPROVAL_TIMEOUT` 与 ID，不自动重提），支持“仅一次 / 本会话 / 1 小时 / 始终允许（落规则）/ 拒绝”；
-     - `agent_redaction.py` 复用 `src/invoice_hub/bank/redaction.py` 的 HMAC 稳定化名与 fail-closed 泄漏扫描，只过滤网关返回载荷，提供 `simulate(agent_id)` 接口。
-  5. **一键适配器与管理 API（新建 `src/invoice_hub/services/agent_adapters.py`、`src/invoice_hub/api/routes/agents.py`）**：按 **WorkBuddy → Codex → Claude Code** 顺序支持检测、写入前 dry-run diff、时间戳备份、安全写入、精确移除与 Skill 安装（开工前须先核实本机 WorkBuddy 版本对 stdio MCP 的支持形态）。
-- **最低验收**：`tests/test_agent_gateway.py`、`tests/test_agent_policy.py`、`tests/test_agent_adapters.py`、`tests/test_mcp_stdio.py`，覆盖全部错误码（`AGENT_NOT_PAIRED`、`SCOPE_DENIED`、`APPROVAL_DENIED`、`APPROVAL_TIMEOUT`、`HUB_NOT_RUNNING`）、`summary_only`/`redacted` 零泄漏、L0 与 HTTP 逐字段一致、适配器除本条目外逐字节不变。
+- **实现入口**　[CLI、协议、网关、策略与适配器](architecture/FILE_MAP.md#agent-files)共用本机身份和领域服务。改动前核对[授权与脱敏](architecture/DATA_AND_ALGORITHMS.md#agent-data)。独立分支的[预制任务与配置更新](architecture/FILE_MAP.md#agent-presets)另有回执、重连和归档测试。
+- **联动**　[任务行](architecture/AGENT_TASK_MAP.md#task-agent-access)列出 Vue、管理 API、发布白名单与专项验收。三端、Windows 管道和双平台安装包按[真实场景](MIGRATION_GAP_CHECKLIST.md#agent-gaps)复核。
+- **最低验收**：`tests/test_agent_gateway.py`、`tests/test_agent_policy.py`、`tests/test_agent_adapters.py`、`tests/test_mcp_stdio.py`，覆盖全部错误码（`AGENT_NOT_PAIRED`、`SCOPE_DENIED`、`APPROVAL_DENIED`、`APPROVAL_TIMEOUT`、`HUB_ACCESS_DENIED`、`HUB_NOT_RUNNING`）、`summary_only`/`redacted` 零泄漏、授权字段与 HTTP 业务口径一致、适配器除本条目外逐字节不变。
 
 ### `BE-P4-02` Agent 事件订阅、有界等待与活动审计（`AGENT-02`，P1，依赖 `BE-P4-01`）
 
 - **必读文档**：[AGENT_ACCESS_DESIGN.md](AGENT_ACCESS_DESIGN.md)（§3、§6） · [INTERFACES_AND_FLOWS.md](architecture/INTERFACES_AND_FLOWS.md)（§5）。
-- **实现落点**：
-  1. 在 `services/agent_gateway.py` 将 `SQLiteRepository` 的 `events` 映射为 MCP 资源更新通知，并注册 L0 工具 `invoicehub.wait_for_events(after_seq, types?, timeout_seconds<=60)`（硬上限 60s，会话吊销立即唤醒结束）；
-  2. 记录审计事件 `agent.session_opened/closed`、`agent.tool_called`（仅记工具名、参数摘要、脱敏级别、耗时、状态码，**绝不记录票面正文或完整返回体**）、`agent.prompt_requested/resolved`；
-  3. 在 `api/routes/agents.py` 暴露 `GET /api/v1/agents/activity`，并校验 `diagnostics.py::SupportPackageRedactor` 能正确遮盖新增审计事件中的任何路径或标识。
+- **实现入口**　[事件与活动接口](architecture/INTERFACES_AND_FLOWS.md#agent-events-activity)覆盖有界等待、资源通知、会话与授权审计。活动面板按游标加载，支持包清除敏感载荷。
 - **最低验收**：新增发票触发一次同步后，`wait_for_events` 与资源订阅在一个同步周期内收到事件；审计表断言零票面正文泄漏。
 
 ### `BE-P4-03` 税务公开知识库联网优先运行时与有界离线缓存（`TAX-01` K1，P1）
@@ -175,14 +163,7 @@
 ### `BE-P4-04` 税务知识库、全局笔记与脱敏企业画像 MCP 工具组（`TAX-02` K2，P1，依赖 `BE-P4-01` + `BE-P4-03`）
 
 - **必读文档**：[TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md](TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md)（§5）。
-- **实现落点**：在 `mcp/tools.py`、`services/agent_gateway.py` 与 `services/agent_adapters.py` 注册 L0 只读工具与人工确认提案工具并写入 Skill 铁律：
-  1. `invoicehub.search_tax_kb`：调用 `TaxKnowledgeService`，返回候选清单并强制附带 `mode`（`online_live | cache_fresh | offline_cache`）与 `source_status`（防 Agent 在离线缓存子集模式下把“缓存里没有”说成“国家没发文件”）；
-  2. `invoicehub.get_tax_policy_full`：联网按需拉取或从本地缓存读取**完整 `content_md`（绝不切片截断）** + 置顶 `amendments_and_repeals` 警告 + 关联 12366 问答；离线且未命中缓存时明确返回 `TAX_KB_OFFLINE_UNCACHED`；
-  3. `invoicehub.list_tax_notes` / `invoicehub.get_tax_note`（L0 只读）：检索并读取已留存的全局 `.md` 解读笔记与实时 `stale_refs`；
-  4. `invoicehub.get_company_tax_profile`：聚合 `targets/companies.py` 期间身份与 `company_tax.py` B8 状态，经过 `agent_redaction` 与 `agent_policy` 裁剪，未知字段返回 `null` + `missing_fields`；
-  5. `invoicehub.explain_tax_estimate`：返回 `company_tax.py` 确定性 `CalculationTrace`、`steps` 与 `blockers`；
-  6. `invoicehub.propose_tax_insight` / `invoicehub.propose_tax_note`（人工确认提案，不静默写盘）：先在内存校验 `clause_ref` 或零公司 PII 并推送界面预览卡片，仅在用户在页面显式批准后写入 `tax_kb_insights` 或 `runtime/local_state/tax_kb/notes/*.md`；
-  7. Skill 内固化四条零幻觉规范（全文直塞、区分 A/B 权威、算钱外包 `Decimal` 禁 LLM 口算、逐项核对条件不拍板不做筹划）。
+- **实现入口**　[六项查询和两项提案](TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md#tax-tools)复用网关与领域服务。审批恢复见[提案收据](architecture/DATA_AND_ALGORITHMS.md#tax-proposals)。核对完整原文、A/B 来源分级、确定性计算与逐项条件说明。禁止模型推断优惠资格或口算税额。
 - **最低验收**：`tests/test_tax_mcp_tools.py` 覆盖长法规零截断、修订置顶、离线未缓存显式错误、脱敏防泄漏、越界返 `SCOPE_DENIED`、未批准提案不写盘（含 `clause_ref` 与全局 PII 拒收）及上游无公司敏感信息出站断言。
 
 ### `BE-P4-05` 开票与用票确定性业务层 + 官方模板 + MCP 开票暂存（`AUTO-02`，P1）

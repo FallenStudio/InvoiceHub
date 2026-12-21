@@ -1,6 +1,8 @@
 # 未来工作总览：设计、待办与待修复（Product Backlog）
 
-本页登记需求、设计和验收标准。接续开发先看[近期顺序](#next-delivery)和[分支状态](BRANCH_STATUS.md)。已实现范围查[实现状态](../IMPLEMENTATION_STATUS.md)，真实验收查[迁移清单](MIGRATION_GAP_CHECKLIST.md#ws-real-acceptance)。
+[文档导航](README.md) · [开发顺序](#next-delivery) · [实现状态](../IMPLEMENTATION_STATUS.md) · [分支记录](BRANCH_STATUS.md) · [验收清单](MIGRATION_GAP_CHECKLIST.md)
+
+本页按编号保留需求、优先级和验收标准。查已实现功能时，优先看对应验收余项。使用外部客户端从[配对指南](AGENT_ACCESS_DESIGN.md#connect)开始。
 
 - 导航：[任务快速索引](architecture/AGENT_TASK_MAP.md#quick-lookup) · [架构总入口](DEVELOPMENT_ARCHITECTURE.md) · [文件地图](architecture/FILE_MAP.md)
 - 证据只写可公开的结论与合成复现方式；真实客户名称、票号、金额和私有文件路径不得写入本页。
@@ -22,8 +24,8 @@
 | [税务工作台设计](TAX_WORKBENCH_DESIGN.md)、[算法与政策](TAX_ALGORITHMS_AND_POLICY.md)、[政策来源与核验](TAX_POLICY_SOURCES_AND_REVIEW.md)、[价值与就绪度](TAX_WORKBENCH_VALUE_AND_READINESS.md) | 税费测算、政策中心与分阶段计划 | 设计阶段（B8 手工基础已随 `v1.0.0` 上线；自动政策引擎排在第 5 优先，并与 Agent 接入后联动深化） | [税务规则](architecture/rules/TAX_WORKBENCH.md) |
 | [税务公开知识库、12366 问答与 Agent MCP 设计](TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md) | 免登录官方三源、64 MiB 有界缓存、独立笔记、双栏阅读与人工审批 | K1、K1.5 和 K2 工具已进 N0，待实站和客户端联调 | [TAX-01](#tax-01)、[TAX-02](#tax-02)，[税务规则](architecture/rules/TAX_WORKBENCH.md) |
 | [税费计算器原型](design/tax-calculator-prototype.html) | 计算器入口与交互 | 合成数据交互原型 | 同上 |
-| [Agent 接入设计](AGENT_ACCESS_DESIGN.md) | 本机配对、权限、事件审计、客户端配置与辅助导入 | N0 含 L0 网关与审计，N1 管理界面已本地提交。写工具暂缓 | [AGENT-01—04](#agent-01)、[AUTO-02](#auto-02) |
-| [自动化工作台与财税专业化设计](AUTOMATION_WORKFLOWS_AND_SPECIALIZATION_DESIGN.md) | 自动化导航、开票草稿、电税只读对照与行业学习设计 | N1 有导航和入口，执行流程与行业图谱待开发 | [AUTO-01—04](#auto-01)，[做账规则](architecture/rules/BOOKKEEPING.md)，[税务规则](architecture/rules/TAX_WORKBENCH.md) |
+| [Agent 接入指南](AGENT_ACCESS_DESIGN.md) | 配对、查询、事件审计、客户端配置与实测 | [集成范围与联调增量](../IMPLEMENTATION_STATUS.md#agent-status)，通用写工具暂缓 | [AGENT-01—04](#agent-01)、[AUTO-02](#auto-02) |
+| [自动化工作台与财税专业化设计](AUTOMATION_WORKFLOWS_AND_SPECIALIZATION_DESIGN.md) | 导航、开票草稿、电税只读与行业学习 | 导航、本地草稿与电税后端已接入，行业图谱为原型 | [AUTO-01—04](#auto-01)、[做账规则](architecture/rules/BOOKKEEPING.md)、[税务规则](architecture/rules/TAX_WORKBENCH.md) |
 | [行业财税图谱与新手成长原型](design/industry-tax-atlas-prototype.html) | 行业场景、身份与地区筛选、政策溯源、学习态与企业关联演示 | 独立合成原型，未接生产数据 | [AUTO-03](#auto-03)、[TAX-01](#tax-01)、[TAX-02](#tax-02)，[税务规则](architecture/rules/TAX_WORKBENCH.md) |
 | [开票与用票业务层量化规则架构](INVOICE_BUSINESS_LAYER_DESIGN.md) | 蓝字门禁、红字和用票规则、模板与核对清单 | N0 有规则和双模板，N2 含暂存与确认核销接口 | [AUTO-02](#auto-02)、[AUTO-03](#auto-03)、[AUTO-04](#auto-04)，[成本规则](architecture/rules/COST_ANALYSIS.md) |
 | [设置中心信息架构与后续模块设置规划](SETTINGS_ARCHITECTURE_DESIGN.md) | 设置分组、作用域、关于页与脱敏支持包 | N0 有 14 项，N1 新增 Agent 和关键词筛选，共 15 项 | [WS-13](#ws-13)、[WS-14](#ws-14)，[页面规则](architecture/rules/WEB_UI.md) |
@@ -32,9 +34,9 @@
 
 <a id="next-delivery"></a>
 
-## 近期交付与开发顺序（2026-12-13）
+## 近期交付与开发顺序
 
-公开版本仍为 **v1.0.0**。[本地 N0](BRANCH_STATUS.md)已整合成本、服务器、Agent 与税务知识库基础，N1 界面已本地提交，开票选行预览在独立工作区。原定方向 `1 → 6 → 3 → 2 → 4 || 5` 对应成本、质量、服务器、Agent，随后深化实务与税务。以下按剩余依赖编排，版本号为建议目标，尚未确定发版日期。
+版本号是建议目标，尚未确定发版日期。开发范围以[实现状态](../IMPLEMENTATION_STATUS.md)为准，以下按本工作树及其集成起点列出验收依赖。
 
 | 顺序 | 建议分工与交付 | 进入下一步的证据 |
 |---|---|---|
@@ -42,9 +44,9 @@
 | 2 · v1.1 稳定性 | 集成线复验 [COST-08](#cost-08)、[只读来源](#ws-09)、[本机网关](#agent-02)和[税务审批](#tax-02)，按[三轮清单](MIGRATION_GAP_CHECKLIST.md#ws-real-acceptance)补证 | 分开记录金额对账、真实服务器与凭据、三客户端、macOS 隔离启动、Windows 管道与 BAT、原生弹窗和同源双端成品。未覆盖项保留，依证据决定候选范围 |
 | 3 · v1.2 草稿（前后端已合流 N2） | [BE-P4-05 第 2 部分](POST_V1_BACKEND_CODEX_SPEC.md#draft-next) 本地公司 HTTP 工作流（核准档案、逐票/永久改码、服务端计划、读回、暂存、确认回执、四态列表与同品目分批核销）及单票草稿工作台界面均已通过独立复核并合流至 `codex/n2-unified-integration` | 合成与 Chrome 回归通过，已覆写保护、无开具/提交/作废工具；待真实业务副本、官方编码树与门户验收 |
 | 4 · v1.2 成本与界面（波次 1/2 已合流 N2） | 按[两波设计](COST_ANALYSIS_UNIFIED_REDESIGN.md)及 2026-12-13 已锁定的 6 项波次 1 契约（复用 `开票核准档案.json` + `成本开票预估.json` `pending_batches`、`/2` 多票包与零尾差拆票、互斥占位与撤销、脱敏三层商编推荐与原票预览），[波次 1 后端](architecture/INTERFACES_AND_FLOWS.md#cost-wave1)与[波次 2 工作台](architecture/INTERFACES_AND_FLOWS.md#cost-wave2)均已通过独立复核与合成 Chrome E2E 并合流 N2（装饰皮肤样式权重与窄屏微调记入 [BUG-09](#bug-09)） | 同一批数据三种口径可解释，保留单票预检与两种模板下载，多票分组不串购方、不重复扣量；剩余真实业务副本、官方空表与 `BUG-09` 修复待补证 |
-| 5 · v1.2+ 对照与深化 | [BE-P4-06](#auto-04) 后端已通过独立复核并合流 N2，后续接前端。再按样本和规则就绪度分开安排税务 D0–D5、K3 与银行、做账、OCR、[辅助纠错](#agent-04) | 电税对照先验跨公司拒绝、凭据拒收、逐分差异和异常阻断。税务引擎需规则签署，银行与导出需样本，行业图谱仍为[原型](#auto-03) |
+| 5 · v1.2+ 对照与深化 | [BE-P4-06](#auto-04) 的后端在本工作树，前端在[后续 N2](BRANCH_STATUS.md)。政策引擎、K3 与银行、做账、OCR、[辅助纠错](#agent-04)按样本和规则就绪度另排 | 核对跨公司拒绝、凭据拒收、逐分差异和异常阻断。税务引擎需规则签署，银行与导出需样本。行业图谱仍为[原型](#auto-03) |
 
-**协作方式**　建议 agy 从第 2 项的 N1 客户端与桌面验收接手，随后负责第 4 项界面。Codex 接续第 3 项及第 4 项后端。第 2、5 项由集成负责人汇总证据。按任务串行交接。等待真机或样本时可接续独立开发，不把缺失证据算作通过。两处工作区分别保留变更，先交付接口样例和错误场景，再由界面消费。共同文档按条目合并，禁止整份覆盖。
+**交接**　共同文档按条目合并，保留各工作树已有改动和未覆盖项。真实资料、平台与成品验收分别记录。
 
 **保留决定**　[ENG-11](#eng-11) 等新版稳定后再评估。[BUG-05](#bug-05) 科目映射等授权样本，[BUG-07](#bug-07) 和 [BUG-08](#bug-08) 只登记。公网反馈中转与 [AGENT-03](#agent-03) 写工具暂缓。
 
@@ -112,17 +114,17 @@
 | [BANK-01](#bank-01) | 通用银行对账单版式引擎（无模型，余额链自校验） | P1 | `v1.0.0` 已发布（首批表格映射）；OFD/OCR/通用回单排入第 5 优先并联动 Agent | v1.0.0 / v1.2+ |
 | [BK-01](#bk-01) | 凭证导出改为通用格式，记账软件按导入模板适配 | P1 | `v1.0.0` 已发布（通用凭证默认导出）；非捷锐模板实测与辅助核算排入第 5 优先 | v1.0.0 / v1.2+ |
 | [OCR-01](#ocr-01) | OCR 接入 PaddleOCR（官方 API / 自建服务） | P1 | `v1.0.0` 已发布（代码接入）；实网官方 API 与真实扫描件/社保截图复验排入第 5 优先 | v1.0.0 / v1.2+ |
-| [AGENT-01](#agent-01) | Agent 只读接入：MCP 网关、灵活控制与一键安装（WorkBuddy 优先） | P1 | 进行中（N0 网关与适配器，N1 管理界面已本地提交，待实机联调） | v1.1+ / v1.2 |
-| [AGENT-02](#agent-02) | Agent 事件订阅、活动面板与审计 | P2 | 进行中（N0 事件与审计，N1 活动面板已本地提交） | v1.1+ / v1.2 |
+| [AGENT-01](#agent-01) | 本机只读网关、授权与客户端配置 | P1 | 已实现，待桌面全流程与安装包验收 | v1.1+ / v1.2 |
+| [AGENT-02](#agent-02) | Agent 事件订阅、活动面板与审计 | P2 | 已实现，待真实客户端订阅及吊销复验 | v1.1+ / v1.2 |
 | [AGENT-04](#agent-04) | Agent 辅助导入与业务数据实例纠错（联动银行/做账/OCR 与税务工作台） | P2 | 已排期（第 5 优先，在 `AGENT-01/02` 后联动深化 4/5） | v1.2+ |
-| [AGENT-03](#agent-03) | Agent 写入：应用内审批与 L1/L2 写工具 | P3 | 暂缓（先完成只读与受控暂存纠错） | 待定 |
+| [AGENT-03](#agent-03) | 通用 L1/L2 写工具及相应的写入审批 | P3 | 暂缓 | 待定 |
 | [AUTO-01](#auto-01) | 做账模块升级为「自动化」下拉分栏工作台（凭证生成 / 自动化开票 / 电税只读取数与对账 / 税务准备 / 扩展槽位） | P1 | 进行中（N1 导航、五个子入口与本地单票草稿界面已合流 N2，电税取数待接） | v1.2 |
 | [AUTO-02](#auto-02) | MCP 首个自动化流程：电子税务局（数电票）蓝字自动化开票、精确验收与回写闭环 | P1 | 进行中（本地公司档案/计划/读回/暂存/确认/列表与分批核销后端及单票草稿前端工作台均已独立复核并合流 N2，待真实验收） | v1.2 |
 | [AUTO-04](#auto-04) | 电税防御性只读取数、申报前差异对照与申报后回写（不做自动申报；本机 Chrome 低频只读边界） | P1 | 进行中（本地后端已通过独立复核并合流 N2，前端另票） | v1.2+ |
 | [AUTO-03](#auto-03) | 凭证生成、税务政策、会计专业化多维框架与面向小白/学生的渐进式成长体系 | P1 | 已排期（设计已登记，贯通第 5 优先凭证与税务深化） | v1.2+ |
 | [AUTO-05](#auto-05) | 税务系统开票与「模板化-批量开票」官方教程量化 Skill 提炼，并衔接成本分析「开票预估」交付 Agent 自动化开票 | P1 | 进行中（波次 1/2 多票清单、限额拆票、三层脱敏推荐与批次撤销已独立复核并合流 N2，保留单票高级入口；装饰皮肤与窄屏视觉微调记入 [BUG-09](#bug-09)，待真实空表与业务副本验收） | v1.2 |
-| [TAX-01](#tax-01) | 税务公开知识库与 12366 问答免登录联网按需访问、适量有界离线缓存（64 MiB LRU + 钉选）、全局外部 Agent 解读留存与 Vue 3 双栏对照阅读器 | P1 | 进行中（**2026-12-08 W0-4 已在开发线完成免登录三源 `znhd:8443` / `fgk` / `12366` 日历适配器、K1.5 全局 `.md` 解读笔记与双栏双标签阅读器及合成/Chrome E2E 回归**；剩余公司地区码/准则/税费种匹配扩展、MCP 工具 `TAX-02`、种子包与真实公网/双平台验收） | v1.2+ |
-| [TAX-02](#tax-02) | 税务知识库、全局解读笔记与脱敏企业画像 MCP 工具组（模式 1：全文直塞 + 修订置顶 + 人工确认回写提案 + 确定性算税外包） | P1 | 进行中（N0 已有 8 个工具和审批卡，待实站及三客户端联调） | v1.2 |
+| [TAX-01](#tax-01) | 公开知识库、全局解读笔记与双栏阅读 | P1 | 已有三源、缓存及阅读器，待真实环境补验。MCP 见 [TAX-02](#tax-02) | v1.2+ |
+| [TAX-02](#tax-02) | 法规、全局笔记与企业画像 MCP 工具 | P1 | 六项查询和两项提案已实现，待实站及客户端税务联调 | v1.2 |
 | [ENG-01](#eng-01) | Windows Rust clippy 清零后改为阻断 | P2 | 已完成（已随 `v1.0.0` 发布） | v1.0.0 |
 | [ENG-02](#eng-02) | 判定开票参考保存时未使用的工作簿状态读取 | P2 | 已完成（2026-11-24，已随 `v1.0.0` 发布） | v1.0.0 |
 | [ENG-03](#eng-03) | AppState 按领域拆分为独立服务 | P1 | 已完成（2026-11-10，已随 `v1.0.0` 发布） | v1.0.0 |
@@ -443,7 +445,7 @@
   6. 新版式只需人工确认一次列映射，保存为声明式版式档案（指纹 → 列映射、方向规则、日期格式），以后同版式自动识别；当前档案可能含 account_fixed 等业务资料，必须私有保存，不可直接分享。未来可分享模板须显式剥离业务字段并另行设计。
   7. 回单：按标签词典（付款人 / 付款方户名 / 付款账户名称……）与坐标配对标签和值，一页多张时按标题重复切分；户名归一（全半角、括号、空白）后再参与匹配。
 - 验收标准：合成的三种借贷写法与正倒序样本都能自动判出方向；故意错一列或缺一个月时，余额链能定位到具体行；同一版式第二次导入无需人工；现有中国银行样本的结果与 `boc.py` 完全一致。
-- 关联：未命中版式时，除人工确认列映射外，可由已接入的 Agent 起草版式档案草案、软件校验后供用户确认，见 [AGENT-04](#agent-04)。
+- 后续可由 Agent 起草版式档案，再由软件校验并交给用户确认。见[辅助导入方案](#agent-04)。
 - 影响范围：`src/invoice_hub/bank/`（新增通用引擎与版式档案，保留 boc 适配器作为内置档案）、相关测试、BOOKKEEPING 规则；版式档案存放在公司资料夹或私有配置，不进入公开仓库。
 
 ## 做账导出（BK）
@@ -473,29 +475,23 @@
 
 ## Agent 接入（AGENT）
 
-设计：[Agent 接入设计](AGENT_ACCESS_DESIGN.md)。2026-11-09 用户确认：接入形态参照 Vibe Island；先只读，目标是灵活控制；首批 WorkBuddy 优先，其次 Codex、Claude Code。2026-11-28 路线补充：在 Agent 接入（第 4 优先）完成后，结合 Agent 联动深化第 5 优先的银行/做账/OCR 与税务工作台功能块，支持用户在 Agent 协助下辅助创建与纠正业务数据实例。相关规则：[页面](architecture/rules/WEB_UI.md)、[做账](architecture/rules/BOOKKEEPING.md)、[监控](architecture/rules/MONITORING.md)。
+[接入与排障](AGENT_ACCESS_DESIGN.md) · [可用版本](../IMPLEMENTATION_STATUS.md#agent-status) · [真实验收余项](MIGRATION_GAP_CHECKLIST.md#agent-gaps) · [接入规则](architecture/rules/AGENT_ACCESS.md)
 
 <a id="agent-01"></a>
 
 ### AGENT-01 Agent 只读接入：MCP 网关、灵活控制与一键安装（WorkBuddy 优先）
 
-- 优先级 / 状态 / 目标版本：P1 / 进行中（N0 网关，N1 设置页与询问卡已本地提交） / v1.1+、v1.2。
-- 2026-12-07 实现范围：14 个 L0、stdio/CLI、当前用户私有网关、配对/吊销、五种授权选择、规则模拟与单独返回脱敏；管理 API 和三客户端适配器具备零写预演、双锁 CAS、私有备份与失败状态。WorkBuddy 本机 5.3.14 应用代码确认使用 `StdioClientTransport` 及用户级 `mcp.json`；本轮只操作合成配置。N1 有合成 Chrome 记录，仍需三款客户端重启和批准界面实测；Windows SID/管道/正式 BAT 与双平台成品另验。证据、接口与最低测试见[Agent 规则](architecture/rules/AGENT_ACCESS.md)。
-- 问题与证据：2026-11-09 用户希望 Claude Code、Codex 等 Agent 能接入 InvoiceHub 即时读取和操作，接入形态参照 Vibe Island。接入前 Agent 只能读 `watch_dir` 下的 CSV / XLSX 或调用只服务浏览器的 HTTP 接口：写接口要求同源 `Origin`，读接口没有面向 Agent 的身份、分页约定与范围控制。
-- 方案：新增 `invoicehub mcp`（stdio MCP，按会话启动）与后端 Agent 网关，经本机 socket 与配对令牌通信，调用与 HTTP 相同的领域服务方法；只开放 L0 只读工具（发票列表 / 详情、成本视图、一致性、单据预览、业务资料夹、做账状态等）；同时落地灵活控制模型：规则 = Agent × 目录 / 期间 × 模块 × 明细粒度（只看汇总 / 脱敏 / 完整）→ 允许 / 询问 / 拒绝，界面分预设、询问卡片（仅一次 / 本会话 / 1 小时 / 始终）、规则表与模拟三层；设置页“Agent 接入”按 WorkBuddy → Codex → Claude Code 顺序一键写入 / 移除 MCP 配置，写前 dry-run 与备份，并安装 InvoiceHub skill。WorkBuddy 落地前核实是否支持 stdio 型 MCP 条目。详见设计 §3—§5、§5.6、§7。
-- 验收标准：未配对或已吊销连接被拒；无规则时询问、拒绝优先、“只看汇总”不返回逐张明细、活动目录不在范围内返回 `SCOPE_DENIED`、“始终允许”生成的规则可在规则表删除并立即恢复询问；L0 工具与对应 HTTP 接口逐字段一致；InvoiceHub 未运行时返回 `HUB_NOT_RUNNING` 且 Agent 不卡住；接入 / 移除前后 Agent 配置除本条目外逐字节一致。
-- 影响范围：`api/`（网关）、新增 MCP 入口、`services/app_state.py`、设置存储与设置页、Tauri 打包入口、INTERFACES_AND_FLOWS、FILE_MAP；落地时在 AGENTS.md 项目边界写明“本机 Agent 授权”例外。
+- **P1 · v1.1+ / v1.2**　配对、规则、脱敏、管理界面与三客户端适配器已实现。预制任务与版本联动在独立工作树。已有[客户端联调证据](AGENT_ACCESS_DESIGN.md#client-acceptance)，仍须分别验证桌面聊天和安装包升级。
+- **验收标准**　两种发起方式各跑四项，核对回执、拒绝与批准、吊销、重启及旧指令隔离。验证原位升级、路径变化预演、旧会话恢复、保留其他条目和卸载恢复。Claude Code 使用默认配置，系统派发受限时验证手动复制。
+- **回归与范围**　核对未配对拒绝、越界拒绝、无规则询问、仅摘要、规则删除生效、离线和权限错误。涉及[网关、适配器、设置和构建](architecture/AGENT_TASK_MAP.md#task-agent-access)。
 
 <a id="agent-02"></a>
 
 ### AGENT-02 Agent 事件订阅、活动面板与审计
 
-- 优先级 / 状态 / 目标版本：P2 / 进行中（开发线 2026-12-08 `BE-P4-02` 后端与 2026-12-09 `N1-2` Vue 分页活动面板均已实现并通过合成 Chrome E2E，待三客户端实机与双平台验收） / v1.1+ / v1.2。
-- 本地实现：合成发票同步触发 `wait_for_events` 和 MCP 资源通知，活动分页聚合会话、工具和授权审计。活动面板后续消费 `/api/v1/agents/activity` 并验收真实客户端的订阅行为、批准/吊销反馈与在线状态。
-- 问题与证据：AGENT-01 只能拉取；Agent 不知道新发票入库、重新汇总完成或成本状态变化，只能轮询。用户也看不到哪个 Agent 正在读写什么。
-- 方案：把 SQLite `events` 映射为 MCP 资源更新通知，并提供 `wait_for_events`（有界等待 ≤60 秒）；新增事件 `agent.session_*`、`agent.tool_called`；页面新增 Agent 活动面板（已接入 Agent、在线会话、最近调用、吊销），审计只记工具名与参数摘要。详见设计 §3、§6。
-- 验收标准：合成目录新增一张发票后，已订阅的 Agent 在一次同步完成内收到通知；面板与事件一致；审计不含票面正文。
-- 影响范围：事件生产者与 SSE、`common.js`、设置页或新 `/agents` 页、INTERFACES_AND_FLOWS §5、WEB_UI 规则。
+- **P2 · v1.1+ / v1.2**　事件等待、资源订阅与活动分页已接入。合成回归覆盖 [`wait_for_events` 和审计查询](architecture/INTERFACES_AND_FLOWS.md#agent-events-activity)。客户端任务回执不能替代资源订阅实测。
+- **验收标准**　订阅后新增一张合成发票，核对同步通知、只读补查、面板与会话状态。吊销或切换目录后原订阅应终止。审计不得包含票面正文。
+- **影响范围**　事件库、MCP 通知、SSE、`AgentActivityModal.vue`、管理查询与支持包脱敏。
 
 <a id="agent-04"></a>
 
@@ -519,7 +515,7 @@
 
 ## 自动化工作台与财税专业化（AUTO）
 
-设计：[自动化工作台与财税专业化设计](AUTOMATION_WORKFLOWS_AND_SPECIALIZATION_DESIGN.md)。2026-11-30 用户确认：将已验证的数电票蓝字自动化开票流纳入待办设计并作为 Agent MCP 成立后的第一份自动化流程；原「做账」模块后续演进为「自动化」下拉分栏（凭证生成 / 自动化开票 / xxx...）；同时从多维度系统提升凭证生成、税务政策、会计专业化与税务自动化质量，不再仅参照单一书本知识技能。相关规则：[页面](architecture/rules/WEB_UI.md)、[做账](architecture/rules/BOOKKEEPING.md)、[税务](architecture/rules/TAX_WORKBENCH.md)、[成本](architecture/rules/COST_ANALYSIS.md)。
+[自动化设计](AUTOMATION_WORKFLOWS_AND_SPECIALIZATION_DESIGN.md)区分已有导航、工作区本地流程与未来浏览器联动。已接入的只读网关不授予浏览器操作、开票或申报权限。
 
 <a id="auto-01"></a>
 
@@ -551,7 +547,7 @@
 
 - 2026-12-14 [本地后端](architecture/INTERFACES_AND_FLOWS.md#etax-flow)已覆盖七类快照、主体熔断、分差、只读缓存和回写。下一票接公司视图，验收缺清单不冒零、红灯不可绕过、预览后变更拦截和超时只读查回执。额度联动、离线 DOM 样本、真实环境及跨平台中断恢复另验。
 
-- 优先级 / 状态 / 目标版本：P1 / 进行中（本地后端已合流 N2，浏览器与前端待接入） / v1.2+（依赖 `AGENT-01`、`AGENT-02`、`WS-12`）
+- **P1 · v1.2+**　本工作树已有本地后端，前端在[后续 N2](BRANCH_STATUS.md)。浏览器采集与实站验证仍待安排。
 - 问题与证据：国家税务总局「乐企」直连 API 面向高门槛企业（纳税信用 A/B 级、较高营收/开受票量及在线审计接入），无面向中小企业与个人开发者的无门槛公开 API；同时实务中会计申报前须人工调表，自动申报收益远低于误报风险。而高频痛点在于手工导出发票包、勾选清单、抄录税费种认定、逐栏核对申报表预填数以及报完税后回抄申报数/留抵/社保明细。
 - 方案：坚持**不做自动正式申报/更正申报/三方扣款**，仅基于用户本机真实 Chrome 已登录会话实施**经 `/loginb/`、`/szzh/`、`/szzh/zhcx`、`/szzh/dailyTaxManage` 与数电发票子域 `dppt /invoice-business` 脱敏结构实测校准的防御性只读边界**：（a）不存密码/Cookie、不自动登录、不碰验证码与人脸；（b）以 DOM 复合特征判登录态（因工作台路径本身可停留 `/loginb/`），每次操作前后检测“您的身份已切换”弹窗并在浏览器本地比对 `dppt` 主体指纹防跨户串数；（c）单次低频按需触发、优先调用官方导出而非逆向私有接口；（d）实行功能级绿/黄/红三色精准白名单、动作关键词黑名单（`确认/提交/申报/更正/作废/缴款/退税/开具/签收/签订/注销/授权` 物理禁触，显式隔离 `税务文书送达确认`、`更正\作废`、`我要缴款/退税`、`注销勾选` 等）以及高敏凭据禁读区（物理禁读 `/invoice-business` 下含 `发件邮箱授权码` 的发件邮箱设置与 `开用票授权管理`）。覆盖七项只读实务能力：（1）`/szzh/zhcx` 纳税人信息/优惠资格/信用评价与修复标准/欠税违章 + 首页 `我的待办` 征期快照；（2）`/invoice-business` 蓝红字已开概览核平与 `发票查询统计`/`收票箱`/`发票查验` 官方导出归集；（3）**`/invoice-business` `取得异常凭证` 风险红灯巡检**（阻断异常抵扣并触发教学卡）；（4）用票可勾选/已确认概览与用途确认只读清单核对；（5）申报前“电税预填数 vs 账面数”差异对照 + `历史算税查询`（会计自行调表与申报）；（6）`/szzh/zhcx` `申报信息 / 缴退信息 / 财报申报` + `/szzh/dailyTaxManage` `企业所得税计税凭证` + 社保明细回采进暂存确认并回写 `申报数据.json`/B8；（7）开票前可用额度前置巡检（联动 `AUTO-02`）。详见[设计 §3.4](AUTOMATION_WORKFLOWS_AND_SPECIALIZATION_DESIGN.md#34-电税防御性只读取数申报前差异对照与申报后回写auto-04不做自动申报)。
 - 验收标准：合成页面回归覆盖登录态 DOM 失配、跨公司身份切换弹窗与主体指纹漂移、风控弹窗、凭据禁读区（发件邮箱授权码）与非白名单/黑名单词控件熔断、零写操作断言、异常凭证标红阻断、官方导出导入不覆盖同名文件、申报前差异对照精确到分与暂存确认回写；公开仓库零地区实例地址、真实企业、金额与账号数据。
@@ -596,7 +592,7 @@
 
 ### TAX-01 税务公开知识库与 12366 问答联网优先访问、适量有界离线缓存、全局解读留存与 Vue 3 双栏阅读器
 
-- 进展（2026-12-08 W0-4，开发线）：K1 底座（2026-12-06）、Vue 双栏阅读器（2026-12-07）与 **W0-4（免登录三源适配器：36 省 `znhd:8443` 精确白名单 + 2 MiB 流式 gzip 解压 + `12366` 办税日历；以及 K1.5：`storage/tax_kb_notes.py` 全局 `.md` 笔记仓储、`PUT .../insight` + 5 条 `/notes*` 路由 + `GET /calendar`、列表第 4 Tab「解读笔记（全局）」、右栏双标签对照阅读与笔记内 `[依据：...]` 跳左栏高亮）**均已在开发线实现并通过合成前后端单测及 Chrome 浏览器回归。剩余：① 公司清单补充地区码、会计准则与税费种认定后再扩展 `matches` 维度；② 种子包内容由税务复核者精选；③ MCP 工具组（`TAX-02`）；④ 按公司资料夹归档解读笔记（K1.5 后续）；⑤ 真实公网联调与双平台打包成品验收。
+- **已有证据**　三源适配器、全局笔记与双栏阅读已有合成测试和 Chrome 回归。税务工具已接入，详见 [TAX-02](#tax-02)。本工作树待扩展公司字段和笔记归属，种子包需复核，真实公网及双平台成品另验。
 - 优先级 / 状态 / 目标版本：P1 / 进行中（2026-12-03 修订为联网优先+有界缓存，K1 已在开发线实现；2026-12-08 纳入 K1.5 全局解读留存；K3 轻量远端索引归入第 5 优先） / v1.2+
 - 问题与证据：实务会计核心痛点在于政策多变难溯源、官网原文晦涩难懂、网传解读混杂分不清权威度；而强塞全量历史离线 SQLite 整包对个人电脑本地存储与维护包体要求过高。此外，外部 Agent 解答完成后若只留在聊天会话中，后续复查时仍难找回并对照原法条。合理形态是日常联网直接按需访问官方公开站点（或可选轻量公共索引），将最近阅读与手动钉选的核心条文缓存在适量有界本地 SQLite 中，并将外部 Agent 产出的导读与跨政策解读文件以脱敏全局笔记形态持久化留存，供用户随时对照阅读。
 - 方案：采用**联网优先 + 有界离线缓存 + 双轨解读留存架构**（详见[设计 §2—§4、§6](TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md)与[后端 Codex 规格 BE-P4-03](POST_V1_BACKEND_CODEX_SPEC.md)）：
@@ -611,10 +607,8 @@
 
 ### TAX-02 税务知识库、全局解读笔记与脱敏企业画像 MCP 工具组（模式 1：全文直塞 + 修订置顶 + 人工确认回写 + 确定性算税外包）
 
-- 优先级 / 状态 / 目标版本：P1 / 进行中 / v1.2（依赖 `AGENT-01`、`TAX-01` K1/K1.5）。
-- N0 已含 8 个工具、审批 API 与页内卡片。N1 全局审批有合成回归记录，仍待三客户端、真实官方站和发行验收。
-- 问题与证据：InvoiceHub 不内置大模型，但用户已通过 WorkBuddy / Codex / Claude Code 等外部 Agent 开展日常财税协作；若外部 Agent 仅靠随意公网搜索或模型记忆答税，极易引用过时条款、漏掉法条“但书”、不知道本公司纳税人身份与属地，甚至自行口算出错；且外部 Agent 产出的优质实务解答若无法经用户确认后回存系统，会丢失在过往会话中。
-- 方案：在 `AGENT-01` 本地 MCP 网关中新增税务知识、笔记与画像工具组（详见[设计 §5](TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md#5-agent-mcp-深度关联设计mode-1-核心放大器)）：L0 只读工具 `invoicehub.search_tax_kb`（返回当前 `online_live / cache_fresh / offline_cache` 模式）、`invoicehub.get_tax_policy_full`（联网按需获取或读本地缓存，**单篇全文直塞不切片 + 置顶修订/废止关系警告** + 关联 12366 问答，离线未缓存返回 `TAX_KB_OFFLINE_UNCACHED`）、`invoicehub.list_tax_notes` / `invoicehub.get_tax_note`（读取已保存的全局 `.md` 解读笔记与实时 `stale_refs`）、`invoicehub.get_company_tax_profile`（受 `AGENT-01 §5.4/§5.6` 脱敏与范围控制的纳税人身份史/属地/行业/会计准则/税费种认定/B8 与异常凭证红灯摘要）、`invoicehub.explain_tax_estimate`（返回确定性 `CalculationTrace` 用于带教），D0/D1 落地后再开放 `invoicehub.tax_calc_preview`（强制把所有税额计算外包给 Python `Decimal` 引擎）；并新增受界面人工预览确认门禁约束的提案工具 `invoicehub.propose_tax_insight` 与 `invoicehub.propose_tax_note`（外部 Agent 仅提交草稿，校验 `clause_ref` / 零 PII 后弹出预览卡片，用户批准才写入 `cache.sqlite` 或 `notes/*.md`）；随适配器安装的 InvoiceHub Skill 固化四条防幻觉铁律（全文直塞、区分 A/B 权威级、禁模型口算、逐项条件核对不拍板不筹划）。
+- **P1 · v1.2**　[税务工具目录](TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md#tax-tools)已接入。全局弹窗与知识库卡片共用审批和回执，已有合成回归。真实问答需核对来源时效、修订及公司范围，避免把过期资料当现行依据。
+- **后续**　实站、三客户端税务流程和发行验收。确定性算税预览依赖政策引擎，仍为设计。
 - 验收标准：全文直塞测试断言长法规不被静默截断、关联修订/废止清单置顶返回且离线未缓存明确报错；脱敏与范围测试验证默认不泄露真实公司名/税号/原票明细、联网查询词不含公司 PII、越界公司返回 `SCOPE_DENIED`；未知画像字段返回 `null` 与 `missing_fields` 不补默认值；笔记提案未获确认或含企业 PII 时绝不落盘，导读提案伪造 `clause_ref` 直接拒收；与 `AUTO-04` 异常凭证场景联动可定位关联 A 级公告与 12366 问答；在 WorkBuddy / Codex / Claude Code 以合成脱敏企业跑通端到端实务问答与带教验收。
 - 影响范围：Agent 网关 MCP 工具层、`services/tax_kb.py`、`storage/tax_kb_notes.py`、`services/company_tax.py`、随适配器分发的 InvoiceHub Skill、`AGENT_ACCESS_DESIGN.md`、`TAX_WORKBENCH` 规则与架构文档。
 
