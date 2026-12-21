@@ -83,7 +83,7 @@ flowchart LR
 
 | 级别 | 含义 | 工具（对应现有接口） | 批准 |
 |---|---|---|---|
-| L0 只读 | 不改任何状态 | `health`、`list_invoices`（`GET /api/v1/invoices`，强制分页 ≤200）、`invoice_detail`、`selection_summary`、`cost_view`、`consistency_report`、`document_preview`（入 / 出库预览）、`business_dossier`、`bookkeeping_state` / `vouchers` / `accounts`、`mapping_rules_preview`、`bridge_status`、`get_task`、`wait_for_events`；**税务知识与画像组（[TAX-02](PRODUCT_BACKLOG.md#tax-02)）**：`search_tax_kb`（混合检索 A 级法规与 B 级 12366 问答）、`get_tax_policy_full`（完整原文直塞 + 修订/废止置顶清单 + 三层预解读）、`list_tax_notes` / `get_tax_note`（读取已留存全局解读笔记与 `stale_refs`）、`get_company_tax_profile`（脱敏税务画像与 B8 状态）、`explain_tax_estimate`（确定性 `CalculationTrace` 带教依据），D0/D1 后追加 `tax_calc_preview`（`Decimal` 确定性测算，禁止模型口算）；配套的人工确认提案工具 `propose_tax_insight` / `propose_tax_note` 须经界面预览并由用户显式批准后才落盘 | 接入时一次授权（`propose_tax_*` 每次预览批准） |
+| L0 只读 | 不改任何状态 | `health`、`list_invoices`（`GET /api/v1/invoices`，强制分页 ≤200）、`invoice_detail`、`selection_summary`、`cost_view`、`consistency_report`、`document_preview`（入 / 出库预览）、`business_dossier`、`bookkeeping_state` / `vouchers` / `accounts`、`mapping_rules_preview`、`bank_layout_preview`（2026-12-19 开发线银行单文件版式只读试算）、`bridge_status`、`get_task`、`wait_for_events`；**税务知识与画像组（[TAX-02](PRODUCT_BACKLOG.md#tax-02)）**：`search_tax_kb`（混合检索 A 级法规与 B 级 12366 问答）、`get_tax_policy_full`（完整原文直塞 + 修订/废止置顶清单 + 三层预解读）、`list_tax_notes` / `get_tax_note`（读取已留存全局解读笔记与 `stale_refs`）、`get_company_tax_profile`（脱敏税务画像与 B8 状态）、`explain_tax_estimate`（确定性 `CalculationTrace` 带教依据），规划增量含 `get_tax_calendar`（[TAX-06](PRODUCT_BACKLOG.md#tax-06)，12366 月度办税日历，未实现）与 D0/D1 后的 `tax_calc_preview`（`Decimal` 确定性测算，禁止模型口算）；配套的人工确认提案工具 `propose_tax_insight` / `propose_tax_note` 须经界面预览并由用户显式批准后才落盘 | 接入时一次授权（`propose_tax_*` 每次预览批准） |
 | L1 可撤销写 | 只改状态文件，可再改回；不产生对外文件 | `update_manual_fields`、`save_cost_reference_status`（已开数量、加价率、品目表、移除清单）、`save_bookkeeping_decision`、`recompute_bookkeeping`、`bridge_rebuild` | 逐次批准，可选“本会话内同类自动批准” |
 | L2 落盘 / 外部可见 | 生成导出文件、迁移、批量改名、切换活动目录 | `export_inbound_document` / `export_outbound_document`、`bookkeeping_generate`、`export_bookkeeping_import_file`、`apply_mapping_migration`、`rename_invoice_files`、`set_watch_dir` | 每次单独批准，不提供自动批准 |
 | 禁止 | 不暴露给 Agent | 真实账套录入与 `import-batches/*/begin`、`finalize`；删除到回收站；`server/shutdown`；`update/*`；皮肤导入；原生选择器；`open-file` / `open-location` 等打开本机文件的动作 | — |
@@ -93,6 +93,7 @@ flowchart LR
 - 列表类工具默认返回摘要字段，详情按需再取，避免一次把整份汇总塞进 Agent 上下文。
 - 源文件内容不直接返回原始字节；需要看票面时返回预览 job 的页面文本或图片资源，沿用预览 job 的目录边界与过期规则。
 - 工具只作用于当前活动 `TargetProfile`；切换目录是 L2，并会改变用户页面上看到的目录，必须在审批卡片上写明。
+- **规划中的 MCP `prompts` 只读模板能力（[TAX-06](PRODUCT_BACKLOG.md#tax-06)，2026-12-21 设计，未实现）**：拟在 `mcp/protocol.py` 增量开放只读 `prompts/list` 与 `prompts/get`（静态财税提问模板，不读取私有业务数据、不绕过后续任何 `tools/call` 策略与脱敏校验），配合升级 `SKILL.md`（保留历史官方哈希兼容以支持旧版安全移除/升级）与前端设置页「试试这样用」一键复制卡片，详见[税务知识库与 MCP 设计 §5.4](TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md#tax-06-prompts-and-qa-design)。
 
 ## 5. 身份、授权与安全
 
@@ -173,6 +174,14 @@ Claude Code 等客户端在调用 MCP 工具前也有自己的权限提示（Vib
 ## 8. 辅助导入：第一个写入场景（2026-11-09 用户提出）
 
 场景：用户放入 Excel、PDF 等数据表（银行对账单、回单、发票清单、往来对账表……），软件自己识别不了或识别不准时，由 Agent 辅助识别并纠错。原则是**软件能自己做好就不叫 Agent；Agent 只在软件失败时补位，而且补位的结果要让软件下次自己会做**。
+
+<a id="bank-assist"></a>
+
+### 当前可用的银行字段试算（2026-12-19 开发线）
+
+打开含活动目录的公司，进入银行流水的版式确认弹窗，展开“让已配对的 Agent 协助匹配”。把页面生成的三项参数提供给已配对客户端，调用 `invoicehub.bank_layout_preview`。首次不传 mapping，按 columns、fields、mapping 和断点核对列特征。需要调整时传完整的零基列序号映射，再试算至 ok。verified 仅表示整月金额和笔数证据齐全，回单不使用此标记。
+
+用户在同一弹窗带入建议，核对样例与原件并确认。Agent 无法写入公司档案。详情见[只读接入规则](architecture/rules/AGENT_ACCESS.md)。扫描件恢复独立列为 [BANK-02](PRODUCT_BACKLOG.md#bank-02)。下方按任务自动派发、提交逐格修正和写暂存仍属后续方案。
 
 ### 8.1 为什么它适合作为第一个写入场景
 

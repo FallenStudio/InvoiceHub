@@ -1,5 +1,55 @@
 # InvoiceHub 接口与运行流程
 
+## 2026-12-21 大型凭证工作簿稳定性
+
+草稿详情与月度核对使用同一只读工作簿读取凭证和核对页。普通保存和单张恢复在候选写完后再次核对原文件，重新生成在发布参数前及替换原表前分别核对。当前表内容变化、移走或变为链接时拒绝替换，返回 `VOUCHER_DRAFT_CONFLICT`（409）。重生成末段冲突回滚本次参数及记入期调整。复核列重复、断段或发现无对应表头的记录时拒绝读取、保存和重生成。请求体和响应结构不变。
+
+## 2026-12-21 复核记录分页与损坏审核表核查
+
+`GET` 和 `PUT /api/v1/companies/{company_id}/voucher-drafts/{name}` 可选 `compact=true`。工作区使用该模式，返回 `review.event_count` 与空 `events`，保留问题、对照和更正信息。不带参数兼容原完整响应。
+
+- `GET /api/v1/companies/{company_id}/voucher-drafts/{name}/events` 传 `revision/month/number` 和从 1 开始的 `page`。最近记录在前，每页 20 条。查看备份时另传 `backup`，版本取所选备份的修订值。
+- `GET /api/v1/companies/{company_id}/voucher-drafts/{name}/backups` 按修改时间倒序列出同名备份，每页 8 份。再传 `backup/revision`，返回该文件内每页 8 张凭证的历史分录和复核状态，可用 `keyword` 匹配月份、凭证号或来源。两类分页均返回 `items/page/more/total`，列表另有 `warnings`。
+- 读前读后核对所选文件。候选消失或凭证不存在返回 404，版本变化返回 409，无法解析返回 422。查看备份不要求当前表能被解析，未提供从本入口写入、审批和导出的方法。
+
+## 2026-12-21 跨表差异与单张凭证恢复
+
+公司草稿列表在多表时随每份文件返回 `version_revision` 和 `version_issues`。页面仅使用与当前审核表相同版本的摘要。`GET /api/v1/companies/{company_id}/voucher-drafts/{name}/versions` 接受 `revision/month/number`，可传 `history=true` 和从 1 起的 `page`。返回文件总数、是否还有下一页、当前页唯一匹配的凭证、限制原因及无法核对的警告。历史备份与现行草稿分开查询。
+
+原草稿 PUT 的 `vouchers` 只能提交一张 `action=restore`，需说明 `note`、当前表修订及 `version` 中的 `file/revision/history/confirm=true`。服务端重新列举、读取和复核两份文件，先生成临时候选，再校验备份，最终替换当前表。返回 `restore_backup` 文件名。当前表冲突返回 409，候选失效或无法安全写入拒绝操作，未知结果只读回。
+
+## 2026-12-20 凭证异常处理、复核历史与导出更正
+
+草稿 GET 返回每张的 `review`，包括未解除问题、说明、时间线、上次修改前与自动值的差异、原导出摘要和更正状态。PUT 沿用 `revision` 与 `vouchers`，常规编辑可附 `note`。复核动作按月和凭证号单独提交 `action`，不能与改行、审核合并。`flag` 要求 `category`，`flag/resolve/note/correct/finish` 必须说明，`undo/reset` 说明可选，最多 500 字。版本过期拒绝重放，校验失败不落盘。
+
+已导出凭证先 `correct` 再修订，`finish` 记下人工结果并标为不导入。改记入期接口写公司调整前核对已导出的业务。原导出文件和日志均不由更正动作重写。异常入口将发票号和开票月带到月度核对，返回后仍以草稿记入期为准。
+
+## 2026-12-20 自动化凭证与当期来源核对
+
+沿用公司 voucher-drafts 接口。生成收集两个角色的本机投影和银行目录。GET 及点击来源时只读重建，返回 source_error、逐张 source_errors 与 evidence。PUT 通过、预览和实际导出重验。失配时停用静态核对表。改记入期携带 draft_revision 及调整版本，在锁内先生成候选表，发布失败还原参数与调整。导出请求 month 限定 after 的键，dry_run 返回 plan 的月份、张数、借方合计、起止号和原草稿号。预览样例按 plan 草稿号与实际分录顺序回查。银行对账只关联本次凭证或补记行，不以同号指向账套已入账行。结果不明仍按 request_id 查询。
+
+## 2026-12-19 网银文字 PDF 与回单字段核对
+
+- 公司银行目录先取 `GET .../bank-layouts?files=1`。识别结果可带 `baseline`。对未确认文件调用 `POST .../bank-layouts/preview`，凭 `file_ref` 读取同一份有界原件。返回 `kind`、原始列与表外标签、样例页码、词典建议、当前选择、断点、阻断原因及账期核对。回单沿用 `balance_chain.ok` 表示字段校验，方向为 null，界面单列回单提示。
+- 仅含活动目录的公司可获得 `agent_target`。调用 `invoicehub.bank_layout_preview` 传 target_id、company_id、file_ref，首次可省略 mapping，随后提交完整字段到零基列号的映射试算。脱敏结果含列特征、允许字段、映射、断点行号和是否相符，完整级别可读表头，均不返回样例、路径或保存哈希。
+- 点击带入建议以 `use_agent=true` 重新预览，沿用当前公司、文件引用、字节哈希及修订。文件引用 10 分钟，试算缓存与保存计划各 5 分钟。用户确认后才以独立计划提交 `POST .../bank-layouts`，服务端复核来源与映射。后续账簿、勾稽、草稿及显式指定公司的 CLI 复用同一解析器。回单不增加收支。
+
+## 2026-12-19 月度核对、收付款分摊与凭证追溯
+
+- `GET /api/v1/companies/{company_id}/month-review` 只读本地公司的七类来源、已识别月份、统计表、草稿文件名和核对记录，返回 `revision`、`scope`、`today`、`sources`、`empty`、`drafts`。进入总览不触发写入。存在服务器来源绑定时不开放本地核对写入或选表。
+- `PUT /api/v1/companies/{company_id}/month-review` 限同源。必须带本轮读取的 `revision`、`scope` 和 `confirm=true`。`action=empty` 传资料类别 `kind`、`month`、`enabled`，确认时还需目录 `identity`。`action=allocate` 传 `side`、`flow`、发票键到金额字符串的 `lines` 及比较结果的 `token`，显式空对象只用于解除同方向已有分摊。成功后返回公司 ID、新修订号与 `ok`，各视图重读。响应丢失只查询，不重发。
+- `compare` 的往来结果增加 `allocations`、`stale_allocations` 和行级 `allocation`。只有本机来源已就绪且自检通过的全期间结果可返回 `allocation_token`。选填 `draft` 必须是本公司草稿文件名。原始记录按凭证、回单、票款关联 ID 返回 `steps`，保留未关联或冲突说明。`MONTH_REVIEW_INVALID` 为 422，超限为 413。`COMPANY_STATE_CONFLICT`、`MONTH_REVIEW_CHANGED`、`MONTH_REVIEW_UNREADABLE`、`MONTH_REVIEW_UNAVAILABLE` 和 `MONTH_DRAFT_UNAVAILABLE` 为 409。
+- 目录归期使用公司版式和文件内容。生成移动计划重新解析，确认前再核对版式、监控范围、目录与文件签名。只读检查不会搬动文件。销项“查计划”经 `with_sales=true` 查历史，继而只读所选计划与候选明细。
+
+## 2026-12-18 月度资料核对与开票衔接
+
+- `POST /api/v1/companies/source-coverage` 接受 root_dir、key、candidate，只读当前检测列出的一个流水或抵扣目录。返回主体、月份笔数、候选文件数及余额问题或空表与 PDF 数。不会注册、改映射或切监控。
+- 公司总览全部期间复用 ledger。展开后读取 detect、compare 及带 local_only=true 的 payroll，跳过 OCR。切换月份保留跨月匹配，切公司或更新来源时废弃旧请求。
+- 目录按钮调用原生多选文件控件，发票目录优先 PDF/OFD/XML，确认前沿用 import-preview，之后逐文件 upload。结果未知不重发。活动目录触发重汇总，其他本地票夹交给公司刷新。银行版式与属期列表在无待确认编辑时刷新。
+- `GET /api/v1/invoices/preview-jobs/{job_id}/files/{file_number}/pages/{page_number}/layer` 和 `GET /api/v1/temporary-recognition/files/{file_id}/preview/pages/{page_number}/layer` 沿用各自的源身份与页码校验，返回不缓存的文字坐标。经典和 Vue 票面可独立于文字层渲染。
+- `GET /api/v1/companies/{company_id}/invoicing/draft/plans?with_sales=true` 在计划列表附加 `candidate_numbers`。已回填的按票号查询，其余按购方与日期匹配。销项不可用时返回 null，仍保留计划供回查。
+- 已通过预检的拆票逐张进入 DraftDesk，按公司、来源、库存版本与日期重读选行。查看计划时 `GET /api/v1/companies/{company_id}/invoicing/draft/plans/{plan_hash}/candidates` 仅对本地新鲜销项提供差异提示。写入结果未知时仅查询原计划。
+
 ## 2026-12-18 税务检索与提案回执
 
 `search_tax_kb` 将 `scope/page/limit/source_id/category/topic_id/browse/sort_by` 转交同一知识库服务。单源官网翻页须指定 online 和来源，排序范围见 `sort_scope`。税种标签仅接受 local，错误组合返回 `TAX_KB_FILTER_INVALID`。来源状态按所选地区与单源或综合节点读取。全文支持 `local_only`。导读省略版本时用 `external-v1`。提案返回 `pending_approval` 和 `request_id`，人工批准或查询同号已保存回执后触发 `workspace:tax-kb-updated`，仅重读当前全局笔记页，保留筛选、页码与公司草稿。

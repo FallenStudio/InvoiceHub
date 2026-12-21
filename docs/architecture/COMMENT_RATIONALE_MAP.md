@@ -1,5 +1,41 @@
 # InvoiceHub 注释与设计原因地图
 
+## 2026-12-21 大型凭证工作簿稳定性
+
+长表的写入时间会扩大与外部编辑重叠的窗口。`company_vouchers._require_revision` 在候选写完后核对原表，重生成失败要恢复关联参数。`company_voucher_versions.backup` 分块复制后核验目标摘要。`review_record.read` 不能跳过空段，长备注丢失中段仍可能是合法 JSON。`jierui.read_review_xlsx` 关闭只读工作簿后释放共享字符串引用，避免两次打开之间重复保留大块历史。守护见 `tests/test_voucher_pipeline.py` 的 `late_external_edit`、`incomplete_streamed_backup`、`unselected_history_damage`、`long_records` 与 `check_sheet_ignores_external_dimensions`。
+
+## 2026-12-21 复核记录分页与损坏审核表核查
+
+按需展示不能跳过未选凭证的复核记录校验，也不能把摘要当成完整历史保存。读前和读后核对版本，避免翻页时混入另一次修改。当前表不可用时只能按同名归档查看当时的值，不足以确认当前制单依据。`tests/test_voucher_pipeline.py` 覆盖多凭证内存、过期行范围、损坏的非选中记录、读取期间变更及受限备份选择。`frontend/tests/workspace-p3.spec.ts` 守护冲突重读失败时的人工输入与锁定。
+
+## 2026-12-21 跨表差异与单张凭证恢复
+
+同一业务的凭证号可能跨表改变。异常列表只作提示，恢复时重新按公司目录、双版本和来源取数。备份独占创建并校验字节，目录链接、损坏候选和版本冲突不得导致原表被替换。见 `tests/test_voucher_pipeline.py`。`frontend/tests/workspace-p3.spec.ts` 覆盖迟到响应和显式确认，防止用户切换历史页后错选。
+
+## 2026-12-20 凭证异常处理、复核历史与导出更正
+
+服务端执行恢复前必须检查是否已导出，此时分录尚未替换，单看变更前后的差异会漏拦。改期影响公司其他月份，按与制单相同的票据身份检查。来源变化时仍可关联原疑问，但不得沿用旧数量或通过结论。首行删除时复核记录随凭证移动，避免错挂。守护用例见 `tests/test_voucher_pipeline.py` 的导出更正、恢复、重生成、人工标记与记录损坏场景。
+
+## 2026-12-20 自动化凭证与当期来源核对
+
+工作区跨月读回按完整票号缩小匹配，历史库存缺连续基线不得按本月价格倒推。人工摘要与表格行号不决定来源。审核依据变化须重审，同一业务已导出时改走更正。凭证来源弹窗只读，迟到响应不得覆盖当前审核。守护测试见 test_voucher_pipeline.py 与 voucher_pipeline_e2e.mjs。
+
+## 2026-12-19 网银文字 PDF 与回单字段核对
+
+- `pdf_layout.extract` 为可识别的银行抬头与纸张尺寸生成摘要，防止相同表头的不同银行复用固定账号。无抬头或同银行多账户仍需核对原件账号，不能把纸张尺寸当作开户证明。
+- `layouts._controls/evaluate` 用独立控制数发现首笔漏行，禁止通过取消已知映射绕开冲突。`checks.check_statement` 将整表合计与实际交易页分开，避免多页明细仅核第一页。见 `test_bank_pdf`。
+- `matching.match_receipts` 在同一候选集检查双向唯一性，不能让行顺序决定同额回单归属。回单金额不加到流水上。`BankLayoutService.preview/save` 区分只读试算与用户计划，避免缓存成为写入凭据。见 `test_bank_pdf`、`test_bank_preview_requires_ui_file_and_cannot_save`。
+
+## 2026-12-19 月度核对、收付款分摊与凭证追溯
+
+- 流水文件排序与列映射都能改变行号。`company_settlement._reserve_manual` 使用两端证据键，`company_views.compare` 在回单关联前比对解析后的对账单。人工部分占用的两端都退出自动匹配，避免重复使用。`test_company_month_review` 用跨期、换源与金额上限守护。
+- `company_month_review.attach_vouchers` 同时检查原始来源与银行对账，`trace_evidence` 只追踪既有 ID。草稿中保存的超链接、同额或邻近日期不能独立证明关联。
+- `MonthReview` 在结果不明时关闭旧编辑器并重查。`SalePlanLookup` 区分计划登记票号和同日同购方候选。`OverviewDocuments` 对同一回单保留有发票证据的方向，避免应付结果先到时丢失销项关联。`month-review.spec.ts` 守护回单去重、未知响应单次发送及只读查询。
+
+## 2026-12-18 月度资料核对与开票衔接
+
+导入阶段只接受最新文件集与冲突策略的预览。来源检查在扫描前后复核身份，候选数据不能授权登记。切计划不能把销项候选当作读回值，未决写入不触发额外查询。票面文字层读取失败不重复创建预览。守护测试见 test_company_setup、test_file_preview、test_invoicing_workflow、invoicing-drafts.spec.ts 和 month_review_e2e。
+
 ## 2026-12-18 税务授权和公开正文
 
 `agent_gateway.py` 将访问放行时的规则判定绑定到单次提案，保存前复核策略版本、有效判定、会话与目录。仅检查永久 allow 会误拒 once/session。公开法规、笔记和导读可有同名字段，`AgentRedactor.filter` 依工具和返回分组识别公开原文，字段禁用仍先执行。守护见 `test_agent_gateway.py`、`test_agent_policy.py` 及 `n1_automation_agent_e2e.mjs`。

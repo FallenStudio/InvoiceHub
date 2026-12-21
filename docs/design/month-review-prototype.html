@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>InvoiceHub · 每月核对与开票示意</title>
+<style>
+:root{--bg:#f8f9f5;--surface:#fff;--surface-2:#f3f5ef;--line:#dfe2d7;--strong:#b9bfb1;--text:#242520;--muted:#686b60;--lime:#d9fb5c;--ok:#15803d;--amber:#b7791f;--accent:#9bb52a;--ink:#242520;--action:var(--ink);--on-action:var(--lime)}
+:root.dark{color-scheme:dark;--bg:#191b16;--surface:#242520;--surface-2:#30352a;--line:#4b4f43;--strong:#686b60;--text:#f8f9f5;--muted:#b9bfb1;--ok:#9edfa7;--amber:#ffca79;--action:var(--lime);--on-action:var(--ink)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 "Segoe UI","PingFang SC","Microsoft YaHei",Arial,sans-serif;font-variant-numeric:tabular-nums}
+header{background:var(--surface);border-bottom:1px solid var(--line)}
+.bar,main{width:min(1240px,100%);margin:auto;padding:0 28px}
+.bar,.row,.group{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.bar,.row{justify-content:space-between}
+.bar{padding-block:14px}
+.logo{font:bold 23px Arial;letter-spacing:-1px;padding:4px 7px;background:var(--lime);color:var(--ink);border-radius:4px}
+h1,h2,h3,p{margin:0}
+h1{font-size:24px;letter-spacing:-.5px}
+h2{font-size:18px}h3{font-size:16px}
+small,.sub,p{font-size:13px;color:var(--muted)}
+button{cursor:pointer;font:inherit;background:var(--surface);color:inherit;border:1px solid var(--strong);padding:6px 14px;min-height:36px;border-radius:4px}
+button:hover{border-color:var(--text)}button:active{transform:translateY(1px)}
+:focus-visible{outline:3px solid #e96c51;outline-offset:2px}
+button[aria-pressed=true]{background:var(--lime);color:var(--ink);font-weight:700}
+.primary{background:var(--action);color:var(--on-action);border-color:var(--action);font-weight:700}
+nav{display:flex;gap:24px}
+nav button{font-weight:600;padding:8px 0;border:none;border-bottom:2px solid transparent;color:var(--muted);border-radius:0}
+nav button[aria-current=page]{border-color:var(--text);color:var(--text)}
+main{padding-block:30px 48px}
+.title{margin-bottom:22px}
+.layout{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(330px,1fr);gap:22px;align-items:start}
+article,aside{border:1px solid var(--line);background:var(--surface);border-radius:4px;min-width:0}
+.pad,aside{padding:20px}
+.scroll{overflow:auto}
+table{width:100%;border-collapse:collapse;font-size:13px}
+td,th{text-align:right;padding:9px 12px;border-top:1px solid var(--line)}
+thead th:not(:first-child){text-align:center}
+th{background:var(--surface-2);font-weight:600}
+th:first-child,td:first-child{text-align:left;padding-left:20px}
+td:last-child,th:last-child{padding-right:20px}
+td button{width:100%;min-width:80px;padding-inline:4px;border-color:transparent;background:var(--surface-2);font-weight:600}
+td button[aria-pressed=true]{box-shadow:inset 0 0 0 2px var(--text)}
+.ok{color:var(--ok)}
+.warn{color:color-mix(in srgb,var(--amber) 55%,var(--text));background:color-mix(in srgb,var(--amber) 10%,var(--surface))}
+.hint{padding:12px 14px;border-left:3px solid var(--amber);line-height:1.7;margin:16px 0}
+.status{border-radius:50px;font-size:12px;padding:4px 10px;font-weight:600}
+aside h2{margin:14px 0 6px;font-size:21px}
+aside p{line-height:1.75}
+.facts{margin:18px 0}
+.fact{display:flex;align-items:baseline;justify-content:space-between;gap:14px;border-top:1px solid var(--line);padding:13px 0}
+.fact b{text-align:right}
+.foot{border-top:1px solid var(--line);padding:15px 20px;line-height:1.7}
+.list{margin-top:18px;padding:0 20px}
+.list button{display:flex;align-items:center;gap:12px;text-align:left;padding:14px 0;width:100%;border:none;border-top:1px solid var(--line);background:none}
+.list button:hover b{text-decoration:underline}
+.list button span:last-child{margin-left:auto;font-size:20px}
+.list small{display:block;margin-top:2px}
+.list h3{padding:15px 0}
+.line{height:12px;border-radius:3px;display:flex;overflow:hidden;margin:18px 0 10px;background:var(--surface-2)}
+.line i:first-child{background:var(--ok)}.line i+i{background:var(--amber)}.line i:last-child{background:var(--accent)}
+.qty{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.qty b{display:block;font-size:21px}
+.qty div{border-left:2px solid var(--line);padding-left:10px}
+.qty div:first-child{border-color:var(--ok)}.qty div:nth-child(2){border-color:var(--amber)}.qty div:last-child{border-color:var(--accent)}
+details{padding:12px 0;border-top:1px solid var(--line);margin-top:16px}
+summary{cursor:pointer;font-size:13px;font-weight:600}
+details p{padding:10px 0}
+[hidden]{display:none!important}
+@media(max-width:900px){.layout{grid-template-columns:1fr}.bar,main{padding-inline:16px}.bar nav{order:3;width:100%}.pad,aside{padding:16px}}
+@media(max-width:520px){.brand{display:none}td,th{padding:7px 3px}td:first-child,th:first-child{padding-left:8px}td:last-child,th:last-child{padding-right:8px}td button{min-width:0;font-size:12px;min-height:42px}main{padding-block:18px}h1{font-size:22px}.list{padding:0 12px}.list button{gap:8px}.status{white-space:nowrap}.bar{gap:8px}.row{gap:8px}.title{margin-bottom:14px}}
+</style>
+</head>
+<body>
+<header><div class="bar">
+<div class="group"><span class="logo">hi.</span><strong class="brand">InvoiceHub</strong><b>青禾商贸 · 示例公司</b></div>
+<nav aria-label="工作视图"><button id="review" aria-current="page">月底核对</button><button id="sale">开票与收款</button></nav>
+<div class="group"><small>合成数据</small><button id="theme">深色</button></div>
+</div></header>
+<main>
+<section id="month">
+<div class="row title"><div><h1>2026 年一季度核对</h1><p>6 个目录已连接。选择月份下的单元格，查看实际读到的资料。</p></div>
+<button id="next" class="primary">下一项待核对 →</button></div>
+<div class="layout">
+<div>
+<article>
+<div class="pad row"><h2>单据覆盖情况</h2><small>按单据所属月份排列</small></div>
+<div class="scroll"><table aria-label="各月单据覆盖情况"><thead><tr><th>资料</th><th>1 月</th><th>2 月</th><th>3 月</th></tr></thead><tbody id="matrix"></tbody></table></div>
+<p class="foot">发票按开票日，流水按交易日，抵扣与社保按所属期。空表和未读取的文件都保留原状态。</p>
+</article>
+<article class="list"><h3>优先核对</h3><div id="tasks"></div></article>
+</div>
+<aside id="evidence" tabindex="-1" aria-live="polite"></aside>
+</div>
+</section>
+<section hidden id="order">
+<div class="row title"><div><h1>青松项目 · 铝型材</h1><p>3 月 25 日 · 规格 A12 · 单位为件 · 单价均含税</p></div><button id="back">返回核对表</button></div>
+<div class="layout">
+<div>
+<article class="pad">
+<div class="row"><h2>可计划数量</h2><small>本批采购 100 件</small></div>
+<div class="line" aria-hidden="true"><i id="issuedBar"></i><i id="heldBar"></i><i style="width:30%"></i></div>
+<div class="qty"><div>销项实票<b id="issued"></b></div><div>待核销预留<b id="held"></b></div><div>未占用<b>30 件</b></div></div>
+<p style="margin-top:18px">按该规格累计购入量减实票和未核销预留计算。实物库存需另核。</p>
+</article>
+<article style="margin-top:18px">
+<div class="pad"><h2>同一批业务的单据</h2><p>按日期查看，每张销售发票分别关联收款。</p></div>
+<div class="scroll"><table aria-label="本批购销记录"><thead><tr><th>日期</th><th>来源</th><th>数量</th><th>含税金额</th><th>进度</th></tr></thead>
+<tbody><tr><td>03/04</td><td>采购单 A</td><td>100</td><td>8,000.00</td><td>已收票</td></tr>
+<tr><td>03/10</td><td>销项票 B</td><td>50</td><td>5,000.00</td><td>已收款</td></tr>
+<tr><td>03/25</td><td id="ticket"></td><td>20</td><td>2,000.00</td><td id="payment"></td></tr></tbody></table></div>
+<p class="foot">本批采购单价 80.00 元，计划单价 100.00 元。品类月末结存成本另列，不能直接用采购单价认定销售成本。</p>
+</article>
+</div>
+<aside id="diff" aria-live="polite"></aside>
+</div>
+</section>
+<p style="margin-top:24px">交互原型 · 所有操作仅切换本页示例，刷新即可复原。没有连接公司目录、银行或开票系统。</p>
+</main>
+<script>
+const el=id=>document.getElementById(id)
+const rows=[
+  ['进项发票','8 张','5 张','12 张'],
+  ['销项发票','2 张','4 张','待核销'],
+  ['银行流水','已核平','已核平','疑似错选'],
+  ['进项抵扣','已匹配','缺 2 票','仅统计表'],
+  ['社保','已核对','已核对','仅有汇总'],
+  ['费用报销','无发生','无发生','未确认']
+]
+const issues=[
+ ['23','检查银行来源','当前目录里只有整理结果，另一个目录含当月对账单。'],
+ ['32','找回抵扣对应的进项票','勾选清单有两张票未在进项目录找到。'],
+ ['13','核对已开实票','同规格有一笔预留，销项目录已有候选实票。'],
+ ['33','补充抵扣明细','现有统计表只能说明份数，无法核到每张发票。'],
+ ['43','查看社保确认记录','已保存合计，险种拆分尚未核对。'],
+ ['53','确认报销情况','目录为空，本月是否有报销尚未确认。']
+]
+let selected='23',preview=false,accepted=false,conflict=false
+function facts(pairs){
+ return '<div class="facts">'+pairs.map(([k,v])=>'<div class="fact"><span>'+k+'</span><b>'+v+'</b></div>').join('')+'</div>'
+}
+function showOrder(active){
+ el('month').hidden=active
+ el('order').hidden=!active
+ el(active?'sale':'review').setAttribute('aria-current','page')
+ el(active?'review':'sale').removeAttribute('aria-current')
+ if(!active){
+   rows[1][3]=accepted?'收款待查':conflict?'数量不符':'待核销'
+   issues[2]=accepted?['13','核对销项收款','实票已替换预留，收款仍待核对。']:
+     conflict?['13','检查数量差异','实票比计划少 2 件，暂不核销。']:
+     ['13','核对已开实票','同规格有一笔预留，销项目录已有候选实票。']
+   drawMatrix()
+   reveal(selected,false)
+ }
+ drawOrder()
+ window.scrollTo(0,0)
+}
+function reveal(id,move=true){
+ selected=id
+ const i=Number(id[0]),m=Number(id[1])
+ const issue=issues.find(a=>a[0]===id)
+ document.querySelectorAll('[data-cell]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.cell===id)))
+ let title=issue?.[1]||rows[i][m],desc=issue?.[2]||'',content='',action='',note=''
+ if(i===0||i===1){
+   const n=parseInt(rows[i][m])
+   if(id==='13'){
+     content=facts([['计划 C','20 件'],[accepted?'销项票 C':'候选实票 C',conflict?'18 件':'20 件'],['预留状态',accepted?'已转实票':'等待人工核对']])
+     action='查看计划与实票'
+   }else{
+     title=rows[i][m]+'发票均已核对'
+     desc='已按票号合并同一张票的不同文件格式。'
+     content=facts([['原文件',n+1+' 份'],['同票多格式','1 份'],['去重计价',n+' 张'],['票面与明细合计相符',n+' 张']])
+     note='此处只核对发票。采购是否入库、销售是否收款分别判断。'
+   }
+ }else if(i===2){
+   if(m===3){
+     content=facts([['当前 · 流水底稿','4 份文件，未识别到对账单'],['候选 · 银行原件','1 份对账单，18 笔交易'],['户名与期间','本公司 · 3 月'],['期初 + 收入 − 支出','与期末余额一致']])
+     note='仅用当前目录时，3 月收付款缺少依据。候选原件需要人工确认。'
+     action=preview?'收起影响预览':'预览改用候选目录的影响'
+     if(preview)content+='<h3>候选目录试算</h3>'+facts([['流水 → 电子回单','16 笔有回单，2 笔待查'],['销项票 → 收款','3 张匹配，1 张待查'],['历史覆盖','1、2 月均保留']])+'<p>仅预览。没有移动文件、切换监控或修改主目录。</p>'
+   }else{
+     desc='当月对账单余额连续，逐笔回单已匹配。'
+     content=facts([['对账单','1 份'],['交易笔数',m===1?'13 笔':'15 笔'],['期初至期末','余额核平']])
+     note='银行余额核平后，仍需单独检查发票与收付款的对应关系。'
+   }
+ }else if(i===3){
+   if(m===2){
+     content=facts([['2 月勾选清单','7 张'],['跨月找到','1 月开票 2 张'],['当月找到','2 月开票 3 张'],['尚未找到','示例票 D、E']])
+     note='先查其他月份和未读取的进项文件，再向供应方补要原票。勾选状态不能证明申报完成。'
+   }else if(m===3){
+     content=facts([['资料所在目录','4 月下载'],['PDF 所属月份','3 月'],['统计表','5 份'],['逐票清单','缺明细']])
+     note='按所属期归入 3 月。需补对应的用途确认清单，保留 PDF 作为总数对照。'
+   }else{
+     desc='清单票号和税额已核对。'
+     content=facts([['勾选清单','4 张'],['对上进项票','4 张'],['申报情况','尚未核实']])
+   }
+ }else if(i===4){
+   content=facts([['单位部分','720.00 元'],['个人部分','280.00 元'],['已确认汇总','1,000.00 元'],['银行支出',m===3?'候选来源 · 2 笔合计 1,000.00 元':'1,000.00 元'],['险种明细',m===3?'图片未识别':'已核对']])
+   note=m===3?'原汇总仍保留。可补 Excel 或在授权后识别图片，无需重复录入汇总。':'回单与已确认汇总相符。'
+ }else{
+   content=facts([['报销附件','空目录'],['经办人确认',m===3?'待确认':'本月无发生']])
+   note='未确认前保留未知。'
+ }
+ const box=el('evidence')
+ box.innerHTML='<div class="row"><b>2026 年 '+m+' 月 · '+rows[i][0]+'</b><span class="status '+(issue?'warn':'ok')+'">'+(issue?'待核对':'已核对')+'</span></div><h2>'+title+'</h2><p>'+desc+'</p>'+content+
+ (note?'<p class="'+(issue?'hint warn':'')+'">'+note+'</p>':'')+(action?'<button id="act" class="primary" '+(id==='23'?'aria-expanded="'+preview+'"':'')+'>'+action+'</button>':'')
+ if(action)el('act').onclick=()=>{
+   if(id==='13')showOrder(true)
+   else{preview=!preview;reveal(id,false);el('act').focus()}
+ }
+ if(move&&matchMedia('(max-width:900px)').matches){box.focus();box.scrollIntoView({block:'start'})}
+}
+function drawOrder(){
+ el('issued').textContent=accepted?'70 件':'50 件'
+ el('held').textContent=accepted?'0 件':'20 件'
+ el('issuedBar').style.width=accepted?'70%':'50%'
+ el('heldBar').style.width=accepted?'0%':'20%'
+ el('ticket').textContent=accepted?'销项票 C':'开票计划 C'
+ el('payment').textContent=accepted?'收款待核对':'已预留'
+ el('diff').innerHTML='<div class="row"><b>计划 C · 实票对照</b><span class="status '+(accepted?'ok':'warn')+'">'+(accepted?'模拟核销完成':conflict?'需人工复核':'待确认')+'</span></div>'+
+ '<h2>'+(accepted?'预留转为实票，数量不重复扣减':conflict?'实票比计划少 2 件':'找到同一购方与规格的实票')+'</h2><p>佐证来自销项发票。以下并排显示计划与实票。</p>'+
+ facts([['数量',conflict?'20 件 → 18 件':'20 件 → 20 件'],['含税单价','100.00 → 100.00'],['价税合计',conflict?'2,000.00 → 1,800.00':'2,000.00 → 2,000.00'],['购方、日期及规格','相符']])+
+ (accepted?'<p class="hint">本批已开 70 件，未占用仍为 30 件。回单与收款需另行核对。</p>':conflict?'<p class="hint warn">保留原预留，暂停核销。请对照原票和计划核实差异。</p>':'<p class="hint">仅演示核销前后的数量变化。正式开具与人工确认分开进行。</p><button class="primary" id="apply">模拟核销</button>')+
+ '<div style="margin-top:12px"><button id="change">'+(accepted?'重看核销前':conflict?'切回一致的实票':'试试数量不符')+'</button></div>'
+ if(el('apply'))el('apply').onclick=()=>{accepted=true;drawOrder();el('change').focus()}
+ el('change').onclick=()=>{if(accepted)accepted=false;else conflict=!conflict;drawOrder();el('change').focus()}
+}
+function drawMatrix(){
+el('matrix').innerHTML=rows.map(([name,...values],i)=>'<tr><th scope="row">'+name+'</th>'+values.map((value,k)=>{
+ const id=String(i)+(k+1)
+ return '<td><button data-cell="'+id+'" class="'+(issues.some(t=>t[0]===id)?'warn':'ok')+'" aria-label="'+name+' '+(k+1)+' 月 '+value+'">'+value+'</button></td>'
+}).join('')+'</tr>').join('')
+el('tasks').innerHTML=issues.slice(0,3).map(([id,title,detail])=>'<button data-task="'+id+'"><span class="status warn">'+id[1]+' 月</span><span><b>'+title+'</b><small>'+detail+'</small></span><span>›</span></button>').join('')
+document.querySelectorAll('[data-cell],[data-task]').forEach(b=>b.onclick=()=>reveal(b.dataset.cell||b.dataset.task))
+}
+drawMatrix()
+el('review').onclick=el('back').onclick=()=>showOrder(false)
+el('sale').onclick=()=>showOrder(true)
+el('next').onclick=()=>{
+ const index=issues.findIndex(t=>t[0]===selected)
+ reveal(issues[(index+1)%issues.length][0])
+}
+el('theme').onclick=()=>{el('theme').textContent=document.documentElement.classList.toggle('dark')?'浅色':'深色'}
+reveal(selected,false)
+</script>
+</body>
+</html>
