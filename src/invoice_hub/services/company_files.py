@@ -79,13 +79,13 @@ def read_relative(root: Path, relative: str, limit: int = 20 * 1024 * 1024) -> b
             os.close(descriptor)
 
 
-def read_state(root: Path, name: str, key: str) -> dict:
+def read_state(root: Path, name: str, key: str, *, object_pairs_hook=None) -> dict:
     try:
         raw = read_relative(root, name, 2 * 1024 * 1024)
     except FileNotFoundError:
         return {"version": 1, "revision": 0, key: {}}
     try:
-        data = json.loads(raw)
+        data = json.loads(raw, object_pairs_hook=object_pairs_hook)
         if (not isinstance(data, dict) or set(data) != {"version", "revision", key} or type(data.get("version")) is not int or data.get("version") != 1 or type(data.get("revision")) is not int
                 or data["revision"] < 0 or not isinstance(data.get(key), dict)):
             raise ValueError("结构无效")

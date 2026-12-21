@@ -33,7 +33,7 @@ from invoice_hub.monitoring.state import canonical_path as monitor_path_key
 from invoice_hub.projections.cost_analysis import COST_DETAIL_CSV_NAME
 from invoice_hub.projections.costs import CostProjectionService
 from invoice_hub.projections.incremental import current_parser_versions
-from invoice_hub.services import company_vouchers
+from invoice_hub.services import company_month_review, company_vouchers
 from invoice_hub.services.company_bank import BankFlowReader, build_bank_ledger
 from invoice_hub.services.company_bank_layouts import BankLayoutService
 from invoice_hub.services.company_compare_details import attach_details
@@ -69,7 +69,10 @@ from invoice_hub.services.company_same_number import (
     INVOICE_DIR_KEYS,
     build_same_number_check,
 )
-from invoice_hub.services.company_settlement import build_settlement_check
+from invoice_hub.services.company_settlement import (
+    build_settlement_check,
+    statement_errors,
+)
 from invoice_hub.services.company_tax import CompanyTaxService
 from invoice_hub.services.file_preview import (
     MAX_PREVIEW_SELECTION_RECORDS,
@@ -510,7 +513,7 @@ class CompanyViewService:
         accounts = account_ledger(read_opening(root), book.booked, start=start, end=end, error=book.error)
         return {"ok": True, "revision": payload["revision"], "company": company, "sources": sources, **ledger, "bank": bank, "accounts": accounts}
 
-    def compare(self, company_id: str, a: str, b: str, *, start: str = "", end: str = "") -> dict:
+    def compare(self, company_id: str, a: str, b: str, *, start: str = "", end: str = "", draft: str = "") -> dict:
         """Compare two folders of one company by their relation (WS-07 step 4).
 
         The algorithm follows the pair, not the request: pairs with no reconciliation relation are
@@ -539,21 +542,33 @@ class CompanyViewService:
         for side, key in zip(("a", "b"), RECORD_SIDES[relation], strict=True):
             self._attach_previews((result.get("records") or {}).get(side), company, key, (result.get("sources") or {}).get(key))
         attach_details(result)
+        if draft:
+            self.require_local_source(company_id)
+            if not result.get("records") or result.get("relation") != "settlement":
+                raise CompanyRegistryError("COMPANY_COMPARE_INVALID", "凭证证据仅用于往来核对。")
+            company_month_review.attach_vouchers(self._company_root(company), draft, result)
         if result.get("records") and result.get("relation") == "settlement":
             try:
+                manifest = result.pop("_statement_manifest", [])
                 catalog = self.receipts.catalog(company_id, start=start, end=end)
+                # Identical file bytes can be read with a different column mapping.
+                # Compare the actual parsed rows before joining positional receipt IDs.
+                if manifest != catalog["statements"]:
+                    raise CompanyRegistryError("RECEIPT_STALE", "对账单已变化，请重新读取。")
                 visible = {row["id"] for row in result["records"]["b"]}
                 result["receipts"] = catalog["records"]
                 result["warnings"].extend(catalog["issues"])
+                by_id = {row["id"]: row["detail"] for row in result["records"]["b"]}
                 for receipt in result["receipts"]:
                     flow_ids = set(receipt.pop("flow_ids")) & visible
-                    related = [row["detail"] for row in result["records"]["b"] if row["id"] in flow_ids]
+                    related = [by_id[row_id] for row_id in flow_ids]
                     receipt["detail"] = {"label": f"回单 · {receipt['source_file']}", "steps": receipt.pop("steps"),
                                          "record_ids": {"a": sorted({id_ for row in related for id_ in row["record_ids"]["a"]}),
                                                         "b": sorted(flow_ids)}}
             except (FilePreviewError, CompanyRegistryError):
                 result["receipts"] = []
                 result["warnings"].append({"code": "receipts_unavailable", "message": "银行回单暂不可读取，请核对公司目录后重新核对。"})
+            company_month_review.trace_evidence(result)
         return result
 
     def _attach_previews(self, records: list[dict] | None, company: dict, key: str, view: dict | None) -> None:
@@ -706,15 +721,39 @@ class CompanyViewService:
         if read:
             sources["bank_flow_dir"].update(file_count=read.file_count, cached=read.cached)
         data = read.data if read and read.data else WorkpaperInput([], [], [], [])
+        root = self._company_root(company)
+        local = not bindings and not self.bound_source_roles(company["id"])
+        fresh = invoice_view["freshness"]["state"] == "fresh"
+        if local and invoice_view["active"] and invoice_view["status"] == "present":
+            fresh = directory_freshness(Path(invoice_view["path"]), invoice_profile)["state"] == "fresh"
+        review, problem = None, ""
+        if local:
+            try:
+                review = company_month_review.read_review(root, company["id"])
+            except CompanyRegistryError as exc:
+                problem = exc.message
+        usable = (review and fresh and not bank_subdir.get("hidden") and not invoice_view.get("hidden")
+                  and data.statements and not statement_errors(data))
+        splits = review["review"]["splits"] if review else {}
+        suspend = bool(problem or (not usable and any(s["side"] == side for s in splits.values())))
         result = build_settlement_check(items, data, side=side, own_names={company["name"]}, start=start, end=end,
-                                        opening=read_opening(self._company_root(company)))
+                                        opening=read_opening(root), splits=splits, suspend=suspend,
+                                        binding=company_month_review.binding_key(company, side) if usable else "")
+        result["_statement_manifest"] = data.statements
+        if suspend:
+            result["warnings"].append({"code": "allocation_unavailable",
+                                       "message": problem or "来源未就绪，已暂停人工分摊，请更新目录并检查流水。"})
+
         self._freshness_warnings(result, {key: invoice_view}, {key: label})
         try:
-            manual = self._projects.load(self._company_root(company))["invoices"]
+            assignments = self._projects.load(root)
+            manual = assignments["invoices"]
             details = self._projection_cost_inputs(company, invoice_profile, snapshot)["detail_rows"] if items else []
             remarks = remark_projects(details)
-            for row in result["records"]["a"]:
-                fields = project_fields(row["invoice_number"], remarks, manual)
+            for row in [*result["records"]["a"], *result["allocations"]]:
+                # A payment in range may settle an earlier invoice. Use the same project
+                # mapping for that link even when its invoice is outside the visible rows.
+                fields = project_fields(row.get("invoice_number") or row.get("number", ""), remarks, manual, assignments.get("aliases"))
                 row.update(project=fields["project"] or None,
                            project_source=fields["project_source"] if fields["project_source"] in {"manual", "remark"} else None)
         except (CompanyRegistryError, OSError, ValueError):
@@ -726,7 +765,9 @@ class CompanyViewService:
             state, message = "unreadable", read.error
         elif not data.statements:
             state, message = "no_statements", "银行流水目录里没有可识别的对账单。"
-        if state != "ok" or invoice_view["freshness"]["state"] in {"stale", "unknown", "never_built"}:
+        if usable and result["checks_ok"] and not start and not end:
+            result["allocation_token"] = company_month_review.comparison_token(company, result, review["revision"])
+        if state != "ok" or not fresh or problem:
             for row in result["records"]["a"]:
                 row["flow_match"] = None
         return {**base, "state": state, "message": message, **result}
@@ -1122,6 +1163,21 @@ class CompanyViewService:
         # a catalog from the generation's parent or another company's active target.
         return {"invoice_csv": path, "reference_status": source / "成本开票状态.json"} if manifest or path.is_file() else {}
 
+    def _voucher_context(self, company):
+        from invoice_hub.services.company_voucher_sources import collect
+
+        self.require_local_source(company["id"])
+        try:
+            inputs = self._voucher_invoice_inputs(company)
+            workspace = collect(self, company)
+            cost, _ = self._directory(company, "cost_invoice_dir")
+            if cost["status"] == "present":
+                inputs["reference_status"] = Path(cost["path"]) / "成本开票状态.json"
+            return dict(inputs, bank_dir=self._voucher_bank_dir(company), workspace=workspace)
+        except (OSError, ValueError, KeyError, ArithmeticError) as exc:
+            reason = str(exc) if isinstance(exc, ValueError) else "请检查资料目录与发票投影。"
+            raise company_vouchers.VoucherDraftError("VOUCHER_DRAFT_GENERATE_FAILED", f"来源核对失败：{reason}") from exc
+
     def _voucher_invoice_csv(self, company: dict) -> Path | None:
         return self._voucher_invoice_inputs(company).get("invoice_csv")
 
@@ -1131,20 +1187,29 @@ class CompanyViewService:
         company = self._registry.get_company(company_id)["company"]
         if not isinstance(body, dict):
             raise company_vouchers.VoucherDraftError("VOUCHER_DRAFT_INVALID", "请求格式不对。")
-        return {"ok": True, **company_vouchers.generate_draft(self._company_root(company), body, bank_dir=self._voucher_bank_dir(company),
-                                                            **self._voucher_invoice_inputs(company))}
+        return {"ok": True, **company_vouchers.generate_draft(self._company_root(company), body, **self._voucher_context(company))}
 
-    def voucher_draft(self, company_id: str, name: str) -> dict:
+    def voucher_draft(self, company_id: str, name: str, *, compact=False) -> dict:
         company = self._registry.get_company(company_id)["company"]
-        return {"ok": True, **company_vouchers.read_draft(self._company_root(company), name, invoice_csv=self._voucher_invoice_csv(company))}
+        return {"ok": True, **company_vouchers.read_draft(self._company_root(company), name, invoice_csv=self._voucher_invoice_csv(company), context=lambda: self._voucher_context(company), compact=compact)}
 
-    def save_voucher_draft(self, company_id: str, name: str, body: object) -> dict:
+    def voucher_history(self, company_id, name, **params):
+        company = self._registry.get_company(company_id)["company"]
+        return {"ok": True, **company_vouchers.draft_history(self._company_root(company), name, **params)}
+
+    def voucher_versions(self, company_id, name, month, number, revision, history, page):
+        company = self._registry.get_company(company_id)["company"]
+        return {"ok": True, **company_vouchers.draft_versions(
+            self._company_root(company), name, month, number, revision, history, page,
+            context=lambda: self._voucher_context(company))}
+
+    def save_voucher_draft(self, company_id: str, name: str, body: object, *, compact=False) -> dict:
         self.require_local_source(company_id)
         # Written only on the user's explicit save, into the workbook the export command reads.
         company = self._registry.get_company(company_id)["company"]
         if not isinstance(body, dict):
             raise company_vouchers.VoucherDraftError("VOUCHER_DRAFT_INVALID", "请求格式不对。")
-        return {"ok": True, **company_vouchers.save_draft(self._company_root(company), name, body, invoice_csv=self._voucher_invoice_csv(company))}
+        return {"ok": True, **company_vouchers.save_draft(self._company_root(company), name, body, invoice_csv=self._voucher_invoice_csv(company), context=lambda: self._voucher_context(company), compact=compact)}
 
     # ---- 工资社保 (WS-05 stage 3): read-only parsing; 申报数据.json is written only on the user's confirm.
     def payroll(self, company_id: str, *, reveal: bool = False, ocr_reader=None, dir_key: str = "") -> dict:
@@ -1175,25 +1240,46 @@ class CompanyViewService:
             raise CompanyRegistryError("COMPANY_DIRECTORY_MISSING", "这个子目录不存在或不可用。", status_code=409)
         return company, subdir, Path(subdir["path"])
 
-    def period_folders(self, company_id: str, key: str) -> dict:
-        _company, subdir, root = self._present_subdir(company_id, key)
+    def _move_context(self, company_id: str, key: str):
+        from invoice_hub.services.company_bank_layouts import company_profiles
+
+        company, subdir, root = self._present_subdir(company_id, key)
         role = str(subdir.get("role") or key)
-        checked = period_folder_check(root, role)
+        try:
+            profiles = company_profiles(self._company_root(company)) if role == "bank_flow_dir" else {}
+        except (OSError, ValueError) as exc:
+            raise CompanyRegistryError("BANK_LAYOUT_UNAVAILABLE", "银行版式不可读，请先检查档案。", status_code=409) from exc
+        return role, root, profiles
+
+    def period_folders(self, company_id: str, key: str) -> dict:
+        role, root, profiles = self._move_context(company_id, key)
+        checked = period_folder_check(root, role, profiles=profiles)
         return {"ok": True, **checked, "key": key, "role": role}
 
     def prepare_source_move(self, company_id: str, body: object) -> dict:
         if not isinstance(body, dict):
             raise CompanyRegistryError("SOURCE_MOVE_INVALID", "请求格式不对。")
         key = str(body.get("key") or "")
-        _company, subdir, root = self._present_subdir(company_id, key)
-        role = str(subdir.get("role") or key)
-        job = self._moves.prepare(company_id=company_id, key=key, role=role, root=root, items=body.get("items"),
+        self.require_local_source(company_id, key)
+        role, root, profiles = self._move_context(company_id, key)
+        job = self._moves.prepare(profiles=profiles, company_id=company_id, key=key, role=role, root=root, items=body.get("items"),
                                   guard=Path(self.active_profile.watch_dir))
         return {"ok": True, **self._moves.public(job)}
 
     def confirm_source_move(self, company_id: str, job_id: str, body: object) -> dict:
         confirmed = body.get("confirmed") if isinstance(body, dict) else None
-        job = self._moves.commit(job_id, company_id=company_id, confirmed=confirmed)
+        from invoice_hub.services.source_move import profile_revision
+
+        def validate(plan):
+            # A remap or a new bank direction invalidates the period shown before confirmation.
+            self.require_local_source(company_id, plan["key"])
+            role, root, profiles = self._move_context(company_id, plan["key"])
+            watch = Path(self.active_profile.watch_dir)
+            if (root != Path(plan["root"]) or role != plan["role"] or profile_revision(profiles) != plan.get("profiles")
+                    or root.is_relative_to(watch) or watch.is_relative_to(root)):
+                raise CompanyRegistryError("SOURCE_MOVE_STALE", "目录或版式已变化，请重新核对。", status_code=409)
+
+        job = self._moves.commit(job_id, company_id=company_id, confirmed=confirmed, validate=validate)
         return {"ok": True, **self._moves.public(job)}
 
     def source_move(self, company_id: str, job_id: str) -> dict:
@@ -1208,8 +1294,7 @@ class CompanyViewService:
         company = self._registry.get_company(company_id)["company"]
         if not isinstance(body, dict):
             raise company_vouchers.VoucherDraftError("VOUCHER_DRAFT_INVALID", "请求格式不对。")
-        return {"ok": True, **company_vouchers.rebook_invoice(self._company_root(company), name, body, bank_dir=self._voucher_bank_dir(company),
-                                                            **self._voucher_invoice_inputs(company))}
+        return {"ok": True, **company_vouchers.rebook_invoice(self._company_root(company), name, body, **self._voucher_context(company))}
 
     def export_voucher_draft(self, company_id: str, name: str, body: object) -> dict:
         self.require_local_source(company_id)
@@ -1218,7 +1303,7 @@ class CompanyViewService:
         if not isinstance(body, dict):
             raise company_vouchers.VoucherDraftError("VOUCHER_DRAFT_INVALID", "请求格式不对。")
         from invoice_hub.services.company_export_jobs import run_export_job
-        return {"ok": True, **run_export_job(self._company_root(company), name, body)}
+        return {"ok": True, **run_export_job(self._company_root(company), name, body, context=lambda: self._voucher_context(company))}
 
     def voucher_export_job(self, company_id: str, name: str, token: str) -> dict:
         from invoice_hub.services.company_export_jobs import get_export_job

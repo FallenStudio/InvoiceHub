@@ -102,6 +102,8 @@ class DraftVoucher:
     statement_ref: SourceRef | None = None
     evidence_ref: SourceRef | None = None  # 回单或发票
     event_date: date | None = None  # 业务实际发生日；凭证统一记在月末时用它排序并写进摘要
+    proof: str = ""
+    invoice_numbers: list[str] = field(default_factory=list)
     bank_rows: list[str] = field(default_factory=list)  # 本凭证覆盖的对账单行，供“银行对账”表回指
 
     @property
@@ -122,6 +124,13 @@ class Invoice:
     buyer: str
     items: list[dict] = field(default_factory=list)
     source_file: str = ""
+    role: str = ""
+    include_tax: bool = False
+    selected_month: str = ""
+    tax_note: str = ""
+    project: str = ""
+    deduction_file: str = ""
+    binding: str = ""
 
     @property
     def net(self) -> Decimal:
@@ -148,27 +157,31 @@ def _dec(text: Any) -> Decimal:
 
 def load_invoices(path: Path) -> list[Invoice]:
     """把逐行发票明细投影按发票号合并；同一发票的多行商品保留品名、规格与金额。"""
-    invoices: dict[str, Invoice] = {}
     with path.open(encoding="utf-8-sig", newline="") as handle:
-        for row in csv.DictReader(handle):
-            number = row["发票号码"].strip()
-            if not number:
-                continue
-            inv = invoices.get(number)
-            if inv is None:
-                inv = invoices[number] = Invoice(
-                    number, date.fromisoformat(row["开票日期"].strip()[:10]), _clean_party(row["销售方"]), _clean_party(row["购买方"]),
-                    source_file=(row.get("源文件") or "").strip(),
-                )
-            qty_text = (row.get("数量") or "").strip()
-            inv.items.append({
-                "item": (row.get("内部项目名称") or "").strip(),
-                "spec": (row.get("规格型号") or "").strip(),
-                "net": _dec(row.get("金额(除税)")),
-                "tax": _dec(row.get("税金")),
-                "qty": Decimal(qty_text.replace(",", "")) if qty_text else None,
-                "unit": (row.get("单位") or "").strip(),
-            })
+        return invoices_from_rows(list(csv.DictReader(handle)))
+
+
+def invoices_from_rows(rows: list[dict]) -> list[Invoice]:
+    invoices: dict[str, Invoice] = {}
+    for row in rows:
+        number = row["发票号码"].strip()
+        if not number:
+            continue
+        inv = invoices.get(number)
+        if inv is None:
+            inv = invoices[number] = Invoice(
+                number, date.fromisoformat(row["开票日期"].strip()[:10]), _clean_party(row["销售方"]), _clean_party(row["购买方"]),
+                source_file=(row.get("源文件") or "").strip(),
+            )
+        qty_text = (row.get("数量") or "").strip()
+        inv.items.append({
+            "item": (row.get("内部项目名称") or "").strip(),
+            "spec": (row.get("规格型号") or "").strip(),
+            "net": _dec(row.get("金额(除税)")),
+            "tax": _dec(row.get("税金")),
+            "qty": Decimal(qty_text.replace(",", "")) if qty_text else None,
+            "unit": (row.get("单位") or "").strip(),
+        })
     return sorted(invoices.values(), key=lambda i: (i.issue_date, i.number))
 
 
@@ -428,6 +441,8 @@ def cost_of_sales(month: str, stock: dict[str, list], bought: dict[str, list[Dec
         qty, amt = open_qty + in_qty, open_amt + in_amt
         price = (amt / qty).quantize(Decimal("0.01")) if qty > 0 else None
         adj_amt = money(adj_qty * amt / qty) if adj_qty and qty > 0 else ZERO
+        if adj_qty and not adj_amt:
+            adj_qty = ZERO
         if adj_qty:
             fixes[code] = adj_amt
         qty, amt = qty + adj_qty, amt + adj_amt
@@ -595,8 +610,19 @@ NOT_DEDUCTED = "未抵扣"
 def _input_policy(inv: Invoice, tax_data: dict, month_status: dict[str, str], output_tax: dict[str, Decimal]) -> tuple[str, str]:
     """返回 (抵扣月份或空, 依据)。空表示暂记待认证进项税额、等待后续月份转入。"""
     registered = tax_data.get("已抵扣进项发票", {}).get(inv.number)
+    if inv.include_tax:
+        if registered or inv.selected_month:
+            raise ValueError(f"发票 {inv.number} 的抵扣记录与不可抵扣分类冲突，请核对。")
+        return NOT_DEDUCTED, "不可抵扣税金并入购入成本，不再单列进项税额"
+    if inv.selected_month:
+        if registered and registered != inv.selected_month:
+            raise ValueError(f"发票 {inv.number} 的已登记抵扣期与勾选清单不一致。")
+        if not registered:
+            return inv.selected_month, f"用途确认清单：{inv.selected_month} 已勾选，申报状态另核"
     if registered:
         return registered, f"申报数据登记：已在 {registered} 抵扣"
+    if inv.tax_note:
+        return NOT_DEDUCTED, "纳税人身份或票种待确认，暂挂待认证，不推定已抵扣"
     month = f"{inv.issue_date:%Y-%m}"
     # 勾选清单已逐月登记时，没登记的发票就是还没勾选：挂待认证，不能再按“推定已抵扣”处理，否则重复或虚增抵扣。
     complete = sorted(m for m in tax_data.get("勾选清单已登记月份", []) if m >= month)
@@ -674,7 +700,10 @@ def build_drafts(
     stock_setup: dict | None = None,
     item_catalog: dict[str, dict] | None = None,
 ) -> DraftResult:
-    own = {s.account_name for s in data.statements}
+    own = {s.account_name for s in data.statements if s.account_name}
+    def role(inv):
+        # 工作区按登记目录和票面主体定向。旧 CLI 的混合明细才依赖银行户名。
+        return inv.role or ("out" if inv.seller in own else "in" if inv.buyer in own else "")
     months = _months(month_from, month_to)
     sources = sources or SourceIndex(data, None)
     # 已入账月份（有账套读回）只补记对不上的银行流水与发票：月末计提都已在账套里，重复生成会重复入账。
@@ -697,17 +726,33 @@ def build_drafts(
     from invoice_hub.bank.salary import confirmed_details, summarize
     salaries = confirmed_details(tax_data)
 
-    # 发票是否已入账：按税额在读回的进项/待认证（借）与销项（贷）分录中逐一消耗匹配。
-    # 读回了但范围之前的月份（如已结账的 6 月）里没入账的发票，补记到范围首月，并在待处理中说明。
-    pools = {"in": [line.debit for line in booked_all if line.code in (ledger.find(P_INPUT), ledger.find(P_PENDING_INPUT)) and line.debit],
-             "out": [line.credit for line in booked_all if line.code == ledger.find(P_OUTPUT) and line.credit]}
+    # 先按属期和税额方向缩小范围。工作区只认唯一的完整票号，遇到
+    # 同额候选暂停生成，避免把猜测当成已入账或自动补记第二遍。
+    pools = defaultdict(list)
+    for line in booked_all:
+        if line.code in (ledger.find(P_INPUT), ledger.find(P_PENDING_INPUT)) and line.debit:
+            pools[(line.month, "in")].append((line.debit, line))
+        if line.code == ledger.find(P_OUTPUT) and line.credit:
+            pools[(line.month, "out")].append((line.credit, line))
 
     def already_booked(inv: Invoice, kind: str) -> bool:
-        # 发票明细逐行税额四舍五入后相加，可能与票面（账套入账）税额差 1 分；容差内取最接近的一笔，仍是一对一消耗
-        near = [t for t in pools[kind] if abs(t - inv.tax) <= TAX_ROUNDING]
+        pool = pools[(inv.issue_date.strftime("%Y-%m"), kind)]
+        near = [(amount, line) for amount, line in pool if abs(amount - inv.tax) <= TAX_ROUNDING]
+        if inv.role:
+            number = re.compile(r"(?<!\d)" + re.escape(inv.number) + r"(?!\d)")
+            if not inv.tax or inv.include_tax:
+                hits = [line for line in booked_all if line.month == inv.issue_date.strftime("%Y-%m")
+                        and number.search(line.summary) and inv.gross in (line.debit, line.credit)]
+                if len(hits) == 1:
+                    return True
+                raise ValueError(f"发票 {inv.number} 缺少可唯一核对的读回依据，请确认记入期。")
+            matched = [(amount, line) for amount, line in near if number.search(line.summary)]
+            if near and len(matched) != 1:
+                raise ValueError(f"发票 {inv.number} 在同月读回中有同税额候选，请先核对票号和记入期。")
+            near = matched
         if not near:
             return False
-        pools[kind].remove(min(near, key=lambda t: abs(t - inv.tax)))
+        pool.remove(min(near, key=lambda pair: abs(pair[0] - inv.tax)))
         return True
 
     book_month: dict[str, str] = {}
@@ -717,7 +762,7 @@ def build_drafts(
     overrides = period_overrides or {}
     for inv in invoices:
         month = f"{inv.issue_date:%Y-%m}"
-        kind = "out" if inv.seller in own else "in" if inv.buyer in own else ""
+        kind = role(inv)
         if not kind:
             continue
         override = (overrides.get(inv.number) or {}).get("month")
@@ -735,8 +780,11 @@ def build_drafts(
         else:
             continue
         candidates.append(inv)
-    sales = [inv for inv in candidates if inv.seller in own]
-    purchases = [inv for inv in candidates if inv.buyer in own]
+    # 红冲关系不能靠正负同额推断。当前工作区缺乏原票关联时禁止单边生成。
+    if any(i.role and (i.gross < 0 or i.net < 0 or i.tax < 0) for i in candidates):
+        raise ValueError("本期存在红字发票，请核对原票、税额与库存，暂不生成单边凭证。")
+    sales = [inv for inv in candidates if role(inv) == "out"]
+    purchases = [inv for inv in candidates if role(inv) == "in"]
 
     def inv_date(inv: Invoice) -> date:
         month = book_month[inv.number]
@@ -790,7 +838,7 @@ def build_drafts(
                 *([b.line("贷", P_OUTPUT, inv.tax)] if inv.tax else []),
             ],
             [f"销项发票 {inv.number}：{'、'.join(families)}；货物成本见本月“结转销售成本”凭证", *non_stock], carry_note(inv),
-            order=ORDER_SALE, evidence_ref=invoice_ref(inv), event_date=inv.issue_date,
+            order=ORDER_SALE, invoice_numbers=[inv.number], evidence_ref=invoice_ref(inv), event_date=inv.issue_date,
         ))
 
     # 2. 进项发票：存货/费用/资产 + 进项税额（或待认证）+ 应付（燃油走预付油卡）。
@@ -804,7 +852,7 @@ def build_drafts(
             key = (identity["type"], family)
             # The company catalog decides type before family aggregation. Otherwise
             # a service containing a steel name contaminates stock, quantities and COGS.
-            groups[key] += item["net"]
+            groups[key] += item["net"] + (item["tax"] if inv.include_tax else ZERO)
             originals[key].add(item["item"])
             qty, unit = quantities.get(key, (ZERO, item["unit"]))
             # 同一品类单位一致时才累计数量；缺数量或单位不一致就留空，让人工按入库单填，不拼凑。
@@ -871,14 +919,19 @@ def build_drafts(
         lines.sort(key=lambda line: line.code or "~")  # 同一张票的多个品类按科目编码排列，和账套科目表顺序一致
         deduct_month, reason = _input_policy(inv, tax_data, month_status, output_tax)
         basis.append(reason)
+        if inv.tax_note:
+            todo.append(inv.tax_note)
+            confidence = "低"
         booked_in = book_month[inv.number]
-        if deduct_month != NOT_DEDUCTED and deduct_month and deduct_month <= booked_in:
+        if not inv.tax or inv.include_tax:
+            pass
+        elif deduct_month != NOT_DEDUCTED and deduct_month and deduct_month <= booked_in:
             # 入账当月或之前已抵扣：入账时直接记进项税额；只有当月抵扣的才计入当月进项（之前月份的已在当月申报里）
             if inv.tax:
                 lines.append(b.line("借", P_INPUT, inv.tax))
             if deduct_month == booked_in:
                 input_deducted[booked_in] += inv.tax
-            if month_status.get(booked_in) != "已申报":
+            if not inv.selected_month and month_status.get(booked_in) != "已申报":
                 todo.append("申报前在税局完成该发票用途确认（勾选）")
         else:
             # Zero-tax invoices still carry their full net/gross amount, but a
@@ -897,7 +950,7 @@ def build_drafts(
             lines.append(b.line("贷", "应付账款/*", inv.gross, slot=f"inv-ap:{inv.seller}", supplier=inv.seller))
         b.add(DraftVoucher(
             inv_date(inv), "加油费-" + abbr(inv.seller) if fuel_only else f"购{_goods_word([name for _, name in groups])}-{abbr(inv.seller)}",
-            f"进项发票 {inv.number}", confidence, lines, basis, todo, order=ORDER_PURCHASE, evidence_ref=invoice_ref(inv),
+            f"进项发票 {inv.number}", confidence, lines, basis, todo, order=ORDER_PURCHASE, invoice_numbers=[inv.number], evidence_ref=invoice_ref(inv),
             event_date=inv.issue_date,
         ))
 
@@ -912,6 +965,7 @@ def build_drafts(
             [b.line("借", P_INPUT, total), b.line("贷", P_PENDING_INPUT, total)],
             ["发票号：" + "、".join(inv.number[-8:] for inv in items)],
             [] if month_status.get(month) == "已申报" else ["申报前须在税局对这些发票完成用途确认，否则不能在本月抵扣"], order=ORDER_DEDUCT,
+            invoice_numbers=[inv.number for inv in items],
         ))
 
     # 3b. 月末结转销售成本：期初取账套读回，购入取本草稿的采购凭证，销售取销项发票数量；逐月滚动。
@@ -931,9 +985,9 @@ def build_drafts(
         by_invoice: dict[str, Decimal] = defaultdict(lambda: ZERO)
         carried: dict[str, Decimal] = defaultdict(lambda: ZERO)
         for inv in invoices:
-            if f"{inv.issue_date:%Y-%m}" >= month_from or not (inv.seller in own or inv.buyer in own):
+            if f"{inv.issue_date:%Y-%m}" >= month_from or not role(inv):
                 continue
-            sign = -1 if inv.seller in own else 1
+            sign = -1 if role(inv) == "out" else 1
             for item in inv.items:
                 _family, code, _explicit = item_stock(item)
                 if code and item["qty"] is not None:
@@ -945,6 +999,11 @@ def build_drafts(
         opening_fix = {code: by_invoice[code] - stock.get(code, [None, None, ZERO])[2] - carried[code]
                        for code in by_invoice}
         opening_fix = {code: qty for code, qty in opening_fix.items() if abs(qty) > Decimal("0.01")}
+        # 没有连续的账面历史时，历史发票合计不能证明账套出库错误。
+        prior = [i.issue_date.strftime("%Y-%m") for i in invoices if i.issue_date.strftime("%Y-%m") < month_from]
+        if prior and not set(_months(min(prior), month_from)[:-1]) <= read_months:
+            opening_fix = {}
+        opening_fix = {code: qty for code, qty in opening_fix.items() if code in stock}
         if stock_setup and stock_setup["setup"]["opening"] is not None:
             # A confirmed opening is authoritative. Historical invoice totals do not
             # prove that baseline wrong and must not generate an automatic correction.
@@ -992,6 +1051,8 @@ def build_drafts(
                 ["月末一次加权平均：" + "；".join(f"{r.name} {r.out_qty}{r.unit}×{r.price}" for r in rows if r.out_qty)],
                 shortages + ([f"销售品名未对上库存明细：{'、'.join(sorted(unmapped_sales[month]))}"] if unmapped_sales.get(month) else []),
                 order=ORDER_COST,
+                invoice_numbers=[i.number for i in candidates if book_month[i.number] <= month and
+                                 any(item_stock(item)[1] in costs for item in i.items)],
             ))
 
     # 4. 银行流水：已入账的对回账套凭证，其余逐笔生成凭证；手续费按月汇总为一张。
@@ -1259,6 +1320,7 @@ class CompanyPaths:
     rules: Path
     template: Path
     reference_status: Path | None = None
+    workspace: Any = None
 
     @classmethod
     def discover(cls, company: Path, bank_dir: Path | None = None) -> "CompanyPaths":
@@ -1275,10 +1337,12 @@ class CompanyPaths:
 
 
 def prepare(paths: CompanyPaths, out_dir: Path, month_from: str, month_to: str, habits: dict[str, dict],
-            booked_paths: list[Path] | None = None, month_end_dates: bool = False):
+            booked_paths: list[Path] | None = None, month_end_dates: bool = False, *,
+            overrides: dict | None = None, read_only: bool = False):
     if not paths.ledger.exists():
         raise ValueError("缺少 凭证/科目表.json：请先从捷锐采集科目表")
-    if not paths.invoice_csv.exists():
+    workspace = paths.workspace
+    if workspace is None and not paths.invoice_csv.exists():
         raise ValueError("缺少 成本发票明细.csv")
     status_path = paths.reference_status or paths.invoice_csv.parent / STATUS_FILE
     item_catalog, catalog_revision = read_catalog(status_path)
@@ -1292,13 +1356,21 @@ def prepare(paths: CompanyPaths, out_dir: Path, month_from: str, month_to: str, 
     if profiles and not paths.bank_dir.resolve().is_relative_to(paths.company.resolve()):
         raise ValueError("使用公司版式时，银行目录必须位于指定的公司资料夹内。")
     data = discover([paths.bank_dir], profiles=profiles)
-    if not data.statements:
+    invoices = workspace.invoices if workspace else load_invoices(paths.invoice_csv)
+    if workspace:
+        workspace.check_bank(data, _months(month_from, month_to))
+    elif not data.statements:
         raise ValueError("银行流水目录中没有可识别的对账单")
-    options = BuildOptions(month_from, month_to, invoice_parties=parties_from_invoice_csv(paths.invoice_csv))
+    options = BuildOptions(month_from, month_to, invoice_parties=(
+        [(i.seller, i.buyer) for i in invoices] if workspace else parties_from_invoice_csv(paths.invoice_csv)))
+    options.customers.update(i.buyer for i in invoices if i.role == "out")
+    options.suppliers.update(i.seller for i in invoices if i.role == "in")
     analysis = analyze(data, options, load_directory(out_dir.parent / "银行流水整理" / "往来单位.json"))
     tax_path = out_dir / "申报数据.json"
     created = False
     if not tax_path.exists():
+        if read_only:
+            raise ValueError("申报资料已移除，请重新生成。")
         out_dir.mkdir(parents=True, exist_ok=True)
         tax_path.write_text(json.dumps(tax_template(data, analysis, _months(month_from, month_to)), ensure_ascii=False, indent=2), encoding="utf-8")
         created = True
@@ -1307,9 +1379,9 @@ def prepare(paths: CompanyPaths, out_dir: Path, month_from: str, month_to: str, 
     from invoice_hub.services.company_salary import verify_sources
     booked = load_booked(booked_paths or [])
     verify_sources(paths.company, confirmed_details(tax_data), set(_months(month_from, month_to)) - {line.month for line in booked})
-    period_overrides = load_period_overrides(out_dir)
+    period_overrides = load_period_overrides(out_dir) if overrides is None else overrides
     result = build_drafts(
-        data=data, analysis=analysis, invoices=load_invoices(paths.invoice_csv), tax_data=tax_data,
+        data=data, analysis=analysis, invoices=invoices, tax_data=tax_data,
         ledger=ledger, aux=load_aux_values(paths.aux), rules=load_mapping_rules(paths.rules),
         habits=habits, month_from=month_from, month_to=month_to,
         booked=booked, sources=SourceIndex(data, paths.company), month_end_dates=month_end_dates,
@@ -1317,4 +1389,6 @@ def prepare(paths: CompanyPaths, out_dir: Path, month_from: str, month_to: str, 
     )
     if read_catalog(status_path)[1] != catalog_revision:
         raise ValueError("品目表或来源目录在生成期间变化，请重新生成；未覆盖凭证审核表。")
+    if workspace:
+        workspace.attach(data, analysis, result, tax_data, paths, booked)
     return data, analysis, result, tax_path, created

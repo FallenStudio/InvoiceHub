@@ -22,6 +22,9 @@ from invoice_hub.api.common import (
     _run_native_picker,
     _state,
 )
+from invoice_hub.bank.stock_mapping import unique_object
+from invoice_hub.services import company_month_review
+from invoice_hub.services.company_files import STATE_LIMIT_BYTES
 from invoice_hub.services.company_registry import CompanyRegistryError
 from invoice_hub.services.file_preview import FilePreviewError
 
@@ -70,6 +73,12 @@ def router() -> APIRouter:
         _require_same_origin_write(request)
         payload = await _json_body(request)
         return await _call(lambda: _state(request).companies.create_company(payload))
+
+    @routes.post("/api/v1/companies/source-coverage")
+    async def source_coverage(request: Request):
+        _require_same_origin_write(request)
+        payload = await _json_body(request)
+        return await _call(lambda: _state(request).companies.detection.coverage(payload))
 
     @routes.post("/api/v1/companies/detect")
     async def detect_company(request: Request):
@@ -227,8 +236,9 @@ def router() -> APIRouter:
         b: str = Query(..., min_length=1),
         start: str = Query(""),
         end: str = Query(""),
+        draft: str = Query("", max_length=255),
     ):
-        return await _call(lambda: _state(request).company_views.compare(company_id, a, b, start=start, end=end))
+        return await _call(lambda: _state(request).company_views.compare(company_id, a, b, start=start, end=end, draft=draft))
 
     @routes.get("/api/v1/companies/{company_id}/same-number")
     async def company_same_number(
@@ -309,10 +319,29 @@ def router() -> APIRouter:
         payload = await _json_body(request)
         return await _call(lambda: _state(request).company_views.remove_project_alias(company_id, payload))
 
+    @routes.get("/api/v1/companies/{company_id}/month-review")
+    async def month_review(request: Request, company_id: str):
+        return await _call(lambda: company_month_review.overview(_state(request).company_views, company_id))
+
+    @routes.put("/api/v1/companies/{company_id}/month-review")
+    async def save_month_review(request: Request, company_id: str):
+        _require_same_origin_write(request)
+        # Duplicate ticket keys would silently discard one amount before validation.
+        raw = bytearray()
+        async for chunk in request.stream():
+            if len(raw) + len(chunk) > STATE_LIMIT_BYTES:
+                return _error_response(CompanyRegistryError("MONTH_REVIEW_INVALID", "核对请求过大。", status_code=413))
+            raw.extend(chunk)
+        try:
+            payload = json.loads(raw, object_pairs_hook=unique_object)
+        except (ValueError, RecursionError):
+            return _error_response(CompanyRegistryError("MONTH_REVIEW_INVALID", "核对请求无效或含重复键。"))
+        return await _call(lambda: company_month_review.save_review(_state(request).company_views, company_id, payload))
+
     @routes.get("/api/v1/companies/{company_id}/payroll")
-    async def company_payroll(request: Request, company_id: str, reveal: bool = Query(False), dir_key: str = Query("")):
+    async def company_payroll(request: Request, company_id: str, reveal: bool = Query(False), dir_key: str = Query(""), local_only: bool = Query(False)):
         state = _state(request)
-        reader = state.ocr.payroll_reader_for_company(company_id)
+        reader = None if local_only else state.ocr.payroll_reader_for_company(company_id)
         return await _call(lambda: state.company_views.payroll(company_id, reveal=reveal, ocr_reader=reader, dir_key=dir_key))
 
     @routes.put("/api/v1/companies/{company_id}/payroll")
@@ -352,14 +381,32 @@ def router() -> APIRouter:
         return await _call(lambda: _state(request).company_views.generate_voucher_draft(company_id, payload))
 
     @routes.get("/api/v1/companies/{company_id}/voucher-drafts/{name}")
-    async def company_voucher_draft(request: Request, company_id: str, name: str):
-        return await _call(lambda: _state(request).company_views.voucher_draft(company_id, name))
+    async def company_voucher_draft(request: Request, company_id: str, name: str, compact: bool = False):
+        return await _call(lambda: _state(request).company_views.voucher_draft(company_id, name, compact=compact))
+
+    @routes.get("/api/v1/companies/{company_id}/voucher-drafts/{name}/events")
+    async def company_voucher_events(request: Request, company_id: str, name: str, revision: str,
+                                     month: str, number: str, backup: str = "", page: int = Query(1, ge=1)):
+        return await _call(lambda: _state(request).company_views.voucher_history(
+            company_id, name, revision=revision, key=(month, number), page=page, backup=backup))
+
+    @routes.get("/api/v1/companies/{company_id}/voucher-drafts/{name}/backups")
+    async def company_voucher_backups(request: Request, company_id: str, name: str, backup: str = "",
+                                      revision: str = "", keyword: str = "", page: int = Query(1, ge=1)):
+        return await _call(lambda: _state(request).company_views.voucher_history(
+            company_id, name, revision=revision, page=page, backup=backup, keyword=keyword))
+
+    @routes.get("/api/v1/companies/{company_id}/voucher-drafts/{name}/versions")
+    async def company_voucher_versions(request: Request, company_id: str, name: str, month: str, number: str,
+                                       revision: str, history: bool = False, page: int = Query(1, ge=1)):
+        return await _call(lambda: _state(request).company_views.voucher_versions(
+            company_id, name, month, number, revision, history, page))
 
     @routes.put("/api/v1/companies/{company_id}/voucher-drafts/{name}")
-    async def save_company_voucher_draft(request: Request, company_id: str, name: str):
+    async def save_company_voucher_draft(request: Request, company_id: str, name: str, compact: bool = False):
         _require_same_origin_write(request)
         payload = await _json_body(request)
-        return await _call(lambda: _state(request).company_views.save_voucher_draft(company_id, name, payload))
+        return await _call(lambda: _state(request).company_views.save_voucher_draft(company_id, name, payload, compact=compact))
 
     @routes.post("/api/v1/companies/{company_id}/voucher-drafts/{name}/rebook")
     async def rebook_company_voucher_invoice(request: Request, company_id: str, name: str):

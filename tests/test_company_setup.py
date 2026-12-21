@@ -270,3 +270,20 @@ def test_directory_replaced_after_its_creation_cannot_be_registered(context, mon
     assert client.get("/api/v1/companies").json()["companies"] == []
     assert (root / "原成本发票").is_dir() and (root / "成本发票").is_dir()
     assert confirm(client, job).json() == result
+
+
+def test_selected_standard_folders_only_and_read_only_coverage(context):
+    app, client, parent = context
+    profile = app.state.invoice_hub.active_profile.id
+    job = plan(client, parent, selected_standard_keys=["bank_flow_dir", "input_deduction_dir"]).json()
+    assert confirm(client, job).json()["state"] == "completed"
+    root = parent / "新公司"
+    assert {p.name for p in root.iterdir()} == {"银行流水", "进项抵扣"}
+    url = "/api/v1/companies/source-coverage"
+    body = {"root_dir": str(root), "key": "bank_flow_dir", "candidate": "银行流水"}
+    assert client.post(url, json=body).json()["months"] == {}
+    assert client.post(url, json={**body, "candidate": "../"}).status_code == 422
+    (root / "进项抵扣" / "统计.pdf").write_bytes(b"not a list")
+    data = client.post(url, json={**body, "key": "input_deduction_dir", "candidate": "进项抵扣"}).json()
+    assert data["pdf"] == 1 and data["months"] == {}
+    assert app.state.invoice_hub.active_profile.id == profile

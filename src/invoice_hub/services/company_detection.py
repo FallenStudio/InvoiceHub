@@ -143,6 +143,62 @@ class CompanyDetectionService:
         with self.registry._lock:
             return self._inspect(payload)[0]
 
+    def coverage(self, payload: object) -> dict:
+        """Read a single offered candidate. Never accept an arbitrary child path."""
+        from invoice_hub.services.company_bank import (
+            BankFlowReader,
+            build_bank_ledger,
+            list_files,
+        )
+        from invoice_hub.services.company_bank_layouts import BankLayoutService
+        from invoice_hub.services.company_deduction import (
+            DeductionListReader,
+            statistics_pdfs,
+        )
+
+        if not isinstance(payload, dict) or payload.get("key") not in ("bank_flow_dir", "input_deduction_dir"):
+            raise _error("请选择流水或抵扣来源。")
+        key, name = payload["key"], payload.get("candidate")
+        _, binding = self._inspect({"root_dir": payload.get("root_dir")})
+        choices = binding["candidates"].get(key, {})
+        if not isinstance(name, str) or name not in choices:
+            raise _error("候选目录已变化，请重新检测。")
+        root = Path(binding["root"])
+        folder = root / name
+        before = choices[name]
+        if not before or any(entry[0] != "present" for entry in before.values()):
+            raise _error("候选目录不可用。")
+        files, complete = list_files(folder, (".pdf", ".xlsx", ".csv"))
+        if not complete:
+            raise _error("目录读取不完整，请缩小检查范围。")
+        result: dict = {"files": len(files), "months": {}, "names": []}
+        if key == "bank_flow_dir":
+            # Match the ledger reader. Only a registered folder inherits that
+            # company's approved layouts. New candidates get no inferred mapping.
+            layouts = BankLayoutService(self.registry)
+            read = BankFlowReader(layouts.discover, cache_context=layouts.cache_revision).read(folder)
+            if not read.complete or read.data is None:
+                raise _error("对账单读取不完整。")
+            book = build_bank_ledger(read.data)
+            result.update(names=sorted({a["account_name"] for a in book["accounts"] if a["account_name"]}),
+                          months={p["period"]: p["rows"] for p in book["periods"] if p["opening"] is not None or p["rows"]},
+                          balanced=book["checks_ok"] if book["accounts"] else None,
+                          receipts=book["sources"]["receipts"], issues=[i["message"] for i in book["issues"]][:5])
+        else:
+            lists = DeductionListReader().read(folder)
+            if not lists.complete or lists.data is None:
+                raise _error("抵扣清单读取不完整。")
+            result["statistics"] = statistics_pdfs(folder, [Path(path) for path in sorted(files)])
+            result.update(names=sorted({x.taxpayer_name for x in lists.data.lists if x.taxpayer_name}),
+                          empty=sum(x.empty for x in lists.data.lists),
+                          pdf=sum(path.lower().endswith(".pdf") for path in files))
+            for item in lists.data.lists:
+                if item.period:
+                    result["months"][item.period] = result["months"].get(item.period, 0) + len(item.rows)
+        if subdir_snapshot(root, name) != before or list_files(folder, (".pdf", ".xlsx", ".csv")) != (files, True):
+            raise _error("核对期间目录变化，请重新检查。", "COMPANY_PLAN_STALE", 409)
+        return result
+
     def _path(self, plan_hash: str) -> Path:
         if not re.fullmatch(r"[0-9a-f]{64}", plan_hash):
             raise _error("登记任务不存在。", "COMPANY_REGISTRATION_NOT_FOUND", 404)
