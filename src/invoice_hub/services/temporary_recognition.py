@@ -256,7 +256,7 @@ class TemporaryRecognitionService:
             raise TemporaryRecognitionError("原文件已移动、删除或发生变化，请重新选择。", 409)
         return item
 
-    def preview(self, token: str, session_id: str | None = None, *, page: int | None = None, text: bool = False):
+    def preview(self, token: str, session_id: str | None = None, *, page: int | None = None, text: bool = False, layer: bool = False):
         # Only picker grants or an existing thread authorize sources outside watch_dir.
         # Validate the whole thread before AND after cache access; cached pixels are never a backup.
         with self._lock:
@@ -280,7 +280,9 @@ class TemporaryRecognitionService:
                     self._preview_jobs.pop(next(iter(self._preview_jobs)))
                 self._preview_jobs[key] = job.job_id
             entry = job.files[0]
-            if page is not None:
+            if layer and page is not None:
+                result = self._previews.text_layer(job.job_id, 1, page)
+            elif page is not None:
                 result = self._previews.get_page(job.job_id, 1, page).content
             elif text:
                 value = self._previews.get_text(job.job_id, 1)

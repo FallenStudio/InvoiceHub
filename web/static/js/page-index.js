@@ -1303,7 +1303,10 @@ function syncInvoiceModalOpenState() {
   document.body.classList.toggle("selection-summary-modal-open", modalOpen);
 }
 
+let fileLayerObserver;
 function clearFilePreviewObjectUrl() {
+  fileLayerObserver?.disconnect();
+  document.getElementById("filePreviewTextLayer")?.remove();
   if (!state.filePreviewObjectUrl) return;
   URL.revokeObjectURL(state.filePreviewObjectUrl);
   state.filePreviewObjectUrl = "";
@@ -1464,6 +1467,46 @@ function updateFilePreviewControls() {
   applyFilePreviewZoom();
 }
 
+async function loadFilePreviewLayer(pageUrl, requestId) {
+  const image = refs.filePreviewImage;
+  const stage = refs.filePreviewImageStage;
+  if (!image || !stage) return;
+  try {
+    const response = await filePreviewFetch(pageUrl + "/layer", "application/json");
+    const {width, height, rotation, words} = await response.json();
+    if (requestId !== state.filePreviewContentRequestId || refs.filePreviewModal?.hidden || !words?.length) return;
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.id = "filePreviewTextLayer";
+    svg.setAttribute("viewBox", rotation % 180 ? `0 0 ${height} ${width}` : `0 0 ${width} ${height}`);
+    svg.setAttribute("preserveAspectRatio", "none");
+    Object.assign(svg.style, {position:"absolute", fill:"transparent", cursor:"text", userSelect:"text"});
+    const group = document.createElementNS(svg.namespaceURI, "g");
+    group.setAttribute("transform", `translate(${rotation===90 ? height : rotation===180 ? width : 0},${rotation===270 ? width : rotation===180 ? height : 0}) rotate(${rotation})`);
+    for (const [x,y,right,bottom,value] of words) {
+      const text = document.createElementNS(svg.namespaceURI, "text");
+      text.setAttribute("x", x);
+      text.setAttribute("y", bottom - (bottom-y)*0.18);
+      text.setAttribute("font-size", (bottom-y)*0.86);
+      text.setAttribute("textLength", right-x);
+      text.setAttribute("lengthAdjust", "spacingAndGlyphs");
+      text.textContent = value;
+      group.append(text);
+    }
+    svg.append(group);
+    stage.style.position = "relative";
+    stage.append(svg);
+    // Fit-width may recenter the image without resizing it, so observe both boxes.
+    const align = () => Object.assign(svg.style, {left:image.offsetLeft+"px",top:image.offsetTop+"px",
+      width:image.offsetWidth+"px",height:image.offsetHeight+"px"});
+    fileLayerObserver = new ResizeObserver(align);
+    fileLayerObserver.observe(stage);
+    fileLayerObserver.observe(image);
+    align();
+  } catch {
+    // Text is optional. A missing layer must not cause a PNG retry or a job rebuild.
+  }
+}
+
 async function filePreviewFetch(url, accept) {
   const response = await fetch(url, { cache: "no-store", headers: { Accept: accept } });
   if (response.ok) return response;
@@ -1540,6 +1583,7 @@ async function loadFilePreviewContent(options = {}) {
     if (requestId !== state.filePreviewContentRequestId || refs.filePreviewModal?.hidden) return;
     applyFilePreviewZoom();
     setFilePreviewState("image");
+    if (/\.(pdf|ofd)$/i.test(file.file_name || file.name)) void loadFilePreviewLayer(pageUrl, requestId);
     return true;
   } catch (error) {
     if (requestId !== state.filePreviewContentRequestId || refs.filePreviewModal?.hidden) return false;
