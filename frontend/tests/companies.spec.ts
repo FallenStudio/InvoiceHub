@@ -771,7 +771,7 @@ describe("companies module", () => {
     expect(result.text()).toContain("旧表已备份到 做账草稿/历史/");
     expect(result.text()).toContain("沿用审核 1 张、沿用改过的摘要 2 行");
     expect(result.text()).toContain("需要重新审核 1 张");
-    expect(calls.some((call) => call.url.endsWith(`/voucher-drafts/${encodeURIComponent(NAME)}`))).toBe(true); // the new table is opened
+    expect(calls.some((call) => call.url.endsWith(`/voucher-drafts/${encodeURIComponent(NAME)}?compact=true`))).toBe(true); // the new table is opened
   });
 
   it("rebooks an invoice to another period, regenerates and shows it as cross-period", async () => {

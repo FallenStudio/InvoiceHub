@@ -10,6 +10,7 @@ import { useTagsStore } from "../stores/tags";
 import { useWorkspaceStore, type InvoiceColumnKey } from "../stores/workspace";
 import { showUndoSnackbar } from "../snackbar";
 import { toast } from "../toast";
+import SalePlanLookup from "./invoicing/SalePlanLookup.vue";
 import SourcePreview from "./SourcePreview.vue";
 import DirectorySelectionBar, { type SelectedInvoice, type TrashJob } from "./DirectorySelectionBar.vue";
 import FileMoveModal from "./FileMoveModal.vue";
@@ -21,6 +22,7 @@ import WsModal from "./WsModal.vue";
 // One company folder's invoice list (last projection; read-only unless it is the monitored
 // folder). Shown in a directory tab of the workspace home; tags are display data only.
 const props = defineProps<{ company: Company; dirKey: string }>();
+const saleNumber = ref("");
 const tagStore = useTagsStore();
 const workspace = useWorkspaceStore();
 const viewActive = inject(VIEW_ACTIVE, ref(true));
@@ -35,6 +37,7 @@ function onCompanyRefreshed(event: Event): void {
 }
 watch(viewActive, (active) => {
   if (!active) {
+    saleNumber.value = "";
     columnMenuOpen.value = false;
     tagMenu.value = null;
     return;
@@ -787,6 +790,7 @@ watch(
 watch(
   () => `${companySourceKey(props.company, [props.dirKey])}/${props.company.monitored}/${props.company.monitored_subdir_key ?? ""}`,
   () => {
+    saleNumber.value = "";
     invoices.value = null;
     marksRevision.value = null;
     tagMenu.value = null;
@@ -815,6 +819,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
+  <SalePlanLookup v-if="saleNumber" :company-id="company.id" :number="saleNumber" @close="saleNumber=''" />
   <div>
     <p v-if="error" class="banner banner--error" role="alert">{{ error }}</p>
     <section v-if="invoices" class="panel" aria-label="目录发票">
@@ -1037,7 +1042,11 @@ onBeforeUnmount(() => {
                 <span class="invoice-party__text" :title="row.buyer || ''">{{ row.buyer }}</span>
               </td>
               <td v-if="isColumnVisible('format')" class="nowrap"><span class="format-badge" :class="`format-badge--${formatTone(row)}`">{{ formatLabel(row) }}</span></td>
-              <td v-if="isColumnVisible('invoice_number')" class="nowrap">{{ row.invoice_number }}</td>
+              <td v-if="isColumnVisible('invoice_number')" class="nowrap">
+                {{ row.invoice_number }}
+                <button v-if="dirKey==='issued_invoice_dir' && row.invoice_number && !remoteSource && !company.bound_source_roles?.length"
+                        class="link" :aria-label="'查计划 '+row.invoice_number" @click="saleNumber=row.invoice_number">查计划</button>
+              </td>
               <td v-if="isProjectDir && isColumnVisible('project')" class="invoice-project nowrap">
                 <span class="invoice-project__text" :title="row.project ? (row.project_source === 'manual' ? `${row.project} · 人工` : row.project) : ''">
                   <template v-if="row.project">

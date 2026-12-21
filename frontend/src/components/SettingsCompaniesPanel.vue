@@ -61,7 +61,7 @@ function openCompanyModule(company: Company, moduleId: "costs" | "bookkeeping"):
               <span v-if="company.root_status !== 'present'" class="tag tag--danger">文件夹路径不可用</span>
             </div>
             <p class="muted">
-              资料目录已就绪 {{ presentSubdirCount(company).present }} / {{ presentSubdirCount(company).total }} 类
+              已连接目录 {{ presentSubdirCount(company).present }} / {{ presentSubdirCount(company).total }} 类
               <template v-if="company.taxpayer_periods.length"> · 已配置 {{ company.taxpayer_periods.length }} 段身份生效期</template>
             </p>
           </div>

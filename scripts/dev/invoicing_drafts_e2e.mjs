@@ -91,6 +91,41 @@ for (const skin of ["light","website-dark","no-skin"]) {
       await button("查看计划");
       await button("前往成本分析核对");
       await page.locator('section.cost-v2:visible table[aria-label="开票参考"]').waitFor();
+      if (skin==="light") {
+        // Import a synthetic issued invoice after confirmation. The number is exact
+        // but the quantity is different: reverse lookup must show both facts, read-only.
+        await page.setViewportSize({width:1440,height:900});
+        await page.goto(base+"/workspace/");
+        const node = text=>page.locator(".ws-sidebar button.ws-node",{hasText:text}).first();
+        await node("成本V2合成公司").click();
+        if (!(await node("开具发票").isVisible())) await page.locator(".ws-sidebar .ws-toggle").first().click();
+        await node("开具发票").click();
+        const picker=page.waitForEvent("filechooser");
+        await button("批量添加发票…");
+        const xml = '<EInvoice><Header><InvoiceNumber>12345678901234567890</InvoiceNumber><IssueDate>2026-07-31</IssueDate>'+
+          '<SellerName>合成公司</SellerName><BuyerName>合成购方</BuyerName><TotalAmWithoutTax>200</TotalAmWithoutTax>'+
+          '<TotalTaxAm>26</TotalTaxAm><TotalTaxIncludedAmount>226</TotalTaxIncludedAmount></Header>'+
+          '<IssuItemInformation><ItemName>*金属材料*抗震螺纹钢</ItemName><SpecMod>12E</SpecMod><MeaUnits>吨</MeaUnits>'+
+          '<Quantity>2</Quantity><UnPrice>100</UnPrice><Amount>200</Amount><TaxRate>0.13</TaxRate>'+
+          '<ComTaxAm>26</ComTaxAm><TotalTaxIncludedAmount>226</TotalTaxIncludedAmount></IssuItemInformation></EInvoice>';
+        await (await picker).setFiles({name:"issued.xml",mimeType:"application/xml",buffer:Buffer.from(xml)});
+        await page.getByRole("button",{name:/确认导入（写入 1 个/}).click();
+        await page.getByText(/最近导入结果.*issued.xml/).waitFor();
+        await page.getByRole("tab",{name:"发票列表"}).click();
+        const lookup=page.getByRole("button",{name:"查计划 12345678901234567890",exact:true});
+        await lookup.waitFor();
+        const writes=[];
+        page.on("request",r=>{ if (r.method()!=="GET" && r.url().includes("/draft/")) writes.push(r.method()); });
+        await lookup.click();
+        const dialog=page.getByRole("dialog",{name:"历史开票计划"});
+        await dialog.getByText(/票号一致/).waitFor();
+        await dialog.getByText(/已有成本回执/).waitFor();
+        await dialog.getByText(/差异待核对.*第1行数量/).waitFor();
+        await capture("sale-lookup");
+        await page.keyboard.press("Escape");
+        await lookup.waitFor();
+        assert.deepEqual(writes,[]);
+      }
       assert.deepEqual(errors,[]);
       console.log(skin,"passed");
     }});

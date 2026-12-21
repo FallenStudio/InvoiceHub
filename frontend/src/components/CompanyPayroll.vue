@@ -12,7 +12,7 @@ import CompanySalary from "./CompanySalary.vue";
 interface Side { count: number | null; wage: string | null; base: string | null; rate: string | null; due: string | null }
 interface Check { code: string; ok: boolean; message: string }
 interface PayrollRow { insurance: string; total: string | null; unit: Side; personal: Side; checks: Check[] }
-interface PayrollMonth { month: string; source: string; rows: PayrollRow[]; unit_total: string; personal_total: string; total: string; checks_ok: boolean }
+interface PayrollMonth { saved_only?: boolean; month: string; source: string; rows: PayrollRow[]; unit_total: string; personal_total: string; total: string; checks_ok: boolean }
 interface PayrollPayload {
   folder: string; folder_present: boolean; tax_file: boolean; tax_revision: string | null; people_masked: boolean;
   files: { file: string; kind: string; status: string; message: string }[];
@@ -80,6 +80,15 @@ async function save(months: Record<string, unknown>, done: string): Promise<void
   }
 }
 
+function confirmationStatus(month: string) {
+  const row = payload.value?.months.find(item => item.month === month);
+  const saved = payload.value?.confirmed[month];
+  if (!row || !saved) return "仅汇总 · 暂无险种明细";
+  if (!row.checks_ok || Number(row.unit_total) !== Number(saved.单位部分) ||
+      Number(row.personal_total) !== Number(saved.个人部分) || row.source !== saved.来源)
+    return "来源或金额待复核，保留原确认值";
+  return row.saved_only ? "历史明细 · 未找到当期原件" : "明细金额相符";
+}
 function confirmMonth(item: PayrollMonth): Promise<void> {
   return save({ [item.month]: { rows: item.rows, source: item.source } },
     `已确认 ${item.month} 社保：单位 ${money(item.unit_total)}、个人 ${money(item.personal_total)}，写入 申报数据.json；重新生成草稿后计提。`);
@@ -130,12 +139,24 @@ watch(() => companySourceKey(props.company, ["payroll_social_dir"]), (_value, pr
         <li v-for="file in payload.files.filter((item) => item.status !== 'parsed')" :key="file.file">{{ file.file }}：{{ file.message || "不是社保明细文件，已跳过" }}</li>
       </ul>
 
+      <div v-if="Object.keys(payload.confirmed).length" class="overview-table-wrap">
+        <table class="grid" aria-label="社保已确认汇总">
+          <thead><tr><th>所属期</th><th>单位部分</th><th>个人部分</th><th>确认来源</th><th>明细核对</th><th></th></tr></thead>
+          <tbody><tr v-for="m in Object.keys(payload.confirmed).sort().reverse()" :key="m" :class="{ 'payroll-current': m === month }">
+            <td>{{ m }} · 已确认</td><td>{{ amount(payload.confirmed[m]!.单位部分) }}</td>
+            <td>{{ amount(payload.confirmed[m]!.个人部分) }}</td><td>{{ payload.confirmed[m]!.来源 || '未记录' }}</td>
+            <td>{{ confirmationStatus(m) }}</td>
+            <td><button v-if="!payload.months.some(item => item.month === m)" type="button" :disabled="saving" @click="removeMonth(m)">取消确认</button></td>
+          </tr></tbody>
+        </table>
+        <small>确认金额用于计提，付款请另核银行流水。</small>
+      </div>
       <article v-for="item in payload.months" :key="item.month" class="panel" :class="{ 'payroll-current': item.month === month }" :aria-current="item.month === month ? 'date' : undefined" :aria-label="`${item.month} 社保费应缴明细`">
         <header class="voucher__head">
           <strong>{{ item.month }} 社保费应缴明细</strong><span v-if="item.month === month" class="tag tag--accent">当前所属期</span>
           <span class="muted">来源：{{ item.source }}</span>
           <span :class="item.checks_ok ? 'muted' : 'check--failed'">单位 {{ money(item.unit_total) }} · 个人 {{ money(item.personal_total) }} · 合计 {{ money(item.total) }}</span>
-          <span v-if="payload.confirmed[item.month]" class="tag tag--accent">已确认</span>
+          <span v-if="payload.confirmed[item.month]" class="tag tag--accent">{{ confirmationStatus(item.month) }}</span>
         </header>
         <div class="payroll__scroll">
           <table class="grid payroll">
@@ -172,7 +193,7 @@ watch(() => companySourceKey(props.company, ["payroll_social_dir"]), (_value, pr
           <span v-if="!item.checks_ok" class="check--failed">核对不成立时请先核对原表；确认后按表中应缴费额计提。</span>
         </div>
       </article>
-      <p v-if="!payload.months.length && !manual" class="muted">还没有可显示的社保明细。</p>
+      <p v-if="!payload.months.length && !Object.keys(payload.confirmed).length && !manual" class="muted">还没有可显示的社保明细。</p>
 
       <section v-if="payload.people.length" class="panel" aria-label="人员明细">
         <h3>人员明细 <span class="muted">{{ payload.people_masked ? "（已脱敏）" : "（完整信息，仅本机显示）" }}</span></h3>

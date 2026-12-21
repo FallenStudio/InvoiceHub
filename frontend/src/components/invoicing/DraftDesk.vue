@@ -8,11 +8,12 @@ import DraftProfile from "./DraftProfile.vue";
 import DraftPlan from "./DraftPlan.vue";
 import DraftProgress from "./DraftProgress.vue";
 
-const props = defineProps<{id:string}>();
+const props = defineProps<{id:string;transfer?:import("../../api/invoicingDrafts").CartTransfer}>();
 defineEmits<{costs:[]}>();
 let alive = true;
 onBeforeUnmount(() => { alive = false; });
-const date = ref(today());
+const saleQuery = ref("");
+const date = ref(props.transfer?.pricing_date ?? today());
 const stock = ref<Stock>();
 const storage = ref<InvoicingStorage | null>(null);
 const storageError = ref("");
@@ -39,7 +40,10 @@ async function readStorage() {
 const controller = createDraft(props.id, () => readStorage());
 provide(draftKey,controller);
 const {state:s,api,run,start,acknowledge,list,loadProfile,reset,recover} = controller;
+const visiblePlans = computed(()=>s.plans.filter(p=>!saleQuery.value.trim() ||
+  [p.invoice_number,p.buyer_name,...(p.candidate_numbers ?? [])].some(v=>v?.includes(saleQuery.value.trim()))));
 async function refresh() {
+  saleQuery.value = "";
   reset();
   stock.value = undefined;
   await loadProfile();
@@ -96,20 +100,23 @@ void run(()=>start(refresh));
       <fieldset :disabled="s.busy || !!s.locked">
         <div class="draft-actions">
           <label>计划状态
-            <select v-model="s.filter" @change="run(list)">
+            <select v-model="s.filter" @change="saleQuery='';run(list)">
               <option value="">全部</option>
               <option v-for="(label,key) in states" :key="key" :value="key">{{ label }}</option>
             </select>
           </label>
+          <input v-if="!s.filter && s.plans.length" v-model="saleQuery" placeholder="用销项票号或购方查计划" aria-label="销项票号或购方">
           <button @click="run(list)">刷新列表</button>
           <button @click="run(refresh)">新建单票 / 重读数据</button>
         </div>
-        <div v-if="s.plans.length" class="overview-table-wrap draft-list">
+        <p v-if="!s.filter && s.plans.some(p=>p.candidate_numbers===null)" class="muted">销项未能核对，仍可按计划记录查询。</p>
+        <div v-if="visiblePlans.length" class="overview-table-wrap draft-list">
           <table class="grid" aria-label="单票计划列表">
             <thead><tr><th>日期</th><th>购方</th><th class="num">价税合计</th><th>状态</th><th>票号 / 计划标识</th><th>操作</th></tr></thead>
-            <tbody><tr v-for="p in s.plans" :key="p.plan_hash">
+            <tbody><tr v-for="p in visiblePlans" :key="p.plan_hash">
               <td>{{ p.pricing_date }}</td><td>{{ p.buyer_name }}</td><td class="num">{{ p.totals.total_with_tax }}</td>
-              <td>{{ states[p.status] }}</td><td>{{ p.invoice_number || p.plan_hash.slice(0,12) }}</td>
+              <td>{{ states[p.status] }}</td><td>{{ p.invoice_number || p.plan_hash.slice(0,12) }}
+                <div v-if="p.candidate_numbers?.length">销项候选 {{ p.candidate_numbers.length }} 张 · 请核对</div></td>
               <td><button @click="run(async()=>reset(await api.read(p.plan_hash)))">查看计划</button></td>
             </tr></tbody>
           </table>
@@ -125,7 +132,7 @@ void run(()=>start(refresh));
             <p v-if="!stock.complete" role="alert">成本来源尚未完整核验，请先核对来源。</p>
             <template v-else>
               <DraftProfile :key="'profile'+s.generation" :profile="s.profile" :stock="stock" />
-              <DraftPlan :key="s.generation" :profile="s.profile" :stock="stock" />
+              <DraftPlan :key="s.generation" :transfer="transfer" :profile="s.profile" :stock="stock" />
             </template>
           </template>
         </template>

@@ -125,3 +125,19 @@ it("renders company tax identity read-only, keeps the output rate editable and l
   state.payload.reference_tax_profile.taxpayer_source = "saved";
   context.renderTaxProfile(); expect(refs.taxProfileReadonly.textContent).toContain("未设置，按");
 });
+
+it("keeps confirmed social insurance totals visible without line details", async () => {
+  const { default: Payroll } = await import("../src/components/CompanyPayroll.vue");
+  setActivePinia(createPinia());
+  vi.stubGlobal("fetch", vi.fn(async () => response({
+    folder_present:true, tax_file:true, files:[], months:[], people:[],
+    confirmed:{"2026-08":{单位部分:"345.67",个人部分:"123.45",来源:"历史汇总"}},
+  })));
+  const wrapper = mount(Payroll,{props:{company},global:{stubs:{CompanySalary:true}}});
+  await flushPromises();
+  expect(wrapper.text()).toContain("345.67");
+  expect(wrapper.text()).toContain("123.45");
+  expect(wrapper.text()).toContain("仅汇总");
+  expect(wrapper.text()).not.toContain("还没有可显示");
+  wrapper.unmount();
+});

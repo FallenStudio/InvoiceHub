@@ -4,6 +4,7 @@ import { request } from "../api/client";
 import type { CompanyDetection, CompanyPayload, CompanySetupCustomFolderInput, CompanySetupJob, FolderRole, FolderRoleMeta, TaxpayerType } from "../api/types";
 import { errorText, SUBDIR_STATUS_LABELS } from "../format";
 import { useCompaniesStore } from "../stores/companies";
+import SourceCoverage from "./SourceCoverage.vue";
 import MonthPicker from "./MonthPicker.vue";
 
 const emit = defineEmits<{ created: [sources: Record<string, string>]; cancel: [] }>();
@@ -124,7 +125,7 @@ const planInput = () => {
     name: form.name,
     parent_dir: form.parent_dir,
     folder_name: form.folder_name,
-    subdirs: { ...subdirs },
+    subdirs: Object.fromEntries(standards.value.map(i => [i.key, selectedStandardKeys.value.includes(i.key) ? subdirs[i.key]! : i.label])),
     taxpayer_periods: form.taxpayer_type ? [{ effective_from: form.effective_from, taxpayer_type: form.taxpayer_type }] : [],
     ...(!allStandardSelected && standards.value.length ? { selected_standard_keys: [...selectedStandardKeys.value] } : {}),
     ...(customPayload.length ? { custom_folders: customPayload } : {}),
@@ -319,6 +320,7 @@ onBeforeUnmount(() => {
               <td><span v-if="item.selection_required">请先选择，不自动猜测</span><label v-else-if="item.suggested_action === 'create'"><input v-model="createMissing" type="checkbox" :value="item.key" :disabled="busy || !!registrationHash">创建空文件夹</label><span v-else>保留原状</span></td>
             </tr></tbody>
           </table></div>
+          <SourceCoverage :root="form.root_dir" :detection="detection" />
           <p v-if="createMissing.length" class="overview-notice">点击“登记”即确认创建勾选的 {{ createMissing.length }} 类空目录；不会移动、改名或覆盖文件。</p>
           <div v-if="detection.extra_folders?.length" class="wz-extra-folders">
             <p class="muted"><strong>发现其它已有子目录（{{ detection.extra_folders.length }} 个）</strong>：可勾选一并导入为自定义文件夹并指定功能指向，不会移动或修改文件。</p>
@@ -366,6 +368,12 @@ onBeforeUnmount(() => {
       </fieldset>
       <fieldset v-if="mode === 'new'" class="field">
         <legend>标准资料目录（可按需勾选创建，未勾选的可日后补建）</legend>
+        <div class="actions">
+          <button type="button" :disabled="busy" @click="selectedStandardKeys = standards.map(i => i.key)">全选</button>
+          <button type="button" :disabled="busy" @click="selectedStandardKeys = standards.filter(i => ['cost_invoice_dir','issued_invoice_dir'].includes(i.key)).map(i => i.key)">只建进销项</button>
+          <button type="button" :disabled="busy" @click="selectedStandardKeys = []">清空选择</button>
+          <span aria-live="polite">将创建 {{ selectedStandardKeys.length }} 个标准目录</span>
+        </div>
         <div class="overview-table-wrap"><table class="grid">
           <thead><tr><th>创建</th><th>资料类型</th><th>子目录名称</th></tr></thead>
           <tbody>
@@ -385,7 +393,7 @@ onBeforeUnmount(() => {
                   v-model="subdirs[item.key]"
                   :aria-label="`${item.label} 子目录`"
                   required
-                  :disabled="busy || !!registrationHash"
+                  :disabled="busy || !!registrationHash || !selectedStandardKeys.includes(item.key)"
                   autocomplete="off"
                 >
               </td>
@@ -421,7 +429,7 @@ onBeforeUnmount(() => {
         <thead><tr><th>资料类型</th><th>将创建</th></tr></thead>
         <tbody><tr v-for="item in plan.items" :key="item.key"><td>{{ item.label }}</td><td class="mono">{{ item.relative_path }}</td></tr></tbody>
       </table></div>
-      <p v-if="plan.state === 'prepared'" class="muted">确认后创建上述公司文件夹与六类空目录并登记；监控目录保持原样。</p>
+      <p v-if="plan.state === 'prepared'" class="muted">确认后创建公司文件夹和上表所列的 {{ plan.items.length }} 个目录并登记。监控目录保持原样。</p>
       <p v-else role="status">{{ plan.message }}</p>
       <p v-if="plan.created.length" class="muted">已创建：{{ plan.created.join('、') }}</p>
       <p v-if="plan.state === 'unknown' || plan.state === 'failed'" class="muted">创建任务 {{ plan.job_id }}；已创建的目录保留，不会自动重试或删除。</p>

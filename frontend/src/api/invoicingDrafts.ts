@@ -7,6 +7,9 @@ export type Status = keyof typeof states;
 export type StockRow = StockInvoicingRow & { draft_confirmed?: boolean; batch_pending?: boolean };
 export type Stock = Omit<StockInvoicingView, "items"> & { items: StockRow[] };
 export type Version = Pick<Stock, "pricing_date" | "source_revision" | "revision">;
+export type CartTransfer = Version & {
+  company_id:string; invoice:import("./costWorkbench").InvoiceInput; categories:Record<string,string>;
+};
 export interface Entries { buyers: Record<string,string>; items: Record<string,Partial<Mapping>> }
 export interface Profile extends Entries { revision: number }
 export type Patch = Entries & Omit<Version,"revision"> & { profile_revision: number };
@@ -36,6 +39,7 @@ export interface Plan extends Identity, Version {
 }
 export interface Preview { plan_hash: string; plan: Plan }
 export interface Summary extends Identity {
+  candidate_numbers?:string[]|null;
   pricing_date: string; status: Status; plan_hash: string; draft_revision: number;
   invoice_number: string | null; totals: Plan["totals"];
 }
@@ -86,8 +90,11 @@ export function drafts(id: string) {
     stock: (date:string) => request<Stock>("/api/v1/companies/"+encodeURIComponent(id)+"/cost-analysis/v2/stock-invoicing?pricing_date="+date),
     select: (body: Version & { selections:Selection[] }) => request<Bound>(base+"/draft/preview",{method:"POST",body}),
     preview: (body:PlanRequest) => request<Preview>(base+"/draft/plan/preview",{method:"POST",body}),
-    async list(status:Status|"") {
-      const result = await request<{company_id:string;plans:Summary[]}>(plans+(status ? "?status="+status : ""));
+    candidates: (hash:string)=>request<{company_id:string;plan_hash:string;items:{
+      number:string;date:string;buyer:string;differences:string[];lines:Record<string,string>[]
+    }[]}>(plans+"/"+encodeURIComponent(hash)+"/candidates"),
+    async list(status:Status|"", withSales=false) {
+      const result = await request<{company_id:string;plans:Summary[]}>(plans+(status ? "?status="+status : withSales ? "?with_sales=true" : ""));
       if (result?.company_id !== id || !Array.isArray(result.plans)) throw Error("计划列表响应异常");
       return result.plans;
     },

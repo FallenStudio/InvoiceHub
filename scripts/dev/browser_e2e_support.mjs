@@ -65,7 +65,7 @@ export async function runBrowserScenario({ name, fixture, prefix, args = [], run
       await new Promise(done => setTimeout(done, 200));
     }
     assert(ready, `Fixture unavailable: ${logs}`);
-    await run({ page, context, base, output, python, repo });
+    await run({ page, context, base, output, python, repo, dataRoot });
   } catch (error) {
     failure = error;
     if (page) await page.screenshot({ path: resolve(output, 'failure.png'), fullPage: true }).catch(() => {});

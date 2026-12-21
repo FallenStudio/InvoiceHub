@@ -141,6 +141,8 @@ async function createSubfolder(): Promise<void> {
   }
 }
 
+defineExpose({ stageFilesForImport, uploading });
+
 async function stageFilesForImport(list: FileList | File[]): Promise<void> {
   if (uploading.value) return;
   const files = Array.from(list).filter((file) => file && file.name);
@@ -151,14 +153,18 @@ async function stageFilesForImport(list: FileList | File[]): Promise<void> {
   await refreshImportPreview();
 }
 
+let previewTurn = 0;
 async function refreshImportPreview(preserveError = false): Promise<void> {
+  const turn = ++previewTurn;
+  const pending = stagedFiles.value;
+  importPreview.value = null;
   if (!stagedFiles.value.length) {
     importPreview.value = null;
     return;
   }
   if (!preserveError) error.value = "";
   try {
-    importPreview.value = await request<FileImportPreviewPayload>(`${base()}/import-preview`, {
+    const result = await request<FileImportPreviewPayload>(`${base()}/import-preview`, {
       method: "POST",
       body: {
         subpath: subpath.value,
@@ -166,7 +172,10 @@ async function refreshImportPreview(preserveError = false): Promise<void> {
         filenames: stagedFiles.value.map((file) => file.name),
       },
     });
+    // Never let an older picker or conflict policy authorize the next batch.
+    if (turn === previewTurn && pending === stagedFiles.value) importPreview.value = result;
   } catch (cause) {
+    if (turn !== previewTurn || pending !== stagedFiles.value) return;
     if (!preserveError) error.value = errorText(cause);
     importPreview.value = null;
   }
@@ -192,7 +201,7 @@ function onFilePicked(event: Event): void {
 }
 
 async function confirmUpload(): Promise<void> {
-  if (!stagedFiles.value.length || uploading.value || ambiguousUploads.value.length > 0) return;
+  if (!importPreview.value || !stagedFiles.value.length || uploading.value || ambiguousUploads.value.length > 0) return;
   uploading.value = true;
   error.value = "";
   // Freeze the confirmed destination and conflict policy for the entire batch so
@@ -203,7 +212,7 @@ async function confirmUpload(): Promise<void> {
   const targetCompanyId = props.company.id;
   const targetDirKey = props.dirKey;
   const targetIsInvoiceDir = Boolean(props.isInvoiceDir);
-  const targetMonitored = Boolean(data.value?.monitored);
+  const targetMonitored = importPreview.value.monitored;
   const remaining = [...stagedFiles.value];
   const totalCount = remaining.length;
   let processedCount = 0;
@@ -266,9 +275,13 @@ async function confirmUpload(): Promise<void> {
     toast(`导入完成：写入 ${importedCount} 个${skippedCount ? `，跳过 ${skippedCount} 个` : ""}。`);
     await load();
     emit("mutated");
+    if (!targetIsInvoiceDir && importedCount > 0)
+      window.dispatchEvent(new CustomEvent("workspace:company-refreshed", { detail: { companyId: targetCompanyId } }));
     if (targetIsInvoiceDir && importedCount > 0) {
       if (targetMonitored) {
-        await request("/api/v1/bridge/rebuild", { method: "POST", body: {} }).catch(() => undefined);
+        await request("/api/v1/bridge/rebuild", { method: "POST", body: {} }).catch(() => {
+          error.value = "文件已导入，汇总更新未确认。请检查变动或增量更新，无需再次导入。";
+        });
       } else {
         void companies.refreshData(targetCompanyId, { keys: [targetDirKey], force: true, silent: true });
       }

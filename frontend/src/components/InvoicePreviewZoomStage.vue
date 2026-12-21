@@ -5,6 +5,7 @@ import { vTooltip } from "../tooltip";
 const props = withDefaults(
   defineProps<{
     src: string;
+    layerUrl?: string;
     alt: string;
     imgClass?: string;
     resetKey?: string | number;
@@ -32,6 +33,38 @@ const scale = ref(clampScale(props.modelValue ?? 1));
 const natural = ref({ width: 0, height: 0 });
 const box = ref({ width: 0, height: 0 });
 const dragging = ref(false);
+
+interface Layer {
+  width: number; height: number; rotation: number;
+  words: [number, number, number, number, string][];
+}
+const layer = ref<Layer>();
+const layerMessage = ref("");
+const selecting = ref(true);
+const layerBox = computed(() => {
+  const { width:w, height:h, rotation:r } = layer.value!;
+  return {
+    view: r % 180 ? `0 0 ${h} ${w}` : `0 0 ${w} ${h}`,
+    transform: `translate(${r === 90 ? h : r === 180 ? w : 0},${r === 270 ? w : r === 180 ? h : 0}) rotate(${r})`,
+  };
+});
+watch(() => props.layerUrl, async (url, _, cleanup) => {
+  layer.value = undefined;
+  layerMessage.value = "";
+  if (!url) return;
+  const controller = new AbortController();
+  cleanup(() => controller.abort());
+  try {
+    const res = await fetch(url, { signal: controller.signal, cache: "no-store" });
+    if (!res.ok) throw Error();
+    const next: Layer = await res.json();
+    if (controller.signal.aborted) return;
+    if (next.words.length) layer.value = next;
+    else layerMessage.value = "本页无可选文字";
+  } catch {
+    if (!controller.signal.aborted) layerMessage.value = "文字读取失败";
+  }
+}, { immediate:true });
 
 let resizeObserver: ResizeObserver | null = null;
 let dragState: { x: number; y: number; left: number; top: number } | null = null;
@@ -201,6 +234,9 @@ onBeforeUnmount(() => {
       <button type="button" class="preview-zoom__pct" v-tooltip="'重置为 100% 大小'" aria-label="重置缩放" @click="resetZoom">{{ percentText }}</button>
       <button type="button" class="preview-zoom__btn" v-tooltip="'放大（滚轮向上）'" aria-label="放大" :disabled="!canZoomIn" @click="zoomIn">+</button>
       <button type="button" class="preview-zoom__fit" v-tooltip="'适应窗口尺寸'" aria-label="适应窗口" :disabled="Math.abs(scale - 1) < 0.001" @click="resetZoom">适应</button>
+      <button v-if="layer" type="button" :aria-pressed="selecting" @click="selecting = !selecting"
+        v-tooltip="'选字时可拖选复制，关闭后可拖动票面'">{{ selecting ? '选字复制 ✓' : '选字复制' }}</button>
+      <small v-else-if="layerMessage">{{ layerMessage }}</small>
     </div>
     <div
       ref="viewport"
@@ -211,6 +247,7 @@ onBeforeUnmount(() => {
       @pointerdown="onPointerDown"
     >
       <div class="preview-zoom__canvas">
+        <div class="ticket-page">
         <img
           ref="imageEl"
           :class="imgClass"
@@ -221,7 +258,24 @@ onBeforeUnmount(() => {
           @load="onLoad"
           @error="emit('error')"
         >
+        <svg v-if="layer && selecting && natural.width" class="ticket-text" :viewBox="layerBox.view" preserveAspectRatio="none">
+          <g :transform="layerBox.transform">
+            <text v-for="([x,y,right,bottom,word], i) in layer.words" :key="i"
+              :x="x" :y="bottom - (bottom-y)*0.18" :font-size="(bottom-y)*0.86"
+              :textLength="right-x" lengthAdjust="spacingAndGlyphs"
+              @pointerdown.stop @dblclick.stop>{{ word }}</text>
+          </g>
+        </svg>
+        </div>
       </div>
     </div>
   </div>
 </template>
+
+<style scoped>
+.preview-zoom__bar { flex-wrap:wrap; }
+.ticket-page { position:relative; flex:none; }
+.ticket-text { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
+.ticket-text text { fill:transparent; cursor:text; pointer-events:all; -webkit-user-select:text; user-select:text; }
+.ticket-text text::selection { background:rgba(45,125,230,.32); color:transparent; }
+</style>

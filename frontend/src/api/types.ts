@@ -834,6 +834,7 @@ export interface DeductionRow {
 }
 
 export interface DeductionMatched extends DeductionRow {
+  record_ids?: RecordIds;
   timing: "current" | "carried" | "after_period" | "unknown";
   invoice_month: string | null;
   invoice_tax: string | null;
@@ -896,6 +897,7 @@ export interface InventoryOpening {
 }
 
 export interface SettlementInvoice {
+  remaining?: string;
   invoice_number: string;
   invoice_date: string;
   total: string;
@@ -903,6 +905,7 @@ export interface SettlementInvoice {
 }
 
 export interface SettlementFlow {
+  remaining?: string;
   row_id: string;
   date: string;
   month: string;
@@ -937,7 +940,10 @@ export interface ReceiptPreviewRef {
 export type PreviewRef = InvoicePreviewRef | ReceiptPreviewRef;
 
 export interface CompareRecord {
-  flow_match?: "matched" | "unmatched" | null;
+  flow_match?: "matched" | "partial" | "unmatched" | null;
+  allocation?: {key:string; date:string; party:string; allocated:string; remaining:string} | null;
+  voucher?: {month:string; number:string; approval:string; summary:string; source:string; amount:string};
+  voucher_issue?: string;
   project?: string | null;
   project_source?: "remark" | "manual" | null;
   id: string;
@@ -999,6 +1005,10 @@ export interface CompareResult {
   excluded?: { direction: "input" | "output"; invoice_number: string; invoice_date: string; name: string; spec: string; unit: string; quantity: string; amount: string; source_file: string; reason: string }[];
   totals?: { open_amount?: string; in_amount?: string; cost?: string; end_amount?: string; opening?: string; invoiced?: string; settled?: string; closing?: string };
   // settlement
+  draft?: string;
+  allocation_token?: string;
+  allocations?: {flow:string; invoice:string; number:string; date:string; invoice_date:string; project?:string|null; party:string; amount:string; record_ids:RecordIds}[];
+  stale_allocations?: {key:string; date:string; amount:string}[];
   summary_details?: (CompareFocus & { value: string })[];
   receipts?: CompareRecord[];
   side?: "payable" | "receivable";

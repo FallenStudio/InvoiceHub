@@ -175,6 +175,14 @@ await runBrowserScenario({ name: 'cost-v2', fixture: 'cost_v2_fixture.py', prefi
   await cart.locator('[aria-label="拆票结果"]').scrollIntoViewIfNeeded();
   assert(await cart.evaluate(el=>Math.abs(el.getBoundingClientRect().right - window.innerWidth) <= 1), "Cart must dock to the right");
   await capture("cart-split");
+  await cart.getByText(/已有销项，请先在成本分析核对已开数量/).waitFor();
+  await button(cart,"带入单票草稿").click();
+  const single = dialog("从待开票清单创建草稿");
+  await single.getByRole("button",{name:/核对并带入 合成买方甲/}).click();
+  await button(single,"预演单票计划").waitFor();
+  assert.equal(await single.getByLabel("购方名称",{exact:true}).last().inputValue(),"合成买方甲");
+  assert.equal(await single.getByLabel("单价",{exact:true}).last().inputValue(),"100");
+  await button(single,"关闭").click();
   // 390px full cart drawer: two selected rows and the expanded 6-column split result.
   await page.setViewportSize({width:390,height:844});
   await cart.locator('[aria-label="拆票结果"]').scrollIntoViewIfNeeded();

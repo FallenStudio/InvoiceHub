@@ -8,7 +8,7 @@ import { errorText } from "../format";
 // period from its content and compares it with the folder name, which is only a hint. Moving a
 // misfiled file is a plan the user confirms; a lost confirm response only reads the journal.
 interface CheckItem {
-  file: string; name: string; folder: string; folder_period: string; content_period: string;
+  kind?: string; file: string; name: string; folder: string; folder_period: string; content_period: string;
   status: "ok" | "mismatch" | "outside" | "unknown"; target: string; target_exists: boolean;
 }
 interface CheckPayload { folders: { name: string; period: string }[]; items: CheckItem[]; mismatched: number }
@@ -30,21 +30,27 @@ const showAll = ref(false);
 
 const shown = computed(() => (check.value?.items ?? []).filter((item) => showAll.value || item.status === "mismatch" || item.status === "outside"));
 const targetsFor = (item: CheckItem) => {
-  const names = (check.value?.folders ?? []).map((folder) => folder.name).filter((name) => name !== item.folder);
-  return item.content_period && !names.includes(item.content_period) && !item.target_exists ? [...names, item.content_period] : names;
+  return [...new Set([item.target, item.content_period])].filter(name => name && name !== item.folder);
 };
 const selected = computed(() => Object.entries(chosen).filter(([, target]) => target).map(([file, target]) => ({ file, target })));
 
+let readTurn = 0;
+defineExpose({ refreshFiles() {
+  if (!plan.value && !busy.value && !selected.value.length) void load();
+} });
 async function load(): Promise<void> {
+  const mine = ++readTurn;
   loading.value = true;
   error.value = "";
   try {
-    check.value = await request<CheckPayload>(`${base.value}?key=${encodeURIComponent(props.dirKey)}`, { timeoutMs: 120_000 });
+    const payload = await request<CheckPayload>(`${base.value}?key=${encodeURIComponent(props.dirKey)}`, { timeoutMs: 120_000 });
+    if (mine !== readTurn) return;
+    check.value = payload;
     for (const key of Object.keys(chosen)) delete chosen[key];
   } catch (cause) {
-    error.value = errorText(cause);
+    if (mine === readTurn) error.value = errorText(cause);
   } finally {
-    loading.value = false;
+    if (mine === readTurn) loading.value = false;
   }
 }
 
@@ -97,7 +103,7 @@ watch(() => `${props.company.id}/${props.dirKey}`, () => {
 <template>
   <section class="panel" aria-label="属期文件夹核对">
     <h3>属期文件夹核对</h3>
-    <p class="muted">按文件内容（抵扣清单的税款所属期、对账单的起止日期）核对它所在的属期文件夹；文件夹名只用来提示，不参与任何计算。</p>
+    <p class="muted">按文件内容（清单和统计 PDF 的税款所属期、对账单和已确认版式表格的起止日期）核对它所在的属期文件夹；文件夹名只用来提示，不参与任何计算。</p>
     <div class="toolbar">
       <button type="button" :disabled="loading" :aria-busy="loading" @click="load">{{ loading ? "核对中…" : "重新核对" }}</button>
       <label class="nowrap"><input v-model="showAll" type="checkbox"> 显示全部文件</label>
@@ -113,7 +119,7 @@ watch(() => `${props.company.id}/${props.dirKey}`, () => {
         <thead><tr><th>文件</th><th>所在文件夹</th><th>内容属期</th><th>核对</th><th>移到</th></tr></thead>
         <tbody>
           <tr v-for="item in shown" :key="item.file" :class="{ 'row--failed': item.status === 'mismatch' }">
-            <td>{{ item.file }}</td>
+            <td>{{ item.file }}<div class="muted">{{ item.kind }}</div></td>
             <td>{{ item.folder || "（根目录）" }}<span v-if="item.folder_period" class="muted"> · {{ item.folder_period }}</span></td>
             <td class="nowrap">{{ item.content_period || "—" }}</td>
             <td class="nowrap">{{ STATUS[item.status] }}</td>

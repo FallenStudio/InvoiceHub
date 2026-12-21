@@ -13,7 +13,7 @@ import InvoicePreviewZoomStage from "./InvoicePreviewZoomStage.vue";
 // format is preserved; preview-jobs re-validates target_id + invoice_key + source_path. Jobs
 // stay alive only while this panel is mounted, and recovery keeps the selected file/page.
 interface PreviewFile {
-  file_number: number; name: string; preview_type: string; page_count: number;
+  file_number: number; file_name?: string; name: string; preview_type: string; page_count: number;
   reason: string; page_url_template: string; text_url: string;
 }
 interface PreviewJob { job_id: string; keep_alive_url: string; idle_timeout_seconds: number; files: PreviewFile[] }
@@ -261,6 +261,7 @@ onBeforeUnmount(() => {
       <template v-if="file.preview_type === 'pages'">
         <InvoicePreviewZoomStage
           :src="pageUrl(file, page)"
+          :layer-url="/\.(pdf|ofd)$/i.test(file.file_name || file.name) && file.page_url_template.startsWith('/api/v1/invoices/') ? pageUrl(file, page) + '/layer' : undefined"
           :alt="`${file.name} 第 ${page} 页`"
           :reset-key="`${fileIndex}-${page}`"
           @error="onImageError"

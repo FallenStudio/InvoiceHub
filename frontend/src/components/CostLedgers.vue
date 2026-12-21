@@ -146,7 +146,7 @@ onBeforeUnmount(() => { sequence++; clearTimeout(timer); });
       <template v-if="view === 'reference'">
         <div class="cost-metrics" aria-label="台账统计">
           <div class="overview-kpi"><span>货物品目数</span><strong>{{ summary?.item_count ?? data.total }}</strong><small>未开 {{ summary?.unissued_count ?? "—" }} · 已开 {{ summary?.issued_count ?? "—" }}</small></div>
-          <div class="overview-kpi"><span>入库总量合计</span><strong :title="money(summary?.purchase_gross)">{{ wan(summary?.purchase_gross) }}</strong><small>进项价税合计 · 元</small></div>
+          <div class="overview-kpi"><span>进项价税合计（元）</span><strong :title="money(summary?.purchase_gross)">{{ wan(summary?.purchase_gross) }}</strong><small>按购入原票统计</small></div>
           <div class="overview-kpi"><span>已开库存合计金额</span><strong :title="money(summary?.issued_gross)">{{ wan(summary?.issued_gross) }}</strong><small v-if="summary">实票 {{ summary.source_counts.sales_invoices ?? 0 }} 项 · 预填 {{ summary.source_counts.manual_estimate ?? 0 }} 项</small></div>
           <div class="overview-kpi"><span>未开库存合计金额</span><strong :title="money(summary?.remaining_gross)">{{ wan(summary?.remaining_gross) }}</strong><small>含税参考 · 待核对 {{ summary?.unknown_count ?? "—" }} 项</small></div>
           <div class="overview-kpi"><span>销项核对状态</span><strong :class="{ 'cost-danger': summary?.danger_count }">{{ !summary ? "待更新" : summary.danger_count ? "异常警示" : summary.unknown_count || summary.source_counts.manual_estimate ? "待更新" : "一致" }}</strong>
@@ -169,6 +169,8 @@ onBeforeUnmount(() => { sequence++; clearTimeout(timer); });
                 <td class="num"><b>{{ money(r.display_issued_quantity) }}</b>
                   <div><span class="tag" :class="r.highlight_danger ? 'tag--danger' : r.display_source === 'sales_invoices' ? 'pill-ok' : r.display_source === 'manual_estimate' ? 'pill-warn' : ''">{{ r.highlight_danger ? '差异·卖超' : r.display_source === 'sales_invoices' ? '实票' : r.display_source === 'manual_estimate' ? '预填' : r.state === 'needs_review' ? '待核对' : '未开' }}</span></div>
                   <small v-if="r.highlight_danger" class="cost-danger">{{ r.state_label }} {{ r.alert_acknowledged ? '已阅标红' : '' }}</small>
+                  <small v-if="r.has_sales_invoices">实开 {{ r.actual_issued_quantity ?? "待核" }}</small>
+                  <small v-if="r.estimated_quantity != null">累计预填 {{ r.estimated_quantity }}</small>
                   <small v-if="r.batch_pending || r.draft_confirmed">待核销</small>
                   <button v-else-if="writable" class="cost-link" @click="start(r,'estimate')">编辑预填</button>
                 </td>

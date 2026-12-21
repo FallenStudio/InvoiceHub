@@ -145,6 +145,7 @@ export const AGENT_MODULE_OPTIONS: ReadonlyArray<{ value: string; label: string 
   { value: "costs", label: "成本分析（costs）" },
   { value: "documents", label: "出入库单据（documents）" },
   { value: "dossier", label: "企业档案（dossier）" },
+  { value: "bank", label: "银行版式试算（bank）" },
   { value: "bookkeeping", label: "做账与凭证（bookkeeping）" },
   { value: "monitor", label: "监控状态（monitor）" },
   { value: "events", label: "事件订阅（events）" },

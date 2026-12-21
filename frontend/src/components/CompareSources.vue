@@ -40,10 +40,18 @@ watch(() => props.records, () => { previewing.value = null; });
           <tbody>
             <tr v-for="row in column.rows" :key="row.id">
               <td class="nowrap">{{ row.invoice_date || "—" }}</td>
-              <td :title="row.source_file">{{ row.invoice_number || row.details || row.source_file }}</td>
+              <td :title="row.source_file">{{ row.invoice_number || row.details || row.source_file }}
+                <div v-if="$slots.action"><slot name="action" :side="column.side" :row="row"/></div>
+                <div v-if="row.project" class="muted">{{ row.project }}</div>
+                <small v-if="row.voucher">{{ row.voucher.month }} · 草稿 {{ row.voucher.number }} · {{ row.voucher.approval || '未审核' }} · {{ row.voucher.summary }}</small>
+                <small v-else-if="row.voucher_issue" class="check--failed">{{ row.voucher_issue }}</small>
+              </td>
               <td>{{ row.counterpart || "—" }}</td>
-              <td class="num">{{ money(row.amount) }}</td>
-              <td><button v-if="row.detail" type="button" class="link" :aria-label="`明细 ${row.invoice_number || row.details || row.source_file}`" @click="emit('detail', row.detail)">明细</button></td>
+              <td class="num">{{ money(row.amount) }}
+                <div v-if="row.allocation && row.allocation.allocated!=='0.00'" class="muted">已分摊 {{ money(row.allocation.allocated) }} · 余 {{ money(row.allocation.remaining) }}</div>
+              </td>
+              <td><button v-if="row.detail" type="button" class="link" :aria-label="`明细 ${row.invoice_number || row.details || row.source_file}`" @click="emit('detail', row.detail)">明细</button>
+              </td>
               <td v-if="column.previewable" class="nowrap">
                 <button v-if="row.preview" type="button" class="link" :aria-label="`原票 ${row.invoice_number || row.source_file}`" @click="previewing = row">原票</button>
               </td>
