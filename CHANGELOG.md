@@ -2,6 +2,12 @@
 
 ## 未发布
 
+### 2026-12-15 核对候选范围并修复抵扣清单漏读
+
+- 从电税前端工作区 `27a14b1` 只读核对开发线，在 `main@b44f1f2` 上单独建立 `codex/fix-deduction-dimensions`。两组源码候选、三客户端实际覆盖和待验项见[分支记录](docs/BRANCH_STATUS.md)。
+- 真实副本发现导出表自报范围错误会截掉明细。只读解析先重置工作表范围，再按实际行校验表头、税款所属期、明细和合计。真正只有标题的表继续保留未知属期。合成用例覆盖 A1、截行、截列和原件字节保护。
+- 在主线加修复的隔离检出通过 583 项 Python 回归、31 项 Vue 用例、5 项 Rust 选择器与生命周期契约、16 项文档契约、Ruff 和编译检查。另在两份临时候选叠加同一修复，复验[真实副本与清单差异](docs/MIGRATION_GAP_CHECKLIST.md#deduction-dimensions)。未修改真实资料，未验真实默认配置、正式 Windows BAT、默认浏览器前台、原生弹窗和打包成品，未合入主线。
+
 ### 2026-11-27 准备 v1.0.0 双平台 Draft Release 并更新 README 脱敏示例预览与下载地址
 
 - 需求与起点：基于双平台同源验收通过的干净主线 `main@ba259c3f5d16b360979390b84170b26f5e6908a3`（双平台 `core_build_id` 均为 `8f698c1ebf5d2745592c9d69f336ac205bbe8c940abbcc59153a35e6fa37d212`），新建隔离文档 worktree `../InvoiceHub-v100-docs`（分支 `codex/v100-readme-release-preview`），完成两项发布准备：（1）在本地忽略目录 `dist/candidates/20261127-v1.0.0-release/` 组装双平台 `v1.0.0` 全部 10 项发布资产、交叉核对哈希并创建 GitHub `v1.0.0` Draft Release（不提前公开、不切换公开更新 Feed）；（2）按用户要求更新 GitHub 首页 `README.md`，用 100% 脱敏的 `v1.0.0` 合成示例截屏替换旧版 `v0.3.0-alpha.2` 空态截屏，展示多公司工作区、原始电子专票预览及全部新模块，并标明 `v1.0.0` 更新要点与双平台下载地址（按 `docs/architecture/rules/RELEASE.md`，纯文档更新不触发二进制重打）。

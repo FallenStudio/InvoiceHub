@@ -1,5 +1,30 @@
 # 分支整理、main 同步与双平台候选准备
 
+## 2026-12-15 合入前的候选范围与阻塞项
+
+**暂缓合入。** 本地与远端 main 核对至 `b44f1f2`。任务从 `codex/be-p4-06-etax-frontend@27a14b1` 开始。下表按祖先提交划分可复验的源码范围，版本号仍为 1.0.0。两个候选均未包含本次修复，未生成 RC 或变更 main。
+
+| 候选 | 范围与依赖 | 独立检出验证（修复前） |
+|---|---|---|
+| v1.1 | `b44f1f2..6c929e5`，含合并共 29 次提交。覆盖 N0 与 N1 的设置、库存与开票预估、只读来源、Agent 网关及审批、税务知识库和模板基础。整段还含图谱原型和离线致谢，原型未作为正式能力验收 | Python 专项 678 项，Vitest 237 项，合成 Chrome 验证配对、审批、活动面板 |
+| v1.2 | 在 v1.1 上增加 `6c929e5..d23c833` 的 10 次提交。包括单票草稿、统一成本两波、多票拆分、装饰皮肤隐藏与双端图标 | Python 专项 711 项，Vitest 257 项，另跑合成 Chrome 单票草稿和统一成本 |
+| 暂缓 | `d23c833..27a14b1` 包含电税后端与合并提交。电税前端仍在起点工作区，不能随提交带入 | 不计入上述两组结果 |
+
+两份检出使用锁文件一致的本机前端依赖，类型检查、Ruff、compileall 和差异检查通过，Vite 重建与提交资源一致。Python 专项包括 Agent、税务、来源、成本、API、前端契约和部分发行契约。Vite 分块体积提示与 SWIG 弃用警告仍在。
+
+### 客户端证据（v1.1，macOS ARM64）
+
+- 三个临时用户配置均经适配器预演、安装和移除。按配置直接启动 stdio 子进程，分别验证 23 个工具、健康读取、事件订阅、通知、读取和退订，随后吊销临时配对。
+- WorkBuddy 5.3.14 桌面在独立用户目录启动了本次适配器子进程。未取得工具调用、审批及重启后订阅证据。随附 CodeBuddy CLI 单独列举时未识别该条目。
+- Codex CLI 0.177.4 的 app-server 两次独立启动均发现 23 个工具与一个资源。健康调用经本机管理接口先拒绝、重启后单次放行，再取得限定事件。未通过桌面人工点击或真实客户端资源订阅验收。
+- Claude Code 专用代理停用，按用户选择保持现状。只验证适配器与直连本机网关的 stdio 协议，未启动 Claude Code 会话。
+
+### 合入前的顺序
+
+1. 先评审 `codex/fix-deduction-dimensions` 的[抵扣修复和副本复核](MIGRATION_GAP_CHECKLIST.md#deduction-dimensions)。将修复纳入候选后按最终 SHA 重验。两份临时检出叠加修复后各通过 44 项抵扣、属期、账簿、公司视图和刷新回归。
+2. v1.1 补三款客户端的实际审批和订阅、真实服务器与系统凭据、库存预估对照。若保留图谱原型，须明确其边界。v1.2 再核对真实库存批次与同购方多票、官方空表、编码树和门户读回，以及两端图标。
+3. 两版都还缺真实默认配置、macOS 隔离启动、Windows 管道及正式 BAT、默认浏览器前台、原生选择器和同源双平台成品。上述验证只用于缩小候选范围。保留原分支和主线回退点，不自动合并、改版本或发布。
+
 ## 2026-11-24 PR #32 合入 main 与 v1.0.0 发布候选准备
 
 - PR #32（`codex/workspace-p3@603afe1`，合并提交 `50996436ae52e081f9f12d91b3e729609b50a4e3`）在全部 7 项必过检查（`Developer Certificate of Origin`、`macOS ARM64 Python and release static checks`、`Swift package tests from the resolved Sparkle pin`、`Windows Python and release contracts`、`Workspace frontend (Vue)`、`Tauri host Rust (macos-15)`、`Tauri host Rust (windows-latest)`）及 Linux 浏览器 E2E 全部通过、且 2 条评审意见修复并解决后，以普通 merge 合入 `main`。

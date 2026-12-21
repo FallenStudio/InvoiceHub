@@ -82,10 +82,12 @@ def parse_deduction_workbook(path: Path, name: str = "") -> DeductionList:
     try:
         if LIST_SHEET not in workbook.sheetnames:
             raise DeductionFormatError("没有“发票”工作表，不是用途确认信息导出文件")
-        rows = [tuple(row) for row in workbook[LIST_SHEET].iter_rows(values_only=True)]
+        sheet = workbook[LIST_SHEET]
+        # 部分导出把范围写成 A1 或漏掉尾行。按实际单元格读取，避免抵扣核对和属期检查把有明细的表当作空表。
+        sheet.reset_dimensions()
+        rows = [row for row in sheet.iter_rows(values_only=True) if any(_text(cell) for cell in row)]
     finally:
         workbook.close()
-    rows = [row for row in rows if any(_text(cell) for cell in row)]
     if not rows or _text(rows[0][0]) != LIST_TITLE:
         raise DeductionFormatError("“发票”工作表首行不是“发票清单”")
     if len(rows) == 1:

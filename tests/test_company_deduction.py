@@ -8,6 +8,7 @@ No real list, taxpayer or invoice number is used.
 from __future__ import annotations
 
 from pathlib import Path
+from zipfile import ZipFile
 
 import pytest
 from fastapi.testclient import TestClient
@@ -57,6 +58,26 @@ N = {key: f"2632000000000000{key:04d}" for key in range(1, 20)}
 
 def _check(result: dict, code: str) -> dict:
     return next(item for item in result["checks"] if item["code"] == code)
+
+
+@pytest.mark.parametrize("declared", ["A1", "A1:T4", "A1:C6"])
+def test_deduction_uses_physical_rows_despite_short_dimension(tmp_path: Path, declared: str):
+    path = write_list(tmp_path / "用途确认信息.xlsx", [row(N[1], 100, 13), row(N[2], 200, 26)])
+    # 缩短工作表自报范围，保留原来的单元格、两行明细和末行合计。
+    with ZipFile(path) as book:
+        parts = {name: book.read(name) for name in book.namelist()}
+    sheet = "xl/worksheets/sheet1.xml"
+    assert b'<dimension ref="A1:T6"' in parts[sheet]
+    parts[sheet] = parts[sheet].replace(b'<dimension ref="A1:T6"', f'<dimension ref="{declared}"'.encode())
+    with ZipFile(path, "w") as book:
+        for name, content in parts.items():
+            book.writestr(name, content)
+    original = path.read_bytes()
+    parsed = parse_deduction_workbook(path)
+    assert parsed.period == "2026-06"
+    assert [item["invoice_number"] for item in parsed.rows] == [N[1], N[2]]
+    assert parsed.total_row["有效抵扣税额"] == 39
+    assert path.read_bytes() == original
 
 
 def test_parser_reads_period_rows_and_total(tmp_path: Path):
