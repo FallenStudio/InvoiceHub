@@ -71,3 +71,37 @@ def test_tax_public_body_does_not_unmask_insight_note_or_company_fields():
     result = redactor.filter(profile, "redacted", ["accounting_standard"], tool="invoicehub.get_company_tax_profile")
     assert result["period_taxpayer_type"] == "small_scale" and result["missing_fields"] == ["税费种认定"]
     assert "合成公司" not in str(result) and "320000" not in str(result) and "accounting_standard" not in result
+
+
+def test_tax_calendar_redaction_preserves_public_fields_and_respects_denied_fields():
+    redactor = AgentRedactor(b"test-key")
+    payload = {
+        "month": "2026-12",
+        "region_code": "320000",
+        "region_label": "江苏省",
+        "status": "available",
+        "mode": "online_live",
+        "notice": "",
+        "source_url": "https://12366.chinatax.gov.cn/bsfw/calendar/main",
+        "items": [
+            {
+                "calendar_id": "20261201",
+                "tax_item": "增值税、消费税及附加税费",
+                "start_date": "2026-12-01",
+                "end_date": "2026-12-15",
+                "authority_code": "132000000",
+                "authority_name": "国家税务总局江苏省税务局",
+                "note": "按月申报",
+            }
+        ],
+    }
+    redacted = redactor.filter(payload, "redacted", [], tool="invoicehub.get_tax_calendar")
+    assert redacted == payload
+    stripped = redactor.filter(payload, "redacted", ["tax_item", "source_url"], tool="invoicehub.get_tax_calendar")
+    assert "source_url" not in stripped and "tax_item" not in stripped["items"][0]
+    summary = redactor.filter(payload, "summary_only", [], tool="invoicehub.get_tax_calendar")
+    assert "items" not in summary["summary"] and "增值税" not in json.dumps(summary, ensure_ascii=False)
+    # Calendar public exemptions must never unmask authority_name/tax_item on unrelated tools.
+    unrelated = redactor.filter({"items": [{"authority_name": "私有单位名称", "tax_item": "私有事项"}]}, "redacted", [], tool="invoicehub.list_invoices")
+    assert "私有单位名称" not in json.dumps(unrelated, ensure_ascii=False)
+    assert "私有事项" not in json.dumps(unrelated, ensure_ascii=False)

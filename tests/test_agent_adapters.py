@@ -189,3 +189,49 @@ def test_refresh_skill_only_if_owned_and_unchanged(adapters, monkeypatch):
     with pytest.raises(AgentError, match="ADAPTER_ENTRY_CONFLICT"):
         adapters.preview("codex", "refresh")
     assert skill.read_text() == "user edit"
+
+
+def test_skill_upgrade_preserves_legacy_v1_and_v2_compatibility_while_protecting_user_edits(adapters, monkeypatch):
+    from invoice_hub.services import agent_adapters as module
+    from invoice_hub.services.agent_adapters import (
+        _LEGACY_SKILL,
+        _PRESET_SKILL,
+        OFFICIAL_SKILL_HASHES,
+    )
+
+    assert len(OFFICIAL_SKILL_HASHES) == 3
+    assert 'category="181"' in SKILL and "invoicehub.get_tax_calendar" in SKILL and "严禁口算税额" in SKILL
+
+    # 1. Legacy v1 install (without skill_hash in manifest) -> outdated -> clean refresh to v3.
+    with monkeypatch.context() as old:
+        old.setattr(module, "SKILL", _LEGACY_SKILL)
+        adapters.apply(adapters.preview("workbuddy", "install"))
+    manifest = adapters.root / "workbuddy.adapter.json"
+    owned = json.loads(manifest.read_bytes())
+    del owned["skill_hash"]
+    private_json(manifest, owned)
+    _, wb_skill = adapters._paths("workbuddy")
+    assert adapters.detect()[0]["binding"] == "outdated"
+    adapters.apply(adapters.preview("workbuddy", "refresh"))
+    assert wb_skill.read_text() == SKILL and adapters.detect()[0]["binding"] == "current"
+    with pytest.raises(AgentError, match="ADAPTER_ALREADY_CURRENT"):
+        adapters.preview("workbuddy", "refresh")
+
+    # 2. v2 preset-skill install (with skill_hash in manifest) -> outdated -> refresh or remove cleanly,
+    #    while any user edit fails closed with 409 ADAPTER_ENTRY_CONFLICT.
+    with monkeypatch.context() as prev:
+        prev.setattr(module, "SKILL", _PRESET_SKILL)
+        adapters.apply(adapters.preview("claude", "install"))
+    _, claude_skill = adapters._paths("claude")
+    assert adapters.detect()[2]["binding"] == "outdated"
+    claude_skill.write_text(_PRESET_SKILL + "\n# user local tweak\n")
+    assert adapters.detect()[2]["binding"] == "conflict"
+    for op in ("refresh", "remove"):
+        with pytest.raises(AgentError, match="ADAPTER_ENTRY_CONFLICT"):
+            adapters.preview("claude", op)
+    claude_skill.write_text(_PRESET_SKILL)
+    assert adapters.detect()[2]["binding"] == "outdated"
+    adapters.apply(adapters.preview("claude", "refresh"))
+    assert claude_skill.read_text() == SKILL and adapters.detect()[2]["binding"] == "current"
+    adapters.apply(adapters.preview("claude", "remove"))
+    assert not claude_skill.exists()

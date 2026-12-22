@@ -38,12 +38,18 @@ def make_notes(tmp_path):
 
 def test_tax_tool_catalogue_keeps_reading_separate_from_approval_writes():
     names = {item["name"]: item for item in catalogue()}
-    assert {"invoicehub.search_tax_kb", "invoicehub.get_tax_policy_full", "invoicehub.get_company_tax_profile",
-            "invoicehub.explain_tax_estimate", "invoicehub.list_tax_notes", "invoicehub.get_tax_note",
+    assert {"invoicehub.search_tax_kb", "invoicehub.get_tax_policy_full", "invoicehub.get_tax_calendar",
+            "invoicehub.get_company_tax_profile", "invoicehub.explain_tax_estimate",
+            "invoicehub.list_tax_notes", "invoicehub.get_tax_note",
             "invoicehub.propose_tax_insight", "invoicehub.propose_tax_note"} <= names.keys()
     assert names["invoicehub.get_tax_policy_full"]["annotations"]["readOnlyHint"] is True
+    assert names["invoicehub.get_tax_calendar"]["annotations"]["readOnlyHint"] is True
     assert names["invoicehub.propose_tax_note"]["annotations"]["readOnlyHint"] is False
     assert "approve" not in MODELS["invoicehub.propose_tax_note"].model_fields
+    cal_fields = MODELS["invoicehub.get_tax_calendar"].model_fields
+    assert cal_fields["month"].is_required()
+    assert cal_fields["region_code"].default == "000000"
+    assert cal_fields["local_only"].default is False
 
 
 def test_long_policy_body_is_preserved_and_clause_refs_are_exactly_checked(tmp_path):

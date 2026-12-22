@@ -778,6 +778,17 @@ class AgentGateway:
                 result.pop("related_qa", None)
             result["amendments_and_repeals"] = result.get("revision_alerts", [])
             return result
+        if name == "get_tax_calendar":
+            service = getattr(self, "tax_kb", None)
+            if service is None:
+                raise AgentError("SERVICE_UNAVAILABLE", status_code=503)
+            try:
+                result = service.calendar(args["month"], args["region_code"], local_only=args["local_only"])
+            except Exception as exc:
+                self._raise_tax_error(exc)
+            mode = {"online": "online_live", "cache_fresh": "cache_fresh", "offline_cache": "offline_cache",
+                    "local_cache": "offline_cache"}.get(result.get("mode", ""), result.get("mode", ""))
+            return {**result, "mode": mode}
         if name in {"list_tax_notes", "get_tax_note"}:
             notes = getattr(self, "tax_notes", None)
             if notes is None:

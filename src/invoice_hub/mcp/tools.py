@@ -66,6 +66,11 @@ DEFINITIONS = {
         include_invalid=(bool, False), limit=(int, Field(default=20, ge=1, le=20)))),
     "get_tax_policy_full": ("tax_kb", dict(doc_id=(str, Field(min_length=1, max_length=24)),
         local_only=(bool, False), include_relations=(bool, True), include_related_qa=(bool, True))),
+    "get_tax_calendar": ("tax_kb", dict(
+        month=(str, Field(pattern=r"^[1-9][0-9]{3}-(?:0[1-9]|1[0-2])$")),
+        region_code=(str, Field(default="000000", pattern=r"^[0-9]{6}$")),
+        local_only=(bool, False),
+    )),
     "list_tax_notes": ("tax_kb", dict(q=(str, Field(default="", max_length=200)),
         doc_id=(str, Field(default="", max_length=24)), tax_tag=(str, Field(default="", max_length=64)),
         limit=(int, Field(default=20, ge=1, le=20)))),

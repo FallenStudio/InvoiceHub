@@ -30,11 +30,13 @@ FIELD_KEYS = IDENTITY_KEYS | SUMMARY_KEYS | set("""ok status items detail rows i
 
 # Scope these field names to the TAX contracts. A note, insight or proposal may
 # also carry content_md/title, but only public source records can expose them.
+CALENDAR_PUBLIC_FIELDS = set("""calendar_id tax_item start_date end_date authority_code authority_name note
+    source_url region_code region_label""".split())
 PUBLIC_FIELDS = set("""doc_id title doc_no doc_no_norm authority_level source_type issuer publish_date effective_from
     effective_to effective_status region_code content_md raw_url official_url content_hash fetch_mode fetched_at
     expires_at tax_tags validity_label validity_note region_label source_id host last_online_ok_at last_checked_at
     relation_type affected_clauses label url""".split())
-TAX_FIELDS = PUBLIC_FIELDS | set("""document mode scope degraded_reason notice official_total sort_scope sort_by
+TAX_FIELDS = PUBLIC_FIELDS | CALENDAR_PUBLIC_FIELDS | set("""document mode scope degraded_reason notice official_total sort_scope sort_by
     cached pinned byte_size stale attachments attachments_unavailable revision_alerts related_qa relations incoming
     outgoing insight linked_rules amendments_and_repeals source_status metadata note_id review_status related_docs
     stale_refs reasons missing_fields taxpayer_periods current_taxpayer_type current_taxpayer_label period_taxpayer_type
@@ -43,7 +45,7 @@ TAX_FIELDS = PUBLIC_FIELDS | set("""document mode scope degraded_reason notice o
     missing source declared paid estimated estimate tax_total tax_basis closing_credit snapshot_id excludes rule_bundle
     form_mapping filing_deadline algorithm_id steps blockers explanation request_id preview expected_revision agent_source author_kind""".split())
 TAX_TOOLS = {"invoicehub." + name for name in (
-    "search_tax_kb", "get_tax_policy_full", "list_tax_notes", "get_tax_note", "get_company_tax_profile",
+    "search_tax_kb", "get_tax_policy_full", "get_tax_calendar", "list_tax_notes", "get_tax_note", "get_company_tax_profile",
     "explain_tax_estimate", "propose_tax_note", "propose_tax_insight",
 )}
 
@@ -67,8 +69,10 @@ class AgentRedactor:
         def collect(value, root=""):
             if isinstance(value, dict):
                 for key, item in value.items():
-                    # Source names are public agencies that also occur verbatim in statutes.
+                    # Source names and 12366 tax authority names are public agencies, not company names.
                     if tool == "invoicehub.search_tax_kb" and root == "source_status" and key == "name":
+                        continue
+                    if tool == "invoicehub.get_tax_calendar" and root == "items" and key == "authority_name":
                         continue
                     if tool == "invoicehub.get_company_tax_profile" and not root and key == "accounting_standard":
                         continue
@@ -87,6 +91,7 @@ class AgentRedactor:
         public_roots = {
             "invoicehub.search_tax_kb": {"items", "source_status"},
             "invoicehub.get_tax_policy_full": {"document", "relations", "revision_alerts", "related_qa", "amendments_and_repeals"},
+            "invoicehub.get_tax_calendar": {"items", "region_code", "region_label", "source_url"},
         }.get(tool, set())
 
         def walk(value, key="", summary=False, root=""):
@@ -116,8 +121,17 @@ class AgentRedactor:
             if level == "full":
                 return value
             if tax:
-                if root in public_roots and (key in PUBLIC_FIELDS or (root == "source_status" and key == "name")):
+                if root in public_roots and (
+                    key in PUBLIC_FIELDS
+                    or (root == "source_status" and key == "name")
+                    or (tool == "invoicehub.get_tax_calendar" and key in CALENDAR_PUBLIC_FIELDS)
+                ):
                     return value
+                if tool == "invoicehub.get_tax_calendar":
+                    if key == "month" and DATE.fullmatch(value):
+                        return value
+                    if key == "notice":
+                        return value
                 if key in {"doc_id", "request_id", "content_hash"} and re.fullmatch(r"[0-9a-f]{24}|[0-9a-f]{32}|[0-9a-f]{64}", value):
                     return value
                 if key == "note_id" and re.fullmatch(r"[a-z0-9][a-z0-9_-]{1,63}", value):
