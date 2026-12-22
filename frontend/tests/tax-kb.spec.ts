@@ -6,6 +6,7 @@ import TaxFilingCalendarCard from "../src/components/TaxFilingCalendarCard.vue";
 import TaxKnowledgeBase from "../src/components/TaxKnowledgeBase.vue";
 import TaxKbReader from "../src/components/TaxKbReader.vue";
 import { createAppRouter } from "../src/router";
+import * as settingsHelpers from "../src/settingsHelpers";
 import { useCompaniesStore } from "../src/stores/companies";
 import { taxKbOfficialStation, useTaxKbStore, type TaxKbDocumentDetailPayload, type TaxKbStatusPayload } from "../src/stores/taxKb";
 import { useWorkspaceStore } from "../src/stores/workspace";
@@ -1330,6 +1331,81 @@ describe("Tax KB three-source UX & HomeView filing calendar layout (TAX-01)", ()
     expect(copied).toContain('region_code: "320000"');
     expect(copied).toContain("续延通知");
     expect(copied.indexOf("续延通知")).toBeLessThan(copied.indexOf("完整政策原文"));
+
+    wrapper.unmount();
+  });
+
+  it("exposes collapsible TAX-06 '试试这样用' prompt examples with mode toggle, fallback, and zero company PII", async () => {
+    const clipboardSpy = vi.spyOn(settingsHelpers, "copyTextToClipboard").mockResolvedValue(undefined);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        const target = String(url);
+        if (target === "/api/v1/agents/approvals") return new Response(JSON.stringify([]));
+        if (target.startsWith("/api/v1/tax-kb/status")) return new Response(JSON.stringify(makeStatus(true)));
+        if (target.startsWith("/api/v1/tax-kb/documents")) {
+          return new Response(JSON.stringify({ mode: "online_query_required", degraded_reason: null, notice: "", total: 0, page: 1, page_size: 20, items: [] }));
+        }
+        return new Response(JSON.stringify({ ok: true }));
+      }),
+    );
+
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const wrapper = mount(TaxKnowledgeBase, {
+      props: {
+        companyId: "co_secret_99",
+        companyName: "合成绝密商贸有限公司",
+        companyTaxpayerLabel: "一般纳税人",
+      },
+      global: { plugins: [pinia] },
+    });
+    await flushPromises();
+
+    // Collapsed by default so 390px first-screen search/results height stays intact.
+    const toggleBtn = wrapper.get("button.tax-kb-try-toggle");
+    expect(toggleBtn.attributes("aria-expanded")).toBe("false");
+    expect(wrapper.find(".tax-prompt-examples").exists()).toBe(false);
+
+    await toggleBtn.trigger("click");
+    expect(toggleBtn.attributes("aria-expanded")).toBe("true");
+    const panel = wrapper.get(".tax-prompt-examples");
+    expect(panel.findAll("code")).toHaveLength(0);
+    expect(panel.findAll(".tax-prompt-examples__item")).toHaveLength(5);
+
+    // Guided mode (default): copy dual-path QA prompt and verify zero company PII.
+    const qaCard = panel.get('[data-prompt-id="tax_qa_and_solution"]');
+    await qaCard.get("button").trigger("click");
+    await flushPromises();
+    const guidedCopied = String(clipboardSpy.mock.calls.at(-1)?.[0] || "");
+    expect(guidedCopied).toContain("search_tax_kb");
+    expect(guidedCopied).toContain("get_tax_policy_full");
+    expect(guidedCopied).toContain("12366");
+    expect(guidedCopied).not.toContain("合成绝密商贸有限公司");
+    expect(guidedCopied).not.toContain("co_secret_99");
+
+    // Copy company check & calendar prompts: still zero company PII.
+    await panel.get('[data-prompt-id="tax_company_check"] button').trigger("click");
+    await flushPromises();
+    const companyCopied = String(clipboardSpy.mock.calls.at(-1)?.[0] || "");
+    expect(companyCopied).toContain("get_company_tax_profile");
+    expect(companyCopied).not.toContain("合成绝密商贸有限公司");
+    expect(companyCopied).not.toContain("co_secret_99");
+
+    await panel.get('[data-prompt-id="tax_filing_deadline_check"] button').trigger("click");
+    await flushPromises();
+    expect(String(clipboardSpy.mock.calls.at(-1)?.[0] || "")).toContain("get_tax_calendar");
+
+    // Switch to concise mode & verify clipboard failure reveals visible manual-copy textarea.
+    await panel.findAll('[role="group"] button').find((b) => b.text() === "简洁问法")!.trigger("click");
+    clipboardSpy.mockRejectedValueOnce(new Error("clipboard denied"));
+    await panel.get('[data-prompt-id="tax_clause_lookup"] button').trigger("click");
+    await flushPromises();
+    const fallback = panel.get('textarea[aria-label="手动复制提问内容"]');
+    expect((fallback.element as HTMLTextAreaElement).value).toContain("增值税小规模纳税人减免政策");
+    expect((fallback.element as HTMLTextAreaElement).value).not.toContain("合成绝密商贸有限公司");
+    await panel.findAll("button").find((b) => b.text() === "收起")!.trigger("click");
+    expect(panel.find('textarea[aria-label="手动复制提问内容"]').exists()).toBe(false);
 
     wrapper.unmount();
   });

@@ -612,4 +612,56 @@ describe("预制任务交接", () => {
       view.unmount();
     }
   });
+
+  it("在 Agent 设置面板挂载「试试这样用」财税固定提问卡并保持零 <code>、模式切换与手动复制兜底", async () => {
+    setActivePinia(createPinia());
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url === "/api/v1/agents") {
+          return jsonResp({ version: 1, revision: 1, status: "running", agents: {}, rules: [] });
+        }
+        if (url === "/api/v1/agents/adapters") {
+          return jsonResp([
+            { source: "workbuddy", detected: true, binding: "current", transport: "stdio", state: "completed" },
+            { source: "codex", detected: false, binding: "missing", transport: "stdio", state: "idle" },
+            { source: "claude", detected: false, binding: "missing", transport: "stdio", state: "idle" },
+          ]);
+        }
+        return jsonResp({ ok: true });
+      }),
+    );
+    const clipboard = vi
+      .spyOn(settingsHelpers, "copyTextToClipboard")
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error("clipboard blocked"));
+
+    const wrapper = mount(SettingsAgentPanel, {
+      props: { active: true, activeTargetId: "target_demo" },
+      global: { stubs: { Teleport: true } },
+    });
+    await flushPromises();
+    try {
+      expect(wrapper.findAll("code")).toHaveLength(0);
+      expect(wrapper.findAll("pre")).toHaveLength(0);
+      const card = wrapper.get(".tax-prompt-examples");
+      expect(card.text()).toContain("试试这样用 · 财税固定提问示例");
+      expect(card.findAll(".tax-prompt-examples__item")).toHaveLength(5);
+
+      await card.get('[data-prompt-id="tax_policy_compare"] button').trigger("click");
+      await flushPromises();
+      expect(clipboard).toHaveBeenCalledTimes(1);
+      expect(String(clipboard.mock.calls[0]?.[0] || "")).toContain("get_tax_policy_full");
+      expect(card.text()).toContain("已复制「对比新旧政策变化」提问模板");
+
+      await card.findAll('[role="group"] button').find((b) => b.text() === "简洁问法")!.trigger("click");
+      await card.get('[data-prompt-id="tax_filing_deadline_check"] button').trigger("click");
+      await flushPromises();
+      expect(card.text()).toContain("自动复制失败");
+      const textarea = card.get('textarea[aria-label="手动复制提问内容"]');
+      expect((textarea.element as HTMLTextAreaElement).value).toContain("12366 办税日历");
+    } finally {
+      wrapper.unmount();
+    }
+  });
 });

@@ -34,6 +34,7 @@ import {
 } from "../stores/taxKb";
 import { sanitizeHttpsUrl } from "../taxKbMarkdown";
 import { toast } from "../toast";
+import TaxAgentPromptExamples from "./TaxAgentPromptExamples.vue";
 import TaxFilingCalendarCard from "./TaxFilingCalendarCard.vue";
 import TaxKbNoteEditorModal from "./TaxKbNoteEditorModal.vue";
 import TaxKbNoteViewer from "./TaxKbNoteViewer.vue";
@@ -121,6 +122,7 @@ const readerInitialNoteId = ref("");
 
 const actionError = ref("");
 const onlineToggleBusy = ref(false);
+const tryPromptsOpen = ref(false);
 
 const PAGE_SIZE = 20;
 const pageCount = computed(() => {
@@ -625,6 +627,12 @@ onMounted(async () => {
         <h2>{{ companyName ? companyName + " · " : "" }}税务公开知识库与 12366 实务问答</h2>
       </div>
       <div class="tax-kb-status-bar__actions">
+        <button
+          type="button"
+          class="ghost tax-kb-try-toggle"
+          :aria-expanded="tryPromptsOpen"
+          @click="tryPromptsOpen = !tryPromptsOpen"
+        >试试这样用（问 Agent）{{ tryPromptsOpen ? " ▴" : " ▾" }}</button>
         <details v-if="store.status" class="tax-kb-connection">
           <summary>联网与缓存</summary>
           <div class="tax-kb-connection__body">
@@ -645,6 +653,8 @@ onMounted(async () => {
         <button v-if="store.status && !isOnlineEnabled" type="button" class="primary" :disabled="onlineToggleBusy || store.settingsSaving" @click="toggleOnlineMode">开启联网</button>
       </div>
     </header>
+
+    <TaxAgentPromptExamples v-if="tryPromptsOpen" compact />
 
     <TaxProposalApprovals />
 

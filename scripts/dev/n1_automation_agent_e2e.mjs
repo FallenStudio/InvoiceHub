@@ -150,6 +150,31 @@ await runBrowserScenario({
     await presets.getByLabel('预制任务类型').selectOption('health');
     assert.equal(await presets.getByText('已收到网关摘要').count(), 0);
 
+    // TAX-06: "试试这样用 · 财税固定提问示例" card — 5 cards, 0 <code>, toggle & copy without mutating host clipboard.
+    const taxPrompts = agentPanel.locator('.tax-prompt-examples');
+    await taxPrompts.waitFor({ state: 'visible' });
+    assert.equal(await taxPrompts.locator('.tax-prompt-examples__item').count(), 5);
+    assert.equal(await settingsRoot.locator('code').count(), 0);
+    await page.evaluate(() => {
+      window.__copiedTaxPrompt = '';
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: { writeText: async (text) => { window.__copiedTaxPrompt = text; } },
+      });
+    });
+    await taxPrompts.locator('[data-prompt-id="tax_qa_and_solution"] button').click();
+    await taxPrompts.getByText(/已复制「实务问题：法规 \+ 12366 问答双路检索」提问模板/).waitFor();
+    const copiedGuided = await page.evaluate(() => window.__copiedTaxPrompt);
+    assert(copiedGuided.includes('search_tax_kb') && copiedGuided.includes('get_tax_policy_full'));
+    await taxPrompts.getByRole('button', { name: '简洁问法', exact: true }).click();
+    await taxPrompts.locator('[data-prompt-id="tax_filing_deadline_check"] button').click();
+    const copiedConcise = await page.evaluate(() => window.__copiedTaxPrompt);
+    assert(copiedConcise.includes('12366 办税日历'));
+    await page.evaluate(() => {
+      Reflect.deleteProperty(navigator, 'clipboard');
+      delete window.__copiedTaxPrompt;
+    });
+
     // Policy preset + Permission simulator
     await agentPanel.getByRole('button', { name: '脱敏只读放行', exact: true }).click();
     await agentPanel.locator('table[aria-label="Agent 授权规则列表"] tbody tr').first().waitFor({ state: 'visible' });

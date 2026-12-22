@@ -28,6 +28,7 @@ import { useCompaniesStore } from "../stores/companies";
 import { toast } from "../toast";
 import AgentClientIcon from "./AgentClientIcon.vue";
 import AgentPresetTasks from "./AgentPresetTasks.vue";
+import TaxAgentPromptExamples from "./TaxAgentPromptExamples.vue";
 import WsModal from "./WsModal.vue";
 
 // Native Settings panel for Local Agent & MCP Gateway (AGENT-01 / N1-2).
@@ -707,6 +708,8 @@ onBeforeUnmount(() => {
     </article>
 
     <AgentPresetTasks :active="props.active" :target="effectiveTargetId" />
+
+    <TaxAgentPromptExamples />
 
     <!-- Card 3: Policy Rules & Presets -->
     <article class="settings-card">
