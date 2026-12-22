@@ -432,7 +432,7 @@ onBeforeUnmount(() => {
       <p v-if="plan.state === 'prepared'" class="muted">确认后创建公司文件夹和上表所列的 {{ plan.items.length }} 个目录并登记。监控目录保持原样。</p>
       <p v-else role="status">{{ plan.message }}</p>
       <p v-if="plan.created.length" class="muted">已创建：{{ plan.created.join('、') }}</p>
-      <p v-if="plan.state === 'unknown' || plan.state === 'failed'" class="muted">创建任务 {{ plan.job_id }}；已创建的目录保留，不会自动重试或删除。</p>
+      <p v-if="plan.state === 'unknown' || plan.state === 'failed'" class="muted">已创建的目录保留，不会自动重试或删除。</p>
       <div class="actions">
         <button type="button" class="primary" :disabled="busy || plan.state === 'completed' || plan.state === 'failed'" :aria-busy="busy" @click="confirm">{{ submitted ? '读取执行结果' : '确认创建并登记' }}</button>
         <button v-if="!submitted" type="button" class="ghost" :disabled="busy || !!registrationHash" @click="plan = null">返回修改</button>

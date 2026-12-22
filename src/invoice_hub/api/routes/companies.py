@@ -23,7 +23,7 @@ from invoice_hub.api.common import (
     _state,
 )
 from invoice_hub.bank.stock_mapping import unique_object
-from invoice_hub.services import company_month_review
+from invoice_hub.services import company_month_close, company_month_review
 from invoice_hub.services.company_files import STATE_LIMIT_BYTES
 from invoice_hub.services.company_registry import CompanyRegistryError
 from invoice_hub.services.file_preview import FilePreviewError
@@ -323,6 +323,10 @@ def router() -> APIRouter:
     async def month_review(request: Request, company_id: str):
         return await _call(lambda: company_month_review.overview(_state(request).company_views, company_id))
 
+    @routes.get("/api/v1/companies/{company_id}/month-review/closing")
+    async def month_close(request: Request, company_id: str, month: str, draft: str = ""):
+        return await _call(lambda: company_month_close.check(_state(request).company_views, company_id, month, draft))
+
     @routes.put("/api/v1/companies/{company_id}/month-review")
     async def save_month_review(request: Request, company_id: str):
         _require_same_origin_write(request)
@@ -369,6 +373,22 @@ def router() -> APIRouter:
     @routes.get("/api/v1/companies/{company_id}/period-folders/moves/{job_id}")
     async def company_source_move(request: Request, company_id: str, job_id: str):
         return await _call(lambda: _state(request).company_views.source_move(company_id, job_id))
+
+    @routes.get("/api/v1/companies/{company_id}/voucher-archive")
+    async def company_voucher_archive(request: Request, company_id: str, kind: Literal["metadata", "workbooks"] = "metadata",
+                                      page: int = Query(1, ge=1)):
+        return await _call(lambda: _state(request).company_views.voucher_archive(company_id, kind, page))
+
+    @routes.get("/api/v1/companies/{company_id}/voucher-recovery")
+    async def company_voucher_recovery(request: Request, company_id: str, batch: str = Query("", pattern="^(?:[0-9a-f]{64})?$")):
+        return await _call(lambda: _state(request).company_views.voucher_recovery(company_id, batch=batch))
+
+    @routes.post("/api/v1/companies/{company_id}/voucher-recovery")
+    async def restore_company_voucher_metadata(request: Request, company_id: str):
+        _require_same_origin_write(request)
+        payload = await _json_body(request)
+        return await _call(lambda: _state(request).company_views.voucher_recovery(
+            company_id, command=payload if isinstance(payload, dict) else {}))
 
     @routes.get("/api/v1/companies/{company_id}/voucher-drafts")
     async def company_voucher_drafts(request: Request, company_id: str):

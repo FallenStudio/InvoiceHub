@@ -33,7 +33,12 @@ from invoice_hub.monitoring.state import canonical_path as monitor_path_key
 from invoice_hub.projections.cost_analysis import COST_DETAIL_CSV_NAME
 from invoice_hub.projections.costs import CostProjectionService
 from invoice_hub.projections.incremental import current_parser_versions
-from invoice_hub.services import company_month_review, company_vouchers
+from invoice_hub.services import (
+    company_month_review,
+    company_voucher_archive,
+    company_voucher_versions,
+    company_vouchers,
+)
 from invoice_hub.services.company_bank import BankFlowReader, build_bank_ledger
 from invoice_hub.services.company_bank_layouts import BankLayoutService
 from invoice_hub.services.company_compare_details import attach_details
@@ -238,6 +243,7 @@ class CompanyViewService:
         self._config = config
         self._active_profile = active_profile
         self._registry = registry
+        self._voucher_history = company_voucher_versions.HistoryCache()
         self._active_invoices = active_invoices
         self.source_bindings: Callable[[str], dict[str, ReadOnlyProjectionSnapshot]] = lambda _company_id: {}
         self.bound_source_roles: Callable[[str], set[str]] = lambda _company_id: set()
@@ -1187,15 +1193,32 @@ class CompanyViewService:
         company = self._registry.get_company(company_id)["company"]
         if not isinstance(body, dict):
             raise company_vouchers.VoucherDraftError("VOUCHER_DRAFT_INVALID", "请求格式不对。")
-        return {"ok": True, **company_vouchers.generate_draft(self._company_root(company), body, **self._voucher_context(company))}
+        return {"ok": True, **company_vouchers.generate_draft(self._company_root(company), body, company_id=company_id, **self._voucher_context(company))}
 
     def voucher_draft(self, company_id: str, name: str, *, compact=False) -> dict:
         company = self._registry.get_company(company_id)["company"]
         return {"ok": True, **company_vouchers.read_draft(self._company_root(company), name, invoice_csv=self._voucher_invoice_csv(company), context=lambda: self._voucher_context(company), compact=compact)}
 
+    def voucher_archive(self, company_id, kind, page):
+        self.require_local_source(company_id)
+        company = self._registry.get_company(company_id)["company"]
+        folder = self._company_root(company) / company_vouchers.DRAFT_DIR
+        try:
+            return {"ok": True, **company_voucher_archive.inventory(folder, company_id, kind, page)}
+        except OSError as exc:
+            raise company_vouchers.VoucherDraftError(
+                "VOUCHER_DRAFT_UNREADABLE", "备份无法读取或核对记录已变化，请检查公司资料夹并重新统计。", status_code=503) from exc
+
+    def voucher_recovery(self, company_id, *, batch="", command=None):
+        self.require_local_source(company_id)
+        company = self._registry.get_company(company_id)["company"]
+        return {"ok": True, **company_vouchers.recover_metadata(
+            self._company_root(company), company_id, batch=batch, command=command)}
+
     def voucher_history(self, company_id, name, **params):
         company = self._registry.get_company(company_id)["company"]
-        return {"ok": True, **company_vouchers.draft_history(self._company_root(company), name, **params)}
+        return {"ok": True, **company_vouchers.draft_history(
+            self._company_root(company), name, company_id=company_id, cache=self._voucher_history, **params)}
 
     def voucher_versions(self, company_id, name, month, number, revision, history, page):
         company = self._registry.get_company(company_id)["company"]
@@ -1294,7 +1317,7 @@ class CompanyViewService:
         company = self._registry.get_company(company_id)["company"]
         if not isinstance(body, dict):
             raise company_vouchers.VoucherDraftError("VOUCHER_DRAFT_INVALID", "请求格式不对。")
-        return {"ok": True, **company_vouchers.rebook_invoice(self._company_root(company), name, body, **self._voucher_context(company))}
+        return {"ok": True, **company_vouchers.rebook_invoice(self._company_root(company), name, body, company_id=company_id, **self._voucher_context(company))}
 
     def export_voucher_draft(self, company_id: str, name: str, body: object) -> dict:
         self.require_local_source(company_id)

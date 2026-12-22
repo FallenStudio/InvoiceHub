@@ -232,18 +232,18 @@
     const voucherPreview = state.voucherMigrationPreview;
     const mappingPreview = state.mappingMigrationPreview;
     if (!voucherState.migration_required) {
-      refs.voucherMigrationStatus.textContent = "schema v2 · 无需迁移";
+      refs.voucherMigrationStatus.textContent = "已是新版 · 无需迁移";
     } else if (voucherPreview) {
-      refs.voucherMigrationStatus.textContent = `schema v1 → v2 · ${voucherPreview.mappings?.length || 0} 项 · 冲突 ${voucherPreview.conflicts?.length || 0} 项 · SHA ${String(voucherPreview.source_sha256 || "").slice(0, 12)}`;
+      refs.voucherMigrationStatus.textContent = `升级到新版 · ${voucherPreview.mappings?.length || 0} 项 · 冲突 ${voucherPreview.conflicts?.length || 0} 项`;
     } else {
-      refs.voucherMigrationStatus.textContent = `schema v1 · 待预览 · SHA ${String(voucherState.source_sha256 || "").slice(0, 12)}`;
+      refs.voucherMigrationStatus.textContent = `旧版 · 待预览`;
     }
     if (!mappingState.migration_required) {
-      refs.mappingMigrationStatus.textContent = "schema v2 · 无需迁移";
+      refs.mappingMigrationStatus.textContent = "已是新版 · 无需迁移";
     } else if (mappingPreview) {
-      refs.mappingMigrationStatus.textContent = `schema v1 → v2 · ${mappingPreview.rule_mappings?.length || 0} 条 · 冲突 ${mappingPreview.conflicts?.length || 0} 项 · SHA ${String(mappingPreview.source_sha256 || "").slice(0, 12)}`;
+      refs.mappingMigrationStatus.textContent = `升级到新版 · ${mappingPreview.rule_mappings?.length || 0} 条 · 冲突 ${mappingPreview.conflicts?.length || 0} 项`;
     } else {
-      refs.mappingMigrationStatus.textContent = `schema v1 · 待预览 · SHA ${String(mappingState.source_sha256 || "").slice(0, 12)}`;
+      refs.mappingMigrationStatus.textContent = `旧版 · 待预览`;
     }
   }
 
@@ -273,15 +273,15 @@
     refs.reviewReadinessState.textContent = readinessText(payload?.ready_for_review === true);
     refs.approvalReadinessState.textContent = readinessText(payload?.ready_for_approval === true);
     refs.exportReadinessState.textContent = readinessText(payload?.ready_for_export === true);
-    refs.setupProfileMeta.textContent = `profile revision: ${payload?.profile_revision || 0}`;
+    refs.setupProfileMeta.textContent = `档案版本 ${payload?.profile_revision || 0}`;
     const details = [
-      ["公司 ID", payload?.company_id || profile?.company_id || "--"],
-      ["账套身份", profile?.ledger_identity_sha256 || "--"],
-      ["科目 SHA256", payload?.account_catalog?.sha256 || "--"],
-      ["辅助 SHA256", payload?.aux_catalog?.sha256 || "--"],
-      ["映射 revision", payload?.mapping_revision ?? 0],
+      ["公司名称", profile?.company_name || "--"],
+      ["账套身份", profile?.ledger_identity_sha256 ? "已登记" : "未登记"],
+      ["科目数量", payload?.account_catalog?.count ?? "未读取"],
+      ["辅助档案数量", payload?.aux_catalog?.count ?? "未读取"],
+      ["映射版本", payload?.mapping_revision ?? 0],
       ["映射待确认", payload?.mapping_pending_reconfirmation_count ?? 0],
-      ["状态 revision", payload?.store_revision ?? 0],
+      ["状态版本", payload?.store_revision ?? 0],
       ["凭证状态迁移", payload?.migration?.migration_required ? "待显式迁移" : "无需迁移"],
       ["科目映射迁移", payload?.mapping_migration?.migration_required ? "待显式迁移" : "无需迁移"],
     ];
@@ -600,7 +600,7 @@
   function renderDecisionEditor(item) {
     const snapshot = snapshotOf(item);
     const invoiceNo = snapshot.source_invoice_nos?.[0] || item.posting_key;
-    refs.decisionRevision.textContent = `proposal revision: ${item.proposal_revision_hash || "--"}`;
+    refs.decisionRevision.textContent = item.proposal_revision_hash ? "已记录当前草稿版本" : "草稿版本待核对";
     refs.decisionBusinessClass.value = snapshot.business_class || "";
     refs.decisionPaymentState.value = snapshot.payment_state || "unknown";
     refs.decisionTaxTreatment.value = snapshot.tax_treatment || "pending";
@@ -715,10 +715,16 @@
     catch (error) { refs.exportStatusPanel.textContent = `读取导出状态失败：${error.message}`; }
   }
 
+  // 两个目录接口都要求已绑定的账套。等设置加载后再读，未建账时不请求不可用的目录。
+  function catalogsReady() {
+    const setup = state.setup;
+    return setup?.profile && setup.account_catalog?.exists && setup.aux_catalog?.exists && !setup.catalog_binding_error;
+  }
+
   async function loadAccounts() {
     try {
       const currentAux = mappingAuxValuesFromForm();
-      const payload = await app.api("/api/v1/bookkeeping/accounts?limit=500");
+      const payload = catalogsReady() ? await app.api("/api/v1/bookkeeping/accounts?limit=500") : { items: [] };
       state.accounts = Array.isArray(payload.items) ? payload.items : [];
       refs.mappingDebitAccount.innerHTML = accountOptions(refs.mappingDebitAccount.value);
       refs.mappingCreditAccount.innerHTML = accountOptions(refs.mappingCreditAccount.value);
@@ -732,7 +738,7 @@
 
   async function loadAuxValues() {
     try {
-      const payload = await app.api("/api/v1/bookkeeping/aux-values?limit=500");
+      const payload = catalogsReady() ? await app.api("/api/v1/bookkeeping/aux-values?limit=500") : { items: [] };
       state.auxValues = Array.isArray(payload.items) ? payload.items : [];
       renderMappingAuxFields(mappingAuxValuesFromForm());
     } catch (_error) {
@@ -743,7 +749,7 @@
 
   function renderMappings(payload) {
     state.mappings = payload;
-    refs.mappingRevisionMeta.textContent = `mapping revision: ${payload?.mapping_revision || 0} · rules version: ${payload?.rules_version || "--"}`;
+    refs.mappingRevisionMeta.textContent = `映射版本 ${payload?.mapping_revision || 0} · 规则版本 ${payload?.rules_version || "--"}`;
     const items = Array.isArray(payload?.items) ? payload.items : [];
     refs.mappingTableMeta.textContent = `${items.length} 条`;
     refs.mappingRulesBody.innerHTML = items.map((rule) => `<tr><td>${app.escapeHtml(rule.match_seller || "*")}</td><td>${app.escapeHtml(rule.match_item || "*")}</td><td>${app.escapeHtml(rule.match_internal_project || "*")}</td><td>${app.escapeHtml(`${rule.debit_account_code} ${rule.debit_account_name}`)}</td><td>${app.escapeHtml(`${rule.credit_account_code} ${rule.credit_account_name}`)}</td><td>${app.escapeHtml(rule.tax_account_code || "--")}</td><td>${app.escapeHtml(Object.entries(rule.aux_dimensions || {}).map(([key, value]) => `${key}:${value}`).join("；") || "--")}</td><td>${app.escapeHtml(rule.source || "")}</td><td>${app.escapeHtml(String(rule.priority || 0))}</td><td><button class="btn btn--ghost" type="button" data-edit-mapping-rule="${app.escapeHtml(rule.rule_id)}">编辑</button></td></tr>`).join("") || '<tr><td colspan="10">暂无映射规则</td></tr>';
@@ -847,7 +853,7 @@
   async function applyVoucherMigration() {
     const preview = state.voucherMigrationPreview;
     if (!preview || preview.ok !== true || preview.migration_required !== true) return;
-    if (!window.confirm("确认按当前 SHA 执行凭证状态迁移？")) return;
+    if (!window.confirm("确认按已预览的版本迁移凭证状态？")) return;
     state.busyAction = "voucher-migration-apply";
     app.setBusy(refs.applyVoucherMigrationBtn, true, "迁移中");
     try {
@@ -869,7 +875,7 @@
         },
       });
       state.voucherMigrationPreview = null;
-      setBanner("success", `凭证状态已迁移 · revision ${payload.store_revision}`);
+      setBanner("success", `凭证状态已迁移 · 版本 ${payload.store_revision}`);
       await refreshAll("voucher-migration");
     } catch (error) {
       refs.voucherMigrationStatus.textContent = `迁移失败：${error.message}`;
@@ -900,7 +906,7 @@
   async function applyMappingMigration() {
     const preview = state.mappingMigrationPreview;
     if (!preview || preview.ok !== true || preview.migration_required !== true) return;
-    if (!window.confirm("确认按当前 SHA 和账套档案执行科目映射迁移？")) return;
+    if (!window.confirm("确认按已预览的版本和账套档案迁移科目映射？")) return;
     state.busyAction = "mapping-migration-apply";
     app.setBusy(refs.applyMappingMigrationBtn, true, "迁移中");
     try {
@@ -919,7 +925,7 @@
         },
       });
       state.mappingMigrationPreview = null;
-      setBanner("success", `科目映射已迁移 · revision ${payload.mapping_revision}`);
+      setBanner("success", `科目映射已迁移 · 版本 ${payload.mapping_revision}`);
       await Promise.all([refreshAll("mapping-migration"), loadMappings()]);
     } catch (error) {
       refs.mappingMigrationStatus.textContent = `迁移失败：${error.message}`;
@@ -1162,7 +1168,7 @@
       state.mappingImpact = await app.api("/api/v1/bookkeeping/mapping-rules/preview", { method: "POST", body: mappingPayload() });
       const affected = state.mappingImpact.affected_posting_keys?.length || 0;
       const locked = state.mappingImpact.locked_posting_keys?.length || 0;
-      refs.mappingImpactPanel.textContent = `影响草稿 ${affected} 张 · 锁定冲突 ${locked} 张 · impact ${state.mappingImpact.impact_hash}`;
+      refs.mappingImpactPanel.textContent = `影响草稿 ${affected} 张 · 锁定冲突 ${locked} 张`;
     } catch (error) {
       state.mappingImpact = null;
       refs.mappingImpactPanel.textContent = `预览失败：${error.message}`;
@@ -1233,7 +1239,7 @@
       });
       state.profileDirty = false;
       state.profileConflict = false;
-      refs.profileStatus.textContent = `profile revision ${payload.profile.revision} 已确认。`;
+      refs.profileStatus.textContent = `档案版本 ${payload.profile.revision} 已确认。`;
       setBanner("success", refs.profileStatus.textContent);
       renderSetup(payload.setup);
       await loadState();
@@ -1386,7 +1392,8 @@
   }
 
   bindEvents();
-  Promise.all([loadSetup(), loadState(), loadAccounts(), loadAuxValues()])
+  Promise.all([loadSetup(), loadState()])
+    .then(() => Promise.all([loadAccounts(), loadAuxValues()]))
     .then(() => Promise.all([loadVouchers(), loadExportStatus(), loadMappings()]));
   connectBookkeepingEvents();
 })();

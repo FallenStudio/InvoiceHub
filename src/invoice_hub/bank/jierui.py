@@ -3,7 +3,7 @@
 审核表是会计人员唯一需要看的文件：一行一条分录，同一凭证号的行属于同一张凭证；
 可直接改科目编码、金额、摘要或增删行，在“审核”列选“通过”后再导出。
 导出只处理“通过”的凭证，逐张校验借贷平衡、科目末级可用和必填辅助核算，再按月写成捷锐导入模板。
-人工最终使用的科目按“槽位”记入 `做账习惯.json`，下次生成草稿时优先沿用（这就是习惯学习）。
+工作区仅记录人工改科目的已导出实例，供后续复核。未绑定来源的传统命令行保留做账习惯文件。
 导出文件只是交给人工在捷锐中导入的文件，不写 `凭证/` 状态；捷锐导入格式尚未经实测，首次请先导入一张核对。
 """
 
@@ -248,6 +248,7 @@ class ReviewedVoucher:
     source: str = ""
     review: dict = field(default_factory=dict)
     event_count: int | None = None  # 非空表示只读投影，禁止把分页内容写回审核表。
+    credit_note: bool = False
 
 
 def _to_date(value: Any) -> date:
@@ -334,6 +335,7 @@ def _review_rows(rows, event_slice, event_key, display, columns, for_update) -> 
         if row_no == voucher.first_row:
             voucher.proof = str(get("来源校验") or "")
             voucher.source = str(get("来源") or "").strip()
+            voucher.credit_note = str(get("依据") or "").startswith("红字 ") or voucher.source == "销售退回成本"
             voucher.review = review_record.read([row[i] for i in history if i < len(row)], voucher)
             if for_update and len(voucher.review.get("events", [])) >= 20:
                 voucher.review["events"] = review_record.PendingEvents(voucher.review["events"])
@@ -350,6 +352,10 @@ def _review_rows(rows, event_slice, event_key, display, columns, for_update) -> 
                                for name, i in extra.items()}
         approval = str(get("审核") or "").strip()
         if approval:
+            if approval not in (APPROVE, REJECT):
+                raise ValueError(f"{month} 记-{key[1]} 审核结论无法识别，请填通过、不导入或留空。")
+            if voucher.approval and voucher.approval != approval:
+                raise ValueError(f"{month} 记-{key[1]} 各行审核结论不一致，请统一后再读取。")
             voucher.approval = approval
         voucher.lines.append({
             "row": row_no,
@@ -405,6 +411,37 @@ def _signature(voucher: ReviewedVoucher) -> str:
     return hashlib.sha256("\n".join(payload).encode()).hexdigest()[:16]
 
 
+def export_matches(vouchers, entries, origins=None):
+    """按业务定位历史，另为新导出分配不会覆盖旧记录的签名。"""
+    by_origin = {e["origin"]: sig for sig, e in entries.items() if e.get("origin")}
+    by_proof = {e["proof"]: sig for sig, e in entries.items() if e.get("proof")}
+    legacy = {(sig.split("#")[0], str(e.get("draft_no"))): sig
+              for sig, e in entries.items() if not e.get("origin")}
+    seen = defaultdict(int)
+    serial = defaultdict(int)
+    for voucher in vouchers:
+        base = _signature(voucher)
+        origin = origins.get(voucher.proof) if origins is not None else voucher.review.get("origin")
+        previous = by_origin.get(origin) or by_proof.get(voucher.proof)
+        if not previous:
+            previous = legacy.get((base, voucher.number))
+        if voucher.approval == APPROVE:
+            # 分批审核会改变同签名的出现顺序。两边都有业务身份时不能靠序号判重。
+            seen[base] += 1
+            ordinal = base if seen[base] == 1 else f"{base}#{seen[base]}"
+            if not previous and ordinal in entries and (not origin or not entries[ordinal].get("origin")):
+                previous = ordinal
+        if previous:
+            yield voucher, previous, entries[previous]
+            continue
+        while True:
+            serial[base] += 1
+            sig = base if serial[base] == 1 else f"{base}#{serial[base]}"
+            if sig not in entries:
+                break
+        yield voucher, sig, None
+
+
 def _template(template: Path | None) -> tuple[str, list[str]]:
     if template and template.exists():
         from openpyxl import load_workbook
@@ -442,53 +479,69 @@ def export(
     dry_run: bool = False,
     month: str = "",
     origins: dict[str, str] | None = None,
+    checked_vouchers: list[ReviewedVoucher] | None = None,
+    month_issues: dict[str, str] | None = None,
+    dependencies: dict[str, list[str]] | None = None,
+    account_examples: dict[str, list[dict]] | None = None,
 ) -> ExportResult | dict:
     # 写出格式由导出配置决定（BK-01）；默认捷锐，并沿用 凭证/导入/模板原件.xlsx 的列序。下面的通过 / 整月拦截 /
     # 重新编号 / 重复导出跳过对所有格式相同：已导出过的凭证换一种格式也跳过，避免同一凭证导入两个账套。
     from . import export_profiles
 
-    vouchers = read_review_xlsx(review_path, event_slice=slice(0))
+    # 工作区已经逐张重建来源，不能再打开文件把未经该次核查的分录写出。
+    vouchers = checked_vouchers if checked_vouchers is not None else read_review_xlsx(review_path, event_slice=slice(0))
+    if dependencies is None and any(v.credit_note for v in vouchers):
+        raise ValueError("含红字冲销的审核表须在工作区核对原蓝票和退货成本后导出。")
+    all_vouchers = vouchers
     if month:
         vouchers = [voucher for voucher in vouchers if voucher.month == month]
     approved = [v for v in vouchers if v.approval == APPROVE]
     errors: dict[str, list[str]] = {}
     warnings: dict[str, list[str]] = {}
     exported_log = load_json(out_dir / EXPORTED_FILE, {"vouchers": {}})
-    by_origin = {entry["origin"]: (sig, entry["proof"]) for sig, entry in exported_log["vouchers"].items()
-                 if entry.get("origin") and entry.get("proof")}
     duplicates = []
     ok: list[ReviewedVoucher] = []
     signatures: dict[int, str] = {}
-    seen: dict[str, int] = defaultdict(int)
-    for voucher in approved:
+    seen_origins = set()
+    for voucher, sig, entry in export_matches(approved, exported_log["vouchers"], origins):
         label = f"{voucher.month} 第{voucher.number}号"
-        errs, warns = validate(voucher, ledger, aux)
-        if warns:
-            warnings[label] = warns
-        # 同日同分录的两张凭证（如同一人同日两笔 50 万）内容完全相同，按出现次序区分，否则第二张会被当成重复导出
-        base_sig = _signature(voucher)
-        seen[base_sig] += 1
-        sig = base_sig if seen[base_sig] == 1 else f"{base_sig}#{seen[base_sig]}"
-        signatures[id(voucher)] = sig
-        # 原业务的证据或分录有变时，不能当成新业务再写一次。旧导出日志仍按签名去重。
         origin = (origins or {}).get(voucher.proof)
-        if origin in by_origin and not allow_reexport:
-            previous, proof = by_origin[origin]
-            entry = exported_log["vouchers"][previous]
-            # 另一张同额凭证撤回审核时，序号后缀会变化。原业务只对照自己的导出快照。
-            if (previous.split("#")[0] != base_sig or proof != voucher.proof
+        if origin and origin in seen_origins:
+            raise ValueError(f"{label} 与本批其他凭证来源重复，请核对。")
+        seen_origins.add(origin)
+        signatures[id(voucher)] = sig
+        if entry is not None and not allow_reexport:
+            if origin and entry.get("origin") and (
+                    sig.split("#")[0] != _signature(voucher) or entry.get("proof") != voucher.proof
                     or (entry.get("snapshot") and entry["snapshot"] != review_record.snapshot(voucher))):
                 errors[label] = ["该业务已导出，资料或分录有变化，请核对原导出并另行办理更正。"]
             else:
-                duplicates.append(f"{label}（{entry['exported_at']} 已导出过）")
+                duplicates.append(f"{label}（{entry.get('exported_at', '')} 已导出过）")
             continue
-        if sig in exported_log["vouchers"] and not allow_reexport:
-            duplicates.append(f"{label}（{exported_log['vouchers'][sig]['exported_at']} 已导出过）")
-            continue
+        errs, warns = validate(voucher, ledger, aux)
+        if warns:
+            warnings[label] = warns
+        if issue := (month_issues or {}).get(voucher.month):
+            errs.append(issue)
         if errs:
             errors[label] = errs
         else:
             ok.append(voucher)
+    # 跨月预览和正式写出用同一依赖检查。仅原分录仍一致的导出记录或本批可写出的来源可作为前置凭证。
+    if dependencies:
+        history = set()
+        for v, _, entry in export_matches(all_vouchers, exported_log["vouchers"], origins):
+            if (entry and entry.get("proof") == v.proof and entry.get("snapshot") == review_record.snapshot(v)
+                    and not review_record.blocked(v.review)):
+                history.add(v.proof)
+        while True:
+            paused = {label.split(" ")[0] for label in errors}
+            available = history | {v.proof for v in ok if v.month not in paused}
+            missing = [v for v in ok if v.month not in paused and not set(dependencies.get(v.proof, [])) <= available]
+            if not missing:
+                break
+            for v in missing:
+                errors[f"{v.month} 第{v.number}号"] = ["请核对关联蓝票、进项、红字和成本凭证。前期凭证须已导出或在本批一并导出，跨期销退与成本须同批。"]
     # 任一月份有错误时，该月整月不写出，避免会计人员只导入半个月。
     bad_months = {label.split(" ")[0] for label in errors}
     if profile is None:
@@ -510,7 +563,9 @@ def export(
     for month, last in (after or {}).items():
         starts[month] = last + 1
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    habits = load_json(out_dir / HABITS_FILE, {"version": 1, "slots": {}})
+    # 工作区来源复查会重建原分录。不能让本次导出的结果改变生成依据，导致刚导出的表立即过期。
+    legacy = origins is None and not any(v.proof for v in all_vouchers)
+    habits = load_json(out_dir / HABITS_FILE, {"version": 1, "slots": {}}) if legacy else None
     learned = 0
     sample_rows = []
     for month, items in sorted(by_month.items()):
@@ -549,6 +604,13 @@ def export(
                 number=f"{base + seq:03d}", snapshot=review_record.snapshot(voucher))
             if origins and voucher.proof in origins:
                 exported_log["vouchers"][signatures[id(voucher)]].update(origin=origins[voucher.proof], proof=voucher.proof)
+            if habits is None:
+                choices = (account_examples or {}).get(voucher.proof)
+                if choices:
+                    exported_log["vouchers"][signatures[id(voucher)]].update(
+                        account_choices=choices, review_file=review_path.name)
+                    learned += len(choices)
+                continue
             for line in voucher.lines:
                 if line["slot"]:
                     habits["slots"][line["slot"]] = {"code": line["code"], "name": ledger.full_name(line["code"]),
@@ -564,13 +626,18 @@ def export(
             } for m, group in sorted(by_month.items())],
             "format": profile.key, "columns": profile.columns, "sample_rows": sample_rows,
             "months": [{"month": month, "approved": sum(v.month == month for v in approved),
-                        "blocked_reason": "；".join(error for label, errs in errors.items() if label.startswith(month + " ") for error in errs)}
+                        "pending": sum(v.month == month and not v.approval for v in vouchers),
+                        "excluded": sum(v.month == month and v.approval == REJECT for v in vouchers),
+                        "duplicates": sum(item.startswith(month + " ") for item in duplicates),
+                        "blocked_reason": "；".join(dict.fromkeys(error for label, errs in errors.items()
+                                                                if label.startswith(month + " ") for error in errs))}
                        for month in sorted({v.month for v in vouchers})],
             "duplicates": duplicates,
         }
     if files:
         save_json(out_dir / EXPORTED_FILE, exported_log)
-        save_json(out_dir / HABITS_FILE, habits)
+        if habits is not None:
+            save_json(out_dir / HABITS_FILE, habits)
     skipped = len(vouchers) - sum(len(v) for v in by_month.values())
     return ExportResult(files, sum(len(v) for v in by_month.values()), skipped, errors, warnings, duplicates, learned)
 

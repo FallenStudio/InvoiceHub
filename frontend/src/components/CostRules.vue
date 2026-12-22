@@ -80,7 +80,7 @@ function removeRule(id: string): void {
   draft.value = next;
   touch();
   if (existing) {
-    showUndoSnackbar(`已删除定价规则「${id}」`, () => {
+    showUndoSnackbar(`已删除定价规则「${ruleSummary(existing)}」`, () => {
       draft.value = { ...draft.value, [id]: existing };
       touch();
     });
@@ -233,10 +233,10 @@ onBeforeUnmount(() => { generation += 1; });
       <span v-if="dirty" class="muted">有未保存的修改</span>
     </div>
     <div class="overview-table-wrap"><table class="grid" aria-label="定价规则列表">
-      <thead><tr><th>标识</th><th>范围</th><th>对象</th><th>规则</th><th>生效期</th><th>税率%</th><th>最低毛利%</th><th>取整</th><th></th></tr></thead>
+      <thead><tr><th>序号</th><th>范围</th><th>对象</th><th>规则</th><th>生效期</th><th>税率%</th><th>最低毛利%</th><th>取整</th><th></th></tr></thead>
       <tbody>
-        <tr v-for="[id, rule] in ordered" :key="id">
-          <td>{{ id }}</td><td>{{ RULE_SCOPE_LABELS[rule.scope] }}</td>
+        <tr v-for="([id, rule],i) in ordered" :key="id">
+          <td>{{ i+1 }}</td><td>{{ RULE_SCOPE_LABELS[rule.scope] }}</td>
           <td>{{ [rule.customer, rule.item_key ? itemLabel(rule.item_key) : ""].filter(Boolean).join(" × ") || "全部" }}</td>
           <td>{{ ruleSummary(rule) }}<template v-if="rule.tax_method === 'special'"> · 特殊计税</template></td>
           <td>{{ rule.valid_from || "不限" }} 至 {{ rule.valid_to || "不限" }}</td>

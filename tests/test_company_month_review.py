@@ -207,9 +207,12 @@ def test_split_api_rejects_invalid_amounts_party_dates_and_changed_sources(app, 
     (folder / "2.xml").touch()
     suspended = client.get(query).json()
     assert not suspended["allocations"] and suspended["stale_allocations"][0]["key"] == flow
+    closing = url + "/closing?month=" + suspended["stale_allocations"][0]["date"][:7]
+    assert any(i["code"] == "allocation" for i in client.get(closing).json()["items"])
     revoke = _command(client, base, action="allocate", flow=flow, side="payable", lines={})
     assert client.put(url, json=revoke).status_code == 200
     assert not client.get(query).json()["allocations"]
+    assert not any(i["code"] == "allocation" for i in client.get(closing).json()["items"])
 
 
 def test_voucher_trace_rechecks_recon_and_does_not_edit_draft(app, client, tmp_path):  # noqa: F811

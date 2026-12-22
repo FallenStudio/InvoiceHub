@@ -286,3 +286,293 @@ it("unlocks after a conflicting save, retaining edits and the backup entry when 
   expect(writes).toBe(1);
   wrapper.unmount();
 });
+
+it("queries only the requested period after a lost generation reply and never resubmits it", async () => {
+  const other = "凭证草稿_2026-05_2026-05.xlsx";
+  let posts = 0, available = false, consistent = false;
+  const inputs = {booked: [], ledgers: [], tax_file: true, current_month: "2026-06"};
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit = {}) => {
+    if (init.method === "POST") {
+      posts++;
+      return new Response(JSON.stringify({ detail: "核对写入结果", error: {code: "VOUCHER_DRAFT_WRITE_UNKNOWN"} }), {status: 503});
+    }
+    if (url.endsWith("/voucher-drafts")) return response({drafts: available ? [{name}, {name:other}] : [{name}], inputs});
+    if (decodeURIComponent(url).includes(other)) {
+      if (!consistent) return new Response(JSON.stringify({
+        detail: "记入期调整与审核表版本不一致", error: {code: "VOUCHER_DRAFT_UNREADABLE"},
+      }), {status: 503});
+      return response({...draft, name:other});
+    }
+    return response(draft);
+  }));
+  const wrapper = mount(CompanyVouchers, {props: {company}, global: {plugins: [createPinia()]}});
+  await flushPromises();
+  const button = (text: string) => wrapper.findAll("button").find(b => b.text() === text)!;
+  await button("生成草稿…").trigger("click");
+  expect(wrapper.text()).toContain("银行科目");
+  expect(wrapper.text()).toContain("红字原票");
+  expect(wrapper.text()).toContain("含完整票号和待认证金额");
+  await wrapper.get('[aria-label="起始月份"]').setValue("2026-05");
+  await wrapper.get('[aria-label="结束月份"]').setValue("2026-05");
+  await button("生成").trigger("click");
+  await flushPromises();
+  expect(wrapper.text()).toContain(other + " 的写入结果待核对");
+  await button("查询审核表").trigger("click");
+  await flushPromises();
+  expect(button("生成草稿…").attributes("disabled")).toBeDefined();
+  expect(wrapper.text()).toContain("暂未找到本次审核表");
+  available = true;
+  await button("查询审核表").trigger("click");
+  await flushPromises();
+  expect(wrapper.text()).toContain("记入期调整与审核表版本不一致");
+  expect(button("核查历史备份").exists()).toBe(true);
+  expect(button("生成草稿…").attributes("disabled")).toBeDefined();
+  consistent = true;
+  await button("查询审核表").trigger("click");
+  await flushPromises();
+  expect((wrapper.get('[aria-label="审核表"]').element as HTMLSelectElement).value).toBe(other);
+  expect(button("生成草稿…").attributes("disabled")).toBeUndefined();
+  expect(posts).toBe(1);
+  wrapper.unmount();
+});
+
+it("recovers an interrupted first publication with no workbook and only queries after a lost reply", async () => {
+  const batch = "a".repeat(64);
+  const sent: unknown[] = [];
+  let absent = false, queries = 0;
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit = {}) => {
+    if (url.endsWith("/voucher-drafts")) {
+      if (absent) return response({drafts: [], inputs: {booked: [], ledgers: [], current_month: "2026-06"}});
+      return new Response(JSON.stringify({detail: "版本不一致", error: {code: "VOUCHER_DRAFT_UNREADABLE"}}), {status:503});
+    }
+    if (url.endsWith("/voucher-recovery?batch=" + batch)) {
+      queries++;
+      if (queries === 1) throw Error("offline");
+      return response({status:"consistent", name, absent:true, batch, message:"文件已一致"});
+    }
+    if (url.endsWith("/voucher-recovery")) {
+      if (init.method === "POST") {
+        sent.push(JSON.parse(String(init.body)));
+        absent = true;
+        throw Error("lost");
+      }
+      return response({status:"ready", name, absent:true, batch, plan_hash:"only-plan",
+        files:[{name:"草稿生成参数.json",action:"撤下",current:"月末记账",target:"无文件"}]});
+    }
+    return response({});
+  }));
+  const wrapper = mount(CompanyVouchers, {props: {company}, global: {plugins: [createPinia()]}});
+  await flushPromises();
+  const button = (label: string) => [...document.querySelectorAll<HTMLButtonElement>(".ws-modal button")].find(b => b.textContent === label);
+  await wrapper.findAll("button").find(b => b.text() === "核对配套文件")!.trigger("click");
+  await flushPromises();
+  expect(button("确认恢复配套文件")?.disabled).toBe(true);
+  expect(document.body.textContent).toContain("撤下");
+  expect(document.body.textContent).not.toContain(batch.slice(0,12));
+  expect(document.body.textContent).not.toContain("only-plan");
+  expect(sent).toEqual([]);
+  document.querySelector<HTMLInputElement>(".ws-modal input")!.click();
+  await flushPromises();
+  button("确认恢复配套文件")!.click();
+  await flushPromises();
+  expect(button("确认恢复配套文件")).toBeUndefined();
+  button("查询恢复结果")!.click();
+  await flushPromises();
+  expect(button("确认恢复配套文件")).toBeUndefined();
+  button("查询恢复结果")!.click();
+  await flushPromises();
+  button("重新读取草稿")!.click();
+  await flushPromises();
+  expect(queries).toBe(2);
+  expect(sent).toEqual([{confirm:true, plan_hash:"only-plan"}]);
+  expect(wrapper.text()).toContain("还没有凭证草稿");
+  expect(wrapper.text()).not.toContain("核对配套文件");
+  wrapper.unmount();
+});
+
+it("drops a delayed metadata preview when the company changes", async () => {
+  let resolvePlan!: (value: Response) => void;
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    if (url.endsWith("/voucher-recovery")) return new Promise<Response>(resolve => { resolvePlan = resolve; });
+    if (url.endsWith("/voucher-drafts") && url.includes(company.id))
+      return new Response(JSON.stringify({detail:"版本不一致",error:{code:"VOUCHER_DRAFT_UNREADABLE"}}),{status:503});
+    return response({drafts:[]});
+  }));
+  const wrapper = mount(CompanyVouchers, {props: {company}, global: {plugins: [createPinia()]}});
+  await flushPromises();
+  await wrapper.findAll("button").find(b => b.text() === "核对配套文件")!.trigger("click");
+  await flushPromises();
+  await wrapper.setProps({company:{...company, id:"other"}});
+  resolvePlan(response({status:"ready",name,files:[],plan_hash:"obsolete"}));
+  await flushPromises();
+  expect(document.querySelector(".voucher-recovery")).toBeNull();
+  expect(wrapper.text()).not.toContain("核对配套文件");
+  wrapper.unmount();
+});
+
+it("loads backup space on demand, without a workbook, and discards old company responses", async () => {
+  let finish!: (result: Response) => void;
+  const delayed = new Promise<Response>(resolve => { finish = resolve; });
+  const calls: string[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit = {}) => {
+    if (url.endsWith("/voucher-drafts")) return response({drafts: []});
+    if (!url.includes("/voucher-archive")) return response({});
+    calls.push((init.method ?? "GET")+" "+url);
+    if (url.endsWith("page=2")) return delayed;
+    return response({kind:"metadata", page:1, pages:2, more:true, warnings:["统计不完整"], structure_issues:1,
+      partial:true, active:true, metadata:{count:9,bytes:4096}, workbooks:{count:0,bytes:0},
+      items:[{workbook:name,modified:"2026-07-15 09:45:00",bytes:1024,active:true,problem:"缺少备份清单"}]});
+  }));
+  const wrapper = mount(CompanyVouchers, {props:{company},global:{plugins:[createPinia()]}});
+  await flushPromises();
+  expect(calls).toEqual([]);
+  await wrapper.findAll("button").find(b => b.text() === "备份空间与历史")!.trigger("click");
+  await flushPromises();
+  expect(document.body.textContent).toContain("4.0 KB");
+  expect(document.body.textContent).toContain("当前关联");
+  expect(document.body.textContent).toContain("缺少备份清单");
+  expect(document.body.textContent).not.toContain("确认恢复");
+  const buttons = [...document.querySelectorAll<HTMLButtonElement>(".archive button")];
+  buttons.find(b => b.textContent === "下一页")!.click();
+  await flushPromises();
+  await wrapper.setProps({company:{...company,id:"other"}});
+  finish(response({kind:"metadata",page:2,warnings:["旧公司"],items:[]}));
+  await flushPromises();
+  expect(document.querySelector(".archive")).toBeNull();
+  expect(calls).toEqual([1,2].map(n => "GET /api/v1/companies/co_synthetic/voucher-archive?kind=metadata&page="+n));
+  wrapper.unmount();
+});
+
+it("finds voucher evidence, keeps the adjacent pending voucher and separates exported counts", async () => {
+  const vouchers = ["001","002","003"].map((number, i) => ({
+    ...draft.vouchers[0]!, number, approval:"", source:"进项发票 " + number,
+    evidence:[{kind:"进项发票", number, party:"合成单位" + i}],
+    lines:[{...line(2), todo:i === 1 ? "核对回单" : ""}, line(3)],
+  }));
+  const stats = { month:"2026-06", vouchers:3, approved:0, blocked:0, exported:0 };
+  vi.stubGlobal("fetch", vi.fn(async (url:string, init:RequestInit = {}) => {
+    if (url.endsWith("/voucher-drafts")) return response({drafts:[{name,months:[stats]}],months:[stats]});
+    if (url.endsWith("/month-review")) return response({});
+    if (init.method === "PUT") {
+      const body = JSON.parse(String(init.body));
+      expect(body.vouchers[0].number).toBe("001");
+      vouchers[0]!.approval = "通过";
+      stats.approved = 1;
+    }
+    return response({...draft, months:[stats], vouchers, excluded_invoices:[
+      {month:"2026-06",number:"995",amount:"11.00",kind:"进项发票",reason:"已在本月序时账中核对"},
+    ]});
+  }));
+  const wrapper = mount(CompanyVouchers, {props:{company, layout:"split"}, global:{plugins:[createPinia()]}});
+  await flushPromises();
+  const search = wrapper.get('[aria-label="查找凭证"]');
+  await search.setValue("合成单位1");
+  expect(wrapper.get(".voucher-list").text()).toContain("记-002");
+  expect(wrapper.findAll(".voucher-list button")).toHaveLength(1);
+  await search.setValue("995");
+  expect(wrapper.text()).toContain("已在本月序时账中核对");
+  await search.setValue("");
+  const filter = wrapper.get('[aria-label="异常处理与审核状态"]');
+  await filter.setValue("待核实");
+  expect(wrapper.findAll(".voucher-list button")).toHaveLength(1);
+  await filter.setValue("待审核");
+  await wrapper.get(".voucher-actions .primary").trigger("click");
+  await flushPromises();
+  expect(wrapper.get(".voucher-list [aria-pressed=true]").text()).toContain("记-002");
+  expect(wrapper.findAll("article.voucher")).toHaveLength(1);
+  expect(wrapper.get(".voucher-steps").text()).toContain("待导出 1 张");
+  stats.exported = 1;
+  await wrapper.findAll("button").find(b => b.text() === "重新读取")!.trigger("click");
+  await flushPromises();
+  expect(wrapper.get(".voucher-steps").text()).toContain("待导出 0 张");
+  expect(wrapper.get(".voucher-steps button:last-child").attributes("disabled")).toBeDefined();
+  wrapper.unmount();
+});
+
+it.each(["suggested", "conflict"])("keeps %s account evidence separate from approval and persistence", async status => {
+  const option = {code:"1123", name:"预付账款", month:"2026-05", number:"013", before:"1002", count:2, note:"依合同预付", needs_supplier:false};
+  const advice = {status, party:"合成供应商", options:status === "conflict" ? [option, {...option,code:"2241",name:"其他应付款"}] : [option],
+    reason:status === "conflict" ? "请根据本次业务人工选择" : ""};
+  const payload = {...draft, approved:0, vouchers:[{...draft.vouchers[0], approval:"",
+    lines:[{...line(2), supplier:"合成供应商", advice}, line(3)]}]};
+  const writes: RequestInit[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit = {}) => {
+    if (init.method === "PUT") writes.push(init);
+    return url.endsWith("/voucher-drafts") ? response({drafts:[{name}], months:[]}) : response(payload);
+  }));
+  const wrapper = mount(CompanyVouchers, {props:{company}, global:{plugins:[createPinia()]}});
+  await flushPromises();
+  const panel = wrapper.get('[aria-label="第 2 行科目建议"]');
+  expect(panel.text()).toContain("依合同预付");
+  expect(panel.text()).toContain("记-013");
+  const code = wrapper.get<HTMLInputElement>('[aria-label="第 2 行科目编码"]');
+  expect(code.element.value).toBe("1002");
+  if (status === "conflict") {
+    expect(panel.text()).toContain("其他应付款");
+    expect(panel.find("button").exists()).toBe(false);
+  } else {
+    const button = panel.get("button");
+    expect(button.text()).toContain("清空供应商");
+    await code.setValue("1234");
+    expect(button.attributes("disabled")).toBeDefined();
+    await code.setValue("1002");
+    await button.trigger("click");
+    expect(code.element.value).toBe("1123");
+    expect(wrapper.get<HTMLInputElement>('[aria-label="第 2 行供应商"]').element.value).toBe("");
+    expect(wrapper.get<HTMLSelectElement>('[aria-label="2026-06 第 001 号凭证审核"]').element.value).toBe("");
+    expect(writes).toHaveLength(0);
+    await wrapper.findAll("button").find(b => b.text().startsWith("保存（"))!.trigger("click");
+    await flushPromises();
+    const sent = JSON.parse(String(writes[0]!.body)).vouchers[0];
+    expect(sent.lines).toEqual([{row:2, code:"1123", supplier:""}]);
+    expect(sent.approval).toBeUndefined();
+  }
+  wrapper.unmount();
+});
+
+it("locates the checked month and number and protects unsaved edits against a closing refresh",async()=>{
+  const rows=[...draft.vouchers,{...draft.vouchers[0],number:"002",approval:"",lines:[line(4),line(5)]}];
+  const item={group:"difference",title:"人工标记",number:"002",detail:"核对原票",kind:""};
+  const months=[{month:"2026-06",approved:1,exported:0}];
+  vi.stubGlobal("fetch",vi.fn(async(url:string)=>{
+    if (url.includes("/closing?")) return response({company_id:company.id,month:"2026-06",draft:name,drafts:[name],
+      revision:"r1",items:[item],counts:{missing:0,difference:1,correction:0,review:0},voucher_count:2,closed_corrections:0});
+    if (url.endsWith("/voucher-drafts")) return response({drafts:[{name,months}],months});
+    return response({...draft,months,vouchers:rows});
+  }));
+  const wrapper=mount(CompanyVouchers,{attachTo:document.body,props:{company,layout:"split"},global:{plugins:[createPinia()]}});
+  await flushPromises();
+  const check=wrapper.findAll("button").find(b=>b.text()==="结账前核查")!;
+  await check.trigger("click"); await flushPromises();
+  document.querySelector<HTMLButtonElement>(".close-check .item button")!.click(); await flushPromises();
+  expect(wrapper.get(".voucher-list button[aria-pressed=true]").text()).toContain("记-002");
+  await wrapper.get('[aria-label="2026-06 第 002 号凭证审核"]').setValue("通过");
+  expect(check.attributes("disabled")).toBeDefined();
+  wrapper.unmount();
+});
+
+it("appends only the one verified invoice number and keeps manual summaries unsaved", async () => {
+  const number = "00000000000000000001";
+  const ticket = {kind:"进项发票", number};
+  const voucher = {...draft.vouchers[0], approval:"", source:"进项发票 " + number, evidence:[ticket]};
+  const payload = {...draft, approved:0, vouchers:[voucher]};
+  vi.stubGlobal("fetch", vi.fn(async (url:string) => url.endsWith("/voucher-drafts")
+    ? response({drafts:[{name}], months:[]}) : response(payload)));
+  const mountDraft = () => mount(CompanyVouchers, {props:{company}, global:{plugins:[createPinia()]}});
+  const wrapper = mountDraft();
+  await flushPromises();
+  const first = wrapper.get<HTMLInputElement>('[aria-label="第 2 行摘要"]');
+  const second = wrapper.get<HTMLInputElement>('[aria-label="第 3 行摘要"]');
+  await first.setValue("手工 " + number);
+  await wrapper.findAll("button").find(b => b.text() === "各行摘要追加票号")!.trigger("click");
+  expect(first.element.value).toBe("手工 " + number);
+  expect(second.element.value).toBe("合成分录 " + number);
+  expect(wrapper.text()).toContain("摘要已含票号");
+  expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method === "PUT")).toBe(false);
+  wrapper.unmount();
+  voucher.evidence.push({...ticket, number:"00000000000000000002"});
+  const mixed = mountDraft();
+  await flushPromises();
+  expect(mixed.text()).not.toContain("各行摘要追加票号");
+  mixed.unmount();
+});

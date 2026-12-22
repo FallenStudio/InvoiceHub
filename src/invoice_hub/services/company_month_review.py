@@ -262,10 +262,11 @@ def attach_vouchers(root: Path, name: str, result: dict):
     from invoice_hub.bank.jierui import REVIEW_SHEET, read_review_xlsx
     from invoice_hub.services.company_files import read_relative
     from invoice_hub.services.company_ledger import normalize_party
-    from invoice_hub.services.company_vouchers import DRAFT_NAME
+    from invoice_hub.services.company_vouchers import DRAFT_NAME, check_publication
 
     if not DRAFT_NAME.fullmatch(name):
         raise _invalid("请选择本公司的凭证草稿。")
+    check_publication(root / DRAFT_DIR)
     try:
         raw = read_relative(root, f"{DRAFT_DIR}/{name}")
         stream = BytesIO(raw)
@@ -301,6 +302,7 @@ def attach_vouchers(root: Path, name: str, result: dict):
                 raise ValueError
             if group:
                 sources.setdefault(group.pop(), []).append(voucher)
+        check_publication(root / DRAFT_DIR)
         if read_relative(root, f"{DRAFT_DIR}/{name}") != raw:
             raise _conflict()
     except CompanyRegistryError:

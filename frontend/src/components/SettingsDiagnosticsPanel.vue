@@ -186,7 +186,7 @@ async function exportSupportPackage(): Promise<void> {
             <dt>本地服务地址</dt>
             <dd>{{ settings ? `http://${settings.host || "127.0.0.1"}:${settings.port || 8766}/` : "--" }}</dd>
           </div>
-          <div class="settings-kv__row"><dt>当前档案标识</dt><dd>{{ settings?.active_target_id || "--" }}</dd></div>
+          <div class="settings-kv__row"><dt>当前档案</dt><dd>{{ settings?.active_target_id ? "已加载" : "未加载" }}</dd></div>
           <div class="settings-kv__row"><dt>配置文件</dt><dd><span class="settings-path">{{ settings?.config_path || "--" }}</span></dd></div>
           <div class="settings-kv__row"><dt>运行目录</dt><dd><span class="settings-path">{{ diagnostics.runtime_dir || "--" }}</span></dd></div>
           <div class="settings-kv__row"><dt>本地数据库</dt><dd><span class="settings-path">{{ diagnostics.db_path || "--" }}</span></dd></div>

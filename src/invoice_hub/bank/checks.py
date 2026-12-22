@@ -113,7 +113,7 @@ def find_duplicate_rows(rows: list[StatementRow]) -> list[CheckIssue]:
     seen: dict[tuple, str] = {}
     issues = []
     for row in rows:
-        key = (row.booking_date, row.flow_no, row.amount, row.balance, row.direction)
+        key = (row.own_account, row.booking_date, row.flow_no, row.amount, row.balance, row.direction)
         if key in seen:
             issues.append(CheckIssue("错误", "DUPLICATE_ROW", f"与 {seen[key]} 疑似重复", row.statement_id, row.row_id))
         else:

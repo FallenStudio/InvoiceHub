@@ -500,3 +500,154 @@ def test_social_security_accrual_splits_unit_and_personal(tmp_path: Path):
     voucher = next(v for v in _vouchers(_draft(company)).values() if v[0]["摘要"] == "计提8月社保")
     assert [(r["科目编码"], r["借方金额"], r["贷方金额"]) for r in voucher] == [
         ("560201", 1282.57, None), ("221101", 529.96, None), ("221104", None, 1812.53)]
+
+
+@pytest.mark.parametrize("name,code", [("企业职工基本养老保险费", "221104"), ("其他税费", ""), ("商业保险费", "")])
+def test_tax_receipt_never_defaults_to_social_insurance(tmp_path, monkeypatch, name, code):
+    from invoice_hub.bank import vouchers
+    from invoice_hub.bank.models import TaxLine
+
+    root = _company(tmp_path, invoices=[])
+    paths = vouchers.CompanyPaths.discover(root)
+    data = vouchers.discover([paths.bank_dir])
+    receipt = next(r for r in data.receipts if r.tax_lines)
+    receipt.tax_lines = [TaxLine(name, "2026/06/01-2026/06/30", d("1100"))]
+    monkeypatch.setattr(vouchers, "discover", lambda *a, **kw: data)
+    _, analysis, result, _, _ = vouchers.prepare(paths, root / "做账草稿", "2026-07", "2026-07", {})
+    voucher = next(v for v in result.vouchers if v.summary.startswith("缴"))
+    suggestion = analysis.suggestions[voucher.bank_rows[0]]
+    assert voucher.lines[0].code == code and voucher.balanced()
+    assert ("社保" in voucher.summary) == bool(code)
+    assert ("社会保险费" in suggestion.lines[0].account) == bool(code)
+    if not code:
+        assert voucher.confidence == "低" and f"税费：{name}" in result.missing
+
+
+def test_ambiguous_chart_and_empty_party_are_not_guessed(tmp_path):
+    from invoice_hub.bank.ledger import Account
+
+    root = _company(tmp_path, invoices=[])
+    ledger = Ledger.load(root / "凭证/科目表.json")
+    assert not ledger.find_child_containing("其他应付款", "（ ）")
+    with pytest.raises(ValueError, match="重复编码"):
+        Ledger([Account("1001", "甲", True, True), Account("1001", "乙", True, True)])
+
+
+def test_readback_tied_bank_candidates_do_not_pick_first():
+    rows = [_row(key, day, "50", "0") for day, key in enumerate("abc", 1)]
+    names = dict.fromkeys("abc", "合成客户")
+    line = BookedLine(date(2026, 6, 30), "记-011", "合成客户来款", "100201", "银行", d(50), d(0))
+    with pytest.raises(ValueError, match="多笔同额"):
+        match_booked(rows, [line], names)
+    line.summary = "260602合成客户来款"
+    assert list(match_booked(rows, [line], names)[0]) == ["b"]
+    line.debit = d(100)
+    with pytest.raises(ValueError, match="多组同额"):
+        match_booked(rows, [line], names)
+
+
+def test_two_accounts_same_flow_fees_and_readback(tmp_path):
+    from tests.test_bank_workpaper import OWN_ACCOUNT, ROWS_JULY
+
+    from invoice_hub.bank import vouchers
+    from invoice_hub.bank.checks import find_duplicate_rows
+
+    root = _company(tmp_path, invoices=[])
+    paths = vouchers.CompanyPaths.discover(root)
+    folder = root / "做账草稿"
+    other = "000011112222"
+    write_statement_pdf(paths.bank_dir / "对账单/第二户.pdf",
+                        statement_text([ROWS_JULY[1]], opening="110,000.00").replace(OWN_ACCOUNT, other))
+    data = json.loads(paths.ledger.read_bytes())
+    data["accounts"].append({"code": "100202", "name": "第二银行"})
+    paths.ledger.write_text(json.dumps(data))
+    with pytest.raises(ValueError, match="银行科目"):
+        vouchers.prepare(paths, folder, "2026-07", "2026-07", {})
+    _set_tax(root, lambda doc: doc.update(银行科目={OWN_ACCOUNT: "100201", other: "100202"}))
+    _, analysis, result, _, _ = vouchers.prepare(paths, folder, "2026-07", "2026-07", {})
+    assert not find_duplicate_rows(analysis.rows)
+    fees = [v for v in result.vouchers if v.order == vouchers.ORDER_FEE]
+    assert {v.lines[-1].code for v in fees} == {"100201", "100202"}
+    assert len(analysis.match.row_to_receipt) == 5
+    check = result.month_check[0]
+    assert check["对账单期初"] == d(120000) and check["对账单期末"] == d(188868) and check["结论"] == "一致"
+    book = folder / "读回.txt"
+    book.write_text("2026-07-02\t记-001\t手续费\t100202\t第二银行\t\t\t\t16\n")
+    _, _, result, _, _ = vouchers.prepare(paths, folder, "2026-07", "2026-07", {}, [book])
+    fees = [v for v in result.vouchers if v.order == vouchers.ORDER_FEE]
+    assert len(fees) == 1 and fees[0].lines[-1].code == "100201"
+
+
+def test_tax_breakdown_and_receipt_mismatch(tmp_path, monkeypatch):
+    from invoice_hub.bank import vouchers
+    from invoice_hub.bank.models import TaxLine
+
+    root = _company(tmp_path, invoices=[])
+    paths = vouchers.CompanyPaths.discover(root)
+    data = vouchers.discover([paths.bank_dir])
+    receipt = next(r for r in data.receipts if r.tax_lines)
+    monkeypatch.setattr(vouchers, "discover", lambda *a, **kw: data)
+    receipt.tax_lines = [TaxLine("增值税", "2026/06/01-2026/06/30", d(1000)),
+                         TaxLine("印花税", "2026/04/01-2026/06/30", d(100))]
+    _, _, result, path, _ = vouchers.prepare(paths, root / "做账草稿", "2026-06", "2026-07", {})
+    v = next(v for v in result.vouchers if v.summary.startswith("缴"))
+    assert {"222102", "222125", "100201"} == {line.code for line in v.lines}
+    assert "印花税" in str(v.basis) and "100.00" in str(v.basis)
+    assert json.loads(path.read_bytes())["月度增值税"]["2026-06"]["应纳增值税"] is None
+    receipt.tax_lines[-1].amount = d(99)
+    with pytest.raises(ValueError, match="税费明细"):
+        vouchers.prepare(paths, root / "做账草稿", "2026-07", "2026-07", {})
+
+
+def test_transfer_requires_both_accounts_and_unique_reverse_row(tmp_path, monkeypatch):
+    from copy import deepcopy
+
+    from invoice_hub.bank import vouchers
+    from invoice_hub.bank.workpaper import _assign_statement_id
+
+    root = _company(tmp_path, invoices=[])
+    paths = vouchers.CompanyPaths.discover(root)
+    data = vouchers.discover([paths.bank_dir])
+    first = data.statements[0]
+    second = deepcopy(first)
+    second.account_no = "000000012345"
+    debit = first.rows[2]
+    credit = deepcopy(debit)
+    credit.inflow, credit.outflow = debit.outflow, d(0)
+    debit.counterparty.account = second.account_no
+    credit.counterparty.account = first.account_no
+    first.rows, second.rows = [debit], [credit]
+    second.opening, second.closing = d(0), credit.inflow
+    first.opening, first.closing = debit.balance + debit.outflow, debit.balance
+    credit.balance = second.closing
+    first.pages, second.pages = [], []
+    _assign_statement_id(second, "S2")
+    data.statements.append(second)
+    data.receipts.clear()
+    monkeypatch.setattr(vouchers, "discover", lambda *a, **kw: data)
+    chart = json.loads(paths.ledger.read_bytes())
+    chart["accounts"].append({"code": "100202", "name": "第二户"})
+    paths.ledger.write_text(json.dumps(chart))
+    folder = root / "做账草稿"
+    folder.mkdir()
+    (folder / "申报数据.json").write_text(json.dumps({"银行科目": {first.account_no: "100201", second.account_no: "100202"}}))
+    _, _, result, _, _ = vouchers.prepare(paths, folder, "2026-07", "2026-07", {})
+    transfer, = result.vouchers
+    assert [line.code for line in transfer.lines] == ["100202", "100201"]
+    assert len(transfer.bank_rows) == 2 and {r.voucher for r in result.recon} == {transfer.number}
+    assert transfer.balanced() and result.month_check[0]["结论"] == "一致"
+    credit.counterparty.account = ""
+    with pytest.raises(ValueError, match="内部转账"):
+        vouchers.prepare(paths, folder, "2026-07", "2026-07", {})
+
+
+def test_ambiguous_account_keys_and_legacy_receipt_estimate(tmp_path):
+    from invoice_hub.bank.vouchers import load_tax_file
+
+    path = tmp_path / "申报数据.json"
+    path.write_text('{"银行科目":{"00001":"100201","00001":"100202"}}')
+    with pytest.raises(ValueError, match="重复字段"):
+        load_tax_file(path)
+    path.write_text('{"月度增值税":{"2026-07":{"状态":"已申报","来源":"缴税回单"}}}')
+    with pytest.raises(ValueError, match="申报表"):
+        load_tax_file(path)

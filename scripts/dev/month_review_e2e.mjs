@@ -29,6 +29,12 @@ await runBrowserScenario({name:"month-review",fixture:"wave4_native_skins_fixtur
     await node("Wave4 测试公司").click();
     const review = page.locator(".month-review:visible");
     await review.getByRole("button",{name:"检查回单、抵扣与社保"}).click();
+    await review.getByRole("button",{name:"结账前核查"}).click();
+    const check = page.getByRole("dialog",{name:"结账前核查"});
+    await check.getByText(/项待核查/).waitFor();
+    await check.getByRole("button",{name:"查资料"}).first().click();
+    await review.locator(".review-detail").waitFor();
+    await review.getByRole("button",{name:"重新核对"}).waitFor();
     const cell = (i,j)=>review.locator("table").first().locator("tbody tr").nth(i).locator("button").nth(j);
     const button = name=>page.getByRole("button",{name,exact:true});
     await cell(0,5).click();

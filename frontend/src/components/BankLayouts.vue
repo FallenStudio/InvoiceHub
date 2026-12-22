@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { ApiError, request } from "../api/client";
+import { copyTextToClipboard } from "../settingsHelpers";
+import { toast } from "../toast";
 import { errorText } from "../format";
 import { companySourceKey } from "../stores/companies";
 import type { Company } from "../api/types";
@@ -33,6 +35,10 @@ const baseline = computed(() => dirty.value ? null : preview.value?.baseline);
 const metadata = computed(() => (preview.value?.columns ?? []).flatMap((c, i) => c.startsWith("表外·") ? [i] : []));
 const columns = computed(() => (preview.value?.columns ?? []).slice(0, metadata.value[0]));
 const agentMapping = ref<Record<string, number>>({});
+async function copyParameters() {
+  try { await copyTextToClipboard(agentPrompt.value); toast("试算参数已复制"); }
+  catch { toast("无法复制试算参数，请检查剪贴板权限"); }
+}
 const agentPrompt = computed(() => JSON.stringify({ target_id: preview.value?.agent_target, company_id: props.company.id, file_ref: selected.value?.file_ref }));
 let generation = 0;
 const base = () => `/api/v1/companies/${encodeURIComponent(props.company.id)}/bank-layouts`;
@@ -144,8 +150,8 @@ onBeforeUnmount(() => { ++generation; });
       <p v-if="busy" role="status">读取中…</p>
       <details v-if="preview?.agent_target && selected" class="agent-help">
         <summary>让已配对的 Agent 协助匹配</summary>
-        <p>将下方参数交给本机 Agent 调用 invoicehub.bank_layout_preview。引用自列出文件起 10 分钟内有效。脱敏模式仅返回列特征，完整模式可读表头。试算通过后，5 分钟内带入建议并复核。</p>
-        <input readonly aria-label="Agent 试算参数" :value="agentPrompt" @focus="($event.target as HTMLInputElement).select()">
+        <p>复制试算参数，交给本机 Agent 调用 invoicehub.bank_layout_preview。引用自列出文件起 10 分钟内有效。脱敏模式仅返回列特征，完整模式可读表头。试算通过后，5 分钟内带入建议并复核。</p>
+        <button type="button" @click="copyParameters">复制试算参数</button>
         <button type="button" :disabled="busy || dirty || unknown" @click="inspect(selected, false, true)">带入 Agent 建议</button>
       </details>
       <details v-if="metadata.length && preview" class="meta-map" :open="!preview.baseline?.verified">

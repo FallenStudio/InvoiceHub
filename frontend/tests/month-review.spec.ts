@@ -100,9 +100,11 @@ it("distinguishes an exact staged number from historical candidates and displays
   }));
   const wrapper=mount(SalePlanLookup,{props:{companyId:company.id,number:"123"}});
   await flushPromises();
-  expect(button("票号一致 · exact")).toBeTruthy();
+  expect(button("票号一致 · 第 1 份")).toBeTruthy();
   expect(document.body.textContent).not.toContain("skip");
-  button("候选计划 · test").click(); await flushPromises();
+  expect(document.body.textContent).not.toContain("exact");
+  expect(document.body.textContent).not.toContain("test");
+  button("候选计划 · 第 2 份").click(); await flushPromises();
   expect(document.body.textContent).toContain("差异待核对 · 数量");
   expect(calls).toEqual(["GET","GET","GET","GET"]);
   wrapper.unmount();
@@ -125,5 +127,51 @@ it("retains the sales invoice trace when both comparisons return the same receip
   expect(drawer.text()).toContain("销项发票 1 条");
   expect(drawer.text()).toContain("关联发票 · 123");
   expect(drawer.text()).not.toContain("下方并排");
+  wrapper.unmount();
+});
+
+it("rechecks close items from saved data and shows only a matching voucher revision",async()=>{
+  const draft="凭证草稿_2026-07_2026-07.xlsx";
+  const item={group:"correction",code:"correcting",title:"更正中",number:"009",kind:"",keyword:"",detail:"复核原导出"};
+  let reads=0, revision="r1";
+  vi.stubGlobal("fetch",vi.fn(async(url:string,init:RequestInit)=>{
+    expect(init.method).toBe("GET");
+    if (url.includes("/month-review/closing?")) {
+      expect(url).toContain("month=2026-07");
+      const items = reads++===0 ? [item] : [];
+      return data({company_id:company.id,month:"2026-07",draft,drafts:[draft],revision:"r1",
+        items,counts:{missing:0,difference:0,correction:items.length,review:0},voucher_count:1,closed_corrections:1-items.length});
+    }
+    return data({name:draft,revision,vouchers:[{month:"2026-07",number:"009",source:"已保存的原始凭证",lines:[]}]});
+  }));
+  const wrapper=mount(MonthReview,{attachTo:document.body,global:{plugins:[createPinia()]},
+    props:{company,ledger:{} as LedgerPayload,end:"2026-07"}});
+  button("结账前核查").click(); await flushPromises();
+  button("查看分录").click(); await flushPromises();
+  expect(document.body.textContent).toContain("已保存的原始凭证");
+  button("收起分录").click(); await flushPromises();
+  revision="r2";
+  button("查看分录").click(); await flushPromises();
+  expect(document.body.textContent).toContain("审核表已变化");
+  expect(document.body.textContent).not.toContain("已保存的原始凭证");
+  button("重新核验").click(); await flushPromises();
+  expect(document.body.textContent).toContain("已记录更正结果 1 张");
+  expect(document.body.textContent).not.toContain("复核原导出");
+  wrapper.unmount();
+});
+
+it("drops an outdated closing response after the user changes the month",async()=>{
+  let resolveOld!:(r:Response)=>void;
+  const old=new Promise<Response>(resolve=>{resolveOld=resolve;});
+  const result=(month:string)=>data({company_id:company.id,month,drafts:[],draft:"",items:[],counts:{}});
+  vi.stubGlobal("fetch",vi.fn(async(url:string)=>url.includes("month=2026-07") ? old : result("2026-06")));
+  const wrapper=mount(MonthReview,{attachTo:document.body,global:{plugins:[createPinia()]},
+    props:{company,ledger:{} as LedgerPayload,end:"2026-07"}});
+  button("结账前核查").click(); await flushPromises();
+  const month=document.querySelector<HTMLInputElement>('.close-check input[type=month]')!;
+  month.value="2026-06"; month.dispatchEvent(new Event("input")); await flushPromises();
+  resolveOld(result("2026-07")); await flushPromises();
+  expect(document.querySelector(".close-check .scope")?.textContent).toContain("2026-06");
+  expect(document.querySelector(".close-check .scope")?.textContent).not.toContain("2026-07");
   wrapper.unmount();
 });

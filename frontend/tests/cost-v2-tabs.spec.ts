@@ -158,7 +158,9 @@ describe("inventory setup and records", () => {
     vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
     const wrapper = mount(CostRecords, { props: { company, saved: 0 } });
     await flushPromises();
-    await button(wrapper, "q-1").trigger("click"); await flushPromises();
+    await button(wrapper, "查看报价").trigger("click"); await flushPromises();
+    expect(wrapper.text()).not.toContain("q-1");
+    expect(wrapper.text()).not.toContain("d".repeat(12));
     expect(wrapper.text()).toContain("632.81");
     expect(wrapper.text()).toContain("合成报价单");
     await button(wrapper, "导出 XLSX").trigger("click"); await flushPromises();

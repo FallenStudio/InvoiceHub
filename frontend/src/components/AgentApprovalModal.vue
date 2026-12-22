@@ -3,12 +3,11 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import {
   agentDetailLabel,
   agentModuleLabel,
-  agentSourceLabel,
-  shortAgentId,
   useAgentsStore,
   type AgentApprovalChoice,
   type AgentApprovalTask,
 } from "../stores/agents";
+import { useCompaniesStore } from "../stores/companies";
 import { toast } from "../toast";
 import WsModal from "./WsModal.vue";
 
@@ -16,6 +15,7 @@ import WsModal from "./WsModal.vue";
 // Mounted in App.vue and woken in real time via SSE (agent.prompt_requested / resolved).
 // Strictly renders external Agent proposals as plain text (zero v-html) and NEVER
 // auto-retries POST /resolve on ambiguous failures (performs read-only GET recheck instead).
+const companies = useCompaniesStore();
 const store = useAgentsStore();
 
 const currentIndex = ref(0);
@@ -75,9 +75,7 @@ function formatRemaining(seconds: number | null): string {
 
 function agentLabel(task: AgentApprovalTask): string {
   const aid = String(task.detail?.agent_id ?? "");
-  const record = aid ? store.state?.agents?.[aid] : undefined;
-  if (record) return `${agentSourceLabel(record.source)}（${shortAgentId(aid)}）`;
-  return aid ? shortAgentId(aid) : "已配对 Agent";
+  return store.pairingLabel(aid);
 }
 
 function proposalText(task: AgentApprovalTask): string {
@@ -195,7 +193,7 @@ onBeforeUnmount(() => {
           </div>
           <div>
             <span class="muted">公司范围</span>
-            <strong>{{ String(currentTask.detail?.company_id || "当前活动目录") }}</strong>
+            <strong>{{ currentTask.detail?.company_id ? (companies.companies.find(c => c.id === currentTask?.detail?.company_id)?.name || "公司名称待核对") : "当前活动目录" }}</strong>
           </div>
           <div>
             <span class="muted">所属期</span>

@@ -4,7 +4,6 @@ import {
   describeWritebackPath,
   ETAX_TAX_LABELS,
   isSha256Hex,
-  shortHash,
   type EtaxTaxReceipt,
   type EtaxTaxType,
 } from "../../api/etaxReadonly";
@@ -182,20 +181,8 @@ async function submitConfirm() {
 
       <div class="etax-digest-grid">
         <div class="etax-kv-pair">
-          <span class="muted">预览哈希（preview_hash）</span>
-          <span class="etax-mono">{{ state.writebackPreview.preview_hash }}</span>
-        </div>
-        <div class="etax-kv-pair">
-          <span class="muted">回执键（receipt）</span>
-          <span class="etax-mono">{{ state.writebackPreview.receipt }}</span>
-        </div>
-        <div class="etax-kv-pair">
           <span class="muted">当前税费记录版本</span>
           <span class="etax-mono">{{ state.writebackPreview.tax_revision }}</span>
-        </div>
-        <div class="etax-kv-pair">
-          <span class="muted">申报数据原字节摘要</span>
-          <span class="etax-mono">{{ shortHash(state.writebackPreview.declaration_revision, 16, 12) }}</span>
         </div>
       </div>
 
@@ -235,16 +222,8 @@ async function submitConfirm() {
       </div>
       <div class="etax-digest-grid">
         <div class="etax-kv-pair">
-          <span class="muted">已登记回执键</span>
-          <span class="etax-mono">{{ state.lastConfirm.receipt }}</span>
-        </div>
-        <div class="etax-kv-pair">
           <span class="muted">最新税费记录版本</span>
           <span class="etax-mono">{{ state.lastConfirm.tax_revision }}</span>
-        </div>
-        <div class="etax-kv-pair">
-          <span class="muted">最新申报数据摘要</span>
-          <span class="etax-mono">{{ shortHash(state.lastConfirm.declaration_revision, 16, 12) }}</span>
         </div>
       </div>
       <div class="etax-actions">
@@ -257,14 +236,7 @@ async function submitConfirm() {
       </div>
     </article>
 
-    <details class="ws-details-tech">
-      <summary>已应用的回写预览哈希（{{ state.data?.applied_previews.length ?? 0 }} 条）</summary>
-      <p class="muted">用于超时或断线后只读核查某次预览哈希是否已实际落盘，避免重复提交。</p>
-      <ul v-if="state.data?.applied_previews.length" class="etax-hash-list">
-        <li v-for="hash in state.data.applied_previews" :key="hash" class="etax-mono">{{ hash }}</li>
-      </ul>
-      <p v-else class="muted">当前公司尚无已应用的电税回写记录。</p>
-    </details>
+    <p class="muted">本公司已登记 {{ state.data?.applied_previews.length ?? 0 }} 次回写。发生断线时，请先查询结果，避免重复提交。</p>
 
     <WsModal
       v-if="confirmOpen && state.writebackPreview"
@@ -272,19 +244,15 @@ async function submitConfirm() {
       @close="confirmOpen = false"
     >
       <div class="etax-modal-body">
-        <p>本次操作将按锁顺序把已核对的 {{ state.writebackPreview.changes.length }} 项变更写入以下本地文件：</p>
+        <p>本次将把 {{ postfiling?.period }} 已核对的 {{ state.writebackPreview.changes.length }} 项变更写入以下本地文件：</p>
         <ul class="auto-bullet-list">
           <li v-if="touchesTaxFile"><strong>税费记录.json</strong>（写入前以普通文件原子备份原字节，保留既有手工测算与无关月份）</li>
           <li v-if="touchesDeclFile"><strong>做账草稿/申报数据.json</strong>（更新社保明细与防重放回执键，保留既有工资明细）</li>
           <li v-if="!touchesDeclFile"><strong>做账草稿/申报数据.json</strong>（仅登记防重放回执键，不改写社保与工资明细）</li>
         </ul>
         <div class="etax-kv-pair">
-          <span class="muted">预览哈希</span>
-          <span class="etax-mono">{{ state.writebackPreview.preview_hash }}</span>
-        </div>
-        <div class="etax-kv-pair">
-          <span class="muted">税费版本 / 申报数据摘要</span>
-          <span class="etax-mono">rev {{ state.writebackPreview.tax_revision }} · {{ shortHash(state.writebackPreview.declaration_revision, 12, 8) }}</span>
+          <span class="muted">税费记录版本</span>
+          <span class="etax-mono">{{ state.writebackPreview.tax_revision }}</span>
         </div>
         <label class="etax-inline-check">
           <input v-model="confirmChecked" type="checkbox" />

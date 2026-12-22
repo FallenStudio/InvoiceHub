@@ -2,8 +2,11 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import shutil
+import threading
+import time
 from datetime import datetime
 from pathlib import Path
 from xml.etree.ElementTree import ParseError
@@ -24,6 +27,41 @@ BACKUP_SUFFIX = r"_[0-9]{8}_[0-9]{6}(?:_[0-9]{6})?\.xlsx"
 BACKUP = re.compile("凭证草稿_.+" + BACKUP_SUFFIX)
 READ_ERRORS = (OSError, ValueError, KeyError, BadZipFile, ParseError, InvalidFileException, TypeError, IndexError,
                EOFError, ArithmeticError, ZlibError, RuntimeError, SyntaxError)
+
+
+class HistoryCache:
+    """One immutable, short-lived timeline per workspace service. Never used for writes."""
+
+    MAX_BYTES = 4 * 1024 * 1024
+    LIFETIME = 120
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._entry = None
+
+    def get(self, identity, page):
+        with self._lock:
+            if self._entry is None:
+                return None
+            token, expires, total, pages = self._entry
+            if token != identity or time.monotonic() >= expires:
+                self._entry = None
+                return None
+        # 各请求只反序列化自己的页，页面响应和可写的复核对象不共享引用。
+        return total, json.loads(pages[page - 1]) if 1 <= page <= len(pages) else []
+
+    def remember(self, identity, events):
+        if len(events) <= EVENT_PAGE:
+            return
+        pages, used = [], 0
+        for end in range(len(events), 0, -EVENT_PAGE):
+            raw = json.dumps(events[max(0, end - EVENT_PAGE):end][::-1], separators=(",", ":")).encode("ascii")
+            used += len(raw)
+            if used > self.MAX_BYTES:
+                return
+            pages.append(raw)
+        with self._lock:
+            self._entry = (identity, time.monotonic() + self.LIFETIME, len(events), tuple(pages))
 
 
 def linked(p):
@@ -210,6 +248,9 @@ def index_rows(groups, item, rows, revision):
     item["version_revision"] = revision
     item["version_issues"] = {}
     for v in rows:
+        # 月末核查只统计所选表，但不能隐藏其他现行表中尚未办结的更正。
+        if v.review.get("correction") == "open":
+            item.setdefault("open_corrections", {}).setdefault(v.month, []).append(v.number)
         keys = []
         if v.proof:
             keys.append(("proof", v.proof))

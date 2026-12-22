@@ -40,16 +40,8 @@ def export_entries(folder):
 
 def export_index(entries, vouchers, live):
     """New exports carry business identity. Never infer a match from a draft number alone."""
-    by_proof = {e["proof"]: e for e in entries.values() if e.get("proof")}
-    by_origin = {e["origin"]: e for e in entries.values() if e.get("origin")}
-    by_legacy = {(s.split("#")[0], str(e.get("draft_no"))): e for s, e in entries.items() if not e.get("origin")}
-    index = {}
-    for v in vouchers:
-        origin = live.origins.get(v.proof) if live else v.review.get("origin")
-        entry = by_origin.get(origin) or by_proof.get(v.proof) or by_legacy.get((jierui._signature(v), v.number))
-        if entry:
-            index[id(v)] = entry
-    return index
+    return {id(v): entry for v, _, entry in jierui.export_matches(vouchers, entries, live.origins if live else None)
+            if entry is not None}
 
 
 def differences(before, after):
@@ -197,6 +189,13 @@ def apply(v, change, before, previous, entry, live, temporary_rows, selected=Non
     if action and action != "note":
         v.approval = jierui.REJECT if action == "finish" else ""
     if changed:
+        # 只有本次明确改过科目的行才能作为后续建议。恢复或拆并行后原行序不再可靠。
+        if action or len(before["lines"]) != len(v.lines) or change.get("delete_rows") or change.get("add_lines"):
+            state.pop("account_edits", None)
+        elif live and not entry:
+            for i, line in enumerate(v.lines):
+                if line["slot"] and before["lines"][i]["code"] != line["code"]:
+                    state.setdefault("account_edits", {})[str(i)] = {"code": line["code"], "note": note}
         state["modified"] = True
         if before["month"] != v.month or action == "undo":
             state.pop("undo", None)
@@ -232,6 +231,7 @@ def regenerate(old, fresh, temporary_rows):
         return True
     if fresh.review:
         fresh.review.pop("undo", None)
+        fresh.review.pop("account_edits", None)
         fresh.review["modified"] = True
         if fresh.review.get("correction") == "closed":
             fresh.review.update(correction="open", result="", reason="来源再次变化，请核对原导出。")

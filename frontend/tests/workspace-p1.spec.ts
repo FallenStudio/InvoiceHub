@@ -44,7 +44,7 @@ it("uses the indexed selected month and only queries a lost export response", as
     if (url.includes("/export-jobs/")) return response({ state: "unknown", message: "导出结果待核对" });
     if (url.endsWith("/export")) {
       expect(body.month).toBe("2026-06");
-      return body.dry_run ? response({ columns: ["借方"], unmatched: [], sample_rows: [["0.30"]], months: [] }) : response({ detail: "synthetic interruption" }, 503);
+      return body.dry_run ? response({ plan: [{ month:"2026-06", numbers:["001"], count:1, total:"0.30", first:1, last:1 }], columns: ["借方"], unmatched: [], sample_rows: [["0.30"]], months: [] }) : response({ detail: "synthetic interruption" }, 503);
     }
     return response({ name: "凭证草稿_test.xlsx", revision: "r1", months, vouchers: [], approved: 1, blocked: 0 });
   }));
@@ -71,7 +71,7 @@ it("releases the export button only when the receipt says the server rejected be
     const body = JSON.parse(String(init.body || "{}")); calls.push(`${init.method || "GET"} ${url}`);
     if (url.endsWith("/voucher-drafts")) return response({ drafts: [{ name: "凭证草稿_test.xlsx", months }], months });
     if (url.includes("/export-jobs/")) return response({ state: "rejected", message: "未导出：账套不可用" });
-    if (url.endsWith("/export")) return body.dry_run ? response({ columns: ["借方"], unmatched: [], sample_rows: [], months: [] })
+    if (url.endsWith("/export")) return body.dry_run ? response({ plan: [{ month:"2026-06", numbers:["001"], count:1, total:"0.30", first:1, last:1 }], columns: ["借方"], unmatched: [], sample_rows: [], months: [] })
       : response({ error: { code: "VOUCHER_DRAFT_BOOKS_UNAVAILABLE", message: "账套不可用" } }, 409);
     return response({ name: "凭证草稿_test.xlsx", revision: "r1", months, vouchers: [], approved: 1, blocked: 0 });
   }));

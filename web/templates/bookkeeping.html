@@ -138,7 +138,7 @@
       </div>
       <form id="voucherDecisionForm" class="bookkeeping-decision-form" novalidate>
         <div class="bookkeeping-section-head">
-          <div><h4>会计决定</h4><p id="voucherDecisionRevision">proposal revision: --</p></div>
+          <div><h4>会计决定</h4><p id="voucherDecisionRevision">草稿版本待核对</p></div>
           <div class="toolbar bookkeeping-decision-actions">
             <button id="recomputeVoucherBtn" class="btn btn--ghost" type="button">重算当前</button>
             <button id="saveVoucherDecisionBtn" class="btn btn--primary" type="submit">保存决定</button>
@@ -208,7 +208,7 @@
 
     <section id="bookkeepingMappingView" data-bookkeeping-view="mapping" role="tabpanel" aria-labelledby="bookkeepingMappingTab" hidden>
       <form id="mappingRuleForm" class="panel bookkeeping-mapping-form" novalidate>
-        <div class="panel__head"><div><h3>映射规则</h3><p id="mappingRevisionMeta">mapping revision: --</p></div><div class="toolbar"><button id="previewMappingRuleBtn" class="btn btn--secondary" type="button">预览影响</button><button id="saveMappingRuleBtn" class="btn btn--primary" type="submit" disabled>保存规则</button></div></div>
+        <div class="panel__head"><div><h3>映射规则</h3><p id="mappingRevisionMeta">映射版本待核对</p></div><div class="toolbar"><button id="previewMappingRuleBtn" class="btn btn--secondary" type="button">预览影响</button><button id="saveMappingRuleBtn" class="btn btn--primary" type="submit" disabled>保存规则</button></div></div>
         <fieldset class="bookkeeping-mapping-grid">
           <legend>作用范围</legend>
           <label class="field"><span class="field__label">来源类型</span><select id="mappingSourceType" class="input"><option value="purchase_invoice">采购发票</option></select></label>
@@ -237,7 +237,7 @@
     </section>
 
     <section id="bookkeepingSetupView" data-bookkeeping-view="setup" role="tabpanel" aria-labelledby="bookkeepingSetupTab" hidden>
-      <section class="panel bookkeeping-catalog-status"><div class="panel__head"><h3>账套档案</h3><span id="setupProfileMeta" class="panel__meta">profile revision: 0</span></div><dl id="setupCatalogDetails" class="key-value-list"></dl></section>
+      <section class="panel bookkeeping-catalog-status"><div class="panel__head"><h3>账套档案</h3><span id="setupProfileMeta" class="panel__meta">档案版本待核对</span></div><dl id="setupCatalogDetails" class="key-value-list"></dl></section>
       <section class="panel bookkeeping-migration-panel">
         <div class="panel__head"><h3>数据迁移</h3><span class="panel__meta">预览 / 执行</span></div>
         <div class="bookkeeping-migration-row">
@@ -281,6 +281,6 @@
   {{system_controls}}
   <script src="/static/js/common.js?v=20261201-sticky-hscroll-1"></script>
   <script src="/static/js/system-controls.js?v=20260907-desktop-integrated-2"></script>
-  <script src="/static/js/page-bookkeeping.js?v=20260711-w9-ledger-review-v3"></script>
+  <script src="/static/js/page-bookkeeping.js?v=20261221-bookkeeping-labels-1"></script>
 </body>
 </html>

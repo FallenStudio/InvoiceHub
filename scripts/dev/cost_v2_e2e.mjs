@@ -300,7 +300,8 @@ await runBrowserScenario({ name: 'cost-v2', fixture: 'cost_v2_fixture.py', prefi
   const listing = await get(`${api}/records`);
   assert.equal(listing.count, 1);
   const id = listing.items[0].id;
-  await records.getByRole('button', { name: id, exact: true }).click();
+  assert(!(await records.innerText()).includes(id));
+  await records.getByRole('button', { name: '查看报价', exact: true }).click();
   const frozen = (await get(`${api}/records/${id}`)).record;
   const downloading = page.waitForEvent('download');
   await records.getByRole('button', { name: '导出 XLSX', exact: true }).click();

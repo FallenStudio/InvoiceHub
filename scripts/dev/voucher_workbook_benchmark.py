@@ -36,7 +36,7 @@ def checked(response):
     return response.json()
 
 
-def seed(folder, count, events, escapes):
+def seed(folder, count, events, escapes, first_events=None):
     repo = Path(__file__).resolve().parents[2]
     sys.path[:0] = [str(repo / "tests"), str(repo)]
     from test_bank_vouchers import PURCHASE
@@ -62,7 +62,7 @@ def seed(folder, count, events, escapes):
     for v in rows:
         v.review = {"baseline": review._baseline(review_record.snapshot(v)), "events": [
             {"action": "备注", "time": "2026-07-03T15:00:00", "changes": [],
-             "note": f"{v.number}-{i:03}-" + ("x005F_复核" if escapes and not i else "核对事项" * 2) + "核对事项" * 121} for i in range(events)]}
+             "note": f"{v.number}-{i:03}-" + ("x005F_复核" if escapes and not i else "核对事项" * 2) + "核对事项" * 121} for i in range(first_events if v is rows[0] and first_events else events)]}
     review_record.write(book[jierui.REVIEW_SHEET], rows)
     book.save(file)
     book.close()
@@ -75,12 +75,30 @@ def fingerprint(file):
         [v.number, v.source, v.approval, review_record.snapshot(v), v.review], sort_keys=True).encode()).digest() for v in rows}
 
 
-def measure(folder, url, file, operation, editor, change):
-    import resource
+def measure_pages(client, url, file):
+    target = jierui.read_review_xlsx(file)[0]
+    params = {"month": target.month, "number": target.number, "revision": digest(file)}
+    expected = target.review["events"][::-1]
+    elapsed, seen = [], []
+    for page in range(1, (len(expected) + 19) // 20 + 1):
+        start = time.perf_counter()
+        data = checked(client.get(url + "/" + file.name + "/events", params={**params, "page": page}))
+        elapsed.append(round(1000 * (time.perf_counter() - start), 2))
+        seen.extend(data["items"])
+        if data["total"] != len(expected) or data["more"] != (len(seen) < len(expected)):
+            raise AssertionError("复核历史分页边界错误")
+    if seen != expected or digest(file) != params["revision"]:
+        raise AssertionError("翻页丢失事件或改变了原件")
+    print("history pages (ms):", elapsed, flush=True)
 
+
+def measure(folder, url, file, operation, editor, change):
     client = TestClient(application(folder))
     path = url + "/" + file.name + "?compact=true"
     start = time.perf_counter()
+    if operation == "pages":
+        measure_pages(client, url, file)
+        return
     if operation == "read":
         data = checked(client.get(path))
         if data["source_error"]:
@@ -94,6 +112,11 @@ def measure(folder, url, file, operation, editor, change):
         if digest(file.parent / data["backup"]) != before:
             raise AssertionError("备份字节不符")
     elapsed = time.perf_counter() - start
+    if sys.platform not in ("darwin", "linux"):
+        print(f"{editor} {operation}: {elapsed:.3f}s", flush=True)
+        return
+    import resource
+
     peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     mib = peak / (1024**2 if sys.platform == "darwin" else 1024)
     print(f"{editor} {operation}: {elapsed:.3f}s, peak RSS {mib:.1f} MiB", flush=True)
@@ -108,8 +131,9 @@ def convert(folder, file):
 
 
 def run(folder, args):
-    file, url, total = seed(folder, args.invoices, args.events, args.escapes)
-    print(f"{total} vouchers × {args.events} events, {file.stat().st_size} bytes", flush=True)
+    file, url, total = seed(folder, args.invoices, args.events, args.escapes, args.first_events)
+    events = (total - 1) * args.events + (args.first_events or args.events)
+    print(f"{total} vouchers, {events} events, {file.stat().st_size} bytes", flush=True)
     initial = folder / file.name
     initial.write_bytes(file.read_bytes())
     target = jierui.read_review_xlsx(file, event_slice=slice(0))[0]
@@ -123,7 +147,7 @@ def run(folder, args):
             convert(folder, file)
         if len(expected) != total or fingerprint(file) != expected:
             raise AssertionError(f"{editor} 另存改变了凭证或复核记录")
-        for operation in ("read", "save", "regenerate"):
+        for operation in (("pages",) if args.pages_only else ("read", "pages", "save", "regenerate")):
             process = multiprocessing.get_context("spawn").Process(
                 target=measure, args=(folder, url, file, operation, editor, change))
             process.start()
@@ -149,12 +173,14 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--invoices", type=int, default=200)
     parser.add_argument("--events", type=int, default=80)
+    parser.add_argument("--first-events", type=int, help="Override event count for just the paged voucher.")
+    parser.add_argument("--pages-only", action="store_true", help="Measure sequential history pages only.")
     parser.add_argument("--libreoffice", action="store_true")
     parser.add_argument("--escapes", action="store_true", help="Include literal x005F_ text in the first note.")
     options = parser.parse_args()
     if options.invoices < 1 or options.events < 1:
         parser.error("合成发票数和复核条数必须为正数")
-    if sys.platform not in ("darwin", "linux"):
-        parser.error("峰值内存测量仅支持 macOS 和 Linux")
+    if options.first_events is not None and options.first_events < 1:
+        parser.error("首张凭证的复核条数必须为正数")
     with tempfile.TemporaryDirectory() as directory:
         run(Path(directory).resolve(), options)

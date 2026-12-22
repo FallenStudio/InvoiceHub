@@ -4,8 +4,6 @@ import {
   agentChoiceLabel,
   agentDetailLabel,
   agentEventLabel,
-  agentSourceLabel,
-  shortAgentId,
   useAgentsStore,
   type AgentActivityItem,
 } from "../stores/agents";
@@ -42,9 +40,7 @@ watch(
 
 function agentDisplay(item: AgentActivityItem): string {
   const aid = String(item.payload?.agent_id ?? "");
-  const record = aid ? store.state?.agents?.[aid] : undefined;
-  if (record) return `${agentSourceLabel(record.source)}（${shortAgentId(aid)}）`;
-  return shortAgentId(aid);
+  return store.pairingLabel(aid);
 }
 
 function argumentFieldsText(item: AgentActivityItem): string {

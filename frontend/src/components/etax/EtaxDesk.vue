@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, provide, ref } from "vue";
-import { shortHash } from "../../api/etaxReadonly";
 import EtaxPrefilingPanel from "./EtaxPrefilingPanel.vue";
 import EtaxSnapshotsPanel from "./EtaxSnapshotsPanel.vue";
 import EtaxWritebackPanel from "./EtaxWritebackPanel.vue";
@@ -44,7 +43,7 @@ void run(start);
             {{ state.data?.subject_fingerprint ? `版本 ${state.data.revision}` : "未绑定" }}
           </strong>
           <small class="overview-kpi__note etax-mono etax-kpi-hash">
-            {{ state.data?.subject_fingerprint ? shortHash(state.data.subject_fingerprint, 8, 4) : "需先绑定 64 位主体指纹" }}
+            {{ state.data?.subject_fingerprint ? "已绑定本公司主体" : "需先绑定 64 位主体指纹" }}
           </small>
         </div>
 
@@ -109,15 +108,15 @@ void run(start);
         <div v-if="state.checked" class="etax-recovery-result">
           <p v-if="state.locked === 'confirm' && state.pendingPreviewHash">
             <strong v-if="state.appliedOnReadback === true">
-              只读核查结论：该预览哈希（{{ shortHash(state.pendingPreviewHash, 12, 8) }}）已出现在本地已应用回执中，说明回写已落盘，切勿重放。
+              只读核查结论：本次回写记录已出现在本地已应用回执中，说明回写已落盘，切勿重放。
             </strong>
             <strong v-else>
-              只读核查结论：本地已应用回执中未查到预览哈希（{{ shortHash(state.pendingPreviewHash, 12, 8) }}），请核对本地税费记录与申报数据后再决定是否重新预演。
+              只读核查结论：本地已应用回执中未查到本次回写记录，请核对本地税费记录与申报数据后再决定是否重新预演。
             </strong>
           </p>
           <p v-else>
             当前本地只读状态：暂存版本 <strong>{{ state.data?.revision ?? 0 }}</strong>，
-            绑定指纹 <span class="etax-mono">{{ shortHash(state.data?.subject_fingerprint, 12, 8) }}</span>，
+            {{ state.data?.subject_fingerprint ? '已绑定主体' : '未绑定主体' }}，
             已暂存 {{ stagedKindCount }} / 7 类快照。
           </p>
         </div>

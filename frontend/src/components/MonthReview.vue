@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import type { Company, CompareRecord, CompareResult, LedgerPayload } from "../api/types";
 import { ApiError, request } from "../api/client";
 import { errorText } from "../format";
@@ -14,6 +14,7 @@ import SalePlanLookup from "./invoicing/SalePlanLookup.vue";
 import PaymentAllocation from "./PaymentAllocation.vue";
 import WsModal from "./WsModal.vue";
 import MonthPicker from "./MonthPicker.vue";
+import MonthClose from "./MonthClose.vue";
 
 const props = defineProps<{company:Company; ledger:LedgerPayload; end:string; initialKind?:Kind; initialKeyword?:string}>();
 const workspace = useWorkspaceStore();
@@ -44,6 +45,16 @@ interface Payroll {confirmed:Record<string, {单位部分:string;个人部分:st
 const payroll = ref<Payroll>();
 const pending = ref(false), errors = ref<string[]>([]);
 const expanded = ref(false);
+const closing = ref(false);
+const detailArea = ref<HTMLElement>();
+function locateSource(kind:Kind,month:string,term:string) {
+  closing.value = false;
+  until.value = month;
+  show(kind,month);
+  keyword.value = term;
+  refresh.value++;
+  void nextTick(()=>detailArea.value?.focus());
+}
 interface Review {
   company_id:string; revision:number; scope:string; today:string; drafts:string[]; empty:Record<string,string>;
   sources: Record<Kind,{identity?:string; months?:string[]; reason:string; statistics?:{file:string;period:string|null}[]}>;
@@ -136,9 +147,9 @@ function markMonth() {
     action:"empty",kind,month:m,identity:review.value.sources[kind]?.identity,enabled:!markState(kind,m)
   }};
 }
-function revoke(side:CompareResult["side"],item:{key:string;date:string;amount:string}) {
+function revoke(side:CompareResult["side"],item:{key:string;date:string;amount:string},label:string) {
   saveError.value = "";
-  confirmation.value = {title:"解除失效分摊",label:item.date+" · "+item.amount+" 元 · "+item.key.slice(0,12),
+  confirmation.value = {title:"解除失效分摊",label:label+" · "+item.date+" · "+item.amount+" 元",
     body:{action:"allocate",side,flow:item.key,lines:{}}};
 }
 async function save(change:Record<string,unknown>) {
@@ -279,10 +290,13 @@ const details = computed(()=>{
       <div><h3>月度资料核对</h3><p>按开票日、交易日或所属期查看。未见记录不代表无业务。</p></div>
       <div class="actions">
         <MonthPicker v-model="until" label="核对截至月份" @update:model-value="selected=undefined" />
+        <button v-if="!company.bound_source_roles?.length" type="button" :disabled="pending || saving" @click="closing=true">结账前核查</button>
         <button v-if="!expanded" class="primary" @click="expanded=true">检查回单、抵扣与社保</button>
         <button v-else :disabled="pending || saving" :aria-busy="pending" @click="refresh++">{{ pending ? '核对中…' : '重新核对' }}</button>
       </div>
     </header>
+    <MonthClose v-if="closing" :company="company" :month="until" :draft="draft"
+      @close="closing=false" @source="locateSource"/>
     <div class="overview-table-wrap"><table class="grid">
       <thead><tr><th>资料</th><th v-for="m in months" :key="m">{{ m }}</th></tr></thead>
       <tbody><tr v-for="kind in kinds" :key="kind"><th>{{ labels[kind] }}</th>
@@ -301,9 +315,9 @@ const details = computed(()=>{
       <small v-if="draft">仅显示所选审核表的来源与审核标记。未关联不代表未入账。</small>
     </div>
     <div v-for="b in bankBooks" :key="b.side">
-      <p v-for="s in b.stale_allocations" :key="s.key" class="overview-notice overview-notice--warn">
-        {{ b.side_label }} · {{ s.date }} · {{ s.amount }} 元分摊暂停，请核对来源。
-        <button :disabled="!review || pending" @click="revoke(b.side,s)">解除失效分摊</button>
+      <p v-for="(s,i) in b.stale_allocations" :key="s.key" class="overview-notice overview-notice--warn">
+        {{ b.side_label }} · 第 {{ i+1 }} 笔 · {{ s.date }} · {{ s.amount }} 元分摊暂停，请核对来源。
+        <button :disabled="!review || pending" @click="revoke(b.side,s,b.side_label+' · 第 '+(i+1)+' 笔')">解除失效分摊</button>
       </p>
     </div>
     <p v-for="e in errors" :key="e" role="alert">{{ e }}</p>
@@ -314,7 +328,7 @@ const details = computed(()=>{
     </div>
     <p v-if="ledger.bank?.message">{{ ledger.bank.message }}</p>
     <SourceCoverage v-if="!company.bound_source_roles?.length" :root="company.root_path" :current="company.subdirs" />
-    <div v-if="selected" class="review-detail">
+    <div v-if="selected" ref="detailArea" tabindex="-1" class="review-detail">
       <div class="actions">
         <strong>{{ selected.m }} · {{ labels[selected.kind] }} · {{ describe(selected.kind,selected.m) }}</strong>
         <button v-if="folder(selected.kind)?.status==='present'" @click="workspace.open({kind:'directory', companyId:company.id, dirKey:roles[selected.kind]})">打开资料目录</button>

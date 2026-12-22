@@ -62,7 +62,6 @@ function confirm() {
 <template>
   <div class="draft-block">
     <h3>{{ states[d.status] }} · {{ d.status==='planned'?'2 · 草稿读回':d.status==='verified'?'3 · 实票回采':'4 · 成本核销' }}</h3>
-    <span class="draft-id">计划 {{ d.plan_hash }}</span>
     <PlanTable :plan="d.plan" />
     <section v-if="!state.locked" aria-label="销项核销提示">
       <h4>销项核销提示</h4>
@@ -81,7 +80,7 @@ function confirm() {
     </section>
     <template v-if="d.stage">
       <p class="overview-notice">{{ d.receipt ? '已写入成本预估与回执，实票入库后请核对销项。' : '实票已暂存，尚未写入成本台账。' }}</p>
-      <span class="draft-id">票号 {{ d.stage.invoice_number }} · {{ d.stage.invoice_date }}<br />暂存标识 {{ d.stage_hash }}</span>
+      <span class="draft-id">票号 {{ d.stage.invoice_number }} · {{ d.stage.invoice_date }}</span>
       <div class="overview-table-wrap">
         <table class="grid" aria-label="含税单价核对表">
           <thead><tr><th>实开品名</th><th class="num">核对数量</th><th class="num">金额</th><th class="num">税额</th><th class="num">含税单价</th></tr></thead>
@@ -99,7 +98,7 @@ function confirm() {
         <button v-else class="primary" @click="review=true">核对回写数量</button></div>
       <WsModal v-if="review" title="确认回写成本核销" @close="review=false">
         <div class="draft-block">
-          <p class="draft-id">票号 {{ d.stage.invoice_number }}<br />暂存标识 {{ d.stage_hash }}</p>
+          <p class="draft-id">票号 {{ d.stage.invoice_number }} · {{ d.stage.invoice_date }}</p>
           <p>以下本票数量将与回执一并写入本公司 COST-08 预估。</p>
           <strong v-for="r in d.plan.lines" :key="r.key">{{ r.item_name }} {{ r.spec }} · {{ r.quantity }} {{ r.unit }}</strong>
           <div class="draft-actions"><button @click="review=false">取消</button>

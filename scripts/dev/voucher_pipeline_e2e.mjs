@@ -1,6 +1,7 @@
 /** Local real browser, synthetic July purchase, sale, statement and receipt. */
 import assert from "node:assert/strict";
-import { copyFile, readFile, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { copyFile, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { runBrowserScenario } from "./browser_e2e_support.mjs";
 
@@ -37,6 +38,16 @@ await runBrowserScenario({name:"voucher-pipeline", fixture:"voucher_pipeline_fix
       }
       await page.setViewportSize({width:1440,height:900});
       await page.goto(base+"/workspace/"+(skin==="no-skin"?"?no_skin=1":""));
+      if (skin === "light") {
+        for (const ext of ["js","css"]) {
+          const path = "/static/app/assets/app." + ext;
+          const url = await page.locator(ext === "js" ? 'script[src*="/static/app/assets/app.js"]' :
+            'link[href*="/static/app/assets/app.css"]').getAttribute(ext === "js" ? "src" : "href");
+          const local = await readFile(resolve("web" + path));
+          assert.equal(url, path + "?v=" + createHash("sha256").update(local).digest("hex").slice(0,12));
+          assert.deepEqual(await (await page.request.get(base + url)).body(),local);
+        }
+      }
       await page.locator('.rail a[href*="/bookkeeping"]').click();
       await page.locator(".ws-sidebar button.ws-node",{hasText:"测试甲乙建材贸易有限公司"}).first().click();
       if (skin==="light") {
@@ -47,6 +58,35 @@ await runBrowserScenario({name:"voucher-pipeline", fixture:"voucher_pipeline_fix
       }
       const table = page.locator("table.review-lines:visible").first();
       await table.waitFor();
+      const search = page.getByLabel("查找凭证", {exact:true});
+      await search.fill("00000000000000000002");
+      await page.locator(".voucher-list button[aria-pressed=true]",{hasText:"904.00"}).waitFor();
+      await search.fill("不存在的合成票号");
+      assert.equal(await page.locator(".voucher-list button").count(),0);
+      await button("清除筛选").click();
+      await table.waitFor();
+      await button("结账前核查").click();
+      const closing = page.getByRole("dialog",{name:"结账前核查"});
+      await closing.getByText(/本月 .* 张凭证/).waitFor();
+      for (const width of [1440,390]) {
+        await page.setViewportSize({width,height:900});
+        const check = closing.locator(".close-check");
+        assert(await check.evaluate(el=>el.scrollWidth<=el.clientWidth+1 && el.getBoundingClientRect().right<=innerWidth+1));
+        await closing.screenshot({path:resolve(output,skin+"-closing-"+width+".png"),animations:"disabled"});
+      }
+      await closing.getByRole("button",{name:"重新核验"}).click();
+      await closing.getByText(/本月 .* 张凭证/).waitFor();
+      await closing.getByLabel("查找核查事项").fill("00000000000000000001");
+      await closing.getByRole("button",{name:"定位凭证"}).first().click();
+      await closing.waitFor({state:"hidden"});
+      await page.locator(".voucher-list button[aria-pressed=true]",{hasText:"1,130.00"}).waitFor();
+      await page.setViewportSize({width:1440,height:900});
+      await button("备份空间与历史").click();
+      const inventory = page.getByRole("dialog",{name:"备份空间与历史"});
+      await inventory.getByText("内容与清单一致").first().waitFor();
+      assert(!/[0-9a-f]{12}/.test(await inventory.innerText()));
+      await page.keyboard.press("Escape");
+      await inventory.waitFor({state:"hidden"});
       if (skin === "light") {
         await page.locator(".voucher-coverage button").first().click();
         await page.locator(".month-review:visible").getByText("进项发票",{exact:true}).first().waitFor();
@@ -101,6 +141,11 @@ await runBrowserScenario({name:"voucher-pipeline", fixture:"voucher_pipeline_fix
         await button("确认解除标记").click();
         await panel.waitFor({state:"hidden"});
         await button("编辑分录").click();
+        await button("各行摘要追加票号").click();
+        assert(await button("摘要已含票号").isDisabled());
+        assert((await page.locator(".voucher__summary:visible").nth(1).inputValue()).endsWith(" 00000000000000000001"));
+        await button("放弃本张改动").click();
+        if (await button("编辑分录").isVisible()) await button("编辑分录").click();
         await page.locator(".voucher__summary:visible").first().fill("采购盘螺（人工复核）");
         await page.getByLabel("修改说明").fill("逐项补齐摘要");
         await button("保存（1 张）").click();
@@ -184,6 +229,7 @@ await runBrowserScenario({name:"voucher-pipeline", fixture:"voucher_pipeline_fix
     await page.locator(".voucher-list button[aria-pressed=true]",{hasText:"904.00"}).waitFor();
     await page.locator(".voucher-steps button").last().click();
     await page.getByLabel("制单人").fill("合成");
+    assert.match(await page.locator(".export-breakdown").first().innerText(),/待审核 .*不导入 .*已导出跳过/);
     await page.locator(".export-plan .source-link").click();
     await page.locator(".trace").getByText("合成.xml").waitFor();
     await page.keyboard.press("Escape");
@@ -192,6 +238,9 @@ await runBrowserScenario({name:"voucher-pipeline", fixture:"voucher_pipeline_fix
     await page.locator(".trace").getByText("合成.xml").waitFor();
     await button("返回凭证").click();
     await button("确认导出").click();
+    await page.getByText(/文件已生成，请在记账软件中手工导入/).waitFor();
+    await page.locator(".voucher-steps button").last().getByText("待导出 0 张").waitFor();
+    assert(await page.locator(".voucher-steps button").last().isDisabled());
     await page.locator(".voucher-list button",{hasText:"1,130.00"}).first().click();
     await button("登记更正").click();
     await page.getByLabel("更正原因").fill("需要核对导出的凭证摘要");
@@ -238,4 +287,116 @@ await runBrowserScenario({name:"voucher-pipeline", fixture:"voucher_pipeline_fix
     assert.equal(await readFile(resolve(folder,damaged),"utf8"),"合成损坏文件");
     assert.deepEqual(await readFile(backup),original);
     assert.deepEqual(errors.filter(message=>!message.includes("422")),[]);
+    // 模拟参数已更新、工作簿尚未替换时重连。即使目标表本身可读，页面也不能放行审核。
+    const name = "凭证草稿_2026-07_2026-07.xlsx";
+    const hash = bytes => createHash("sha256").update(bytes).digest("hex");
+    const generation = await readFile(resolve(folder,"草稿生成参数.json"));
+    const record = JSON.stringify({version:1,name,before:[hash(original),hash("old"),null],
+      after:[hash("candidate"),hash(generation),null]});
+    const marker = resolve(folder,".凭证发布核对.json");
+    await writeFile(marker,record,{flag:"wx"});
+    const interrupted = page.waitForResponse(r=>r.status()===503 && decodeURIComponent(r.url()).includes(name));
+    await select.selectOption(name);
+    await interrupted;
+    await page.getByText(/上次发布的文件版本不一致/).first().waitFor();
+    assert(await button("核查历史备份").isVisible());
+    assert.equal(await button("通过并看下一张").count(),0);
+    assert.equal(await readFile(marker,"utf8"),record);
+    assert.deepEqual(await readFile(source),original);
+    assert.deepEqual(errors.filter(message=>!message.includes("422") && !message.includes("503")),[]);
+    await button("核对配套文件").click();
+    const dialog = page.getByRole("dialog", {name:"核对配套文件"});
+    await dialog.getByText(/旧版核对记录/).waitFor();
+    assert.equal(await dialog.getByText("确认恢复配套文件").count(),0);
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({state:"hidden"});
+
+    // 从合成公司真实生成的批次获取公司绑定，构造只更新了参数的中断现场。
+    const archive = resolve(folder,"配套备份");
+    const [first] = await readdir(archive);
+    const {scope} = JSON.parse(await readFile(resolve(archive,first,".凭证发布核对.json"),"utf8"));
+    const params = JSON.parse(generation);
+    params[name].month_end = !params[name].month_end;
+    const modified = JSON.stringify(params);
+    const current = JSON.stringify({version:2,name,scope,nonce:"3".repeat(32),
+      before:[hash(original),hash(generation),null],after:[hash("candidate"),hash(modified),null]});
+    const group = resolve(archive,hash(current));
+    await mkdir(group);
+    await writeFile(resolve(group,"before_草稿生成参数.json"),generation);
+    await writeFile(resolve(group,"after_草稿生成参数.json"),modified);
+    await writeFile(resolve(group,".凭证发布核对.json"),current);
+    await writeFile(marker,current);
+    await writeFile(resolve(folder,"草稿生成参数.json"),modified);
+    await mkdir(resolve(archive,"d".repeat(64)));
+    await button("备份空间与历史").click();
+    const inventory = page.getByRole("dialog",{name:"备份空间与历史"});
+    await inventory.getByText("当前关联",{exact:true}).waitFor();
+    await inventory.getByText("缺少备份清单",{exact:true}).waitFor();
+    for (const width of [1440,390]) {
+      await page.setViewportSize({width,height:900});
+      assert(await inventory.evaluate(el=>el.scrollWidth<=el.clientWidth+1 && el.querySelector(".archive").scrollWidth<=el.querySelector(".archive").clientWidth+1));
+      assert(!/[0-9a-f]{12}/.test(await inventory.innerText()));
+      await inventory.screenshot({path:resolve(output,"archive-"+width+".png"),animations:"disabled"});
+    }
+    await inventory.getByRole("button",{name:/^审核表/}).click();
+    await inventory.getByRole("button",{name:"核查同名备份"}).first().click();
+    await page.locator(".backups .backup-option").first().waitFor();
+    await page.keyboard.press("Escape");
+    await button("核对配套文件").click();
+    const confirm = dialog.getByRole("button",{name:"确认恢复配套文件"});
+    await confirm.waitFor();
+    assert(!/[0-9a-f]{12}/.test(await dialog.innerText()));
+    assert(await confirm.isDisabled());
+    for (const width of [1440,390]) {
+      await page.setViewportSize({width,height:900});
+      assert(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1 && el.querySelector(".voucher-recovery").scrollWidth<=el.querySelector(".voucher-recovery").clientWidth+1));
+      const columns = await dialog.locator(".recovery-values").first().evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(" ").length);
+      assert.equal(columns,width===390 ? 1 : 2);
+      await dialog.screenshot({path:resolve(output,"recovery-"+width+".png"),animations:"disabled"});
+    }
+    assert.equal(await readFile(marker,"utf8"),current);
+    assert.equal(await readFile(resolve(folder,"草稿生成参数.json"),"utf8"),modified);
+    await dialog.getByRole("checkbox").check();
+    const restored = page.waitForResponse(r=>r.url().endsWith("/voucher-recovery") && r.request().method()==="POST");
+    await confirm.click();
+    assert((await restored).ok());
+    await dialog.waitFor({state:"hidden"});
+    await page.locator(".review-info:visible").first().waitFor();
+    assert.deepEqual(await readFile(resolve(folder,"草稿生成参数.json")),generation);
+    assert.deepEqual(await readFile(source),original);
+    assert.deepEqual(errors.filter(message=>!message.includes("422") && !message.includes("503")),[]);
+    console.log("verified interrupted publication and confirmed metadata recovery");
+
+    // 从真实的合成导出产生样本，核对相同往来对象的第二笔付款仍留给用户决定。
+    await page.evaluate(async url => {
+      const send = async (suffix, method, body) => {
+        const res = await fetch(url + suffix, {method, headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)});
+        if (!res.ok) throw Error(await res.text());
+        return res.json();
+      };
+      const draft = await send("", "GET");
+      const v = draft.vouchers.find(item => item.debit_total === "50000.00");
+      const saved = await send("", "PUT", {revision:draft.revision, vouchers:[{month:v.month, number:v.number, approval:"通过",
+        note:"核对采购合同预付款", lines:[{row:v.lines[0].row, code:"1123", supplier:""}]}]});
+      const result = await send("/export", "POST", {revision:saved.revision, month:v.month, confirm:true,
+        after:{[v.month]:1}, preparer:"合成", format:"generic"});
+      if (result.learned !== 1) throw Error("未得到一条人工修改样本");
+    }, drafts + "/" + encodeURIComponent(name));
+    await button("重新读取").click();
+    await page.getByLabel("异常处理与审核状态").selectOption("科目建议");
+    const advice = page.locator(".account-advice:visible");
+    await advice.getByText(/核对采购合同预付款/).waitFor();
+    assert.match(await advice.innerText(), /1123 预付账款/);
+    for (const width of [1440,390]) {
+      await page.setViewportSize({width,height:900});
+      await advice.scrollIntoViewIfNeeded();
+      assert(await advice.evaluate(el=>el.scrollWidth<=el.clientWidth+1 && el.getBoundingClientRect().right<=innerWidth+1));
+      await advice.screenshot({path:resolve(output,"advice-"+width+".png"),animations:"disabled"});
+    }
+    await button("填入科目并清空供应商").click();
+    assert.equal(await page.locator(".voucher__code:visible").first().inputValue(),"1123");
+    assert.equal(await page.locator(".voucher__head select:visible").first().inputValue(),"");
+    await button("放弃本张改动").click();
+    await page.locator("table.review-lines:visible").getByText(/应付账款/).first().waitFor();
+    console.log("verified advisory-only account edit and discard");
   }});

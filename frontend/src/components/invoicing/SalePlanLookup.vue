@@ -53,15 +53,14 @@ watch(()=>[props.companyId,props.number],()=>{ plans.value=[]; void load(); },{i
       <p v-if="error" role="alert">{{ error }} <button :disabled="loading" @click="load()">重新查询</button></p>
       <p v-if="warning" class="overview-notice overview-notice--warn">{{ warning }}</p>
       <p v-if="!loading && !error && !plans.length">未找到对应的本地计划。</p>
-      <div v-for="p in plans" :key="p.plan_hash" class="draft-actions">
+      <div v-for="(p,i) in plans" :key="p.plan_hash" class="draft-actions">
         <button :disabled="loading" :aria-pressed="detail?.plan_hash===p.plan_hash" @click="load(p.plan_hash)">
-          {{ p.invoice_number===number ? '票号一致' : '候选计划' }} · {{ p.plan_hash.slice(0,12) }}
+          {{ p.invoice_number===number ? '票号一致' : '候选计划' }} · 第 {{ i+1 }} 份
         </button>
         <span>{{ p.pricing_date }} · {{ p.buyer_name }} · {{ p.totals.total_with_tax }} 元 · {{ states[p.status] }}</span>
       </div>
       <template v-if="detail">
         <PlanTable :plan="detail.plan" />
-        <small class="draft-id">计划 {{ detail.plan_hash }}</small>
         <p>{{ detail.receipt ? '已有成本回执，请勿重复预留。' : '未见成本回执，请另核开具与核销状态。' }}</p>
       </template>
       <template v-if="ticket">

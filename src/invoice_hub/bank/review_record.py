@@ -47,6 +47,13 @@ def _event(event):
                     for d in event["changes"]))
 
 
+def _account_edits(edits):
+    return isinstance(edits, dict) and len(edits) <= 500 and all(
+        index.isdecimal() and isinstance(item, dict) and isinstance(item.get("code"), str)
+        and isinstance(item.get("note"), str) and len(item["note"]) <= 500
+        for index, item in edits.items())
+
+
 def read(parts, voucher):
     # 短记录右侧的空列合法，内部缺段不能跳过，否则 JSON 仍可能合法但备注已经丢字。
     end = len(parts)
@@ -62,6 +69,7 @@ def read(parts, voucher):
         if (not isinstance(data, dict) or data.get("proof") != voucher.proof
                 or data.get("source") != voucher.source or not isinstance(data.get("events"), list)
                 or not all(_event(e) for e in data["events"])
+                or not _account_edits(data.get("account_edits", {}))
                 or ("undo" in data and not valid_snapshot(data["undo"]))
                 or ("export" in data and (not isinstance(data["export"], dict) or not all(
                     isinstance(data["export"].get(k), str) for k in ("file", "number", "exported_at", "month"))))

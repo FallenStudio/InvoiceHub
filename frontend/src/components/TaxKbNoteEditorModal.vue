@@ -130,7 +130,7 @@ function resetForm(): void {
     pinRelatedDocs.value = false;
   } else {
     inputMode.value = "structured";
-    noteId.value = props.defaultDoc ? `kb-${props.defaultDoc.doc_id.slice(0, 8)}-note` : "";
+    noteId.value = "";
     title.value = props.defaultDoc ? `${props.defaultDoc.title}实务解读` : "";
     bodyMd.value = "";
     rawMarkdown.value = buildFrontmatterTemplate();
@@ -370,10 +370,13 @@ async function onSubmit(): Promise<void> {
           </div>
         </div>
 
-        <label class="field">
-          <span>关联法规 doc_id（多个用逗号分隔，支持在正文内写 [依据：第一条] 实现点击跳原文）</span>
-          <input v-model="relatedDocIdsText" placeholder="24 位十六进制 doc_id，例如 aaaa...（可留空）">
-        </label>
+        <details>
+          <summary>关联法规（{{ relatedDocIdsText.split(",").filter(s => s.trim()).length }} 篇）</summary>
+          <label class="field">
+            <span>编辑关联编号，多个用逗号分隔。正文内可写 [依据：第一条] 跳转原文。</span>
+            <input v-model="relatedDocIdsText" placeholder="24 位十六进制 doc_id，可留空">
+          </label>
+        </details>
 
         <label class="field">
           <span>解读正文（Markdown，禁用原生 HTML；条款引用示例：[依据：第一条]）</span>

@@ -50,6 +50,8 @@ from invoice_hub.bank.jierui import (
 )
 from invoice_hub.bank.ledger import Ledger, load_aux_values
 from invoice_hub.bank.models import money
+from invoice_hub.services import company_voucher_habits as habits
+from invoice_hub.services import company_voucher_publication as publication
 from invoice_hub.services import company_voucher_review as review
 from invoice_hub.services import company_voucher_versions as versions
 from invoice_hub.services.company_files import DRAFT_WRITE_LOCK as _EXPORT_LOCK
@@ -61,7 +63,7 @@ APPROVALS = {"", APPROVE, REJECT}
 EDITABLE = ("summary", "code", "debit", "credit", "supplier")
 COLUMN_OF = {"summary": "摘要", "code": "科目编码", "debit": "借方金额", "credit": "贷方金额", "supplier": "供应商"}
 DISPLAY = ("科目名称", "待处理", "置信度", "依据", "来源")
-GENERATION_FILE = "草稿生成参数.json"
+GENERATION_FILE = publication.GENERATION_FILE
 CROSS_PERIOD_HINT = "跨期常见原因：次月到票、补记漏记、月末暂估；需要时可改记入期。"
 CHECK_SHEETS = ("月度核对", "银行对账", "库存核对", "待补科目")
 CHECK_SHEET_MAX_ROWS = 2000
@@ -152,6 +154,42 @@ def _require_revision(path: Path, expected: str | None) -> None:
         raise VoucherDraftError("VOUCHER_DRAFT_CONFLICT", "写入期间审核表已变化，请刷新后核对。", status_code=409)
 
 
+def _write_unknown():
+    return VoucherDraftError(
+        "VOUCHER_DRAFT_WRITE_UNKNOWN", "无法确认写入结果。请检查连接，重新读取审核表并核对记入期和备份，切勿直接重复提交。",
+        status_code=503,
+    )
+
+
+def _candidate_digest(candidate: Path) -> str:
+    import os
+
+    # 在替换前暴露缓存写入失败。共享盘不保证跨文件事务，不能据此推断远端已落盘。
+    with candidate.open("r+b") as stream:
+        os.fsync(stream.fileno())
+    return _revision(candidate)
+
+
+def _published(path: Path, expected: str, previous: str | None) -> bool:
+    # 网络盘可能已经替换成功但回执中断。只读核验，不能重放，也不能给新表回滚旧参数。
+    try:
+        if versions.linked(path.parent) or versions.linked(path):
+            raise _write_unknown()
+        try:
+            actual = _revision(path)
+        except FileNotFoundError:
+            if previous is None and path.parent.is_dir():
+                return False
+            raise
+    except OSError as exc:
+        raise _write_unknown() from exc
+    if actual == expected and actual != previous:
+        return True
+    if actual == previous:
+        return False
+    raise _write_unknown()
+
+
 def _text(value: object) -> str:
     return "" if value is None else str(value)
 
@@ -188,10 +226,11 @@ def list_drafts(root: Path) -> list[dict]:
 
 
 def draft_months(root: Path, name: str, *, groups=None, item=None) -> list[dict]:
+    check_publication(root / DRAFT_DIR)
     path = _draft_path(root, name)
     before = _revision(path)
     vouchers = read_review_xlsx(path, event_slice=slice(0))
-    months = _month_counts(vouchers, _books(root, name), _export_entries(path))
+    months = _month_counts(vouchers, _books(root, name), _export_index(path, vouchers, None))
     if _revision(path) != before:
         raise VoucherDraftError("VOUCHER_DRAFT_CONFLICT", "审核表在读取时变化，请刷新。", status_code=409)
     if groups is not None:
@@ -199,25 +238,22 @@ def draft_months(root: Path, name: str, *, groups=None, item=None) -> list[dict]
     return months
 
 
-def _month_counts(vouchers, books, history):
+def _month_counts(vouchers, books, exported):
     counts: dict[str, dict] = {}
-    seen: dict[str, int] = defaultdict(int)
     for voucher in vouchers:
         row = counts.setdefault(voucher.month, {"month": voucher.month, "vouchers": 0, "approved": 0, "blocked": 0, "exported": 0})
         row["vouchers"] += 1
         row["approved"] += voucher.approval == APPROVE
         row["blocked"] += bool(validate(voucher, books.ledger, books.aux)[0]) if books.ledger else True
-        if voucher.approval == APPROVE:
-            signature = jierui._signature(voucher)
-            seen[signature] += 1
-            if seen[signature] > 1:
-                signature += f"#{seen[signature]}"
-            row["exported"] += signature in history
+        row["exported"] += voucher.approval == APPROVE and id(voucher) in exported
     return [counts[month] for month in sorted(counts)]
 
 
 def draft_index(root: Path) -> dict:
     drafts = list_drafts(root)
+    if not drafts:
+        # 首次生成可能在参数写入后中断，此时列表为空也要说明原因。
+        check_publication(root / DRAFT_DIR)
     totals: dict[str, dict] = {}
     errors = []
     groups = {} if len(drafts) > 1 else None
@@ -226,7 +262,8 @@ def draft_index(root: Path) -> dict:
             item["months"] = draft_months(root, item["name"], groups=groups, item=item)
         except (*versions.READ_ERRORS, VoucherDraftError) as exc:
             item["months"] = []
-            errors.append({"name": item["name"], "message": f"审核表无法读取：{type(exc).__name__}"})
+            message = exc.message if isinstance(exc, VoucherDraftError) else f"审核表无法读取：{type(exc).__name__}"
+            errors.append({"name": item["name"], "message": message})
         for month in item["months"]:
             target = totals.setdefault(month["month"], {"month": month["month"], "vouchers": 0, "approved": 0, "blocked": 0, "exported": 0})
             for key in ("vouchers", "approved", "blocked", "exported"):
@@ -359,8 +396,12 @@ def _export_entries(path):
         raise VoucherDraftError("VOUCHER_DRAFT_UNREADABLE", "原导出记录无法读取，请先核对后再操作。") from exc
 
 
-def _export_index(path, vouchers, live):
-    return review.export_index(_export_entries(path), vouchers, live)
+def _export_index(path, vouchers, live, entries=None):
+    if entries is None:
+        entries = _export_entries(path)
+    if live:
+        live.match_legacy_fees(entries)
+    return review.export_index(entries, vouchers, live)
 
 
 def _unreadable(name, exc):
@@ -368,7 +409,7 @@ def _unreadable(name, exc):
     return VoucherDraftError("VOUCHER_DRAFT_UNREADABLE", f"{name} 无法读取：{cause}。")
 
 
-def draft_history(root, name, *, page, revision="", backup="", keyword="", key=None):
+def draft_history(root, name, *, page, revision="", backup="", keyword="", key=None, company_id="", cache=None):
     path = _draft_path(root, name)
     try:
         # 只从当前公司重新枚举候选。查看备份无需解析当前表，更不能把备份当成当前表保存。
@@ -381,28 +422,45 @@ def draft_history(root, name, *, page, revision="", backup="", keyword="", key=N
             path = candidate
 
         def check():
-            if versions.linked(path) or versions.linked(path.parent) or _revision(path) != revision:
+            if (versions.linked(path) or versions.linked(path.parent) or not path.is_file()
+                    or (backup and path.stat().st_nlink != 1) or _revision(path) != revision):
                 raise VoucherDraftError("VOUCHER_DRAFT_CONFLICT", "文件已变化，请重新读取后核对。", status_code=409)
+            stat = path.stat()
+            return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
 
-        check()
+        # 命中时仍逐次核验原件字节，不能用网络盘的时间戳或客户端传来的修订值代替。
+        stamp = check()
         size = versions.EVENT_PAGE
         start = (page - 1) * size
-        window = slice(-start - 1, -start - size - 1, -1) if key else slice(0)
-        rows = read_review_xlsx(path, event_slice=window, event_key=key)
-        check()
-        if key is None:
-            return versions.inspect_rows(rows, page, keyword)
-        target = next((v for v in rows if (v.month, v.number) == key), None)
-        if target is None:
-            raise VoucherDraftError("VOUCHER_DRAFT_NOT_FOUND", "找不到所选凭证，请刷新。", status_code=404)
-        total = target.event_count or 0
-        return {"total": total, "page": page, "more": start + size < total,
-                "items": target.review.get("events", [])}
+        identity = (company_id, str(path), name, backup, revision, stamp, key)
+        reuse = cache is not None and bool(company_id) and key is not None
+        hit = cache.get(identity, page) if reuse else None
+        if hit is None:
+            window = slice(-start - 1, -start - size - 1, -1) if key else slice(0)
+            rows = read_review_xlsx(path, event_slice=slice(None) if reuse else window, event_key=key)
+        if check() != stamp:
+            raise VoucherDraftError("VOUCHER_DRAFT_CONFLICT", "文件已变化，请重新读取后核对。", status_code=409)
+        if hit is not None:
+            total, items = hit
+        else:
+            if key is None:
+                return versions.inspect_rows(rows, page, keyword)
+            target = next((v for v in rows if (v.month, v.number) == key), None)
+            if target is None:
+                raise VoucherDraftError("VOUCHER_DRAFT_NOT_FOUND", "找不到所选凭证，请刷新。", status_code=404)
+            total = target.event_count or 0
+            items = target.review.get("events", [])
+            if reuse:
+                # 只在整表通过校验且复核版本一致后发布这一张的记录，其他凭证的事件已丢弃。
+                cache.remember(identity, items)
+                items = items[window]
+        return {"total": total, "page": page, "more": start + size < total, "items": items}
     except versions.READ_ERRORS as exc:
         raise _unreadable(path.name, exc) from exc
 
 
 def draft_versions(root, name, month, number, revision, history, page, context):
+    check_publication(root / DRAFT_DIR)
     path = _draft_path(root, name)
     try:
         if _revision(path) != revision:
@@ -422,6 +480,7 @@ def draft_versions(root, name, month, number, revision, history, page, context):
 
 
 def read_draft(root: Path, name: str, *, invoice_csv: Path | None = None, context=None, compact=False) -> dict:
+    check_publication(root / DRAFT_DIR)
     path = _draft_path(root, name)
     display: dict[int, dict[str, str]] = {}
     try:
@@ -438,7 +497,9 @@ def read_draft(root: Path, name: str, *, invoice_csv: Path | None = None, contex
     except VoucherDraftError as exc:
         periods = {"revision": None, "invoices": {}, "error": exc.message}
     live, stale = _live(root, name, vouchers, context)
-    exported = _export_index(path, vouchers, live)
+    entries = _export_entries(path)
+    exported = _export_index(path, vouchers, live, entries)
+    advice = habits.suggestions(path, vouchers, live, books.ledger, entries, exported)
     if live:
         dates = {i.number: i.issue_date for i in live.invoices}
     items = []
@@ -446,6 +507,8 @@ def read_draft(root: Path, name: str, *, invoice_csv: Path | None = None, contex
         errors, warnings = validate(voucher, books.ledger, books.aux) if books.ledger else ([books.error], [])
         issues = [stale] if stale else live.errors(voucher) if live else []
         errors.extend(issues)
+        if live and voucher.month in live.month_issues:
+            errors.append(live.month_issues[voucher.month])
         debit = money(sum((line["debit"] or Decimal(0) for line in voucher.lines), Decimal(0)))
         credit = money(sum((line["credit"] or Decimal(0) for line in voucher.lines), Decimal(0)))
         state = review.view(voucher, exported.get(id(voucher)), live)
@@ -471,15 +534,19 @@ def read_draft(root: Path, name: str, *, invoice_csv: Path | None = None, contex
                 "todo": display.get(line["row"], {}).get("待处理", ""),
                 "confidence": display.get(line["row"], {}).get("置信度", ""),
                 "basis": display.get(line["row"], {}).get("依据", ""),
+                **({"advice": advice[line["row"]]} if line["row"] in advice else {}),
             } for line in voucher.lines],
         })
-    months = _month_counts(vouchers, books, _export_entries(path))
+    check_publication(root / DRAFT_DIR)
+    months = _month_counts(vouchers, books, exported)
     if _revision(path) != revision:
         raise VoucherDraftError("VOUCHER_DRAFT_CONFLICT", "审核表在读取时变化，请刷新。", status_code=409)
     for stat in months:
         stat["blocked"] = sum(bool(i["errors"]) for i in items if i["month"] == stat["month"])
     source_error = stale or ("分录与原始资料不符，核对表为生成时快照。" if any(i["source_errors"] for i in items) else "")
     return {"name": name, "revision": revision, "months": months, "source_error": source_error, "books_error": books.error,
+            "excluded_invoices": live.excluded_invoices if live else [],
+            "month_checks": live.month_checks if live else {},
             "books_source": books.source, "vouchers": items, "sheets": [] if source_error else sheets,
             "current_month": date.today().strftime("%Y-%m"),
             "periods_revision": periods["revision"], "periods_error": periods.get("error", ""), "cross_period_hint": CROSS_PERIOD_HINT,
@@ -503,7 +570,11 @@ def _amount(value: object, where: str) -> Decimal | None:
 def save_draft(root: Path, name: str, body: dict, *, invoice_csv: Path | None = None, context=None, compact=False) -> dict:
     # Saving and exporting must never race over different versions of the same draft.
     with _EXPORT_LOCK:
-        return _save_draft(root, name, body, invoice_csv=invoice_csv, context=context, compact=compact)
+        check_publication(root / DRAFT_DIR, clear=True)
+        try:
+            return _save_draft(root, name, body, invoice_csv=invoice_csv, context=context, compact=compact)
+        except PermissionError as exc:
+            raise VoucherDraftError("VOUCHER_DRAFT_UNREADABLE", "无法访问审核表，请检查文件占用和读写权限。") from exc
 
 
 def _save_draft(root: Path, name: str, body: dict, *, invoice_csv: Path | None = None, context=None, compact=False) -> dict:
@@ -632,6 +703,8 @@ def _save_draft(root: Path, name: str, body: dict, *, invoice_csv: Path | None =
         voucher = current[key]
         errors = validate(voucher, books.ledger, books.aux)[0] if books.ledger else [books.error]
         errors.extend([stale] if stale else live.errors(voucher) if live else [])
+        if live and voucher.month in live.month_issues:
+            errors.append(live.month_issues[voucher.month])
         if errors:
             # Reported under the key the page knows (before any move in this save).
             refused.append({"month": key[0], "number": key[1], "errors": errors})
@@ -684,10 +757,12 @@ def _save_draft(root: Path, name: str, body: dict, *, invoice_csv: Path | None =
         wb.save(tmp)
 
     backup = ""
+    candidate_digest = None
 
     def guarded_write(tmp):
-        nonlocal backup
+        nonlocal backup, candidate_digest
         write(tmp)
+        expected = _candidate_digest(tmp)
         if selected:
             # 完整生成候选后再核对双版本、备份当前表，任何一步失败均不发布候选。
             source = selected[0]
@@ -697,6 +772,7 @@ def _save_draft(root: Path, name: str, body: dict, *, invoice_csv: Path | None =
             backup = versions.backup(path, body["revision"])
         # 大表序列化可能耗时数秒。普通保存和版本恢复都须在临时文件写完后再次核对原表。
         _require_revision(path, body["revision"])
+        candidate_digest = expected
 
     if edits or approvals or moves or structure_changed or has_records:
         if body.get("revision") != _revision(path):
@@ -704,14 +780,22 @@ def _save_draft(root: Path, name: str, body: dict, *, invoice_csv: Path | None =
         try:
             _atomic(path, guarded_write)
         except OSError as exc:
-            raise VoucherDraftError("VOUCHER_DRAFT_INVALID", "备份或保存失败，请检查目录和文件占用。") from exc
+            if candidate_digest is None or not _published(path, candidate_digest, body["revision"]):
+                raise VoucherDraftError("VOUCHER_DRAFT_INVALID", "未保存。请关闭占用审核表的程序，检查目录权限、可用空间和连接。") from exc
         except ValueError as exc:
             raise VoucherDraftError("VOUCHER_DRAFT_INVALID", str(exc)) from exc
     moved = [{"from": {"month": key[0], "number": key[1]}, "to": {"month": move["month"], "number": move["number"]}}
              for key, move in moves.items()]
     added_count = sum(sum(line["row"] < 0 for line in voucher.lines) for voucher in current.values())
     deleted_count = sum(len(rows) - sum(line["row"] > 0 for line in current[key].lines) for key, rows in originals.items())
-    return {**read_draft(root, name, invoice_csv=invoice_csv, context=context, compact=compact), "saved_rows": len(edits) + added_count + deleted_count,
+    try:
+        saved = read_draft(root, name, invoice_csv=invoice_csv, context=context, compact=compact)
+    except (OSError, VoucherDraftError) as exc:
+        # 替换已执行，读回失败时不能向页面报告“未保存”并开放重复提交。
+        raise _write_unknown() from exc
+    if candidate_digest and saved["revision"] != candidate_digest:
+        raise _write_unknown()
+    return {**saved, "saved_rows": len(edits) + added_count + deleted_count,
             "added_rows": added_count, "deleted_rows": deleted_count, "saved_approvals": len(approvals), "moved": moved,
             "restore_backup": backup}
 
@@ -792,6 +876,7 @@ def export_draft(root: Path, name: str, body: dict, *, context=None) -> dict:
     if books.ledger is None:
         raise VoucherDraftError("VOUCHER_DRAFT_BOOKS_UNAVAILABLE", books.error, status_code=409)
     with _EXPORT_LOCK:
+        check_publication(root / DRAFT_DIR)
         # Checked inside the lock: the file exported is the one the user reviewed.
         if body.get("revision") != _revision(path):
             raise VoucherDraftError("VOUCHER_DRAFT_CONFLICT", "审核表已在别处修改（或刚重新生成），已刷新，请重新核对后再导出。", status_code=409)
@@ -807,12 +892,17 @@ def export_draft(root: Path, name: str, body: dict, *, context=None) -> dict:
             for v in vouchers:
                 if (not month or month == v.month) and (issues := live.errors(v)):
                     raise VoucherDraftError("VOUCHER_DRAFT_INVALID", f"{v.month} 记-{v.number}：{issues[0]}")
+        if body["revision"] != _revision(path):
+            raise VoucherDraftError("VOUCHER_DRAFT_CONFLICT", "核对期间审核表已变化，请重新读取。", status_code=409)
         if after_raw and not set(after_raw) <= {v.month for v in vouchers}:
             raise VoucherDraftError("VOUCHER_DRAFT_INVALID", "接号月份不在当前审核表内。")
         try:
             result = export(path, root / DRAFT_DIR, books.ledger, books.aux, template=root / "凭证" / "导入" / "模板原件.xlsx",
                             preparer=preparer, after=after, profile=_export_profile(root, body.get("format")), dry_run=dry_run, month=month,
-                            origins=live.origins if live else None)
+                            origins=live.origins if live else None, checked_vouchers=vouchers,
+                            month_issues=live.month_issues if live else None,
+                            dependencies=live.dependencies if live else None,
+                            account_examples=habits.examples(vouchers, live, books.ledger) if live and not dry_run else None)
         except (ValueError, KeyError) as exc:
             raise VoucherDraftError("VOUCHER_DRAFT_UNREADABLE", f"{name} 无法导出：{exc}") from exc
     if dry_run:
@@ -951,18 +1041,65 @@ def _carry_review(old: list[dict], path: Path, workspace=None, ledger=None) -> d
     return {"kept": kept, "review_again": review_again, "new": fresh, "gone": gone, "summaries_kept": len(summaries) + carried_summaries}
 
 
-def _save_generation(out_dir: Path, name: str, params: dict) -> None:
+def recover_metadata(root, company_id, *, batch="", command=None):
+    if command is not None and (not isinstance(command, dict) or set(command) != {"confirm", "plan_hash"}
+                                or command["confirm"] is not True or not isinstance(command["plan_hash"], str)):
+        raise VoucherDraftError("VOUCHER_DRAFT_INVALID", "请预览配套差异并明确确认。")
+    # 共用生成、改期和审核写锁。确认时按当前公司重新推导目标，页面不传路径、内容或恢复方向。
+    with _EXPORT_LOCK:
+        try:
+            recovery = publication.Recovery(root / DRAFT_DIR, company_id, batch)
+        except (OSError, ValueError, RecursionError) as exc:
+            raise VoucherDraftError("VOUCHER_DRAFT_UNREADABLE", "核对记录或文件无法读取，请检查连接并保留现场。",
+                                    status_code=503) from exc
+        if command is None:
+            return recovery.view
+        if recovery.view["status"] != "ready" or command["plan_hash"] != recovery.view["plan_hash"]:
+            raise VoucherDraftError("VOUCHER_DRAFT_CONFLICT", "批次、文件或备份已变化，请重新预览。", status_code=409)
+        try:
+            recovery.apply()
+        except (OSError, ValueError, RecursionError) as exc:
+            raise _write_unknown() from exc
+        return {"status": "restored", "batch": recovery.view["batch"], "name": recovery.view["name"],
+                "absent": recovery.view["absent"]}
+
+
+def check_publication(folder, *, clear=False):
+    try:
+        publication.check(folder, clear=clear)
+    except publication.MixedVersions as exc:
+        raise VoucherDraftError(
+            "VOUCHER_DRAFT_UNREADABLE", f"上次发布的文件版本不一致。{exc}。已暂停写入，请核查历史备份和记入期调整，"
+            "恢复同一版本后重新读取。", status_code=503,
+        ) from exc
+    except (OSError, ValueError, RecursionError) as exc:
+        # 和坏表使用同一只读核查入口。即使重启后页面丢失请求状态，也不能放行不一致的表。
+        raise VoucherDraftError(
+            "VOUCHER_DRAFT_UNREADABLE", "无法确认上次发布。请检查连接，核对审核表、草稿生成参数与记入期调整，"
+            "可只读核查历史备份。三者一致前暂停写入。", status_code=503,
+        ) from exc
+
+
+def _generation_bytes(raw, name, params):
     import json
 
-    path = out_dir / GENERATION_FILE
     try:
-        saved = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
-    except (OSError, ValueError) as exc:
+        saved = json.loads(raw) if raw is not None else {}
+    except ValueError as exc:
         raise VoucherDraftError("VOUCHER_DRAFT_UNREADABLE", "生成参数无法读取，未覆盖原记录。") from exc
     if not isinstance(saved, dict):
         raise VoucherDraftError("VOUCHER_DRAFT_UNREADABLE", "生成参数格式有误，未覆盖原记录。")
     saved[name] = params
-    _atomic(path, lambda tmp: tmp.write_text(json.dumps(saved, ensure_ascii=False, indent=2), encoding="utf-8"))
+    return json.dumps(saved, ensure_ascii=False, indent=2).encode("utf-8")
+
+
+def _save_generation(folder, before, after):
+    for name, raw in after.items():
+        if raw == before[name]:
+            continue
+        if publication.snapshot(folder)[name] != before[name]:
+            raise OSError("配套文件已变化")
+        publication.replace_metadata(folder / name, raw)
 
 
 def _generation_for(root: Path, name: str) -> tuple[dict, bool]:
@@ -985,7 +1122,7 @@ def _generation_for(root: Path, name: str) -> tuple[dict, bool]:
 
 
 def rebook_invoice(root: Path, name: str, body: dict, *, bank_dir: Path | None = None, invoice_csv: Path | None = None,
-                   reference_status: Path | None = None, workspace=None) -> dict:
+                   reference_status: Path | None = None, workspace=None, company_id="") -> dict:
     """`{revision, number, month ('' = back to the issue month), reason}`: correct where an invoice is booked, then regenerate."""
     path = _draft_path(root, name)
     number = _text(body.get("number")).strip()
@@ -997,6 +1134,7 @@ def rebook_invoice(root: Path, name: str, body: dict, *, bank_dir: Path | None =
     if month and (not _MONTH.match(month) or month > date.today().strftime("%Y-%m")):
         raise VoucherDraftError("VOUCHER_DRAFT_INVALID", "记入期须为不晚于本月的 YYYY-MM。")
     with _EXPORT_LOCK:
+        check_publication(root / DRAFT_DIR)
         params, remembered = _generation_for(root, name)
         state = _overrides_state(root)
         if body.get("revision") != state["revision"]:
@@ -1020,13 +1158,13 @@ def rebook_invoice(root: Path, name: str, body: dict, *, bank_dir: Path | None =
         if body.get("draft_revision") is not None and body["draft_revision"] != _revision(root / DRAFT_DIR / name):
             raise VoucherDraftError("VOUCHER_DRAFT_CONFLICT", "审核表已变化，请刷新。", status_code=409)
         generated = generate_draft(root, {**params, "confirm": True}, bank_dir=bank_dir, invoice_csv=invoice_csv,
-                                   reference_status=reference_status, workspace=workspace, pending=state)
+                                   reference_status=reference_status, workspace=workspace, pending=state, company_id=company_id)
     return {"periods_revision": state["revision"], "generation_remembered": remembered,
             "out_of_range": bool(month) and not params["from"] <= month <= params["to"], "generated": generated}
 
 
 def generate_draft(root: Path, body: dict, *, bank_dir: Path | None = None, invoice_csv: Path | None = None,
-                   reference_status: Path | None = None, workspace=None, pending=None) -> dict:
+                   reference_status: Path | None = None, workspace=None, pending=None, company_id="") -> dict:
     """`{from, to, month_end?: true, booked?: [序时账_*.txt], ledger?: 科目表_*.json, confirm: true}` -> the CLI's draft."""
     import json
     from contextlib import nullcontext
@@ -1059,7 +1197,17 @@ def generate_draft(root: Path, body: dict, *, bank_dir: Path | None = None, invo
     with (_EXPORT_LOCK if pending is None else nullcontext()):
         if versions.linked(out_dir) or versions.linked(path):
             raise VoucherDraftError("VOUCHER_DRAFT_INVALID", "草稿目录和审核表不能使用链接。")
-        previous = _revision(path) if path.exists() else None
+        check_publication(out_dir, clear=True)
+        try:
+            before = publication.snapshot(out_dir)
+        except OSError as exc:
+            raise _unreadable(name, exc) from exc
+        try:
+            previous = _revision(path)
+        except FileNotFoundError:
+            previous = None
+        except OSError as exc:
+            raise _unreadable(name, exc) from exc
         try:
             paths = CompanyPaths.discover(root, bank_dir=bank_dir)
             if invoice_csv is not None:
@@ -1096,27 +1244,43 @@ def generate_draft(root: Path, body: dict, *, bank_dir: Path | None = None, invo
             _require_revision(path, previous)
             if pending and _overrides_state(root)["revision"] != pending["revision"] - 1:
                 raise VoucherDraftError("VOUCHER_DRAFT_CONFLICT", "生成期间资料已变化，请刷新。", status_code=409)
-            periods = out_dir / PERIOD_OVERRIDES_FILE
-            generation = out_dir / GENERATION_FILE
-            before = {file: file.read_bytes() if file.exists() else None
-                      for file in ([generation, periods] if pending else [generation])}
-            _save_generation(out_dir, name, {"from": month_from, "to": month_to, "month_end": bool(body.get("month_end", True)),
-                                             "booked": list(booked), "ledger": ledger, "evidence": bool(workspace)})
+            params = {"from": month_from, "to": month_to, "month_end": bool(body.get("month_end", True)),
+                      "booked": list(booked), "ledger": ledger, "evidence": bool(workspace)}
+            after = {**before, GENERATION_FILE: _generation_bytes(before[GENERATION_FILE], name, params)}
+            if pending:
+                after[PERIOD_OVERRIDES_FILE] = json.dumps(pending, ensure_ascii=False, indent=2).encode("utf-8")
             try:
-                if pending:
-                    _atomic(periods, lambda tmp: tmp.write_text(json.dumps(pending, ensure_ascii=False, indent=2), encoding="utf-8"))
+                expected = _candidate_digest(candidate)
+                if publication.snapshot(out_dir) != before:
+                    raise VoucherDraftError("VOUCHER_DRAFT_CONFLICT", "生成参数或记入期调整已变化，请刷新。", status_code=409)
+                transaction = publication.Publication(path, previous, expected, before, after, company_id=company_id)
+                transaction.begin()
+            except OSError as exc:
+                raise VoucherDraftError("VOUCHER_DRAFT_UNREADABLE", "未发布审核表，请检查草稿目录、核对记录和可用空间。") from exc
+            try:
+                _save_generation(out_dir, before, after)
+                transaction.verify()
                 _require_revision(path, previous)
-                candidate.replace(path)
+                try:
+                    candidate.replace(path)
+                except OSError:
+                    if not _published(path, expected, previous):
+                        raise
             except (OSError, VoucherDraftError) as exc:
-                # 工作簿替换失败时，不能让旧表读到新参数或新记入期。
-                for file, content in before.items():
-                    if content is None:
-                        file.unlink(missing_ok=True)
-                    elif not file.exists() or file.read_bytes() != content:
-                        _atomic(file, lambda tmp, data=content: tmp.write_bytes(data))
+                if isinstance(exc, VoucherDraftError) and exc.code == "VOUCHER_DRAFT_WRITE_UNKNOWN":
+                    raise
+                try:
+                    transaction.rollback()
+                except OSError as rollback:
+                    raise _write_unknown() from rollback
                 if isinstance(exc, VoucherDraftError):
                     raise
-                raise VoucherDraftError("VOUCHER_DRAFT_UNREADABLE", "保存失败，已保留原审核表和调整。") from exc
+                raise VoucherDraftError("VOUCHER_DRAFT_UNREADABLE", "保存失败，已保留原审核表和调整。请检查文件占用、空间和连接。") from exc
+            # 已进入替换后的核对阶段。断连时保留摘要，决不能再用旧记入期回滚新表。
+            try:
+                transaction.finish()
+            except OSError as exc:
+                raise _write_unknown() from exc
     return {
         "name": name, "tax_file_created": created, "vouchers": len(result.vouchers),
         "low_confidence": sum(1 for voucher in result.vouchers if voucher.confidence == "低"),

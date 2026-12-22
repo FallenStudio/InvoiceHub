@@ -696,7 +696,7 @@ describe("companies module", () => {
         { key: "ningmeng", label: "柠檬云", status: "experimental", note: "表头来自第三方模板", file_suffix: ".xlsx" },
         { key: "template:缺列.xlsx", label: "缺列", status: "custom", note: "", file_suffix: ".xlsx", usable: false, missing: ["凭证号"] },
       ] }];
-      if (url.endsWith("/export") && JSON.parse(String(init.body)).dry_run) return [200, { format: "jierui", columns: ["日期", "金额"], unmatched: [], sample_rows: [["2026-05-30", "10.00"]], months: [{ month: "2026-06", approved: 1, blocked_reason: "科目不存在" }] }];
+      if (url.endsWith("/export") && JSON.parse(String(init.body)).dry_run) return [200, { format: "jierui", plan:[{month:"2026-05",count:1,total:"10.00",first:1,last:1,numbers:["001"]}], columns: ["日期", "金额"], unmatched: [], sample_rows: [["2026-05-30", "10.00"]], months: [{ month: "2026-06", approved: 1, pending: 0, excluded: 0, duplicates: 0, blocked_reason: "科目不存在" }] }];
       if (url.endsWith("/export")) return [200, { ok: true, name: NAME, files: ["捷锐导入_2026-05_20261113_101010.xlsx"], exported: 1, skipped: 1, learned: 0,
         errors: [{ voucher: "2026-06 第001号", errors: ["第 3 行 科目 1002 不存在、未启用或不是末级"] }], blocked_months: ["2026-06"], warnings: [], duplicates: [] }];
       if (url.includes("/voucher-drafts/") && (init.method ?? "GET") === "GET") return [200, payload];

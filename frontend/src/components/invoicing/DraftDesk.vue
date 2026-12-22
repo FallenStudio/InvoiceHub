@@ -112,10 +112,10 @@ void run(()=>start(refresh));
         <p v-if="!s.filter && s.plans.some(p=>p.candidate_numbers===null)" class="muted">销项未能核对，仍可按计划记录查询。</p>
         <div v-if="visiblePlans.length" class="overview-table-wrap draft-list">
           <table class="grid" aria-label="单票计划列表">
-            <thead><tr><th>日期</th><th>购方</th><th class="num">价税合计</th><th>状态</th><th>票号 / 计划标识</th><th>操作</th></tr></thead>
+            <thead><tr><th>日期</th><th>购方</th><th class="num">价税合计</th><th>状态</th><th>票号</th><th>操作</th></tr></thead>
             <tbody><tr v-for="p in visiblePlans" :key="p.plan_hash">
               <td>{{ p.pricing_date }}</td><td>{{ p.buyer_name }}</td><td class="num">{{ p.totals.total_with_tax }}</td>
-              <td>{{ states[p.status] }}</td><td>{{ p.invoice_number || p.plan_hash.slice(0,12) }}
+              <td>{{ states[p.status] }}</td><td>{{ p.invoice_number || "暂无票号" }}
                 <div v-if="p.candidate_numbers?.length">销项候选 {{ p.candidate_numbers.length }} 张 · 请核对</div></td>
               <td><button @click="run(async()=>reset(await api.read(p.plan_hash)))">查看计划</button></td>
             </tr></tbody>

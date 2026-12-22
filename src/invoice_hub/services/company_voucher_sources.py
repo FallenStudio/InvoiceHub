@@ -26,6 +26,7 @@ from invoice_hub.services.company_deduction import (
 from invoice_hub.services.company_ledger import (
     _families,
     _family_amounts,
+    invoice_month,
     normalize_party,
 )
 from invoice_hub.services.company_projects import project_fields, remark_projects
@@ -61,6 +62,11 @@ def _invoices(rows, headers):
                 raise ValueError(f"发票 {number} 的日期或购销方冲突。")
             choices.append(bank.invoices_from_rows(group)[0])
         inv = choices[0]
+        if any((item.get("invoice_date") and invoice_month(item["invoice_date"]) != inv.issue_date.strftime("%Y-%m"))
+               or (item.get("seller") and normalize_party(item["seller"]) != normalize_party(inv.seller))
+               or (item.get("buyer") and normalize_party(item["buyer"]) != normalize_party(inv.buyer))
+               for item in family):
+            raise ValueError(f"发票 {number} 的开票月或购销方与明细不一致，请核对原票。")
         if (any((other.seller, other.buyer, other.issue_date, other.items) !=
                 (inv.seller, inv.buyer, inv.issue_date, inv.items) for other in choices[1:])
                 or any(abs(amounts[k] - n) > Decimal("0.01") for k, n in
@@ -183,6 +189,21 @@ class Sources:
     links: dict = field(default_factory=lambda: defaultdict(list))
     evidence: dict = field(default_factory=dict)
     origins: dict = field(default_factory=dict)
+    dependencies: dict = field(default_factory=dict)
+    fee_history: dict = field(default_factory=dict)
+    month_issues: dict[str, str] = field(default_factory=dict)
+    month_checks: dict[str, dict] = field(default_factory=dict)
+    excluded_invoices: list[dict] = field(default_factory=list)
+
+    def match_legacy_fees(self, entries):
+        # 旧版手续费每月只有一个来源。新增账户后按历史贷方编码找回原记录，不能让原户再导一次。
+        previous = {entry.get("origin"): entry for entry in entries.values()}
+        for proof, (legacy, code) in self.fee_history.items():
+            entry = previous.get(legacy)
+            if entry and self.origins[proof] not in previous:
+                credits = {line["code"] for line in entry.get("snapshot", {}).get("lines", []) if line["credit"]}
+                if not credits or code in credits:
+                    self.origins[proof] = legacy
 
     def invoice_origins(self, number):
         # 记入期调整作用于整家公司，即使从别的月份发起，也要按与 attach 相同的业务身份查原导出。
@@ -201,27 +222,61 @@ class Sources:
             raise ValueError("已确认无发生的月份出现流水，请在月度核对中撤回确认。")
 
     def attach(self, data, analysis, result, tax, paths, booked):
+        self.excluded_invoices = result.excluded_invoices
         invoices = {i.number: i for i in self.invoices}
         rows = {r.row_id: r for r in analysis.rows}
         statements = {s.statement_id: s for s in data.statements}
+        multiple_accounts = len({s.account_no for s in data.statements}) > 1
         monthly_numbers = defaultdict(list)
         for v in result.vouchers:
             if v.order in (bank.ORDER_PURCHASE, bank.ORDER_SALE, bank.ORDER_DEDUCT):
                 monthly_numbers[v.month].extend(v.invoice_numbers)
+        # 跨月表允许先核对已有资料。缺单月份不得借用相邻月的对账单或无发生确认通过审核。
         for check in result.month_check:
-            if check["月份"] in self.empty and check["结论"] == "缺对账单":
+            month = check["月份"]
+            if check["结论"] == "部分账户缺单":
+                self.month_issues[month] = f"{month} 部分账户缺银行对账单，请补齐各账户资料。"
+                continue
+            if check["结论"] == "缺对账单":
+                if month not in self.empty:
+                    self.month_issues[month] = f"{month} 缺银行对账单，请补齐资料或在月度核对中确认无发生。"
+                    continue
                 check["结论"] = "已确认无发生"
+            if check["收入差额"] or check["支出差额"]:
+                check["结论"] = "不一致"
+                self.month_issues[month] = f"{month} 银行收支与账面及草稿合计不符，请查看月度核对和银行对账。"
+        # 结账前核查读取本次重建的完整结果。工作簿展示页有行数上限，零凭证月份也可能缺单。
+        for check in result.month_check:
+            month = check["月份"]
+            self.month_checks[month] = {
+                "bank": self.month_issues.get(month, ""),
+                "vat": str(result.vat_summary.get(month, {}).get("申报与发票差异", 0)),
+                "stock": [], "unmatched": [],
+            }
+        for row in result.stock:
+            if row.note and row.month in self.month_checks:
+                self.month_checks[row.month]["stock"].append(f"{row.name} · {row.note}")
+        for row in result.recon:
+            if row.status in ("未生成凭证", "账有银无") and row.month in self.month_checks:
+                self.month_checks[row.month]["unmatched"].append(
+                    f"{row.row_date} {row.direction} {row.amount} 元 · {row.party} {row.status} {row.note}".strip())
+        seen_origins = set()
         for v in result.vouchers:
             docs, versions = [], []
             if v.order in (bank.ORDER_VAT, bank.ORDER_SURTAX):
                 v.invoice_numbers = monthly_numbers[v.month]
-            for number in dict.fromkeys(v.invoice_numbers):
+            # 原蓝票只用作冲销依据，不能改变红票自身的业务身份或重复计入税额。
+            numbers = [*v.invoice_numbers, v.original_number] if v.original_number else v.invoice_numbers
+            for number in dict.fromkeys(numbers):
                 inv = invoices[number]
                 docs.append(_ticket(inv))
                 versions.append(inv.binding)
                 if inv.selected_month:
                     docs.append({"kind": "用途确认清单", "number": number, "date": inv.selected_month,
                                  "amount": str(inv.tax), "file": inv.deduction_file, "note": "已勾选，申报状态另核"})
+            for line in v.readback:
+                docs.append({"kind": "序时账", "number": line.number, "date": str(line.booked_date),
+                             "amount": str(line.debit), "note": f"{line.code} 待认证进项 · {line.summary}"})
             transactions = []
             for key in v.bank_rows:
                 row = rows[key]
@@ -233,7 +288,8 @@ class Sources:
                 docs.append({"kind": "银行流水", "number": key, "date": row.booking_date.isoformat(),
                              "amount": str(row.amount), "party": analysis.counterparties[key][0],
                              "file": st.source_file, "page": row.page, "direction": row.direction,
-                             "note": f"{row.details or row.txn_type} · 余额 {row.balance}" +
+                             "note": (f"本方尾号 {st.account_no[-4:]} · " if multiple_accounts else "") +
+                                     f"{row.details or row.txn_type} · 余额 {row.balance}" +
                                      (f" · 未分摊 {left:.2f}" if links else "")})
                 receipt = analysis.receipts.get(analysis.match.row_to_receipt.get(key))
                 if receipt:
@@ -244,6 +300,10 @@ class Sources:
                                  "amount": str(receipt.amount) if receipt.amount is not None else ""})
                 for link in links:
                     docs.append({**_ticket(invoices[link["number"]]), "note": f"本笔已确认分摊 {link['amount']} 元"})
+                if receipt and receipt.tax_lines:
+                    for tax_line in receipt.tax_lines:
+                        docs.append({"kind": "缴款明细", "number": receipt.receipt_id, "date": tax_line.period,
+                                     "amount": str(tax_line.amount), "note": tax_line.tax_name})
             if v.order == bank.ORDER_COST:
                 for r in result.stock:
                     if r.month == v.month and (r.out_qty or r.adj_qty):
@@ -273,9 +333,32 @@ class Sources:
                 key = v.invoice_numbers
             elif v.order == bank.ORDER_BANK:
                 key = transactions
+            elif v.order == bank.ORDER_FEE:
+                key = (v.month, v.source, transactions[0][0])
+                self.fee_history[v.proof] = (_digest(self.cid, v.order, (v.month, v.source)), v.lines[-1].code)
+            elif v.source == "销售退回成本":
+                key = (v.source, v.invoice_numbers, v.lines[0].code)
             else:
                 key = (v.month, v.source)
-            self.origins[v.proof] = _digest(self.cid, v.order, key)
+            origin = _digest(self.cid, v.order, key)
+            if origin in seen_origins:
+                raise ValueError(f"{v.month} 记-{v.number} 与其他凭证来源重复，请核对原始资料。")
+            seen_origins.add(origin)
+            self.origins[v.proof] = origin
+
+        by_number = {v.invoice_numbers[0]: v.proof for v in result.vouchers if v.order in (bank.ORDER_PURCHASE, bank.ORDER_SALE)}
+        sales_costs = {v.month: v.proof for v in result.vouchers if v.order == bank.ORDER_COST and v.source == "月末结转"}
+        for v in result.vouchers:
+            if v.original_number:
+                self.dependencies[v.proof] = [by_number[v.original_number]]
+            elif v.source == "销售退回成本":
+                self.dependencies[v.proof] = [by_number[n] for n in v.invoice_numbers]
+                prior = self.evidence[by_number[v.invoice_numbers[1]]][0]
+                self.dependencies[v.proof].append(sales_costs[prior.month])
+                # 跨月销退与对应成本必须同时具备写出条件，不能只导收入冲销或只退库存。
+                self.dependencies[by_number[v.invoice_numbers[0]]].append(v.proof)
+            elif v.order == bank.ORDER_DEDUCT:
+                self.dependencies[v.proof] = [by_number[n] for n in v.invoice_numbers if n in by_number]
 
     def errors(self, voucher):
         found = self.evidence.get(voucher.proof)
@@ -284,6 +367,12 @@ class Sources:
         expected, _ = found
         if voucher.source != expected.source or voucher.month != expected.month:
             return ["来源或记入期不一致，请通过原票改记入期并重新生成。"]
+        if (expected.original_number or expected.source == "销售退回成本" or expected.order == bank.ORDER_DEDUCT
+                or any(doc["kind"] == "缴款明细" for doc in found[1])):
+            for line in expected.lines:
+                key = "debit" if line.side == "借" else "credit"
+                if line.code and not any(row["code"] == line.code and row[key] == line.amount for row in voucher.lines):
+                    return ["冲销、抵扣或缴款分录的科目和金额与来源不符，请核对原始凭证。"]
         for side, key in (("借", "debit"), ("贷", "credit")):
             total = sum(line.amount for line in expected.lines if line.side == side)
             if sum(line[key] or 0 for line in voucher.lines) != total:
@@ -298,7 +387,8 @@ class Sources:
                     return [f"{side}方分项金额、数量或单位与来源不符，请核对原始资料。"]
             if expected.bank_rows:
                 codes = {line.code for line in expected.lines if line.name.startswith("银行存款") or line.code.startswith("1002")}
-                source = sum(line.amount for line in expected.lines if line.side == side and line.code in codes)
-                if sum(line[key] or 0 for line in voucher.lines if line["code"] in codes) != source:
-                    return ["银行存款金额或借贷方向与原流水不符。"]
+                for code in codes:
+                    source = sum(line.amount for line in expected.lines if line.side == side and line.code == code)
+                    if sum(line[key] or 0 for line in voucher.lines if line["code"] == code) != source:
+                        return ["银行存款金额或借贷方向与原流水不符。"]
         return []

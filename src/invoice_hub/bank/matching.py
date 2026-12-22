@@ -44,8 +44,11 @@ def match_receipts(rows: list[StatementRow], receipts: list[BankReceipt]) -> Mat
                     continue
                 if receipt.direction not in (row.direction, "未知") or (receipt.txn_date and receipt.txn_date != row.booking_date):
                     continue
+                own = receipt.payee.account if row.inflow else receipt.payer.account
+                # 不同账户的流水号可能相同。回单给出本方账号时，金额和流水号均不能覆盖账号冲突。
+                if own and row.own_account and own != row.own_account:
+                    continue
                 if receipt.adapter == "transfer-v1":
-                    own = receipt.payee.account if row.inflow else receipt.payer.account
                     if own != row.own_account or receipt.direction == "未知":
                         continue
                 if not exact and receipt.direction == "未知":

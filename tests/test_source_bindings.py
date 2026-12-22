@@ -192,11 +192,13 @@ def test_binding_preview_rechecks_role_scope_and_local_writes(bound_env):
     assert wait(service, one)["sync"] == "idle"
     _bind(client, service, two, cid, "issued_invoice_dir", scope=scopes[two]["开具发票"])
 
+    assert client.get(base + "/month-review/closing?month=2026-07").status_code == 409
     directories = base + "/directories/cost_invoice_dir"
     for path, data in [(base + "/refresh-data", {"keys": ["cost_invoice_dir"]}),
                        (directories + "/files/trash/preview", {}),
                        (base + "/folders/cost_invoice_dir/trash/preview", {}),
                        (base + "/voucher-drafts", {"confirm": True}),
+                       (base + "/voucher-recovery", {"confirm": True, "plan_hash": "synthetic"}),
                        (base + "/invoicing/profile/preview", {}),
                        (base + "/invoicing/draft/plan/preview", {}),
                        (url + "/migration/export", {})]:
@@ -208,6 +210,10 @@ def test_binding_preview_rechecks_role_scope_and_local_writes(bound_env):
     })
     assert response.status_code == 409
     assert response.json()["error"]["code"] == "read_only_remote_unsupported"
+    response = client.get(base + "/voucher-archive")
+    assert response.status_code == 409 and response.json()["error"]["code"] == "read_only_remote_unsupported"
+    response = client.get(base + "/voucher-recovery")
+    assert response.status_code == 409 and response.json()["error"]["code"] == "read_only_remote_unsupported"
     response = client.get(base + "/invoicing/draft/plans")
     assert response.status_code == 409
     assert response.json()["error"]["code"] == "read_only_remote_unsupported"

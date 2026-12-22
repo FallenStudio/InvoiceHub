@@ -61,7 +61,7 @@ watch(() => props.company.id, () => { generation += 1; list.value = null; record
       <thead><tr><th>记录</th><th>类型</th><th>计划开票日</th><th>客户</th><th>归档时间</th></tr></thead>
       <tbody>
         <tr v-for="item in list?.items ?? []" :key="item.id" :class="{ 'cost-records__selected': record?.id === item.id }">
-          <td><button type="button" class="ghost" @click="open(item.id)">{{ item.id }}</button></td>
+          <td><button type="button" class="ghost" @click="open(item.id)">查看报价</button></td>
           <td>{{ item.kind === "quote" ? "报价" : "规则试算" }}</td><td>{{ item.pricing_date }}</td><td>{{ item.customer || "未指定" }}</td>
           <td>{{ item.created_at.slice(0, 19).replace("T", " ") }}</td>
         </tr>
@@ -69,9 +69,9 @@ watch(() => props.company.id, () => { generation += 1; list.value = null; record
       </tbody>
     </table></div>
     <div v-if="list && list.count > 50" class="toolbar"><button type="button" :disabled="page === 1 || loading" @click="page--">上一页</button><span>{{ page }} / {{ Math.ceil(list.count / 50) }}</span><button type="button" :disabled="page * 50 >= list.count || loading" @click="page++">下一页</button></div>
-    <article v-if="record" :aria-label="`报价记录 ${record.id}`">
-      <header class="voucher__head"><h4>{{ record.id }} · {{ record.content.kind === "quote" ? "报价" : "规则试算" }}</h4><button type="button" class="primary" @click="exportRecord">导出 XLSX</button></header>
-      <p class="muted">计划开票日 {{ record.content.pricing_date }} · 客户 {{ record.content.request.customer || "未指定" }} · 规则版本 {{ record.content.rules_revision }} · 成本修订 {{ record.content.cost_revision.slice(0, 12) }} · {{ record.content.basis_label }}</p>
+    <article v-if="record" aria-label="归档详情">
+      <header class="voucher__head"><h4>{{ record.created_at.slice(0, 19).replace("T", " ") }} · {{ record.content.kind === "quote" ? "报价" : "规则试算" }}</h4><button type="button" class="primary" @click="exportRecord">导出 XLSX</button></header>
+      <p class="muted">计划开票日 {{ record.content.pricing_date }} · 客户 {{ record.content.request.customer || "未指定" }} · 规则版本 {{ record.content.rules_revision }} · {{ record.content.basis_label }}</p>
       <div class="overview-table-wrap"><table class="grid" aria-label="归档结果">
         <thead><tr><th>品目</th><th class="num">数量</th><th>命中规则</th><th v-if="before.length" class="num">原除税单价</th><th class="num">除税单价</th><th class="num">含税单价</th><th class="num">价税合计</th><th>状态</th><th>市场依据</th></tr></thead>
         <tbody><tr v-for="(row, index) in rows" :key="row.key">

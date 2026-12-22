@@ -121,22 +121,22 @@ watch(
 
 const voucherMigrationText = computed(() => {
   const m = setup.value?.migration;
-  if (!m?.migration_required) return "schema v2 · 无需迁移";
+  if (!m?.migration_required) return "已是新版 · 无需迁移";
   if (voucherMigrationPreview.value) {
     const p = voucherMigrationPreview.value;
-    return `schema v1 → v2 · ${p.mappings?.length || 0} 项 · 冲突 ${p.conflicts?.length || 0} 项 · SHA ${String(p.source_sha256 || "").slice(0, 12)}`;
+    return `升级到新版 · ${p.mappings?.length || 0} 项 · 冲突 ${p.conflicts?.length || 0} 项`;
   }
-  return `schema v1 · 待预览 · SHA ${String(m.source_sha256 || "").slice(0, 12)}`;
+  return `旧版 · 待预览`;
 });
 
 const mappingMigrationText = computed(() => {
   const m = setup.value?.mapping_migration;
-  if (!m?.migration_required) return "schema v2 · 无需迁移";
+  if (!m?.migration_required) return "已是新版 · 无需迁移";
   if (mappingMigrationPreview.value) {
     const p = mappingMigrationPreview.value;
-    return `schema v1 → v2 · ${p.rule_mappings?.length || 0} 条 · 冲突 ${p.conflicts?.length || 0} 项 · SHA ${String(p.source_sha256 || "").slice(0, 12)}`;
+    return `升级到新版 · ${p.rule_mappings?.length || 0} 条 · 冲突 ${p.conflicts?.length || 0} 项`;
   }
-  return `schema v1 · 待预览 · SHA ${String(m.source_sha256 || "").slice(0, 12)}`;
+  return `旧版 · 待预览`;
 });
 
 let loadGeneration = 0;
@@ -237,7 +237,7 @@ async function confirmMigration(): Promise<void> {
         },
       });
       voucherMigrationPreview.value = null;
-      banner.value = { tone: "ok", text: `凭证状态已迁移 · revision ${res.store_revision ?? "--"}` };
+      banner.value = { tone: "ok", text: `凭证状态已迁移 · 版本 ${res.store_revision ?? "--"}` };
       toast("凭证状态已迁移");
       await loadAll();
       emit("stateChanged");
@@ -268,7 +268,7 @@ async function confirmMigration(): Promise<void> {
       },
     });
     mappingMigrationPreview.value = null;
-    banner.value = { tone: "ok", text: `科目映射已迁移 · revision ${res.mapping_revision ?? "--"}` };
+    banner.value = { tone: "ok", text: `科目映射已迁移 · 版本 ${res.mapping_revision ?? "--"}` };
     toast("科目映射已迁移");
     await loadAll();
     emit("stateChanged");
@@ -319,7 +319,7 @@ async function saveProfile(): Promise<void> {
     });
     profileDirty.value = false;
     profileConflict.value = false;
-    profileStatus.value = `profile revision ${res.profile?.revision ?? 0} 已确认。`;
+    profileStatus.value = `档案版本 ${res.profile?.revision ?? 0} 已确认。`;
     banner.value = { tone: "ok", text: profileStatus.value };
     toast("账套配置已确认");
     applySetup(res.setup);
@@ -377,15 +377,15 @@ onMounted(() => {
     </section>
 
     <details class="ws-details-tech">
-      <summary>账套档案与版本指纹（profile revision: {{ setup?.profile_revision ?? 0 }}）</summary>
+      <summary>账套档案（档案版本 {{ setup?.profile_revision ?? 0 }}）</summary>
       <dl class="ws-kv-list">
-        <div><dt>公司 ID</dt><dd>{{ setup?.company_id || setup?.profile?.company_id || "--" }}</dd></div>
-        <div><dt>账套身份</dt><dd>{{ setup?.profile?.ledger_identity_sha256 || "--" }}</dd></div>
-        <div><dt>科目 SHA256</dt><dd>{{ setup?.account_catalog?.sha256 || "--" }}</dd></div>
-        <div><dt>辅助 SHA256</dt><dd>{{ setup?.aux_catalog?.sha256 || "--" }}</dd></div>
-        <div><dt>映射 revision</dt><dd>{{ setup?.mapping_revision ?? 0 }}</dd></div>
+        <div><dt>公司名称</dt><dd>{{ setup?.profile?.company_name || "未登记" }}</dd></div>
+        <div><dt>账套身份</dt><dd>{{ setup?.profile?.ledger_identity_sha256 ? "已登记" : "未登记" }}</dd></div>
+        <div><dt>科目数量</dt><dd>{{ setup?.account_catalog?.count ?? "未读取" }}</dd></div>
+        <div><dt>辅助档案数量</dt><dd>{{ setup?.aux_catalog?.count ?? "未读取" }}</dd></div>
+        <div><dt>映射版本</dt><dd>{{ setup?.mapping_revision ?? 0 }}</dd></div>
         <div><dt>映射待确认</dt><dd>{{ setup?.mapping_pending_reconfirmation_count ?? 0 }}</dd></div>
-        <div><dt>状态 revision</dt><dd>{{ setup?.store_revision ?? 0 }}</dd></div>
+        <div><dt>状态版本</dt><dd>{{ setup?.store_revision ?? 0 }}</dd></div>
       </dl>
     </details>
 
@@ -475,7 +475,7 @@ onMounted(() => {
     <WsModal
       v-if="migrationConfirm"
       :title="migrationConfirm === 'voucher' ? '确认执行凭证状态迁移' : '确认执行科目映射迁移'"
-      subtitle="按已预览的 SHA256 与 revision 指纹将 schema v1 数据升级至 v2，并保留冲突保护。"
+      subtitle="按已预览的内容升级旧版数据。若资料已变化，需重新预览。"
       @close="migrationConfirm = null"
     >
       <div class="ws-native-stack">
