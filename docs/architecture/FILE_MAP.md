@@ -1,5 +1,18 @@
 # InvoiceHub 完整文件地图
 
+[文档导航](../README.md) · [架构总图](../DEVELOPMENT_ARCHITECTURE.md#overview) · [按问题找代码和测试](AGENT_TASK_MAP.md#quick-lookup)
+
+按文件名搜索完整相对路径，或直接选职责。日期小节记录功能增量。版本归属见[实现状态](../../IMPLEMENTATION_STATUS.md)。
+
+| 要找的文件 | 跳到对应分组 |
+|---|---|
+| 文档、标准与验收 | [目录规则](#directory-rules) · [文档职责](#doc-files) · [测试](#test-files) |
+| 页面与桌面 | [Vue 工作区](#workspace-files) · [Tauri 宿主](#host-files) |
+| 后端与后台任务 | [API](#api-files) · [服务](#service-files) · [监控](#monitor-files) |
+| Agent 与 MCP | [网关与协议](#agent-files) · [预制任务与升级](#agent-presets) · [管理界面](INTERFACES_AND_FLOWS.md#agent-ui) |
+
+历史参考包括 [macOS 内测记录](../release/L11_A_INTERNAL_ALPHA_PLAN.md)和 [Windows 旧预览手册](../release/WINDOWS_PUBLIC_PREVIEW_RUNBOOK.md)。[外部账套页面边界](../jierui/view-voucher-page.selectors.md)说明公开资料的范围。
+
 ## 2026-12-16 税务月历、来源与排序（TAX-03 / TAX-04 / TAX-05）
 
 | 入口 | 本次职责 |
@@ -13,7 +26,7 @@
 | `TaxKnowledgeBase.vue`、`SettingsTaxKbPanel.vue`、`frontend/src/stores/taxKb.ts` | 两种查询模式、主源选栏、两个专项与官网入口、查询和阅读传参及排序。常用词由浏览器本地管理。检索与设置共用 15 个范围，总局、江苏、上海优先，目录按需展开，设置按所选地区探测。按已复核地区提供电税入口，列表分列查询范围和站点，支持顶部跳页、原页重试及阅读返回定位。 |
 | `src/invoice_hub/services/tax_kb_providers.py`、`services/tax_kb.py`、`storage/tax_kb_cache.py`、`api/routes/tax_kb.py` | 12366 公开搜索与净化正文、统一知识库栏目适配、本机缓存与官方候选隔离、排序与官网 URL 校验。三源按需分页、分页面缓存、动态法条详情、文号与发文日期核对。目录查询、引用核验与 v3 缓存增量迁移。 |
 
-## 2026-12-16 税务公开知识库三源补齐、起始页办税日历布局与低门槛交互优化（TAX-01，`codex/tax-kb-three-sources-and-ux` 未合流 N2）
+## 2026-12-16 税务公开知识库三源补齐、起始页办税日历布局与低门槛交互优化（TAX-01，已合流 N2）
 
 | 文件 | 职责与联动 |
 |---|---|
@@ -23,6 +36,21 @@
 | `frontend/src/views/HomeView.vue`、`frontend/src/components/WorkspaceSidebar.vue`、`frontend/src/modules.ts` | 起始页无打开标签时将 `<TaxFilingCalendarCard>` 置于顶部、原欢迎区与状态卡（`.ws-start-welcome`）整体下移；侧栏新增「税务知识库 · 办税日历」常驻直达按钮，并更新自动化税务子栏目摘要。 |
 | `frontend/src/stores/taxKb.ts`、`frontend/src/components/TaxKnowledgeBase.vue`、`TaxKbReader.vue`、`SettingsTaxKbPanel.vue`、`TaxProposalApprovals.vue`、`styles.css`、`prototype.css` | 知识库默认「全部（法规 + 问答）」页签并新增「月度办税日历」页签、顶部实况灯与一键联网/离线切换、搜索栏显式「联网 + 本机 / 仅查本机」范围分段、一键热搜芯片与来源标记；阅读器默认开启附带原文全文与 3 步免配置 AI 辅助卡并上移至右栏首屏；设置页新增三源能力总览条（保持零 `<code>` 与技术详情折叠）；修复 390px 隐式网格溢出与暗色条款高亮过渡帧对比度，并重建 `web/static/app/`。 |
 | `tests/test_tax_kb.py`、`frontend/tests/tax-kb.spec.ts`、`scripts/dev/wave0_sources_taxkb_{fixture.py,e2e.mjs}` | 补齐 `fgk` 检索/正文净化/9 位机关码/`scope=local` 合成后端单测、起始页日历上置顺序与低门槛交互 Vitest，及带离线三源合成桩与容器右边界防溢出校验的真实 Chrome E2E。 |
+
+<a id="agent-presets"></a>
+
+## 2026-12-16 Agent 版本联动
+
+- `services/agent_adapters.py` 负责条目检测与更新预演。`frontend/src/stores/agents.ts`、`SettingsAgentPanel.vue` 和 `AgentPresetTasks.vue` 展示入口状态，阻止明显未就绪的配置继续发起任务。
+- `services/agent_gateway.py` 发布私有启动标识和授权工具目录。`mcp/client.py` 负责重连，`mcp/protocol.py` 通知客户端刷新。回归见 `test_mcp_stdio.py`、`test_agent_adapters.py` 和 `test_release.py`。
+
+## 2026-12-15 Agent 预制任务
+
+- `src/invoice_hub/mcp/presets.py` 定义四项工具、参数约束、底层工具映射与摘要字段。
+- `src/invoice_hub/services/agent_presets.py` 保存短期回执并生成指令。`api/routes/agents.py` 负责准备、请求打开、查询，只有网关写回执行结果。
+- `src/invoice_hub/platform/windows.py::open_preset_client` 只向系统提交固定协议，macOS 同时指定客户端包标识。
+- `frontend/src/components/AgentPresetTasks.vue` 在 Agent 设置页生成指令、尝试打开客户端并核对回执。
+- `tests/test_agent_presets.py` 覆盖三种配置、独立 stdio 重启、摘要、权限、回执与旧 Skill 所有权。浏览器联调复用 `scripts/dev/n1_automation_agent_e2e.mjs`。
 
 ## 2026-12-15 v1.2 缺陷与衔接收口（已合流本地 N2）
 
@@ -78,7 +106,7 @@
 | 文件 | 职责与联动 |
 |---|---|
 | `frontend/src/settingsRegistry.ts` | 声明式设置中心注册表（4 组 15 项，含 `#agent`、作用域标签与中英文同义关键词检索 `filterSettingsGroups`）；由 `frontend/src/settingsHelpers.ts` 重导出并被 `WorkspaceSettings.vue` 消费。 |
-| `frontend/src/stores/agents.ts` | 本机 Agent & MCP 共享 Pinia Store，封装全部 13 条 `/api/v1/agents/*` 管理接口（状态、配对两步流、吊销、三客户端适配器 dry-run 预演/应用、规则 CAS、权限模拟、审批查询/决断与活动游标分页），严禁在未知审批失败时自动重发 POST。 |
+| `frontend/src/stores/agents.ts` | 本机 Agent & MCP 共享 Pinia Store，封装原有 13 条 `/api/v1/agents/*` 管理接口（状态、配对两步流、吊销、三客户端适配器 dry-run 预演/应用、规则 CAS、权限模拟、审批查询/决断与活动游标分页），严禁在未知审批失败时自动重发 POST。 |
 | `frontend/src/components/SettingsAgentPanel.vue`、`frontend/src/components/AgentClientIcon.vue` | 设置中心第 15 分类 `#agent`（「连接与识别」组）与 3 款桌面客户端矢量图标（WorkBuddy、ChatGPT/Codex、Claude Code）：网关运行态、两步配对向导（300 秒一次性配对码、永不展示原始令牌）、吊销确认、一键配置外部客户端 dry-run diff 预演与重启提示、规则预设/CRUD/409 CAS 重载及权限模拟器；遵守零裸露 `<code>` 与 `<details>` 折叠约束。 |
 | `frontend/src/components/AgentApprovalModal.vue` | 挂载于 `App.vue` 的全局实时询问卡片（监听 SSE `agent.prompt_requested/resolved`）：承接 `agent_approval` 五选一 + 10 分钟倒计时与 `agent_tax_proposal` 纯文本预览（零 `v-html`），未知响应锁定按钮并只读重查 `GET /api/v1/agents/approvals/{id}`。 |
 | `frontend/src/components/AgentActivityModal.vue` | 挂载于 `App.vue` 的分页 Agent 活动审计弹窗（`GET /api/v1/agents/activity?limit=50&before_seq=...`），按事件分类筛选并只展示工具名、参数字段名、脱敏级别、耗时与审批结果。 |
@@ -179,11 +207,13 @@
 | `scripts/dev/wave0_sources_taxkb_fixture.py` | 独立合成 FastAPI E2E 夹具：小规模公司档案、挂载/SFTP 双来源及 SHA-256 签名种子包（不触碰本机默认配置）。 |
 | `scripts/dev/wave0_sources_taxkb_e2e.mjs` | Wave 0 W0-2/W0-3 真实 Chrome E2E：设置 14 项 `#sources` 与 `#tax-kb`、阅读器双栏与条款高亮、做账「税费」三标签切换、浅/深/`?no_skin=1`/390px 零溢出与零报错。 |
 
-联动修改：`frontend/src/api/client.ts`（`ApiError.data` 保留结构化 `detail` 字典字段 `reasons`/`revision`）、`frontend/src/settingsHelpers.ts`（扩展为 4 组 14 项含 `tax-kb`）、`WorkspaceSettings.vue`、`WorkspaceModule.vue`（做账「税费」保留默认 `CompanyTax` 并挂接「公开税法知识库 / 本公司适用政策」）、`modules.ts`、`router.ts`、`App.vue`、`.tax-kb-*` 与 `.pill-danger` 样式（`prototype.css`）、`settings.spec.ts`（14 项设置与 `#tax-kb` 面板回归）及构建产物 `web/static/app/`。
+联动修改：`frontend/src/api/client.ts`（`ApiError.data` 保留结构化 `detail` 字典字段 `reasons`/`revision`）、`frontend/src/settingsHelpers.ts`（`tax-kb` 哈希解析）、`WorkspaceSettings.vue`、`WorkspaceModule.vue`（做账「税费」保留默认 `CompanyTax` 并挂接「公开税法知识库 / 本公司适用政策」）、`modules.ts`、`router.ts`、`App.vue`、`.tax-kb-*` 与 `.pill-danger` 样式（`prototype.css`）、`settings.spec.ts`（14 项设置与 `#tax-kb` 面板回归）及构建产物 `web/static/app/`。
 
 ## BE-P4-02 Agent 事件与审计文件
 
 `services/agent_gateway.py` 复用 `storage/repository.py` 查询允许事件、记录与分页审计。`mcp/protocol.py` 和 `mcp/client.py` 转发资源订阅。`api/routes/agents.py` 暴露活动管理查询，`services/diagnostics.py` 导出审计事件头。`tests/test_agent_activity.py` 守护同步、权限、真实 stdio 订阅和支持包。
+
+<a id="agent-files"></a>
 
 ## 2026-12-07 本机 Agent L0 网关（BE-P4-01）
 
@@ -247,7 +277,7 @@
 | `tests/test_invoicing_rules.py` | `INV-B01`–`B09`、`R01`–`R06`、`U01`–`U08`、三色风险与解释目录完整性的纯函数回归。 |
 | `tests/test_invoicing_templates.py` | 合成模板（非官方副本）回归：表头识别/映射、必填列与歧义拒绝、宏与超大文件拒绝、门禁阻断不导出、精度与读回、批量流水号与项目信息。 |
 
-联动：本部分无 API、服务或前端接入；第 2 部分（`services/invoicing_automation.py`、`api/routes/invoicing.py`、暂存与 `COST-08` 回写）及 MCP 工具注册待后续。
+本节记录纯规则层。后续的[公司级开票流程](INTERFACES_AND_FLOWS.md#invoice-draft-flow)已接入 HTTP 与本地工作台，未开放 MCP 开票写工具。
 
 ## 2026-12-03 「关于与更新」4 卡片离线弹窗升级与诊断支持包真实脱敏（WS-14）
 
@@ -605,7 +635,7 @@
 | `docs/TAX_ALGORITHMS_AND_POLICY.md` | Decimal、价税、月度 VAT、附加、印花、季度所得税公式，官方依据和独立预期 | 记录已核对与待补证边界，不是现行生产规则包 |
 | `docs/TAX_POLICY_SOURCES_AND_REVIEW.md` | 政策来源分级（A 官方原文 / B 解释与征管口径 / C 线索 / D 视频号自媒体）、四层政策中心、变更流水线、订阅与待办、覆盖声明与漏报保障、版本差异、运营成本与核验签署 | 设计与治理规格；本轮未执行抓取、轮询或外部请求，不新增未核验文号；D5 的前置约束 |
 | `docs/TAX_WORKBENCH_VALUE_AND_READINESS.md` | 决策文档：会计痛点、计算器就绪度与草稿定位核查、政策中心价值与护城河、最小可用形态、开发者重新评估清单与停止条件 | 记录当前事实与判断，不是设计规格；结论可被实现推翻，推翻时同步更新本页 |
-| `docs/TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md` | 税务工作台双核演进设计：联网优先按需访问（官方域名白名单 / 可选轻量索引，零企业 PII 出站）+ 适量有界本地离线缓存（`cache.sqlite`，64 MiB LRU + 钉选，FTS5 检索已缓存子集与修订废止图谱）、Vue 3 双栏原文与三层解读卡、模式 1 外部 Agent MCP L0 只读税务知识与脱敏画像工具集 | 设计提案（未实现；2026-12-03 修订为联网优先+有界缓存 + 模式 1），落地拆分见 PRODUCT_BACKLOG 的 TAX-01 / TAX-02 |
+| `docs/TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md` | [公开知识库与税务工具](../TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md#tax-tools) | 分清现有查询、人工确认提案和后续政策引擎。 |
 | `docs/design/tax-calculator-prototype.html` | 小图标/入口位置、紧凑 20 键、预设/自定义税率输入、税种切换/勾选、独立滚动的翻面/结果、资料选择模拟 | 自定义只校验输入并标记待重算；位置偏好仅会话内；选择器不打开真实系统窗口；不进入 `web/` 或包资源清单，无税务运算、业务 IO 或生产 API；图标 ISC 来源参照 `website/assets/LICENSE-lucide` |
 
 ## 多公司工作区设计原型（2026-11-01）
@@ -636,7 +666,7 @@
 2026-09-08：[`v0.3.0-alpha.2` 双平台预览](https://github.com/lyc1126/InvoiceHub/releases/tag/v0.3.0-alpha.2) 已按所有者确认的验收范围发布。Windows x64 portable ZIP 与 macOS arm64 preview DMG 同源，包含校验和、收据和平台 Python SBOM；Mac 离线核验与实际默认配置验收通过，隔离 HOME 自动烟测仍未通过，未启用安装 updater 或更新 Feed。精确发布身份和限制见[分支与发布记录](../BRANCH_STATUS.md)。
 
 
-- `docs/BRANCH_STATUS.md`：当前 `main`/文档分支身份、已清理与保留引用、同源双平台候选的 source/core/哈希边界，以及提交/推送/验收范围。
+- `docs/BRANCH_STATUS.md` 记录[分支与集成基线](../BRANCH_STATUS.md)，区分提交与本地工作树。
 
 `state_dir/.invoice_monitor_status.lock` 是 `monitoring/state.py` 生成的短状态读写锁，与完整汇总锁分离；仅运行态使用，不作为 daemon 存活真值或发行输入。
 
@@ -649,7 +679,7 @@
 运行产物 `runtime/local_state/documents/index/<scope>/files.sqlite3`（含 WAL/SHM）、`inbound.json`、`outbound.json`、`status.json` 只作派生缓存，不进入 Git/Release 或源目录。实际 runtime 随配置解析，Desktop 使用用户运行目录。
 
 > 公共基线：经过审计的单一脱敏根提交及其公开后代；旧私有提交、Tag、包和验证材料不在公开图中。
-> 当前治理变化以 `docs/release/HISTORY_SANITIZATION_EXECUTION.md` 为真值。公开门槛已完成；`v0.3` Tauri 2 开发分支已从 `main` 建立，已有经审查的 Cargo lock 和代码级生命周期边界。裸 checkout 缺 manifest 而 fail-closed；development assembler 已构建并隔离烟测一个本地 macOS arm64 `.app`，internal-alpha 也已完成 arm64 App/DMG/receipt verifier 与隔离启动烟测，尚无 Release。
+> 桌面宿主与运行模式见[平台架构](PLATFORM_ARCHITECTURE.md)。历史净化见[执行记录](../release/HISTORY_SANITIZATION_EXECUTION.md)。开发和 internal-alpha 的隔离启动记录只适用于当时样本。
 > 本表覆盖当前受版本控制的全部工程文件，包括架构文档与文档契约测试；运行态、投影和本机未跟踪内容只登记生成规则，不使用会随增删文件失真的固定数量。
 > 路径是导航键；职责和关系按符号而不是易漂移的行号描述。
 
@@ -704,7 +734,9 @@
 - `src/invoice_hub/projections`：CSV/XLSX/JSON 投影
 - `src/invoice_hub/targets`：路径解析与运行态自愈
 - `src/invoice_hub/api`：FastAPI 应用工厂、页面与共享请求辅助；领域 API 路由放 `api/routes/<领域>.py`，不再写回 `app.py`
-- `src/invoice_hub/services`：业务服务
+- `src/invoice_hub/services` 负责领域服务和本机 Agent 网关。
+- `src/invoice_hub/mcp` 负责协议、工具定义与客户端，单次命令从 `cli.py` 进入。
+- `src/invoice_hub/invoicing` 负责开票规则与模板。
 - `src/invoice_hub/platform`：Windows 启停、进程、通知、原生选择器、打开文件
 - `src/invoice_hub/storage`：文件真值读写与 SQLite 任务/事件
 - `src/invoice_hub/bank`：银行对账单/回单适配器、勾稽、回单匹配、建议分录、脱敏底稿，以及参考凭证草稿与捷锐导入文件（只读源文件与 `凭证/`，命令行入口）
@@ -712,7 +744,8 @@
 - `web`：模板与静态资源；`web/static/app/` 只放 `frontend/` 的提交构建产物，不手改
 - `frontend`：Vue 3 工作区前端源码（Vite/TypeScript/Pinia/Vue Router/Vitest），新界面功能在这里实现，构建到 `web/static/app/`
 - `scripts/windows`：正式 Windows 用户入口
-- `macos/InvoiceHubMac`：macOS SwiftUI/WKWebView 本地壳与 SwiftPM 工程，负责 macOS 窗口、菜单、目录选择和本地后端进程控制；不得承载发票解析主逻辑
+- `src-tauri` 负责 Windows 与 macOS 当前桌面宿主、原生交互和后端生命周期。
+- `macos/InvoiceHubMac` 保留 SwiftUI/WKWebView 参考壳与迁移资料。
 - `scripts/dev`：开发、Docker、门禁脚本
 - `integrations`：可选独立服务的源码与部署说明，不由桌面入口启动，不存凭据或运行态；反馈中转见本页同日文件表
 - `tests`：自动化测试与黄金样本
@@ -732,7 +765,7 @@
 | `.github/workflows/dco.yml` | 拉取请求的 DCO sign-off 检查。 | 遍历 PR 中的非 merge commits，缺少 `Signed-off-by` 即失败；合并前将其配置为 `main` 的 required check。 |
 | `.github/dependabot.yml` | Dependabot 的 GitHub Actions 与 pip 周期更新配置。 | 仓库公开后由 GitHub 读取；不修改产品包或 release identity。 |
 | `AGENTS.md` | 全仓库必读规则与按需阅读入口。 | 所有任务先读；跨模块任务再按本架构地图选读专题。 |
-| `CHANGELOG.md` | 当前重构和旧项目迁移历史。 | 为复杂保护逻辑提供历史原因；任何项目变更都更新 `Unreleased`。 |
+| `CHANGELOG.md` | 当前重构和旧项目迁移历史。 | 为复杂保护逻辑提供历史原因；任何项目变更都更新[未发布](../../CHANGELOG.md#未发布)。 |
 | `CLAUDE.md` | 兼容其他编码 Agent 的快速入口。 | 简短兼容入口，指向 `AGENTS.md`、功能规则索引和架构专题，不复制业务细则。 |
 | `IMPLEMENTATION_STATUS.md` | 当前完成度、基线与未完成能力。 | 与 README、迁移清单和架构债务状态同步。 |
 | `LICENSE` | AGPL-3.0-or-later 完整许可证文本。 | 进入源码快照和双平台成品；发布前仍需人工法律复核。 |
@@ -775,6 +808,7 @@
 
 | 文件 | 职责 | 关系与维护 |
 |---|---|---|
+| `docs/architecture/rules/AGENT_ACCESS.md` | 本机配对、只读访问、审批、活动和适配器边界。 | [网关任务与验收](AGENT_TASK_MAP.md#task-agent-access) |
 | `docs/architecture/rules/INVOICE_EXTRACTION.md` | 发票提取、金额与同票分类的强制约束。 | 从 AGENT_TASK_MAP 按问题进入；维护功能规则并回查对应源码与验收。 |
 | `docs/architecture/rules/COST_ANALYSIS.md` | 成本明细与开票参考的强制约束。 | 从 AGENT_TASK_MAP 按问题进入；维护功能规则并回查对应源码与验收。 |
 | `docs/architecture/rules/MONITORING.md` | 后台同步、监控与关闭的强制约束。 | 从 AGENT_TASK_MAP 按问题进入；维护功能规则并回查对应源码与验收。 |
@@ -796,16 +830,19 @@
 | `tests/test_agent_handoff.py` | 普通文件接力、并发 CAS、坏状态/断尾恢复、未知操作与私有目录边界。 | 不使用真实业务资料或模型 API。 |
 | `tests/test_agent_handoff_packaging.py` | 合成 runtime 的白名单、复现、路径/哈希和包篡改拒绝。 | 合成平台载荷不冒充真实内嵌运行时或平台验收。 |
 
+<a id="doc-files"></a>
+
 ## 3. 文档
 
 | 文件 | 职责与入口 | 关系与修改影响 |
 |---|---|---|
-| `docs/DEVELOPMENT_ARCHITECTURE.md` | 当前架构权威入口、基线和学习顺序。 | README、AGENTS、状态文档和所有专题附录指向这里。 |
+| `docs/README.md` | [文档导航](../README.md) | 首页与使用指南共用的入口。按实际任务选操作步骤、排障或工程地图。 |
+| `docs/DEVELOPMENT_ARCHITECTURE.md` | [开发架构](../DEVELOPMENT_ARCHITECTURE.md) | 总图、模块职责与专题选择。 |
 | `docs/architecture/PLATFORM_ARCHITECTURE.md` | 共享核心、Windows/macOS 责任矩阵、所有权和启动时序。 | 平台入口、选择器、进程控制、构建握手或发布边界变化时更新。 |
 | `docs/architecture/FILE_MAP.md` | 本文件；逐文件工程地图。 | 新增、删除、移动文件时同步，并由文档契约测试检查。 |
 | `docs/architecture/INTERFACES_AND_FLOWS.md` | 页面/API/SSE/进程/产物关系。 | 接口、前端消费、状态语义或运行时序变化时更新。 |
 | `docs/architecture/DATA_AND_ALGORITHMS.md` | 模型、数据库、投影和算法教学。 | 字段、公式、解析证据、状态 JSON 或数据库变化时更新。 |
-| `docs/architecture/AGENT_TASK_MAP.md` | 按任务定位代码、联动点和验收。 | AGENTS 的按任务强制阅读规则依赖此表。 |
+| `docs/architecture/AGENT_TASK_MAP.md` | 按任务定位代码、联动点和验收。 | [AGENTS](../../AGENTS.md) 与 [CLAUDE](../../CLAUDE.md) 共用[开工](AGENT_TASK_MAP.md#task-start)与[收尾](AGENT_TASK_MAP.md#task-closeout)步骤。 |
 | `docs/architecture/COMMENT_RATIONALE_MAP.md` | 注释债和设计原因清单。 | 后续复杂模块真实改动时据此逐点补注释，不批量注释。 |
 | `docs/BASELINE_FROM_OLD_PROJECT.md` | 旧项目能力迁移基线。 | 只用于行为对照，不规定重构版目录；与迁移清单互补。 |
 | `docs/legacy/OLD_WORKSPACE_CHANGELOG_INDEX.md` | 旧工作区功能与故障的脱敏回溯索引。 | 只提供类别、不变量和当前查询入口；原始非公开 Changelog 不得复制、链接或写入公开工作树。 |
@@ -813,11 +850,11 @@
 | `docs/MAC_WINDOWS_WORKFLOW.md` | Mac 开发与 Windows 正式验收分工。 | 与 Docker、PowerShell、正式 BAT 和发布验收相关。 |
 | `docs/MIGRATION_GAP_CHECKLIST.md` | 旧能力迁移缺口和验收状态。 | 功能迁移、验收口径和开发交接能力变化时更新。 |
 | `docs/PRODUCT_BACKLOG.md` | 未来工作总览：设计稿与原型索引、已确认但未排期的优化与新功能、待修复缺陷，含编号、优先级、状态、证据、方案、验收标准与影响范围。 | 发现值得做但本轮不做的改进时登记；排期、完成或放弃时更新状态并链接 CHANGELOG；证据不得含真实业务数据。 |
-| `docs/COST_ANALYSIS_V2_DESIGN.md` | 成本分析 v2 设计提案：已确认决策、公司级品目表（别名、库存科目、类型、税率）、成本基数（进项税是否计入、结存加权单价）、销项税率与计税方式、灵活定价规则（加价率 / 目标毛利 / 固定加价 / 合同价 / 阶梯 / 市场价底线）与 4 层优先级、页面结构、兼容迁移与落地顺序。 | 首批成本/定价后端已实现；前端、工作簿与后续规则仍待实施，当前边界见设计首节与 COST-06。 |
-| `docs/AGENT_ACCESS_DESIGN.md` | Agent 接入设计提案：参照 Vibe Island 接入形态，MCP 主通道与命令行兜底、本机 socket / 命名管道与配对令牌、L0—L2 能力分级与禁止项、灵活控制模型（预设 / 询问卡片 / 规则表）、辅助导入（Agent 起草版式档案或逐格更正、软件校验、暂存确认）、应用内审批与活动面板、一键安装适配器、分阶段与验收要点。 | 未实现；2026-11-09 确认先只读、WorkBuddy 优先；2026-11-30 明确首条 MCP 自动化流程见 `AUTO-02` 及防御性只读对账见 `AUTO-04`；2026-12-01 补充税务公开知识库与脱敏画像 L0 MCP 工具组（`TAX-02`）；现行接口以 INTERFACES_AND_FLOWS 为准；落地拆分见 PRODUCT_BACKLOG 的 AGENT-01—04、AUTO-01—04 与 TAX-01—02。 |
-| `docs/AUTOMATION_WORKFLOWS_AND_SPECIALIZATION_DESIGN.md` | 自动化工作台、MCP 首个自动化流程、电税防御性只读对账与财税专业化多维优化设计提案：「做账」演进为「自动化」下拉分栏、数电票蓝字自动化开票 5 阶段闭环（严禁自动点开具）、电税低频防御性只读取数与申报前差异对照（不做自动申报）、六维财税专业化框架及面向小白/学生的渐进式成长体系（三层解释卡、月度实战引导、MCP 双模带教、脱敏合成演练沙箱）。 | 未实现；2026-11-30 登记为设计提案，落地拆分见 PRODUCT_BACKLOG 的 AUTO-01—04。 |
-| `docs/INVOICE_BUSINESS_LAYER_DESIGN.md` | 开票与用票业务层量化规则架构设计：提炼自官方《发票电子化改革操作指引（V1.0）》并对照现行电税演进校准，定义蓝字开票前置门禁（`INV-B01`–`B09`）、红字/纸票状态机（`INV-R01`–`R06`，含 72h 超时与入账联动）、用票三色风险/不可撤销边界/入账标识（`INV-U01`–`U08`）、成品油行业插件示例与 7 类官方 Excel 模板优先通道。 | 未实现；2026-11-30 提炼入架构，支撑 AUTO-02/03/04（规则业务层与官方模板优先于单纯 UI 自动化）。 |
-| `docs/SETTINGS_ARCHITECTURE_DESIGN.md` | 设置中心去代码块化 UI 标准、四级作用域边界（`global`/`device_ui`/`company_index`/`company`）、4 组 13 项全量汇集地图、「关于与更新」分组升级与诊断支持包脱敏蓝图（`WS-14`），以及面向 `COST-08` / `WS-08~09` / `AGENT` / `AUTO` / `TAX` 的未来模块设置蓝图与声明式注册表演进机制。 | 现状标准已随 `WS-13` 落地；`WS-14` 与其余未来规划随对应路线版本启用，由 `PRODUCT_BACKLOG.md` 与 `WEB_UI.md` 索引。 |
+| `docs/COST_ANALYSIS_V2_DESIGN.md` | [成本、库存与定价设计](../COST_ANALYSIS_V2_DESIGN.md) | 已有前后端。参见[统一成本工作台](INTERFACES_AND_FLOWS.md#cost-wave2)。 |
+| `docs/AGENT_ACCESS_DESIGN.md` | [本机配对、四项任务、升级与排障](../AGENT_ACCESS_DESIGN.md) | [实现范围](../../IMPLEMENTATION_STATUS.md#agent-status)区分已集成的只读网关、联调增量与暂缓的写工具。 |
+| `docs/AUTOMATION_WORKFLOWS_AND_SPECIALIZATION_DESIGN.md` | [自动化工作台与后续设计](../AUTOMATION_WORKFLOWS_AND_SPECIALIZATION_DESIGN.md) | 已有下拉导航。浏览器自动化与后续场景按条目核对。 |
+| `docs/INVOICE_BUSINESS_LAYER_DESIGN.md` | [开票业务规则与官方模板](../INVOICE_BUSINESS_LAYER_DESIGN.md) | 档案、计划、暂存与确认见[本地开票流程](INTERFACES_AND_FLOWS.md#invoice-draft-flow)。 |
+| `docs/SETTINGS_ARCHITECTURE_DESIGN.md` | [设置分组与作用域](../SETTINGS_ARCHITECTURE_DESIGN.md#sections) | 分类跟随 `frontend/src/settingsRegistry.ts`，包括税务知识库和 Agent 与 MCP。 |
 | `docs/MONITORING_AND_LOGGING.md` | monitor 状态、日志和诊断说明。 | 与 `monitoring/*`、MonitorBridge 和设置页运行状态联动。 |
 | `docs/release/HISTORY_SANITIZATION_EXECUTION.md` | 公开历史净化、私有备份、候选内容审计、全 ref 验证和托管面复核的执行记录。 | 公开 Git 图、发布资产、仓库可见性或 Tauri 开发线变化前必须更新。 |
 | `docs/release/TAURI2_EXECUTION_PLAN.md` | 公开 Tauri 2 分阶段计划、实验决策记录、重打边界和当前阻断项。 | 改动 Tauri host、依赖锁、生命周期、更新或平台验收时先更新实验记录。 |
@@ -877,6 +914,8 @@
 | `scripts/windows/停止localhost服务并停止监控.bat` | stop-all BAT。 | 使用同一 PowerShell 选择规则先调 monitor stop，再调用 localhost stop BAT。 |
 | `scripts/windows/导入旧版设置.bat` | 包内设置迁移 BAT。 | 使用同一 Program Files/PATH PS7 与强制 5.1 规则；参数原样传给迁移 PS1。 |
 
+<a id="host-files"></a>
+
 ## 4.1 Tauri host lifecycle boundary
 
 | 文件 | 职责与入口 | 关系与修改影响 |
@@ -913,6 +952,8 @@
 | `src-tauri/tests/monitor_recovery_contract.rs` | Focused transaction and Unix marker-store contracts. | Covers ready/stopped monitor paths, marker corruption/scope/pending state, gate/lease loss, bridge failures, Unix serialization/republication and symlink rejection; it does not invoke a real monitor or updater. |
 | `src-tauri/tests/update_coordinator_contract.rs` | Pure update coordinator contract tests. | Covers verified-artifact promotion, candidate mismatch, ordering, pause/install/relaunch failures and restore-attempt preservation; it does not download, install or restart. |
 | `src-tauri/tests/windows_marker_store_contract.rs` | Windows marker-store source/static contract. | Locks handle-relative `RootDirectory`, no-reparse/no-replace behavior and platform gating; the minimal Windows cross-compile passed, but Windows runtime is unverified and the full Tauri target check remains blocked by `ring`/`assert.h`. |
+
+<a id="api-files"></a>
 
 ## 5. Python 包入口与 API
 
@@ -1018,8 +1059,10 @@
 | `src/invoice_hub/bank/vouchers.py` | 凭证草稿生成：销项/进项发票、银行流水、待认证进项转出、月末增值税与附加、季度印花税；默认短摘要；账套读回（序时账）对账与补记；银行对账与月度核对；原件速查；`申报数据.json` 模板。 | 读 `workpaper.analyze` 结果与发票明细投影；只产出建议凭证，不写 `凭证/`。 |
 | `src/invoice_hub/bank/jierui.py` | 凭证审核表（带边框、下拉审核）、读回审核表、逐张校验、按月写捷锐导入模板、`做账习惯.json` 与 `已导出凭证.json`。 | 只导出“通过”的凭证；任一凭证不合格则该月整月不导出；同一凭证签名不重复导出。 |
 | `src/invoice_hub/bank/export_profiles.py` | 通用凭证导出（BK-01）：内部统一凭证模型 `Entry/Aux`、声明式配置 `Profile`；内置捷锐（已实测）、柠檬云与用友 T3/U8 文本（实验）；`profile_from_template/match_columns` 按上传模板表头同义词对列；`write` 写 xlsx 或 GBK 文本。 | 由 `jierui.export` 在写文件一步调用；页面经 `company_vouchers.export_formats/_export_profile`。守护测试 `tests/test_export_profiles.py`。 |
-| `src/invoice_hub/bank/voucher_cli.py` | `python -m invoice_hub.bank.voucher_cli draft|export` 命令行。 | 输出到公司资料夹 `做账草稿/`；只读 `凭证/`。 |
+| `src/invoice_hub/bank/voucher_cli.py` | `python -m invoice_hub.bank.voucher_cli draft\|export` 命令行。 | 输出到公司资料夹 `做账草稿/`；只读 `凭证/`。 |
 | `src/invoice_hub/bank/workpaper.py` | 发现源文件（按首页识别版式；`parse_receipts=False` 时只解析对账单，供公司账簿）、分析、建表、原子写出私有与脱敏 JSON/XLSX、`往来单位.json` 合并。 | 两份底稿由同一构建函数经不同视图产出；不覆盖人工角色。 |
+
+<a id="monitor-files"></a>
 
 ## 11. Monitor
 
@@ -1031,6 +1074,8 @@
 | `src/invoice_hub/monitoring/polling_observer.py` | 无第三方 watchdog 的有界轮询 observer。 | macOS 正式锁使用；保持 daemon observer 接口和事件合并语义。 |
 | `src/invoice_hub/monitoring/state.py` | PID 真值、lock、文件签名、processed、Excel 手改和通知。 | daemon/synchronizer/bridge 共用；状态文件位于 target profile。 |
 | `src/invoice_hub/monitoring/sync.py` | 重建决策矩阵、schema-only 刷新和普通/成本同步编排。 | daemon 和 AppState 后台启动同步调用。 |
+
+<a id="service-files"></a>
 
 ## 12. 服务层
 
@@ -1132,6 +1177,8 @@
 | `macos/InvoiceHubMac/Sources/InvoiceHubClient/Views/WebView.swift` | WKWebView、origin/main-frame 限制、bridge、上传面板和打印子窗口策略。 | 通用 bridge 只向预期主框架开放；打印仅 exact `about:blank` 到同端口受控 job 路由；皮肤仅单 ZIP。 |
 | `macos/InvoiceHubMac/Tests/InvoiceHubClientTests/BackendPathResolverTests.swift` | 路径、握手、所有权、关闭、Web origin 和打印子窗口策略契约。 | macOS 壳改动的最低 Swift 回归。 |
 
+<a id="test-files"></a>
+
 ## 14. 自动化测试与样本
 
 | 文件 | 主要覆盖 | 关联生产模块 |
@@ -1197,7 +1244,8 @@
 | `tests/test_bookkeeping_validator_w9.py` | W9 可执行性 blockers。 | validator、decisions、catalogs。 |
 | `tests/test_runner_dryrun.py` | batch-bound dry-run 与禁止猜测最新文件。 | runners、scripts/tools。 |
 | `tests/test_summary_and_costs.py` | 金额防污染、同票纠偏、结构化成本、均价、参考状态和 schema 刷新。 | extraction、summary、cost_analysis、costs。 |
-| `tests/test_development_documentation.py` | 文件地图、链接/定位锚点、Agent 入口体积与规则可达性、接口路由、基线、旧事实和敏感路径门禁。 | 本架构文档、README、AGENTS、CLAUDE 和 Git 指南。 |
+| `scripts/dev/check_doc_sync.py` | 只读核对本任务的日志和文件地图是否漏改，提示需复核的文档。 | 复用 `agent_handoff.py` 首次快照，仅用于本仓库，不打入通用交接包。 |
+| `tests/test_development_documentation.py` | 检查文档可达性、本地链接与锚点、Agent 开工与收尾、文件地图、路由、基线和敏感路径。 | [文档导航](../README.md)、工程地图、Agent 两个入口与收尾检查。 |
 | `tests/test_tauri_foundation.py` | 版本派生、单点 drift 修复、doctor fail-closed、固定 origin、MSRV resolver、Cargo/pnpm lock 与非安装 bootstrap。 | Tauri foundation scripts, configuration, and plan; Rust compile is separately recorded, and no platform smoke test is claimed. |
 | `tests/test_tauri_dev_app.py` | Development `.app` allowlist staging、ordinary/recovery manifest 可重复性、固定不可安装 updater tuple、无权限的空 plugin-config 占位、launcher 哈希绑定与 app-only 构建参数契约。 | `scripts/dev/tauri_dev_app.py`、`src-tauri/tauri.dev.conf.json`；只证明开发组装输入，不证明 DMG/NSIS、签名、公证或平台发布。 |
 | `tests/test_tauri_recovery_smoke.py` | L10-E App plist/manifest identity、临时路径、marker scope、health/monitor identity 和闭合 HTTP allowlist 契约。 | `scripts/dev/tauri_recovery_smoke.py`；不模拟 check/install，真实 startup-recovery runtime 由 L10-E 有边界的平台样本单独记录。 |
@@ -1231,6 +1279,8 @@
 | `web/static/js/page-settings.js` | 设置中心、运行控制、重命名、偏好与诊断。 | 消费设置/bridge/documents/skins/ocr/diagnostics；关闭入口委托先加载的 system-controls.js。 |
 | `web/static/js/page-skins.js` | 皮肤 ZIP 导入、替换、启用和重置。 | 消费 skins API；不执行包内 JS。 |
 | `web/static/js/page-bookkeeping.js` | 凭证人审、映射规则、账套设置和批次状态。 | 消费 `/api/v1/bookkeeping/*`，持续展示服务端 blockers。 |
+
+<a id="workspace-files"></a>
 
 ## 15.1 Vue 工作区前端
 
@@ -1295,8 +1345,8 @@
 | `frontend/src/components/ProjectRenameModal.vue` | 项目重命名/合并预览确认弹窗：校验名称、先预览受影响人工/备注发票数与关联服务成本条数，再带 `preview_hash` 确认保存，不改动源发票。 | 由 `CompanyProjects.vue`、`WorkspaceSidebar.vue` 复用。 |
 | `frontend/src/components/CompanyVouchers.vue` | “凭证草稿”分区：选择审核表与月份、只看有问题的；每张凭证一张卡片，逐格编辑摘要 / 科目编码 / 借贷 / 供应商，输入时显示借贷合计（只作显示），审核下拉（待审核 / 通过 / 不导入）；每张凭证可改所属期与记账日期（改月时日期移到月末并提示重新编号）；草稿核对表折叠只读显示；发票凭证的原始单据与同期 / 跨期、“改记入期”；“生成草稿…”面板（起止年月、统一记月末、序时账读回与科目表快照，结果列出沿用 / 需重审 / 新增 / 消失）；“导出已审核…”面板列出各月通过张数、可填账套已用到的号、必填制单人，确认后导出并逐项显示结果（有未保存改动时禁用）；保存只提交改动行、审核状态与所属期 / 日期并带 revision，冲突时刷新提示，审核通过被拒时保留改动并在凭证旁列出后端原因。 | `/api/v1/companies/{id}/voucher-drafts*`。 |
 | `frontend/src/components/InvoiceTagsEditor.vue` | 发票标签管理：颜色、名称、意义的增删改，整表保存带 revision，删除时说明会移除已打标记，冲突时刷新；提供“更新使用计数”忙态与 toast 反馈。 | `stores/tags.ts`，`/api/v1/invoice-tags`；首页“发票标签”标签与 `WorkspaceSettings.vue` `#tags` 分类。 |
-| `frontend/src/settingsHelpers.ts` | 原生设置中心共享纯辅助函数：4 组 14 项（含 `tax-kb`）路由哈希解析、偏好归一化、监控/触发/关闭方式中文标签、目录短名与隐藏列中文映射、桌面宿主桥判断、皮肤色卡与剪贴板回退。 | `WorkspaceSettings.vue` 及 `Settings*Panel.vue`。 |
-| `frontend/src/components/WorkspaceSettings.vue` | 全局原生 Vue 设置中心（WS-13，零 `iframe`，单滚动容器）：4 组 14 项吸顶侧栏/窄屏横栏与键盘导航、路由哈希与左栏 `↑` 激活、去代码块化中文概览与快捷直达、并行聚合读取（单据使用 `selection_only=true`）与 SSE 静默刷新。 | `WorkspaceModule.vue`、`App.vue`、`InvoiceTagsEditor.vue` 及 12 个 `Settings*Panel.vue`。 |
+| `frontend/src/settingsHelpers.ts` | 原生设置中心共享纯辅助函数：复用设置注册表进行路由哈希解析、偏好归一化、监控/触发/关闭方式中文标签、目录短名与隐藏列中文映射、桌面宿主桥判断、皮肤色卡与剪贴板回退。 | `WorkspaceSettings.vue` 及 `Settings*Panel.vue`。 |
+| `frontend/src/components/WorkspaceSettings.vue` | 全局原生 Vue 设置中心（WS-13，零 `iframe`，单滚动容器）：[设置注册表](../SETTINGS_ARCHITECTURE_DESIGN.md#sections)驱动的吸顶侧栏/窄屏横栏与键盘导航、路由哈希与左栏 `↑` 激活、去代码块化中文概览与快捷直达、并行聚合读取（单据使用 `selection_only=true`）与 SSE 静默刷新。 | `WorkspaceModule.vue`、`App.vue`、`InvoiceTagsEditor.vue` 及 12 个 `Settings*Panel.vue`。 |
 | `frontend/src/components/SettingsPathsPanel.vue` | 设置 › 发票目录：`watch_dir` 未保存草稿保护/原生选择器/检查/保存、最近目录管理、一键规范重命名发票文件（含跳过原因中文映射），以及默认折叠的汇总产物路径清单。 | `/api/v1/settings*`；由 `WorkspaceSettings.vue` 挂载。 |
 | `frontend/src/components/SettingsRuntimePanel.vue` | 设置 › 运行与监控：本地服务与独立监控中文状态、监控启停/重建/打开日志与运行目录、外部宿主只读保护、复用 `ShutdownDialog.vue` 的独立关闭入口，以及默认折叠的进程 PID/锁文件/心跳详情。 | `/api/v1/bridge/*`、`ShutdownDialog.vue`；由 `WorkspaceSettings.vue` 挂载。 |
 | `frontend/src/components/SettingsDocumentsPanel.vue` | 设置 › 单据设置：出库发票目录草稿保护/选择器/保存/历史，以及入/出库默认信息分块独立草稿保存（无顶部路径墙）。 | `/api/v1/documents/*`；由 `WorkspaceSettings.vue` 挂载。 |
@@ -1304,7 +1354,7 @@
 | `frontend/src/components/SettingsPreferencesPanel.vue` | 设置 › 界面与偏好：底部常驻横向滚动条开关、长路径显示、成本页行数、工作区隐藏列与侧栏布局一键恢复、单据重复策略、关闭方式、启动方式平台守卫、打印弹窗许可与自动检查更新。 | `/api/v1/preferences`、`stores/workspace.ts`；由 `WorkspaceSettings.vue` 挂载。 |
 | `frontend/src/components/SettingsTemporaryPanel.vue` | 设置 › 临时识别：每批上限（1–50）与自动打开结果草稿保护及保存。 | `/api/v1/temporary-recognition/settings`；由 `WorkspaceSettings.vue` 挂载。 |
 | `frontend/src/components/SettingsCompaniesPanel.vue` | 设置 › 公司配置总览：遵守多公司隔离红线的只读状态索引（监控身份、纳税人身份、文件夹可用性与目录就绪度），提供添加公司与一键直达单公司档案/成本 V2/做账凭证入口。 | `stores/companies.ts`、`stores/workspace.ts`、`stores/modules.ts`；由 `WorkspaceSettings.vue` 挂载。 |
-| `frontend/src/components/SettingsOcrPanel.vue` | 设置 › OCR 识别：原生完整编辑 PaddleOCR 官方 API / 自建服务 / 停用模式、服务地址、超时（3—120 秒）、Access Token 录入与清除、云端隐私确认、按公司勾选启用云端 OCR，以及从偏好归位的 OCR 默认候选目录。 | `/api/v1/ocr/settings|pick-folder|open-log-dir`、`/api/v1/preferences`、`stores/companies.ts`；由 `WorkspaceSettings.vue` 挂载。 |
+| `frontend/src/components/SettingsOcrPanel.vue` | 设置 › OCR 识别：原生完整编辑 PaddleOCR 官方 API / 自建服务 / 停用模式、服务地址、超时（3—120 秒）、Access Token 录入与清除、云端隐私确认、按公司勾选启用云端 OCR，以及从偏好归位的 OCR 默认候选目录。 | `/api/v1/ocr/settings\|pick-folder\|open-log-dir`、`/api/v1/preferences`、`stores/companies.ts`；由 `WorkspaceSettings.vue` 挂载。 |
 | `frontend/src/components/SettingsSourcesPanel.vue` | 设置 › 服务器与缓存：集中管理挂载共享/SFTP 只读来源、SSH 主机指纹核对信任、通过 `SourceCredentialEditor.vue` 管理 SFTP 系统凭据、单源离线缓存上限（64 MiB—10 GiB）、保留目录范围的两步 `settings/preview` + `confirm: true` 保存与未知写入锁定、手动核对/全重建任务、`SourceBindingStatus.vue` 模块接入态、默认折叠技术详情、清空离线缓存与 `WsModal` 确认移除。 | `/api/v1/sources*`、`stores/sources.ts`、`stores/companies.ts`、`SourceCredentialEditor.vue`、`SourceBindingStatus.vue`、`WsModal.vue`；由 `WorkspaceSettings.vue` 挂载。 |
 | `frontend/src/components/SettingsDiagnosticsPanel.vue` | 设置 › 诊断与支持：控件优先呈现配置健康检查、支持包导出、诊断摘要复制与系统浏览器打开 `/backend`；内部路径清单与原始 `<pre>` 诊断文本收入默认折叠披露区。 | `/api/v1/diagnostics/*`、`/api/v1/settings/open-local-page`；由 `WorkspaceSettings.vue` 挂载。 |
 | `frontend/src/components/SettingsAboutPanel.vue` | 设置 › 关于与更新：版本/平台标识与默认折叠技术详情、外链（官网/GitHub/更新日志/前往下载）与反馈弹窗触发、手工检查更新并即时同步 `stores/system.ts`、macOS/Tauri 委托安装更新与降级提示。 | `/api/v1/about*`、`/api/v1/update/*`、`/api/v1/settings/open-local-page`；由 `WorkspaceSettings.vue` 挂载。 |
@@ -1340,6 +1390,8 @@
 | `web/static/skins/animal-island/fonts/zen-maru-ui-700.woff2` | 本地粗体字重子集。 |
 | `web/static/skins/animal-island/textures/leaf-confetti.png` | 原创叶片纹理；不能替换为未授权游戏素材。 |
 | `web/static/skins/animal-island/textures/paper-grain.png` | 原创纸张纹理；由 skin.css 相对引用。 |
+| 文件 | 职责 | 关联资源 |
+|---|---|---|
 | `web/static/skins/ink-pulse/skin.json` | 内置 Ink Pulse `1.5.0` manifest。 | 与 SkinService 内置版本和静态契约同步。 |
 | `web/static/skins/ink-pulse/skin.css` | 分类、勾选详情、成本明细和关闭弹窗的深色印刷皮肤覆盖；经典裸元素与 `.shell` 使用 `:where(body:not([data-page="workspace"]))` 零特异度隔离工作区，工作区恢复本地墨场、喷墨蒙版和低对比印刷纹理。 | 不改变业务 DOM；装饰层位于 Vue 应用后方，不覆盖按钮、数字或票面；必须保留 `?no_skin=1`。 |
 | `web/static/skins/ink-pulse/asset-sources.json` | Ink Pulse 字体和原创纹理来源/许可。 | 发布与皮肤安全审查使用。 |

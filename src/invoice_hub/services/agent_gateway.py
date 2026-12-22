@@ -19,14 +19,17 @@ from typing import get_args
 
 from pydantic import ValidationError
 
-from invoice_hub.mcp.tools import EVENT_TYPES, MODELS, MODULES
+from invoice_hub.mcp.presets import PRESETS, preset_arguments, preset_summary
+from invoice_hub.mcp.tools import EVENT_TYPES, MODELS, MODULES, catalogue
 from invoice_hub.mcp.transport import Channel, encode, verify_peer
 from invoice_hub.services.agent_policy import AgentError, Rule, evaluate
+from invoice_hub.services.agent_presets import PresetReceipts
 from invoice_hub.services.agent_redaction import AgentRedactor
 from invoice_hub.services.agent_store import (
     AgentStore,
     check_path,
     private_directory,
+    private_json,
     read_private,
 )
 from invoice_hub.services.errors import StaleInvoiceSelectionError
@@ -41,6 +44,7 @@ EVENT_POLL_SECONDS = .2  # Producers include the separate monitor process.
 class AgentGateway:
     def __init__(self, state, *, approval_timeout=600):
         self.state = state
+        self.presets = PresetReceipts(self)
         self.store = AgentStore(state.layout.runtime_dir / "local_state" / "agent", state.repo)
         self.approval_timeout = min(600, max(0, approval_timeout))
         self.lock = threading.RLock()
@@ -90,6 +94,9 @@ class AgentGateway:
                             continue
                     conn.execute("UPDATE tasks SET status=?,completed_at=datetime('now') WHERE task_id=?",
                                  (status, row["task_id"]))
+            # Publish only after owning the local endpoint. This marker tells older
+            # stdio processes to reconnect, never which program to run or whom to trust.
+            private_json(self.store.root / "generation.json", {"generation": secrets.token_hex(16)})
             self.status = "running"
             self.thread = threading.Thread(target=self._accept, daemon=True, name="agent-gateway")
             self.thread.start()
@@ -162,6 +169,11 @@ class AgentGateway:
                             raise AgentError("AGENT_NOT_PAIRED")
                         session = self.open_session(message["agent_id"], message["token"], message["source"], channel)
                         result = {"session_id": session["id"]}
+                    elif message == {"op": "ping"}:
+                        result = {}
+                    elif message == {"op": "catalogue"}:
+                        self._agent(session, self.store.read())
+                        result = {"tools": catalogue()}
                     elif message.get("op") == "call" and set(message) == {"op", "tool", "arguments"}:
                         result = self.call(session, message["tool"], message["arguments"])
                     elif message in ({"op": "subscribe_events"}, {"op": "read_events"}) and subscription is None:
@@ -500,30 +512,46 @@ class AgentGateway:
 
     def call(self, session, tool, arguments, *, subscribe=False, snapshot=False):
         started = time.monotonic()
-        audit = {"tool": tool if isinstance(tool, str) and tool in MODELS else "unknown",
+        audit = {"tool": tool if isinstance(tool, str) and (tool in MODELS or tool in PRESETS) else "unknown",
                  "argument_summary": {}}
         status = "OK"
+        receipt = result = None
+        policy = {}
         try:
-            return self._call(session, tool, arguments, audit, subscribe, snapshot)
+            if isinstance(tool, str) and tool in PRESETS and isinstance(arguments, dict) and "receipt_id" in arguments:
+                arguments = dict(arguments)
+                receipt = self.presets.begin(arguments.pop("receipt_id"), session, tool, arguments)
+            result = self._call(session, tool, arguments, audit, subscribe, snapshot, policy)
+            return result
         except AgentError as exc:
             status = exc.code
             raise
         finally:
+            if receipt is not None:
+                self.presets.finish(receipt, result, status, policy.get("revision"))
             self._audit("agent.tool_called", session, **audit, status_code=status,
                         duration_ms=int((time.monotonic() - started) * 1000))
 
-    def _call(self, session, tool, arguments, audit, subscribe, snapshot):
+    def _call(self, session, tool, arguments, audit, subscribe, snapshot, policy):
         try:
+            preset = tool if isinstance(tool, str) and tool in PRESETS else None
+            if preset:
+                # Bind to the stored pairing, not whatever directory has become active since installation.
+                agent = self._agent(session, self.store.read())
+                audit["argument_summary"] = {"fields": ["period"] if isinstance(arguments, dict) and "period" in arguments else []}
+                arguments = preset_arguments(preset, arguments, agent["target_id"])
+                tool = PRESETS[preset][0]
             if not isinstance(tool, str) or tool not in MODELS:
                 raise AgentError("SCOPE_DENIED")
             args = MODELS[tool].model_validate(arguments).model_dump()
             audit["detail_level"] = args["detail_level"]
             # Use schema field names only, including for nested/user-authored content.
-            audit["argument_summary"] = {"fields": sorted(arguments)}
+            if not preset:
+                audit["argument_summary"] = {"fields": sorted(arguments)}
             data = self.store.read()
             agent = self._agent(session, data)
             context = {k: args[k] for k in ("target_id", "company_id", "period", "detail_level")}
-            context.update(agent_id=session["agent_id"], module=MODULES[tool], tool=tool)
+            context.update(agent_id=session["agent_id"], module=MODULES[tool], tool=preset or tool)
             if agent["target_id"] != args["target_id"]:
                 raise AgentError("SCOPE_DENIED")
             if tool == WAIT_TOOL and args["company_id"]:
@@ -595,8 +623,17 @@ class AgentGateway:
                 self._agent(session, latest)
                 if latest["revision"] != data["revision"]:
                     raise AgentError("STALE_REVISION", status_code=409)
+            if preset:
+                policy["revision"] = data["revision"]
+                result = preset_summary(preset, result, decision["denied_fields"])
             self._bounded(result, decision["max_rows"])
-            result = session["redactor"].filter(result, args["detail_level"], decision["denied_fields"], tool=tool)
+            result = session["redactor"].filter(
+                result,
+                args["detail_level"],
+                decision["denied_fields"],
+                tool=tool,
+                preset=bool(preset),
+            )
             if len(encode(result)) > 2 * 1024 * 1024:
                 raise AgentError("RESPONSE_TOO_LARGE", status_code=413)
             return result

@@ -1,10 +1,21 @@
 # InvoiceHub Agent 工程任务导航
 
-2026-12-15 收口（`codex/v1.2-closure`，未合流 N2）：成本参考状态/空白分组见 `test_summary_and_costs`；公司三字段与公司级解读笔记（该次收口为 20 条路由，当前开发线含目录共 21 条，含只读来源拦截、共享写锁、回收站禁永久删除与前端显式作用域/弹窗快照）见 `api/routes/tax_kb.py`；单票 `storage` fail-closed 容量与原子预检历史卷在 `services/invoicing_staging.py`；三类辅助模板（防公式注入与 `all_text` 读回）在 `invoicing/templates.py`；装饰皮肤 `:where` 隔离与五外观 Chrome 回归见 `scripts/dev/cost_v2_e2e.mjs` / `wave4_native_skins_e2e.mjs` / `classic_home_e2e.mjs`。最低跑相关 pytest、全量 Vitest、`vue-tsc`、`vite build`、`ruff check src tests scripts` 与 `mypy`（含 `check_untyped_defs = true`）。
+[开工](#task-start) · [按问题查找](#quick-lookup) · [收尾与补漏](#task-closeout) · [跨线程接手](#task-handoff) · [开发架构](../DEVELOPMENT_ARCHITECTURE.md) · [文档导航](../README.md)
+
+2026-12-15/16 收口（`codex/v1.2-closure`，已合流本地 N2）：成本参考状态/空白分组见 `test_summary_and_costs`；公司三字段与公司级解读笔记（该次收口为 20 条路由，当前开发线含目录共 21 条，含只读来源拦截、共享写锁、回收站禁永久删除与前端显式作用域/弹窗快照）见 `api/routes/tax_kb.py`；单票 `storage` fail-closed 容量与原子预检历史卷在 `services/invoicing_staging.py`；三类辅助模板（防公式注入与 `all_text` 读回）在 `invoicing/templates.py`；装饰皮肤 `:where` 隔离与五外观 Chrome 回归见 `scripts/dev/cost_v2_e2e.mjs` / `wave4_native_skins_e2e.mjs` / `classic_home_e2e.mjs`。最低跑相关 pytest、全量 Vitest、`vue-tsc`、`vite build`、`ruff check src tests scripts` 与 `mypy`（含 `check_untyped_defs = true`）。
 
 2026-12-14 [统一成本工作台](INTERFACES_AND_FLOWS.md#cost-wave2)先读[页面](rules/WEB_UI.md)、[成本](rules/COST_ANALYSIS.md)及[设计标准](../design/WORKSPACE_UI_STANDARD.md)。从 `CompanyCostsV2` 定位 `CostLedgers/CostEvidence/CostEdit/CostCart/CostRules`。核对版本、公司隔离、只读来源、双模板与未知写入回读。最低执行前端类型检查、全量 Vitest、构建、`test_workspace_frontend.py`、`test_frontend_contract.py`、`test_browser_e2e.py`、文档契约及 `scripts/dev/cost_v2_e2e.mjs` 五外观双尺寸。
 
-> **按当前状态导航**（历史开发日志已统一收拢至 [CHANGELOG.md](../../CHANGELOG.md)，本页按问题直接定位修改入口与最低验收）
+连接外部客户端见[配对与自检](../AGENT_ACCESS_DESIGN.md#connect)。本页面向维护代码和文档的 Agent。
+
+<a id="task-start"></a>
+
+## 新任务与接手
+
+1. 完整读 [AGENTS.md](../../AGENTS.md)。先执行 `git status --short --branch --ignored` 和 `git rev-parse HEAD main`，记录工作树、起点与已有修改。涉及已发布或待开发状态时，对照[实现状态](../../IMPLEMENTATION_STATUS.md)、[分支归属](../BRANCH_STATUS.md)、本地源码和测试，区分发布版、集成分支与未提交改动。
+2. 接手时按[交接协议](../AGENT_HANDOFF.md)读取明确任务的摘要，按需展开约束和未完成项。认领后对照实际差异，先核对上轮缺失的文档与验证。新改动任务在编辑前登记本工作树，保留首次快照。只读问答无需新建记录。
+3. 按下表选择所有命中项，完整读对应规则和任务行。跨模块、架构、数据链、启动、监控或发布任务先读[架构总入口](../DEVELOPMENT_ARCHITECTURE.md)。按 AGENTS 要求补齐真值文档，列明上下游、需保留的行为和最低验收范围。范围扩大时补读。
+4. 在[收尾清单](#task-closeout)选出本次要同步的文档。修改时一并回填，交接或结束前按实际差异复核。
 
 <a id="task-etax"></a>
 
@@ -16,15 +27,16 @@
 
 ## 按问题快速定位
 
-每个任务先完整读取 [AGENTS.md](../../AGENTS.md)，再从下表选择全部命中项。**功能规则页是强制约束，任务行提供代码符号、联动范围与最低验收；两者都要读取。** 架构、数据链、跨模块、启动、监控和发布任务还须读取 [架构总入口](../DEVELOPMENT_ARCHITECTURE.md)。目录/配置任务同时核对 [目录规则](FILE_MAP.md#directory-rules)，Git 操作另读 [Git 细则](../GIT_BRANCH_WORKTREE_FORK_GUIDE.md#git-rules)。
+从[开工步骤](#task-start)进入。目录与配置任务同时核对[目录规则](FILE_MAP.md#directory-rules)。Git 操作另读 [Git 细则](../GIT_BRANCH_WORKTREE_FORK_GUIDE.md#git-rules)。
 
 | 问题/改动关键词 | 必须读取的功能规则 | 代码、联动与验收入口 |
 |---|---|---|
 | 电税只读、预填分差、异常凭证与回写（AUTO-04） | [税务](rules/TAX_WORKBENCH.md)、[做账](rules/BOOKKEEPING.md) | [电税只读前后端](#task-etax) |
-| Agent MCP、CLI、配对/吊销、访问规则、授权等待、脱敏、客户端适配器、事件等待/订阅、审计与 Vue 管理/审批界面（BE-P4-01/02 + N1-2） | [Agent 接入](rules/AGENT_ACCESS.md)、[做账](rules/BOOKKEEPING.md)、[页面/API](rules/WEB_UI.md)、[发行](rules/RELEASE.md) | [本机 Agent 网关](#task-agent-access) |
+| Agent MCP、CLI、配对/吊销、访问规则、授权等待、脱敏、客户端适配器、预制任务与回执、事件等待/订阅、审计与 Vue 管理/审批界面（BE-P4-01/02 + N1-2） | [Agent 接入](rules/AGENT_ACCESS.md)、[做账](rules/BOOKKEEPING.md)、[页面/API](rules/WEB_UI.md)、[发行](rules/RELEASE.md) | [本机 Agent 网关](#task-agent-access) |
 | 建议与反馈、Issue、中转、About 技术详情、关于页升级/隐私/致谢/诊断脱敏（`WS-14`） | [页面](rules/WEB_UI.md)、[反馈设计](../FEEDBACK_DESIGN.md)、[设置与关于架构设计](../SETTINGS_ARCHITECTURE_DESIGN.md#ws-14-about-design) | 本页“2026-11-19 应用内建议与反馈”、[8. 设置、偏好、诊断与 WebUI 关闭](#task-settings)、[13.1 About、更新 Feed 与平台安装](#task-release) |
 | 税务法规/笔记/画像 MCP 与人工确认提案（BE-P4-04 / TAX-02） | [税务](rules/TAX_WORKBENCH.md)、[Agent 接入](rules/AGENT_ACCESS.md)、[页面/API](rules/WEB_UI.md) | [TAX-02 MCP 工具组](#task-tax-mcp) |
-| 税务计算器、公司绑定、规则包、政策来源、征期与申报表映射、D0—D5、公开知识库、12366 问答、税务 MCP | [税务设计](rules/TAX_WORKBENCH.md) | [税务计算器与公司资料设计入口（2026-09-11）](#task-tax) |
+| 公开税务知识库、12366 问答、全局解读笔记、阅读器 | [税务](rules/TAX_WORKBENCH.md)、[页面](rules/WEB_UI.md) | [知识库与笔记](#task-tax-kb) |
+| 税务计算器、公司绑定、规则包、政策来源、征期与申报表映射、D0—D5 | [税务设计](rules/TAX_WORKBENCH.md) | [税务计算器与公司资料设计](#task-tax) |
 | PDF/OFD/XML/OCR、金额异常、购销方错位 | [提取与分类](rules/INVOICE_EXTRACTION.md) | [3. 发票提取与金额准确性](#task-extraction) |
 | 票种、大类、业务样式、同票格式冲突 | [提取与分类](rules/INVOICE_EXTRACTION.md) | [4. 发票分类与同票家族](#task-classification) |
 | 购方档案、税收编码改码、草稿计划、已开票回采 | [页面](rules/WEB_UI.md)、[成本](rules/COST_ANALYSIS.md)、[税务](rules/TAX_WORKBENCH.md) | [开票业务层](#task-invoicing) |
@@ -49,7 +61,7 @@
 | 构建、签名、公证、RC、SBOM、receipt、Feed/updater | [构建与发行](rules/RELEASE.md)、[Tauri 宿主](rules/TAURI_HOST.md) | [13.1 About、更新 Feed 与平台安装](#task-release) |
 | 路由、返回字段、SQLite、仓储与跨层接口 | [页面/单据/预览/皮肤](rules/WEB_UI.md) | [14. API、SQLite 与存储基础设施](#task-api) |
 | 跨 Agent 接手、线程链接/ID、摘要 token、写盘、检查点、便携工具 | [交接协议](../AGENT_HANDOFF.md) | [开发工具交接](#task-handoff) |
-| 规则重组、文件地图、文档契约与注释维护 | AGENTS.md 与被修改专题 | [15. 测试与文档治理](#task-governance) |
+| 开工阅读、收尾补漏、文档导航、规则与地图维护 | [AGENTS.md](../../AGENTS.md) 与被修改专题 | [文档治理](#task-governance) · [收尾清单](#task-closeout) |
 | 未来功能、设计稿与原型、待开发优化、待修复缺陷、下个版本做什么、需求登记与排期 | [未来工作总览](../PRODUCT_BACKLOG.md)（先看“设计稿与原型索引”，再按条目编号查找，读条目“影响范围”列出的功能规则）；后端开工见[后端分阶段 Codex 开工规格](../POST_V1_BACKEND_CODEX_SPEC.md) | 条目内“影响范围”与对应任务行 |
 | 服务器链接（SMB/SFTP）、增量缓存与容量治理（WS-08/09、ENG-09） | [监控](rules/MONITORING.md)、[页面](rules/WEB_UI.md) | [服务器链接与增量缓存](#task-source-cache) |
 | 合成浏览器 E2E 门禁（ENG-05） | [页面](rules/WEB_UI.md)、[监控](rules/MONITORING.md) | [合成浏览器 E2E](#task-browser-e2e) |
@@ -58,7 +70,9 @@
 
 ### 本机 Agent 网关（AGENT-01 / BE-P4-01 & N1-2）
 
-先读[Agent 接入规则](rules/AGENT_ACCESS.md)与[接入设计 §1–7、§9](../AGENT_ACCESS_DESIGN.md)。后端入口 `services/agent_gateway.py`（独立生命周期、L0 服务复用与授权等待）、`agent_store.py`（凭据与双锁 CAS）、`agent_policy.py` / `agent_redaction.py`（范围与返回过滤）、`mcp/` / `cli.py`（stdio 和单次调用）、`platform/agent_pipe.py`（Windows SID）、`agent_adapters.py` / `api/routes/agents.py`（管理）；前端入口 `frontend/src/stores/agents.ts`、`SettingsAgentPanel.vue`（`#agent`）、`AgentApprovalModal.vue`（全局 SSE 询问卡片）与 `AgentActivityModal.vue`（分页活动审计）。最低专项为 `test_agent_gateway`、`test_agent_policy`、`test_agent_adapters`、`test_agent_activity`、`test_mcp_stdio`、`frontend/tests/{settings,n1-automation-agent-ui,tax-proposal-approvals}.spec.ts` 及 `scripts/dev/n1_automation_agent_e2e.mjs`；相邻跑 `test_api_contract`、`test_workspace_frontend`、`test_frontend_contract`、`test_development_documentation` 及 ruff、compileall、diff、Vue typecheck/build 门禁。适配器入口白名单与共享 Build ID 必须联动；真实 Windows 管道、真实三客户端联调及双平台成品仍需另验。
+预制任务涉及 `mcp/presets.py`、`services/agent_presets.py`、`api/routes/agents.py`、`platform/windows.py::open_preset_client`、`AgentPresetTasks.vue`。检查同源、系统派发、不可重放和超时后的手动交接。增跑 `tests/test_agent_presets.py`、前端 `n1-automation-agent-ui.spec.ts` 与 `scripts/dev/n1_automation_agent_e2e.mjs`。客户端发现、实际工具调用、自然语言选择与桌面唤起分开验收。涉及版本联动时必须覆盖 `test_mcp_stdio.py` 的跨网关重启、`test_agent_adapters.py` 的三端托管刷新、`test_release.py` 的 MCP 构建身份与归档内容，并检查新旧会话的工具目录。
+
+先读[Agent 接入规则](rules/AGENT_ACCESS.md)与[接入设计 §1–7、§9](../AGENT_ACCESS_DESIGN.md)。后端入口 `services/agent_gateway.py`（独立生命周期、L0 服务复用与授权等待）、`agent_store.py`（凭据与双锁 CAS）、`agent_policy.py` / `agent_redaction.py`（范围与返回过滤）、`mcp/` / `cli.py`（stdio 和单次调用）、`platform/agent_pipe.py`（Windows SID）、`agent_adapters.py` / `api/routes/agents.py`（管理）；前端入口 `frontend/src/stores/agents.ts`、`SettingsAgentPanel.vue`（`#agent`）、`AgentApprovalModal.vue`（全局 SSE 询问卡片）与 `AgentActivityModal.vue`（分页活动审计）。最低专项为 `test_agent_gateway`、`test_agent_policy`、`test_agent_adapters`、`test_agent_activity`、`test_mcp_stdio`、`frontend/tests/{settings,n1-automation-agent-ui,tax-proposal-approvals}.spec.ts` 及 `scripts/dev/n1_automation_agent_e2e.mjs`；相邻跑 `test_api_contract`、`test_workspace_frontend`、`test_frontend_contract`、`test_development_documentation` 及 ruff、compileall、diff、Vue typecheck/build 门禁。适配器入口白名单与共享 Build ID 必须联动；已测客户端范围见[联调记录](../AGENT_ACCESS_DESIGN.md#client-acceptance)，桌面流程、Windows 管道及成品按[待验清单](../MIGRATION_GAP_CHECKLIST.md#agent-gaps)分别核对。
 
 BE-P4-02 先读[接口与活动契约](INTERFACES_AND_FLOWS.md#agent-events-activity)及[监控规则](rules/MONITORING.md)。入口是 `AgentGateway._wait_events/_audit`、`SQLiteRepository.scoped_event_headers/list_agent_activity`、MCP 资源注册、`GET /api/v1/agents/activity` 与 `AgentActivityModal.vue`。最低验收加入 `tests/test_agent_activity.py` 与 `frontend/tests/n1-automation-agent-ui.spec.ts`，相邻跑现有 Agent、monitor、API/SSE 与支持包回归。
 
@@ -140,39 +154,13 @@ D1 紧凑布局验收增加常见短窗口下 20 键无需下划、背面长解�
 
 2026-09-07 图标/桌面整合入口：`services/app_icons.py`、`platform/host_rpc.py`、`src-tauri/src/app_icon.rs`、设置外观和皮肤页；最低检查 `test_app_icon.py`、`test_tauri_host_rpc.py`、`test_desktop_icon.py`、Tauri lifecycle/Windows marker 契约及四款图标 DOM。同步进度与启动恢复需联动 monitoring、API、首页/成本页、Windows 启停模块与各自契约。打包前同时核对最新前端和已完成桌面分支功能，不能仅按某一分支日期判断新旧。
 
-> 作用：把自然语言任务转换成“先读哪里、从哪个符号开工、会影响什么、至少测什么”。
-> 公共权威基线：单一脱敏根提交；退休私有提交、Tag、包和验证材料不在公开图中。
-> 发行边界：alpha.2 已按公开 Release 所列范围发布，源码实现基线继续跟随 main；源自同一提交的 Windows portable 与 macOS preview 具有相同核心构建身份。自动隔离烟测与签名/原生功能的未覆盖项不因发布而改记为通过。
-> 校验规则：精确的当前本地与 GitHub HEAD 以实时 Git 引用和双向差异为准。
+## 1. 按问题定位源码与测试
 
-## 1. 使用方法
+从[文件地图](FILE_MAP.md)查文件职责，用[接口流程](INTERFACES_AND_FLOWS.md)追踪页面、API、事件和产物，用[数据算法](DATA_AND_ALGORITHMS.md)核对字段、公式和失败策略。旧工作区故障按 AGENTS 的顺序回溯至 `docs/legacy/OLD_WORKSPACE_CHANGELOG_INDEX.md`。不得引入私有原文。
 
-每个新任务仍必须先读仓库根 `AGENTS.md`。涉及识别、汇总、localhost、OCR、成本、启动、发布或旧行为对照时，再按 `AGENTS.md` 读取全部相关真值文档。旧工作区功能或故障回溯按 AGENTS 规定的当前源码/测试与真值 → 当前 CHANGELOG → 旧能力基线 → `docs/legacy/OLD_WORKSPACE_CHANGELOG_INDEX.md` 脱敏路线推进，不能把私有原文带入公开工作树。本页不能替代这些规则，只负责定位工程入口。
+## 2. 基线和验收
 
-```mermaid
-flowchart TD
-    Request["任务描述"] --> Scope{"跨模块/数据链/启动/发布?"}
-    Scope -->|是| Entry["读开发架构总入口 + 对应全部专题"]
-    Scope -->|否| Row["在本页选最接近的任务行"]
-    Entry --> Code["按关键符号读源码和测试"]
-    Row --> Code
-    Code --> Impact["列出接口/页面/产物/状态/文档影响"]
-    Impact --> Branch["核对 Git 分支与现有工作区"]
-    Branch --> Change["实现最小完整变更"]
-    Change --> Verify["自动化 + 必要真实验收"]
-    Verify --> Docs["CHANGELOG + 对应真值/架构文档"]
-```
-
-“最低测试”是下限，不是完整验收替代。跨两个以上业务模块、改变共享字段/状态/公式或用户可见行为时，收尾应运行完整 pytest 和 `compileall`；Windows、浏览器、选择器和打包只在实际执行后才能声明覆盖。
-
-## 2. 通用开工门禁
-
-1. 读取 `AGENTS.md`，确认产品边界、数据不变量和本任务必读真值。
-2. 执行 `git status --short --branch --ignored`，确认当前分支、基线、用户修改和 ignored 运行态。
-3. 当前公共实现以实时 `origin/main` 为准；功能开发必须记录当前分支和起点，并比较当前分支、`origin/main` 与 GitHub 实际引用。本地 `main` 不能在未核验时被假定为最新。
-4. 在 [完整文件地图](FILE_MAP.md) 找到目标文件的上下游和同步检查项。
-5. 在 [接口流程](INTERFACES_AND_FLOWS.md) 找页面/API/事件消费者，在 [数据算法](DATA_AND_ALGORITHMS.md) 找公式和失败策略。
-6. 修改前写出本次不会改变的真值、接口和产物；这一步决定相邻回归范围。
+功能开发须核验当前分支、`origin/main` 与 GitHub 实际引用。未核实远端时明确注明。最低测试只覆盖所列路径。跨两个以上业务模块、改变共享字段、状态、公式或用户可见行为时，收尾应运行完整 pytest 和 `compileall`。平台与成品仅按实际执行范围记录。
 
 <a id="task-extraction"></a>
 
@@ -209,6 +197,8 @@ flowchart TD
 <a id="task-costs"></a>
 
 ## 5. 成本明细、均价和开票参考
+
+2026-12-14 [统一成本工作台](INTERFACES_AND_FLOWS.md#cost-wave2)先读[页面](rules/WEB_UI.md)、[成本](rules/COST_ANALYSIS.md)及[设计标准](../design/WORKSPACE_UI_STANDARD.md)。从 `CompanyCostsV2` 定位 `CostLedgers/CostEvidence/CostEdit/CostCart/CostRules`。核对版本、公司隔离、只读来源、双模板与未知写入回读。最低执行前端类型检查、全量 Vitest、构建、`test_workspace_frontend.py`、`test_frontend_contract.py`、`test_browser_e2e.py`、文档契约及 `scripts/dev/cost_v2_e2e.mjs` 五外观双尺寸。
 
 2026-12-13 [COST-09 / AUTO-05 波次 1](INTERFACES_AND_FLOWS.md#cost-wave1)读[统一设计](../COST_ANALYSIS_UNIFIED_REDESIGN.md)和[成本规则](rules/COST_ANALYSIS.md)。入口为 `routes/cost_workbench.py`、`costs.py` 与 `cost_ledgers/invoicing_suggestions/cost_batches/cost_pending`。联动核准档案、COST-08 和单票桥接。最低回归 `test_cost_workbench/test_source_bindings/test_invoicing_workflow/test_cost_reconciliation/test_cost_invoicing_bridge/test_invoicing_templates/test_appstate_service_wiring/test_development_documentation`。
 
@@ -544,7 +534,7 @@ L6-RRRRR 追加门禁：hosted check 锁竞争必须在 busy 后直接返回，�
 | 产物与消费者 | OpenAPI/HTTP、SQLite、JSON/CSV、SSE |
 | 最低自动化 | 完整 `tests/test_api_contract.py` + 命中业务测试；schema/事件变化再跑 monitoring/frontend |
 | 真实验收 | 只有用户可见/进程时序变化才需要 localhost/浏览器；纯仓储变更仍需并发和坏数据边界测试 |
-| 高风险提醒 | 路由不复制业务算法；新领域路由放 `api/routes/`、新领域用例放独立服务模块，不再向 `app.py` 或 `AppState` 堆加（ENG-03）；调整 `include_router` 顺序前核对重叠路径；SQLite settings/cache 当前无主要消费者；新增表不能变成发票主存储；原子写失败不能吞掉 |
+| 高风险提醒 | 路由不复制业务算法；新领域路由放 `api/routes/`、新领域用例放独立服务模块，不再向 `app.py` 或 `AppState` 堆加（ENG-03）；调整 `include_router` 顺序前核对重叠路径；SQLite settings 已用于 Agent 元数据与规则，通用 cache 表仍预留；新增表不能变成发票主存储；原子写失败不能吞掉 |
 
 <a id="task-governance"></a>
 
@@ -555,9 +545,9 @@ L6-RRRRR 追加门禁：hosted check 锁竞争必须在 busy 后直接返回，�
 | 导航项 | 内容 |
 |---|---|
 | 首先阅读 | 本页快速索引、架构总入口及被修改的专题；AGENTS 开工、验收、Git 与收尾规则；旧功能/故障回溯再读 `docs/legacy/OLD_WORKSPACE_CHANGELOG_INDEX.md` |
-| 首要入口 | `tests/` 对应契约；`tests/test_development_documentation.py`；`CHANGELOG.md` Unreleased；脱敏历史索引 |
+| 首要入口 | [文档导航](../README.md)与[操作指南](../USER_GUIDE.md)面向使用者，架构总入口与本页面向开发者。`tests/` 对应契约；`tests/test_development_documentation.py`、[收尾检查](#task-closeout)与脱敏历史索引 |
 | 必须联动 | 新文件 -> FILE_MAP；接口/流程 -> INTERFACES；算法/schema -> DATA；任务影响 -> 本页；复杂原因及跨功能衔接注释 -> COMMENT_RATIONALE；`CHANGELOG.md` 新增记录 -> 中文；旧记录回溯 -> 脱敏索引 |
-| 最低自动化 | 文档契约测试、所有本地 Markdown 链接、`git diff --check`；代码任务按风险加业务测试与 compileall |
+| 最低自动化 | 文档契约测试、所有本地 Markdown 链接及页内锚点、`git diff --check`。代码任务按风险加业务测试与 compileall |
 | 真实验收 | 文档任务不冒充运行验收；测试任务也不能凭单测宣称 BAT/浏览器/选择器/包已通过 |
 | 高风险提醒 | ruff 门禁在 `codex/v1.2-closure` 已覆盖 `E9/F/E7/B/E4/I`（全量含 `B904`/`B905`，见 [ENG-06](../PRODUCT_BACKLOG.md#eng-06)），并新增 5 个服务模块的 `mypy` 门禁（`follow_imports=skip`、`check_untyped_defs=true`）；`noqa: B023` 只用于本轮循环内同步调用的闭包，并在行尾写明原因，会被保存或延后调用的闭包须显式绑定变量。不维护固定测试总数或易漂移行数；CHANGELOG 历史记录可以保留当时数字，但快速入口不能把旧数字当当前事实。代码变更必须识别不由局部代码自明的衔接；跨功能交接处的注释要说明上游、下游、顺序/不变量与失败后果，而非逐字复述代码。原始非公开 Changelog 只能在私有归档人工查证，禁止复制、链接、暂存、提交或写入公开工作树。 |
 
@@ -615,21 +605,37 @@ bash -n macos/InvoiceHubMac/script/build_and_run.sh
 
 不要把旧文档中的固定通过数量当成当前预期；以本次 pytest 收集和结果为准。测试失败时先判断是否由本轮触发，但不能删除或放宽测试来掩盖真实回归。
 
-## 17. 收尾导航
+<a id="task-closeout"></a>
 
-| 发生的变化 | 必须更新 |
+## 17. 收尾与补漏
+
+**有改动时，Agent 在最终回复和 `completed` 前主动更新。** 对照[开工](#task-start)时的文件与当前差异，包含本任务新增、删除、已暂存和已提交内容。按下表取所有命中行，保留他人的改动。只读问答无需改文档。
+
+| 本任务改变了什么 | 更新哪里 |
 |---|---|
-| 任意项目文件变化 | `CHANGELOG.md` 的 `Unreleased` |
-| 行为、结构、入口或验收口径 | `IMPLEMENTATION_STATUS.md` 与相关真值；README 仅按 AGENTS 首页定点维护约定更新 |
-| 旧能力迁移或缺口闭环 | `docs/MIGRATION_GAP_CHECKLIST.md` |
-| 新增/删除/重命名工程文件 | `FILE_MAP.md` |
-| API、页面消费、状态或流程 | `INTERFACES_AND_FLOWS.md` |
-| 模型、schema、公式、算法 | `DATA_AND_ALGORITHMS.md` |
-| 任务影响或最低门禁变化 | `AGENT_TASK_MAP.md` |
-| 新的复杂原因/风险 | 所属功能规则与 `COMMENT_RATIONALE_MAP.md`；全局不变量再写回 `AGENTS.md` |
-| 平台入口、选择器、进程所有权或构建握手 | `PLATFORM_ARCHITECTURE.md`、`MAC_WINDOWS_WORKFLOW.md`、平台 README |
+| 任意项目变更 | [变更日志的「未发布」](../../CHANGELOG.md#未发布)，记录结果、验证与未覆盖项 |
+| 功能、入口、结构或验收口径 | [实现状态](../../IMPLEMENTATION_STATUS.md)。用户操作变化改[使用指南](../USER_GUIDE.md)或所属指南，阅读路径变化改[文档导航](../README.md)。首页遵守 AGENTS 限制 |
+| 分支集成、发布、验收进度、设计或待办 | 分别核对[分支归属](../BRANCH_STATUS.md)、[验收缺口](../MIGRATION_GAP_CHECKLIST.md)、[待办条目与索引](../PRODUCT_BACKLOG.md)。旧能力迁移或缺口变化同步验收清单 |
+| 新增、移动、改名、删除文件或文档 | [文件地图](FILE_MAP.md)及引用。新文档须能从文档导航直接或经专题找到 |
+| 模块关系、API、页面、状态、流程 | [架构总图](../DEVELOPMENT_ARCHITECTURE.md#overview)与[接口流程](INTERFACES_AND_FLOWS.md)中受影响的部分 |
+| 模型、schema、公式、算法 | [数据算法](DATA_AND_ALGORITHMS.md) |
+| 任务联动、最低验收、新风险 | 本页快速索引与任务行、所属规则、[设计原因](COMMENT_RATIONALE_MAP.md)。全局不变量写回 [AGENTS.md](../../AGENTS.md) |
+| 平台入口、选择器、进程所有权、构建或打包 | [平台架构](PLATFORM_ARCHITECTURE.md)、[平台工作流](../MAC_WINDOWS_WORKFLOW.md)及对应平台 README |
 
-最终必须再次运行 `git status --short --branch --ignored`，按 modified/deleted/untracked/ignored/warning 分类；明确哪些测试已运行、哪些未运行，以及是否覆盖真实默认配置、正式 BAT、浏览器、原生选择器和打包产物。
+例如 MCP 新增工具时，核对[接入说明和实测](../AGENT_ACCESS_DESIGN.md#client-acceptance)、[版本范围](../../IMPLEMENTATION_STATUS.md#agent-status)、[待办](../PRODUCT_BACKLOG.md#agent-01)与[待验项](../MIGRATION_GAP_CHECKLIST.md#agent-gaps)。检索旧名称和“未实现”“待开发”等描述，修正当前结论，保留历史记录。各页链接到同一份证据，避免重复维护状态。
+
+**正常完成**　完成任务行要求的测试。使用项目 Python 在仓库根执行以下检查。第一条使用本任务的项目名与 ID，自定义私有根加 `--state-root`。
+
+```sh
+python -B -m scripts.dev.check_doc_sync --project "<项目名>" --task "<任务ID>"
+python -m pytest tests/test_development_documentation.py
+git diff --check
+git diff --cached --check
+```
+
+- 第一条只读比对首次全仓库快照与当前工作树。有变更却未改日志、增删路径却未改文件地图时会报错。路径提示供逐项核对。若跨工作树、限定了范围或没有完整起点，按登记范围与实际差异人工核对并说明限制。Agent 须自行核实条目内容与证据。
+- 文档契约检查导航可达性、链接、锚点和架构记录。修正遗漏后重跑。清理本轮临时文件，执行 `git status --short --branch --ignored`，分类说明 modified、deleted、untracked、ignored、warning 及真实默认配置、正式 BAT、浏览器前台、原生选择器和成品的覆盖范围。
+- **中断或交接**　交接前把已改文档、待补位置和未验证项写入私有 `changes / verification / next_steps`，按[协议](../AGENT_HANDOFF.md)交出，保留未完成状态。意外关闭没有后台写入。接手时从[开工步骤](#task-start)核对最后记录之后的变化，补齐后再完成。
 
 ## 18. 相关入口
 

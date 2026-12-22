@@ -1,6 +1,6 @@
 # 分支与集成状态
 
-2026-12-18 核对本地分支，远端状态沿用上次记录。先看[开发顺序](PRODUCT_BACKLOG.md#next-delivery)决定接哪项，再按本页核对提交归属。能力与限制见[实现状态](../IMPLEMENTATION_STATUS.md)，历次验证见[变更日志](../CHANGELOG.md)。
+2026-12-22 核对本地分支，远端状态沿用上次记录。先看[开发顺序](PRODUCT_BACKLOG.md#next-delivery)决定接哪项，再按本页核对提交归属。能力与限制见[实现状态](../IMPLEMENTATION_STATUS.md#agent-status)，历次验证见[变更日志](../CHANGELOG.md)。
 
 <details>
 <summary>2026-12-15 抵扣修复与三客户端初步复核记录</summary>
@@ -25,7 +25,8 @@
 | 开票前端 | `codex/be-p4-05-frontend` 起点 `codex/n2-unified-integration@4b846c5` | 已通过独立复核、微修视觉 QA 与合成 Chrome 回归并合流至 `codex/n2-unified-integration`。未推送或合入 main |
 | 开票后端 | `codex/be-p4-05-part2@1ecd170` | 自 N0 本地提交 BE-P4-05 第 2 部分：本地核准档案、服务端计划、读回、暂存、确认回执、四态计划列表与同品目分批核销。未推送或合入 main |
 | 抵扣清单漏读修复 | `codex/fix-deduction-dimensions@68bc24e`（起点 `main@b44f1f2`） | `company_deduction.py` `sheet.reset_dimensions()` 实际单元格读取修复与单测，已非快进合流至 `codex/tax-06-prompts-and-integration`，未推送或合入 main |
-| 本地 N2 | 本地集成提交 `codex/n2-unified-integration@b9c0941` | 由 `codex/n1-automation-agent-ui@6c929e5` 依次非快进合流 `codex/be-p4-05-part2@1ecd170`、`codex/cost-09-wave1-backend@d7a61f2`、`codex/cost-09-wave2-frontend@89fe8a8`、`codex/app-icon-and-hide-skins@e94671d`、`codex/be-p4-05-frontend@f204306`、`codex/be-p4-06-etax-readonly@c91abed` 及 `codex/v1.2-closure@b1fd893`（含 `codex/be-p4-06-etax-frontend@00b7693`），保留各特性分支作为回退点。2026-12-18 自 `15f5de6` 非快进合入 `codex/tax-kb-three-sources-and-ux@46ab6a6`，未推送或合入 main |
+| Agent 预制任务 | `codex/agent-preset-tasks@3d4069e`（起点早期 N2 `27a14b1`） | 四项只读预制快捷任务、设置页回执与客户端配置热更新（`refresh`）、网关重启工具目录刷新及 `docs/README.md` / `check_doc_sync.py`，已非快进合流至 `codex/tax-06-prompts-and-integration`，未推送或合入 main |
+| 本地 N2 | 本地集成提交 `codex/n2-unified-integration@d087860` | 由 `codex/n1-automation-agent-ui@6c929e5` 依次非快进合流 `codex/be-p4-05-part2@1ecd170`、`codex/cost-09-wave1-backend@d7a61f2`、`codex/cost-09-wave2-frontend@89fe8a8`、`codex/app-icon-and-hide-skins@e94671d`、`codex/be-p4-05-frontend@f204306`、`codex/be-p4-06-etax-readonly@c91abed`、`codex/v1.2-closure@b1fd893`（含 `codex/be-p4-06-etax-frontend@00b7693`）及 `codex/tax-kb-three-sources-and-ux@46ab6a6`，保留各特性分支作为回退点。未推送或合入 main |
 | 成本后端波次 1 | `codex/cost-09-wave1-backend@d7a61f2` | 已合入 `codex/n2-unified-integration@bda9d80`，父提交为 `3eb7b87` 和 `d7a61f2` |
 | 成本界面波次 2 | `codex/cost-09-wave2-frontend@89fe8a8` | 已合入 `codex/n2-unified-integration@d5c0139`，装饰皮肤样式权重与窄屏抽屉缺陷（`BUG-09`）已随 `codex/v1.2-closure` 合流 N2。未推送或合入 main |
 | 皮肤隐藏与双端图标 | `codex/app-icon-and-hide-skins` 起点 `d5c0139` | 已合流至 `codex/n2-unified-integration`；两款装饰皮肤的 BUG-09 隔离恢复已随 `codex/v1.2-closure` 合流 N2（工作区蒙版/立绘重设计记入 `WS-15`）。未推送或合入 main |
@@ -49,11 +50,11 @@
 git status --short --branch --ignored
 git worktree list
 git ls-remote origin refs/heads/main 'refs/tags/v1*'
-git rev-list --left-right --count main...codex/n0-unified-integration
+git rev-list --left-right --count HEAD...codex/n2-unified-integration
 git log --oneline --graph main..HEAD
 ```
 
-在各自工作区检查未跟踪文件与差异。N1 与开票后端共改变更日志、状态、待办、迁移清单、任务导航、接口、注释和文件地图，按条目整合并保留双方验证范围。未提交内容不能由分支合并带入。交接遵循[通用协议](AGENT_HANDOFF.md)。
+核对各自工作区的未跟踪文件和差异。预制任务实现包含新增的前端组件、工具定义、回执服务与专项测试。仅合并分支提交不会带入这些文件。合流时按条目保留两侧文档与验证范围，遵循[交接协议](AGENT_HANDOFF.md)。
 
 **macOS 隔离 HOME**　v1.0.0 DMG 通过离线验包。带 quarantine 的复制件被 Gatekeeper 终止，启动命令返回 0 仍未取得隔离 health。见[发行缺口](MIGRATION_GAP_CHECKLIST.md#发布缺口)。
 

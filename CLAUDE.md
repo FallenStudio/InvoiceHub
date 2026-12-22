@@ -8,7 +8,7 @@ Follow [the neutral handoff protocol](docs/AGENT_HANDOFF.md). Use a ticket or re
 
 ## Read only the relevant feature rules
 
-1. Check live Git status, branch, HEAD, and existing changes as required by AGENTS.md. Do not infer the workspace from another session.
+1. Follow the [start checklist](docs/architecture/AGENT_TASK_MAP.md#task-start). Verify the worktree, branch, HEAD, existing changes, and unfinished documentation before resuming work.
 2. Use the [task quick lookup](docs/architecture/AGENT_TASK_MAP.md#quick-lookup) to match the symptom or change. Read every matched rule page in `docs/architecture/rules/` in full, then its linked task row for code entry points, dependencies, and minimum acceptance.
 3. For architecture, cross-module, data-flow, startup, monitor, and release tasks, also read [the architecture entry](docs/DEVELOPMENT_ARCHITECTURE.md). Follow its relevant maps and the additional truth documents required by AGENTS.md.
 4. Before Git mutations, read [the Git operation rules](docs/GIT_BRANCH_WORKTREE_FORK_GUIDE.md#git-rules). User instructions about the current task remain authoritative; examples do not authorize a push, merge, or external operation.
@@ -26,8 +26,10 @@ Follow [the neutral handoff protocol](docs/AGENT_HANDOFF.md). Use a ticket or re
 
 Search by symptom, symbol, or path with `rg -n '<keyword>' docs/architecture/`; open the matched rule section and source/tests before making a conclusion.
 
-Tax workbench/calculator work remains design-only: start with [tax rules](docs/architecture/rules/TAX_WORKBENCH.md), [the design](docs/TAX_WORKBENCH_DESIGN.md), and [policy/algorithm specifications](docs/TAX_ALGORITHMS_AND_POLICY.md). These do not claim a shipped API or authorize company-folder or ledger operations.
+Check [implementation status](IMPLEMENTATION_STATUS.md) for the actual scope of each feature. Use [tax rules](docs/architecture/rules/TAX_WORKBENCH.md) to distinguish the B8 manual estimates from the proposed policy engine.
 
 ## Maintenance
 
-Keep this file as an entry point. Global rules belong in AGENTS.md; feature constraints belong in their scoped rule page, with task/map links updated in the same task. Follow AGENTS.md for CHANGELOG, implementation status, tests, and workspace classification. Update the GitHub README only for a directly related major product update or an explicit user request.
+Before marking a changed task complete or replying, follow the [closeout checklist](docs/architecture/AGENT_TASK_MAP.md#task-closeout). Update the changelog and affected documents, check for omissions and run the applicable tests. Record unfinished items privately when handing off. A closed window cannot perform this work. Read-only questions need no edits.
+
+Keep global rules in AGENTS.md and feature constraints in their scoped rule pages. Update the GitHub README only for a directly related major product update or an explicit user request.

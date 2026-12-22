@@ -61,7 +61,7 @@ class AgentRedactor:
                 raise AgentError("STALE_REVISION", status_code=409) from None
         return value
 
-    def filter(self, payload: dict, level: str, denied_fields: list[str], *, tool: str = "") -> dict:
+    def filter(self, payload: dict, level: str, denied_fields: list[str], *, tool: str = "", preset: bool = False) -> dict:
         view = RedactedView(self.key, own_names=set(), own_accounts=set())
 
         def collect(value, root=""):
@@ -159,7 +159,17 @@ class AgentRedactor:
 
         if level == "summary_only":
             # Only structural aggregate keys survive: no detail arrays, free text, or dynamic party keys.
-            result = {"summary": walk(payload, summary=True)}
+            if preset:
+                # preset_summary already selected fixed keys. Reject unexpected strings, nested objects
+                # and arrays rather than expanding the global summary vocabulary for all other tools.
+                for key, value in payload.items():
+                    if value is None or type(value) in (bool, int):
+                        continue
+                    if key != "total_amount" or not isinstance(value, str) or not re.fullmatch(r"-?\d+\.\d{2}", value):
+                        raise AgentError("REDACTION_BLOCKED")
+                result = {"summary": {k: v for k, v in payload.items() if k not in denied_fields}}
+            else:
+                result = {"summary": walk(payload, summary=True)}
             for key in ("target_id", "revision"):
                 if key not in denied_fields and key in payload:
                     result[key] = payload[key]

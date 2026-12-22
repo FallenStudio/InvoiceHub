@@ -13,7 +13,7 @@
 [![Tauri](https://img.shields.io/badge/built_with-Tauri_2-ff8b70?style=flat-square&labelColor=252820)](src-tauri/README.md)
 [![许可](https://img.shields.io/badge/license-AGPL--3.0--or--later-d5ff5f?style=flat-square&labelColor=252820)](LICENSE)
 
-**[下载 v1.0.0](#下载与安装) · [更新要点](#v100-更新要点) · [产品预览](#产品预览) · [使用指南](docs/USER_GUIDE.md) · [更新记录](CHANGELOG.md)**
+**[下载 v1.0.0](#下载与安装) · [更新要点](#v100-更新要点) · [产品预览](#产品预览) · [首次使用](docs/USER_GUIDE.md#start) · [文档导航](docs/README.md) · [更新记录](CHANGELOG.md)**
 
 </div>
 
@@ -163,5 +163,6 @@ py -3 -m venv .venv
 当前核心工作区、成本 V2、通用凭证导出与按需 PaddleOCR 接入已就绪，下一阶段重点推进：
 
 - **税务政策引擎（D0—D5）。** 当前工作区已支持公司税费记录与显式假设的手工测算；完整法规与多税种申报口径将在后续版本逐步复核接入。
-- **只读服务器来源深化。** 当前支持 SMB 与 SFTP（SSH Agent 试验版）独立只读浏览与汇总；后续按需评估密码/钥匙串凭据及跨模块接入。
-- **外部 Agent / MCP 扩展与更多账套模板。** 在严格脱敏与人工确认边界下，按真实样本补充更多记账软件官方导入模板，并规划 `v1.2+` 的只读外部协议接口。
+- **只读服务器来源。** v1.0.0 支持 SMB 与 SFTP（SSH Agent 试验版）。开发版的系统凭据库与公司绑定进度见[实现状态](IMPLEMENTATION_STATUS.md)。
+- **外部 Agent / MCP。** 开发版已接入本机只读网关、授权与活动面板。v1.0.0 安装包不含此功能。[查看支持范围](IMPLEMENTATION_STATUS.md#agent-status) · [配对和自检](docs/AGENT_ACCESS_DESIGN.md#connect)
+- **更多账套模板。** 按真实样本补充记账软件官方导入模板，保留脱敏与人工确认。

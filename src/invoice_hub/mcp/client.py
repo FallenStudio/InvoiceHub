@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 
 from invoice_hub.mcp.transport import connect
@@ -25,6 +26,28 @@ class GatewayClient:
         if source not in SOURCES:
             raise AgentError("AGENT_NOT_PAIRED")
         self.runtime_dir, self.source, self.channel = runtime_dir, source, None
+        self.connected_generation = None
+
+    def generation(self):
+        try:
+            path = agent_directory(self.runtime_dir) / "generation.json"
+            value = read_private(path).get("generation")
+            return value if isinstance(value, str) and re.fullmatch(r"[a-f0-9]{32}", value) else None
+        except (OSError, ValueError):
+            return None
+
+    def live_tools(self):
+        # Discovery must not occupy one of the limited sessions while the client
+        # sits idle. Only an authenticated gateway can supply an updated schema.
+        if self.generation() is None:
+            return None
+        probe = GatewayClient(self.source, self.runtime_dir)
+        try:
+            return probe._exchange({"op": "catalogue"})["tools"]
+        except (AgentError, KeyError):
+            return None
+        finally:
+            probe.close()
 
     def _request(self, payload):
         self.channel.send(payload)
@@ -36,10 +59,28 @@ class GatewayClient:
 
     def _exchange(self, message):
         try:
+            # Reconnect before dispatch only. A broken response may have followed
+            # a successful call or approval, so never replay a sent request.
+            generation = self.generation()
+            if self.channel is not None and self.connected_generation != generation:
+                self.close()
+            if self.channel is not None and generation and message["op"] == "call":
+                # An idle socket may already have timed out on the server. Only
+                # the side-effect-free probe can be discarded before first send.
+                try:
+                    self._request({"op": "ping"})
+                except (OSError, EOFError):
+                    self.close()
             if self.channel is None:
+                self.connected_generation = generation
                 # Open the channel first so a stopped Hub reports HUB_NOT_RUNNING.
                 root = agent_directory(self.runtime_dir)
-                self.channel = connect(root)
+                # A client sandbox can allow stdio discovery while denying the local
+                # socket or pipe. Report that separately from a stopped Hub or a bad token.
+                try:
+                    self.channel = connect(root)
+                except PermissionError:
+                    raise AgentError("HUB_ACCESS_DENIED") from None
                 try:
                     credentials = read_private(root / (self.source + ".json"))
                     if set(credentials) != {"agent_id", "token"}:

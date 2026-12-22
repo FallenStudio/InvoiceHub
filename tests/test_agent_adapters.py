@@ -139,3 +139,53 @@ def test_remove_keeps_later_unrelated_server_bytes(adapters):
     adapters.apply(adapters.preview("workbuddy", "remove", False))
     assert '"later" : {"command":"synthetic"}' in config.read_text()
     assert json.loads(config.read_text())["mcpServers"] == {"later": {"command": "synthetic"}}
+
+
+@pytest.mark.parametrize("source", ["workbuddy", "codex", "claude"])
+def test_managed_refresh_is_atomic_and_preserves_other_clients(adapters, source, tmp_path):
+    config, skill = adapters._paths(source)
+    config.parent.mkdir(parents=True)
+    original = (b'# keep\n[mcp_servers.other]\ncommand="other"\n' if source == "codex"
+                else b'{"mcpServers": {"other": {"command": "other"}}}')
+    config.write_bytes(original)
+
+    def binding():
+        return next(item["binding"] for item in adapters.detect() if item["source"] == source)
+
+    assert binding() == "missing"
+    adapters.apply(adapters.preview(source, "install", False))
+    assert binding() == "current"
+    adapters.core = tmp_path / "next-core"
+    assert binding() == "outdated"
+    before = config.read_bytes()
+    plan = adapters.preview(source, "refresh")
+    assert config.read_bytes() == before and "other" not in plan["diff"]
+    config.write_bytes(before + b" ")
+    with pytest.raises(AgentError, match="STALE_REVISION"):
+        adapters.apply(plan)
+    config.write_bytes(before)
+    adapters.apply(plan)
+    assert "next-core" in config.read_text() and binding() == "current"
+    assert not skill.exists()
+    installed = config.read_bytes()
+    config.write_bytes(installed.replace(b"next-core", b"custom"))
+    assert binding() == "conflict"
+    with pytest.raises(AgentError, match="ADAPTER_ENTRY_CONFLICT"):
+        adapters.preview(source, "refresh")
+    config.write_bytes(installed)
+    adapters.apply(adapters.preview(source, "remove"))
+    assert config.read_bytes() == original and binding() == "missing"
+
+
+def test_refresh_skill_only_if_owned_and_unchanged(adapters, monkeypatch):
+    from invoice_hub.services import agent_adapters as module
+    adapters.apply(adapters.preview("codex", "install"))
+    _, skill = adapters._paths("codex")
+    monkeypatch.setattr(module, "SKILL", SKILL + "new release")
+    assert adapters.detect()[1]["binding"] == "outdated"
+    adapters.apply(adapters.preview("codex", "refresh"))
+    assert skill.read_text() == module.SKILL
+    skill.write_text("user edit")
+    with pytest.raises(AgentError, match="ADAPTER_ENTRY_CONFLICT"):
+        adapters.preview("codex", "refresh")
+    assert skill.read_text() == "user edit"

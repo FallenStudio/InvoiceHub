@@ -1,8 +1,36 @@
 # InvoiceHub 接口与运行流程
 
+[架构总图](../DEVELOPMENT_ARCHITECTURE.md#overview) · [任务导航](AGENT_TASK_MAP.md#quick-lookup) · [文件地图](FILE_MAP.md)
+
+- **主流程**　[页面到数据](#core-flow) · [HTTP 接口表](#http-api) · [SSE 事件](#sse) · [运行时序](#sequence)
+- **Agent 与 MCP**　[设置和审批](#agent-ui) · [网关与管理](#agent-gateway) · [事件与审计](#agent-events-activity) · [预制任务](#agent-presets) · [配置与重连](#agent-update)
+- **业务专题**　[成本工作台](#cost-wave2) · [开票草稿](#invoice-draft-flow) · [税务知识库](#tax-kb-api) · [电税只读](#etax-flow)
+
 ## 2026-12-18 税务检索与提案回执
 
 `search_tax_kb` 将 `scope/page/limit/source_id/category/topic_id/browse/sort_by` 转交同一知识库服务。单源官网翻页须指定 online 和来源，排序范围见 `sort_scope`。税种标签仅接受 local，错误组合返回 `TAX_KB_FILTER_INVALID`。来源状态按所选地区与单源或综合节点读取。全文支持 `local_only`。导读省略版本时用 `external-v1`。提案返回 `pending_approval` 和 `request_id`，人工批准或查询同号已保存回执后触发 `workspace:tax-kb-updated`，仅重读当前全局笔记页，保留筛选、页码与公司草稿。
+
+<a id="agent-update"></a>
+
+## 2026-12-16 客户端配置与网关更新
+
+`GET /api/v1/agents/adapters` 保留配置文件存在性 detected 和写入事务 state，新增 binding。missing 表示无条目，current 表示与当前托管入口相符，manual 表示手动配置相符，external 表示非托管同名配置，outdated 表示本实例托管入口或 Skill 需要更新，conflict 表示安装后被改动或缺失，invalid 表示无法安全解析。仅文件存在不能证明已加载工具。预制任务页面阻止已明确缺失、冲突、损坏或待更新的默认入口继续生成指令。
+
+`POST /api/v1/agents/adapters/preview` 和 `POST /api/v1/agents/adapters/apply` 增加 refresh。沿用安装及移除的预演和确认流程。当前无变化时返回 ADAPTER_ALREADY_CURRENT。入口变更后提示重启客户端。
+
+网关取得私有端点后发布启动标识。带显式运行目录的新 stdio 进程在初始化后每两秒检查标识，变化后发送 `notifications/tools/list_changed`，无需事件订阅。每次 `tools/list` 优先通过已认证短会话的 `catalogue` 读取运行中网关的封闭工具目录，离线或未获连接时仍可列出本地工具。已有连接在业务请求发送前核对启动标识及无副作用的 ping，必要时重建认证会话。工具调用发送后发生错误不重放，资源订阅中断需客户端重新建立。
+
+<a id="agent-presets"></a>
+
+## 2026-12-15 预制任务的两个入口
+
+客户端直接发起时，stdio 工具目录共 27 项。四个 `invoicehub.preset_*` 别名按[任务表](../AGENT_ACCESS_DESIGN.md)映射到基础工具。仅发票汇总可带开票月份，不接受自选目录、公司或明细级别。发票汇总成功时，MCP 返回的 `structuredContent` 和 `content[0].text` 仍为同一份摘要及其 JSON。另附 `content[1].text` 中文标签，仅展示已返回的字段，null 显示为未知。失败响应、其他工具与回执不变。
+
+从设置页发起时，同源 `POST /api/v1/agents/presets/prepare` 收 `{agent_id, tool, period?}`，返回 `{receipt_id, expires_in, prompt}`。指令由服务端按回执生成。
+
+点击「复制并打开」同时复制并调用 `POST /api/v1/agents/presets/launch`。仅接受 `{receipt_id}` 和显式回环同源 Origin，启用宿主时还须固定来源。只允许未过期、当前配对及活动目录的 waiting 回执。系统按配对来源处理，WorkBuddy 只请求打开，Codex、Claude Code 使用与复制内容相同的草稿。返回 `launch_status`，取值为 submitted（系统接收）、unavailable（打开失败）、disabled（禁用）、unknown（超时）。重复请求返回 409。网络错误和超时均不重发。复制与派发分别提示，均不能确认窗口和执行状态。
+
+用户在客户端确认发送后由配对端在 MCP 参数中原样带回 `receipt_id`。同源 `POST /api/v1/agents/presets/receipt` 只收 `{receipt_id}`，返回 waiting、running、completed 加 summary 或 failed 加 error_code。页面可见时每 4 秒查一次，异常停查。过期返回 PRESET_EXPIRED，重复消费返回 PRESET_ALREADY_USED。三个接口均不能代替客户端执行任务或提交结果。
 
 <a id="etax-flow"></a>
 
@@ -127,12 +155,14 @@
 - 200 返回 `ok=true`、`stage=selection_preview`、公司、日期、双版本和有序 `lines`（`source_key/item_name/spec/unit/quantity/available_quantity`）。`missing_fields` 列出 `buyer/tax_code/official_short_cat`，不产生计划、文件或开具动作。保留 AUTO-05 单票预检与模板导出独立入口。
 - 403 拒绝跨源，415 拒绝缺失或非 `application/json` 的媒体类型，413 拒绝超限，422 拒绝输入、状态或数量错误。409 `COST_V2_CONFLICT` 要求重新读取并重新选行，禁止沿用旧版本自动重试。公司访问失败沿用公司注册表错误。
 
+<a id="agent-ui"></a>
+
 ## 2026-12-09 自动化子栏目导航、15 项设置注册表与 Agent/MCP 管理前端（N1-1 / N1-2）
 
 - **「自动化」下拉分栏与路由契约（`AUTO-01`）**：
   - 左侧模块栏保留 `ModuleId = "bookkeeping"` 与 `/bookkeeping` 路由不变，显示标签升级为「自动化」并提供 `Teleport` 至 `body` 的 5 项工作流下拉菜单（`bookkeeping` 凭证生成〔默认〕、`invoicing` 自动化开票、`etax-readonly` 电税只读取数与对账、`tax` 税务测算与政策知识库、`extensions` 可扩展自动化槽位），以 `/bookkeeping?workflow=<id>` 切换且保留 `?no_skin=1`；默认 `/bookkeeping` 保持 6 做账页签与公司级 `v-show` 缓存零回退。
 - **设置中心声明式注册表与 `#agent` 消费流程**：
-  - `frontend/src/settingsRegistry.ts` 将 4 组 15 项设置统一建模并驱动侧栏中英文同义词过滤与键盘上下/首尾导航；第 15 项 `#agent`（`SettingsAgentPanel.vue`）经 `stores/agents.ts` 完整消费 13 条 `/api/v1/agents/*` 路由（`preview → pairings → pairings/confirm` 两步配对、永不回显原始令牌；`preview → apply` 吊销与规则 CAS 409 重载；`adapters/preview → adapters/apply` 差异预演与重启提示并在 `recovery_required`/`pending` 禁写；`/{agent_id}/simulate` 权限预演）。
+  - `frontend/src/settingsRegistry.ts` 驱动 4 组 15 项分类、关键词筛选和键盘导航。[Agent 与 MCP](../SETTINGS_ARCHITECTURE_DESIGN.md#sections)由 `SettingsAgentPanel.vue` 经 `stores/agents.ts` 使用[管理接口](#agent-gateway)。配对不回显令牌，规则与吊销发生 409 时重载，适配器处于 `recovery_required` 或 `pending` 时禁写。联调工作树另接[三个预制任务接口](#agent-presets)。
 - **SSE 实时全局询问卡片与分页活动审计**：
   - 税务页与全局弹窗共用 Pinia 队列。提交前锁定请求，核对回执的 `request_id` 和 `choice`，回执异常只查询原请求。有效列表移除该请求后释放锁。
   - `App.vue` 在单一 `/api/v1/events/stream` 上新增监听 `agent.prompt_requested`、`agent.prompt_resolved` 与 `agent.session_*/tool_called`：收到待审批事件时立即拉取 `GET /api/v1/agents/approvals` 唤醒 `AgentApprovalModal.vue`（普通 L0 授权提供 `once/session/hour/always/deny` 五选一与 10 分钟倒计时；税务提案提供纯文本预览与 `approve/deny`，零 `v-html`；未知网络失败锁定按钮并仅执行只读 `GET /api/v1/agents/approvals/{request_id}` 核验，绝不自动重发 POST）；`AgentActivityModal.vue` 消费 `GET /api/v1/agents/activity?limit=50&before_seq=...` 按游标加载更早审计记录。
@@ -189,6 +219,8 @@
 
 SQLite 审计类型为 `agent.session_opened/closed`、`agent.tool_called`、`agent.prompt_requested/resolved`。参数摘要只保留已验证的字段名。支持包保留审计事件的 `seq/event_type/ts`，清空载荷、任务 ID 和错误。
 
+<a id="agent-gateway"></a>
+
 ## 2026-12-07 本机 Agent 网关与管理（BE-P4-01）
 
 `app.state.agent_gateway` 由 lifespan 启停，MCP/单次 CLI → 私有 socket/Named Pipe → 令牌会话 → 严格 Schema/target/公司/期间/策略 → 同一领域服务 → 独立返回过滤。不开 TCP，不复用 HTTP Origin 作为 Agent 身份。HTTP 管理路径均 `private, no-store`，POST 先做同源、JSON 与 128 KiB 边界校验。
@@ -196,20 +228,20 @@ SQLite 审计类型为 `agent.session_opened/closed`、`agent.tool_called`、`ag
 | 管理接口 | 契约 |
 |---|---|
 | `GET /api/v1/agents` | 网关状态、revision、已配对元数据和规则，不返回令牌及其哈希。 |
-| `POST /api/v1/agents/preview` | `{action: pair|rules|revoke, args}` 零写 preview，返回 args/revision/preview_hash。 |
+| `POST /api/v1/agents/preview` | `{action: pair\|rules\|revoke, args}` 零写 preview，返回 args/revision/preview_hash。 |
 | `POST /api/v1/agents/apply` | 提交完整 rules/revoke preview；pair 必须经一次性确认码。双锁 CAS 冲突 409。 |
 | `POST /api/v1/agents/pairings` | 提交 pair preview，生成 300 秒一次性 pair_code；未确认不发令牌。 |
 | `POST /api/v1/agents/pairings/confirm` | `{pair_code}` 单次消费，在双锁内重新验证 preview 并发布私有令牌。 |
 | `POST /api/v1/agents/{agent_id}/simulate` | 精确传 target_id/company_id/period/module/detail_level，使用同一策略函数；不执行工具。 |
 | `GET /api/v1/agents/approvals` | 当前等待任务，不含调用原始参数或返回业务数据。 |
 | `GET /api/v1/agents/approvals/{request_id}` | 已持久化授权回执；超时/未知结果只查该 ID，不重提。 |
-| `POST /api/v1/agents/approvals/{request_id}/resolve` | 普通授权接受 `{choice: once|session|hour|always|deny}`；税务提案只接受 `{choice: approve|deny}`。均绑定既有 request ID，拒绝过期/已解决任务；税务批准时重核策略 revision、TargetProfile 与提案法规快照。 |
-| 税务 MCP 工具 | stdio 工具目录新增法规搜索/全文、公司税务画像、测算解释、全局笔记读取与 `propose_tax_insight` / `propose_tax_note`。提案仅创建待审批任务；用户只在税务知识库本机页面预览后批准/拒绝。批准请求先将任务标记 `proposal_approving`，再复核并写入；未知响应查询同一任务，不重发；拒绝/超时不写入。任务提交回执若在数据提交后丢失，重启按同 ID 收据恢复 `proposal_saved`；目标存储无收据则以 `approval_interrupted` 终结，不重试写入。 |
-| `GET /api/v1/agents/adapters` | WorkBuddy → Codex → Claude Code 的配置存在性与事务状态。 |
-| `POST /api/v1/agents/adapters/preview` | `{source, operation: install|remove, install_skill: bool}`，零写 diff 与配置/Skill 哈希。 |
+| `POST /api/v1/agents/approvals/{request_id}/resolve` | 普通授权接受 `{choice: once\|session\|hour\|always\|deny}`；税务提案只接受 `{choice: approve\|deny}`。均绑定既有 request ID，拒绝过期/已解决任务；税务批准时重核策略 revision、TargetProfile 与提案法规快照。 |
+| 税务 MCP 工具 | stdio 工具目录新增法规搜索/全文、公司税务画像、测算解释、全局笔记读取与 `propose_tax_insight` / `propose_tax_note`。提案仅创建待审批任务；可从[全局审批或知识库卡片](#agent-ui)预览并批准或拒绝。批准请求先将任务标记 `proposal_approving`，再复核并写入；未知响应查询同一任务，不重发；拒绝/超时不写入。任务提交回执若在数据提交后丢失，重启按同 ID 收据恢复 `proposal_saved`；目标存储无收据则以 `approval_interrupted` 终结，不重试写入。 |
+| `GET /api/v1/agents/adapters` | 三客户端配置文件存在性、条目匹配与事务状态。参见[配置更新](#agent-update)。 |
+| `POST /api/v1/agents/adapters/preview` | 操作可选 `install`、`remove`、`refresh`，随 `source` 和 `install_skill` 提交。零写差异预演，核对配置与 Skill 哈希。 |
 | `POST /api/v1/agents/adapters/apply` | 完整 preview；双锁、lstat、CAS、时间戳备份与事务意图后安全修改，结果含重启客户端提示。 |
 
-工具参数共用 `target_id`（必填）、`company_id`/`period`（默认空）、`detail_level`（默认 redacted），拒绝未知参数。full 且无关闭字段时直接保留领域 JSON；summary_only 仅合计，redacted 关闭明文自由文本与动态分组键。`period=YYYY-MM` 目前仅 list_invoices 可用；get_task 仅接受具有当前 target 范围的任务，授权任务还核对 agent_id。
+基础、事件和税务工具共用 `target_id`（必填）、`company_id` 和 `period`（默认空）、`detail_level`（默认 redacted），拒绝额外字段。`period=YYYY-MM` 适用于 `list_invoices` 和 `get_company_tax_profile`，`explain_tax_estimate` 必填月份。四个[预制任务](#agent-presets)使用单独参数，由网关注入当前配对目录。`get_task` 核对目标范围，授权任务另核对 agent_id。过滤规则见[输出视图](DATA_AND_ALGORITHMS.md#agent-data)。
 
 | `invoicehub.` 工具 | 复用服务 / HTTP |
 |---|---|
@@ -230,7 +262,9 @@ SQLite 审计类型为 `agent.session_opened/closed`、`agent.tool_called`、`ag
 
 `invoicehub mcp --source workbuddy|codex|claude` 按 [MCP stdio 规范](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) 使用 UTF-8 换行 JSON-RPC 2.0，协议协商支持 2025-11-25 / 2025-06-18 / 2024-11-05；initialize 的 clientInfo 不能替代配对身份。`invoicehub agent call <tool> --json <object>` 走同一网关，`--runtime-dir` 可显式绑定运行态；未传时使用同一 INVOICE_HUB_ROOT/INVOICE_HUB_CONFIG 解析规则，不受 cwd 影响。随包命令也可用 `python scripts/tools/invoicehub.py`。
 
-工具错误为 `{ok:false,error:{code,request_id}}`：AGENT_NOT_PAIRED、SCOPE_DENIED、APPROVAL_DENIED、APPROVAL_TIMEOUT、HUB_NOT_RUNNING；另有 STALE_REVISION、INVALID_ARGUMENTS、AGENT_LIMIT_EXCEEDED、AGENT_BUSY、REDACTION_BLOCKED、RESPONSE_TOO_LARGE、NOT_FOUND、SERVICE_UNAVAILABLE。管理坏设置为 AGENT_SETTINGS_CORRUPT；适配器冲突/坏配置/失败/待恢复分别用 ADAPTER_ENTRY_CONFLICT / ADAPTER_CONFIG_INVALID / ADAPTER_WRITE_FAILED / ADAPTER_RECOVERY_REQUIRED。错误不包含服务原始异常、私有路径或票面。CLI 不拉起应用、不自动重试；支持包不枚举 Agent 私有目录。N1 已接入设置 `#agent` Vue 管理与分页活动面板（消费 `/api/v1/agents/activity`）及全局 `AgentApprovalModal.vue`（税务知识库内嵌 `TaxProposalApprovals.vue`）。
+工具错误为 `{ok:false,error:{code,request_id}}`：AGENT_NOT_PAIRED、SCOPE_DENIED、APPROVAL_DENIED、APPROVAL_TIMEOUT、HUB_ACCESS_DENIED、HUB_NOT_RUNNING；另有 STALE_REVISION、INVALID_ARGUMENTS、AGENT_LIMIT_EXCEEDED、AGENT_BUSY、REDACTION_BLOCKED、RESPONSE_TOO_LARGE、NOT_FOUND、SERVICE_UNAVAILABLE。管理坏设置为 AGENT_SETTINGS_CORRUPT；适配器冲突/坏配置/失败/待恢复分别用 ADAPTER_ENTRY_CONFLICT / ADAPTER_CONFIG_INVALID / ADAPTER_WRITE_FAILED / ADAPTER_RECOVERY_REQUIRED。错误不包含服务原始异常、私有路径或票面。私有通道连接遇到 PermissionError 返回 HUB_ACCESS_DENIED，端点缺失或拒接仍为 HUB_NOT_RUNNING。CLI 不拉起应用、不自动重试；支持包不枚举 Agent 私有目录。管理与审批界面见[Vue 设置与全局询问](#agent-ui)（税务知识库内嵌 `TaxProposalApprovals.vue`）。
+
+<a id="tax-kb-api"></a>
 
 ## 2026-12-08 税务公开知识库免登录三源适配与 K1.5 全局解读笔记接口（TAX-01 / W0-4）
 
@@ -382,7 +416,7 @@ SQLite 审计类型为 `agent.session_opened/closed`、`agent.tool_called`、`ag
 | 方法与路径 | 契约 |
 |---|---|
 | GET `/api/v1/companies/{company_id}/cost-analysis/v2/item-types` | 返回来源 revision 与进销双方品名的标准名称、类型、来源侧；只读，不建 profile 或写文件。 |
-| POST `/api/v1/companies/{company_id}/cost-analysis/v2/item-types/preview` | `{revision,types:{原品名:goods|service|expense|fixed_asset}}`，未列名称保持，别名按最终标准名联动，同组矛盾类型拒绝；返回 changes/preview_hash。 |
+| POST `/api/v1/companies/{company_id}/cost-analysis/v2/item-types/preview` | `{revision,types:{原品名:goods\|service\|expense\|fixed_asset}}`，未列名称保持，别名按最终标准名联动，同组矛盾类型拒绝；返回 changes/preview_hash。 |
 | PUT `/api/v1/companies/{company_id}/cost-analysis/v2/item-types` | 原预览体加 `{confirm:true,preview_hash}`。成本锁→捕获 profile 的 monitor 同步锁→重新核对→既有品目表保存/兼容工作簿刷新→读回；无变化不写，来源/确认过期409、非法/坏文件422。明确归类会改品目表与兼容工作簿，普通 quote/analysis 不写。 |
 
 GET `…/analysis` 增加 `service_margin={rows,unplaced,complete,basis_label}`；rows 为月份/项目、除税收入/人工成本/毛利/毛利率、state/reasons、收入 sources 与人工 cost_sources。只匹配明确 service 类型与同月非空项目，缺失不补零、未归属不猜配；保留单列 `service_costs` 和原货物 dimensions。`actual_sales` 提供价格监控使用的同源原月收入/成本/数量及来源。默认起月同时考虑购销和人工成本，纯服务公司不会漏掉更早期间。
@@ -414,7 +448,7 @@ GET V2 增加 `legacy_migrated`、`customers` 与每品目 `legacy_state`、`v1_
 | POST `/api/v1/companies/{company_id}/cost-analysis/v2/inventory-setup/preview` | `{revision,setup}`，规范化并展开品目别名，返回 before/after/preview_hash。 |
 | PUT `/api/v1/companies/{company_id}/cost-analysis/v2/inventory-setup` | 原预览请求加 `{preview_hash,confirm:true}`；成本锁后取草稿锁、重核来源、原子替换与读回。旧确认/来源变化 409，非法科目等 422。 |
 | GET `/api/v1/companies/{company_id}/cost-analysis/v2/records` | page≥1、page_size=1…100，返回记录库 revision、count 和元数据；历史读取不依赖发票目录仍在。 |
-| POST `/api/v1/companies/{company_id}/cost-analysis/v2/records/preview` | `{kind:quote|simulation,records_revision:int,request:{既有 quote 或 rules/preview 请求}}`；冻结输入、成本行、来源、规则版本和结果，返回 content/preview_hash，不归档。 |
+| POST `/api/v1/companies/{company_id}/cost-analysis/v2/records/preview` | `{kind:quote\|simulation,records_revision:int,request:{既有 quote 或 rules/preview 请求}}`；冻结输入、成本行、来源、规则版本和结果，返回 content/preview_hash，不归档。 |
 | GET `/api/v1/companies/{company_id}/cost-analysis/v2/records/{record_id}` | 返回原归档内容/校验与记录库 revision；不存在 404，坏结构/校验或跨公司文件 422，保留原文件。 |
 | PUT `/api/v1/companies/{company_id}/cost-analysis/v2/records/{record_id}` | 原预览体加 `{preview_hash,confirm:true}`；同 ID 同原请求返回原回执 changed=false，即使来源变化；同 ID 异内容、旧记录库版本或来源指纹变化 409，不覆盖记录。 |
 | POST `/api/v1/companies/{company_id}/cost-analysis/v2/records/{record_id}/export` | 必须 `{confirm:true,content_hash}` 对应归档版本；返回内存 XLSX/no-store 附件，不写磁盘。未确认/版本不符 422；报价、成本规则、市场依据、版本与口径、试算前后对照。 |
@@ -442,7 +476,7 @@ GET V2 增加 `legacy_migrated`、`customers` 与每品目 `legacy_state`、`v1_
 
 | 方法 / 后缀 | 请求与返回 |
 |---|---|
-| GET 空后缀 | 可选 `pricing_date=YYYY-MM-DD`，默认本机今天；返回 schema_version=2、company_id、pricing_date、revision、rules_revision、rules、items、inventory、sources、complete、warnings。数量/金额/价格为十进制字符串，未知为 null。items 保留 v1 SHA1 key，含品类结存成本、历史均价、最近价、税率与分开的 actual_issued/manual_issued_snapshot。 |
+| `GET /api/v1/companies/{company_id}/cost-analysis/v2` | 可选 `pricing_date=YYYY-MM-DD`，默认本机今天；返回 schema_version=2、company_id、pricing_date、revision、rules_revision、rules、items、inventory、sources、complete、warnings。数量/金额/价格为十进制字符串，未知为 null。items 保留 v1 SHA1 key，含品类结存成本、历史均价、最近价、税率与分开的 actual_issued/manual_issued_snapshot。 |
 | POST `/api/v1/companies/{company_id}/cost-analysis/v2/quote` | `{revision, pricing_date?, customer?, lines:[{key,quantity,rule?,output_tax_rate_percent?}]}`；1—500 行不重复 key，数量须正数字符串。返回命中 rule、overridden_rules、解释 steps、价税金额、毛利/加价率与 warnings；特殊计税和未知成本返回 needs_review。 |
 | POST `/api/v1/companies/{company_id}/cost-analysis/v2/rules/preview` | quote 公共字段 + `{rules_revision,rules}`，lines 可省略时默认全部品目数量 1；超过 500 个品目须显式选择。返回规范 rules、before/after 与 preview_hash；无品目时两组为空。 |
 | PUT `/api/v1/companies/{company_id}/cost-analysis/v2/rules` | 同一 preview 请求 + `{preview_hash,confirm:true}`；重新试算和核对，保存后读回 rules_revision/rules。规范内容未变返回 changed=false，不写盘/增加版本。 |
@@ -532,9 +566,9 @@ BE-P3-01 新增 `PUT /api/v1/sources/{sid}/credential`，接受 `revision`、`au
 - `GET /api/v1/invoice-tags?include_usage=1`：usage 按全部登记公司的可见标记、票号全局去重；usage_unavailable 列不可读公司，usage_complete=false 时显示“已知 N 张”。普通查询保持轻量。删除定义后无该标签计数。
 - 往来比较 `records.a` 增 `flow_match:matched|unmatched|null`、`project` 与 `project_source:remark|manual|null`；项目沿用人工优先规则。只有真实匹配家族可为 matched；红冲/源过期/银行错误为 null。unmatched 还要求发票月有完整对账单期间，局部交易表不能证明未匹配。凭证墙不在前端推断。
 - `GET /api/v1/companies/{company_id}/bank-layouts?files=1` 返回 revision、layouts、files[{file_ref,name}]。file_ref 绑定公司/根/目录/相对文件/签名，10 分钟有效；不接受任意路径。`POST /api/v1/companies/{company_id}/bank-layouts/preview` 带 file_ref 和可选 mapping，返回 columns、guessed_mapping、至多五行 sample_rows、balance_chain{ok,breaks,direction}、save_blockers[]、layout_hash、revision。save_blockers 是保存时同一 `statement()` 检查（例如缺唯一本方账号列）的预判，非空时页面禁存。预览只读，计划绑定文件 SHA、映射、当前 revision，5 分钟有效。
-- `POST .../bank-layouts` 带 mapping/layout_hash/revision，重读源、验证唯一方向/完整余额链/账号后原子保存。409 刷新不重放；网络/5xx 结果未知只能 GET 档案查询 layout_hash。公司 bank reader 对新文件重新校验方向与余额，profile 哈希变化清缓存；原 BOC 优先。CLI 和生成凭证未接此档案。
+- `POST /api/v1/companies/{company_id}/bank-layouts` 带 mapping/layout_hash/revision，重读源、验证唯一方向/完整余额链/账号后原子保存。409 刷新不重放；网络/5xx 结果未知只能 GET 档案查询 layout_hash。公司 bank reader 对新文件重新校验方向与余额，profile 哈希变化清缓存；原 BOC 优先。CLI 和生成凭证未接此档案。
 - `GET /api/v1/companies/{company_id}/vat-filing?start&end` 返回 revision、snapshot_id、分月六税种 rows 和增值税 totals；空范围仅已保存记录的首末月（无记录为当月），页面明确展示覆盖期间，最多 120 月。未知值 null 不作零，不完整期间无合计。
-- `PUT .../vat-filing` 带 revision 与 months{YYYY-MM:{tax_type:{declared,paid,source,assessment}}}；单税种 null 可移除记录，金额只接受到分十进制字符串，确认的零也需来源。一般纳税人普通一般计税的 assessment 仅手工明确输入四项值与 user_assumption/ordinary_only；保存不执行报税/付款/草稿更新。GET 的结果与解释同源且绑定身份/记录快照；未知写响应只查询，比较完整记录和手工输入，409 不自动重放。
+- `PUT /api/v1/companies/{company_id}/vat-filing` 带 revision 与 months{YYYY-MM:{tax_type:{declared,paid,source,assessment}}}；单税种 null 可移除记录，金额只接受到分十进制字符串，确认的零也需来源。一般纳税人普通一般计税的 assessment 仅手工明确输入四项值与 user_assumption/ordinary_only；保存不执行报税/付款/草稿更新。GET 的结果与解释同源且绑定身份/记录快照；未知写响应只查询，比较完整记录和手工输入，409 不自动重放。
 - 所有上述写操作经同源校验和线程池，跨进程锁位于 runtime/company-p2-locks，不写真实账套凭证目录。状态损坏、链接或目录替换拒绝写入，保留原文件；错误不暴露内部 OSError 路径。
 
 ## 2026-11-17 工作区 P1 接口补齐
@@ -618,6 +652,8 @@ Vue `/workspace/temporary` 共用下方临时 API 与独立 worker，队列排�
 
 ## 开发工具交接流程
 
+本仓库有改动的任务在标记完成前按[收尾清单](AGENT_TASK_MAP.md#task-closeout)更新文档。`python -B -m scripts.dev.check_doc_sync` 接收明确的 `--project`、`--task` 和可选的 `--state-root`。退出码 0 表示未发现必改文件漏改，1 表示缺更新，2 表示无法核对。检查不改工作树或任务状态。跨线程先按[开工步骤](AGENT_TASK_MAP.md#task-start)核对中断前的差异。
+
 [交接工具](../AGENT_HANDOFF.md) CLI：init/bind 登记线程别名 → ticket/resolve 定位 → resume 一次读摘要 → claim 内置一次现场校验 → release --input 一次保存并交出。resume 默认不哈希目录，--verify/check 才显式核对；show --section/--full 按需展开。引用歧义不猜最新，无轮询、无网络读取聊天。增量事件 fsync 后仅更新本任务 CURRENT 与变化的 INDEX，revision 过期拒绝写入。
 
 功能约束按需读取：[页面/单据/预览/皮肤](rules/WEB_UI.md)、[监控与关闭](rules/MONITORING.md)、[做账](rules/BOOKKEEPING.md)、[Tauri 宿主](rules/TAURI_HOST.md)、[构建与发行](rules/RELEASE.md)。先按 [任务快速索引](AGENT_TASK_MAP.md#quick-lookup) 定位全部命中项，再读取规则全文及对应实现章节；AGENTS.md 保留全局必读规则。
@@ -658,11 +694,13 @@ Vue `/workspace/temporary` 共用下方临时 API 与独立 worker，队列排�
 > 公共权威基线：经过审计的单一脱敏根提交；旧私有历史和发布资产不属于公开图。
 > 当前发行边界：候选树、Git 对象和托管面验证已通过，仓库已公开；旧私有历史、Tag 和资产仍不得公开或上传。Tauri 2 `v0.3` 才替换平台壳并新增 Host RPC/updater 行为。
 > 校验规则：精确的当前本地与 GitHub HEAD 以实时 Git 引用和双向差异为准。
-> 状态说明：OCR 服务类接口仍未启用；Windows Tauri portable 已支持 desktop/browser 选择，BAT 入口仍为 browser。`0.3.0-alpha.2` public-preview 的 macOS package identity、LaunchServices 启动、SSE 关闭修复与 receipt finalization 门禁均已进入 `main`，只有默认 verifier 接受与 DMG SHA-256 绑定的 finalized record。远端同名 Tag 仍指向此前基线，必须在最终干净 `main` 上经新的明确授权重建，不能用当前 Tag 公开构建。没有公开 Release 或 Feed；当前本地 Windows ZIP 已做隔离成品启动验收，详见当日 Changelog。裸 checkout 仍无 manifest 而 fail-closed；development/internal-alpha updater 禁用，真实 updater 和 macOS 新成品不在本次验收范围。
+> 当前桌面包支持桌面与浏览器模式，Windows BAT 采用浏览器入口。OCR 按需配置，默认关闭。发布范围见[实现状态](../../IMPLEMENTATION_STATUS.md)。历史预览版的收据与验证记录只用于追溯，不能替代当前成品验收。
 
 Tauri L9/P1-Q 只验证一次 development-profile 组装、启动和真实 Cmd-Q 退出流：host 用编译绑定的 manifest/launcher 启动 owned child，child 固定监听 `127.0.0.1:8766`，health/background ready 后加载首页和静态资源。`INVOICE_HUB_DEV_STATE_ROOT` 只对 development host 可用，必须显式、绝对、已存在、canonicalize 后与 bundle/core 和完整 `.app` 容器双向不包含，`Contents` sibling 同样拒绝，且不传给 Python child。clean-commit 样本的前台 Cmd-Q 经自定义菜单触发 `app.exit(0)` 与 `ExitRequested`，随后 shutdown POST 200、`server_state=stopped`、monitor 未运行、host/backend/PID/8766 清理完成；打开的 SSE 连接由既定 `kill + wait` 兜底。外部 AppleScript quit、tray 点击等不是该样本；该流也未调用真实 Feed/安装、原生 picker、browser、单实例或打印，不能推断为任何发布接口已验收。
 
 L10-R/C 定义的 lease、marker、fixed-loopback bridge 和 pure coordinator 已由 L10-D 接入 Host RPC/updater/startup restore，但不增加新的浏览器公开接口：`POST /api/v1/update/install {}` 仍只委托固定 enum。Host 在 startup gate 释放并 manage 后激活 updater、先恢复 runtime marker；install 成功响应 flush 后才放行私有 download+verify -> pause -> install -> relaunch。现有 development/internal-alpha updater-disabled，且尚无真实 Feed、monitor、安装或平台 smoke。
+
+<a id="core-flow"></a>
 
 ## 1. 从页面到真值的完整链路
 
@@ -683,7 +721,7 @@ flowchart LR
 
 ## 2. 页面路由矩阵
 
-独立官网 `website/index.html` 可直接打开 HTML，也由 FastAPI 提供 `GET/HEAD /website/` 与白名单资源；`/website` 重定向到带尾斜杠的入口，保证相对资源正确解析。设置 About 的 `links.website` 返回 `/website/`，点击时与诊断面板 `/backend` 一并经 `POST /api/v1/settings/open-local-page`（固定 `website|backend` 枚举与回环主机校验）交由系统默认浏览器打开，避免在工作区 `iframe` 或禁普通弹窗的 Tauri WebView 内产生套娃；官网在 localhost 的该路径下将右上角导航改为「返回工作台」，指向 `/workspace/settings#about`（`target="_top"`）。经典 `defer` 脚本只读取合成记录；页面无业务 API、SSE、配置、监控或更新 Feed 请求。筛选、合计、Blob 导出和 dialog 行为仍在当前页面内完成，公网与独立 HTML 保留原导航。
+独立官网 `website/index.html` 可直接打开 HTML，也由 FastAPI 提供 `GET/HEAD /website/` 与 `GET/HEAD /website/{asset_path:path}` 白名单资源；`GET/HEAD /website` 重定向到带尾斜杠的入口，保证相对资源正确解析。设置 About 的 `links.website` 返回 `/website/`，点击时与诊断面板 `/backend` 一并经 `POST /api/v1/settings/open-local-page`（固定 `website|backend` 枚举与回环主机校验）交由系统默认浏览器打开，避免在工作区 `iframe` 或禁普通弹窗的 Tauri WebView 内产生套娃；官网在 localhost 的该路径下将右上角导航改为「返回工作台」，指向 `/workspace/settings#about`（`target="_top"`）。经典 `defer` 脚本只读取合成记录；页面无业务 API、SSE、配置、监控或更新 Feed 请求。筛选、合计、Blob 导出和 dialog 行为仍在当前页面内完成，公网与独立 HTML 保留原导航。
 
 `website.py` 的 10 个资源白名单同时用于 HTTP、Core Build ID、源码快照、Windows portable 和 macOS/Tauri 组装。资源目录跟随实际选定的 `web/` bundle，不能由请求传入本机路径；非白名单返回 404，白名单文件缺失或越界返回脱敏 503，响应 `no-cache`。官网不注入应用皮肤。远端 `WEBSITE_URL` 和 `UPDATE_FEED_URL` 保持原值，本地路径由独立 `LOCAL_WEBSITE_PATH` 表达；设置页更新下载链接经 `POST /api/v1/about/links/releases` 仅允许打开白名单 HTTPS 发行页。官网版本为 `20261201-workspace-return-1`，公共脚本 `common.js` 与 `workspace-embed.js` 版本为 `20261201-embed-guard-1`，设置页脚本 `page-settings.js` 版本为 `20261201-settings-guard-1`。
 
@@ -702,7 +740,7 @@ flowchart LR
 | `GET /backend` | `backend.html` 内联脚本 | health、settings、bridge/status | 不注入皮肤，不进入普通首要导航 | API/前端契约 |
 | `GET /invoices/{invoice_key}` | `detail.html` + `page-detail.js` | invoice detail、manual-fields、open-file、open-location | `invoice_key` 是当前汇总位置键，不是长期主键 | 详情与成本拆分 API 测试 |
 | `GET /invoices/print/{job_id}` | `invoice_print.html` 内联打印脚本 | print job、逐页 PNG | 不注入活动皮肤；全部图片完成 `load + decode` 和两次渲染帧后调用 `window.print()`；票面跟随实际页框；私有 no-store；macOS 子窗口只允许该同端口受控路径 | 打印服务/前端契约、真实浏览器分页与 macOS 策略测试 |
-| `GET /workspace`、`GET /workspace/{client_path:path}` | `web/static/app/index.html`（`frontend/` 的提交构建，Vue 3） | health、settings；首页（`/workspace/`，WS-01 侧栏 + 标签；旧 `/workspace/companies`、`/workspace/directory` 重定向到首页）另消费 `/api/v1/companies*`（§3.5.1；项目名称在侧栏展开公司时才读取 `projects`），写操作只有公司清单增删改、子目录补建确认、项目归属、发票标签与凭证草稿保存 / 导出（同号检查 `same-number` 只读，可跨两家公司；属期文件夹移动须在页面确认；工资社保确认写 申报数据.json），以及经确认的 `PUT /api/v1/settings` 切换监控目录；全局「设置」（`/workspace/settings`，WS-13）已全量原生 Vue 化并完成去代码块化与全模块汇集（零 `iframe`，单滚动 4 组 13 项，直接消费 `/api/v1/settings*`、`/api/v1/bridge/*`、`/api/v1/documents/state?selection_only=true`、`/api/v1/documents/*`、`/api/v1/skins*`、`/api/v1/app-icon`、`/api/v1/preferences`、`/api/v1/temporary-recognition/settings`、`/api/v1/ocr/settings|service-status|pick-folder|open-log-dir`、`/api/v1/sources*`、`/api/v1/companies`、`/api/v1/diagnostics/*`、`/api/v1/about*`、`/api/v1/update/*`、`/api/v1/server/shutdown` 与 `stores/workspace.ts` 浏览器端界面偏好）；比较与同号检查的“原票”消费 `preview-jobs`（创建、页面、文本、续租）；监控目录的目录标签另消费经典首页同一组勾选接口（`selection-summary`、`preview-jobs` 完整源文件队列、`print-jobs`、`trash-jobs` 预备与确认、单据页入库会话交接）；侧栏置顶、展开与宽度只存浏览器 `localStorage` | 所有客户端路由返回同一外壳，`Cache-Control: no-store`；资源带 `?v=` 内容哈希走 immutable；`include_in_schema=false`，不改变桌面 OpenAPI 握手；构建缺失时 404；复用经典页面活动皮肤首屏注入，`no_skin` 跳过且不重置保存状态；外壳单一 SSE，原生成本台账按版本重读；临时识别共用既有 API | `test_workspace_frontend.py`、`frontend/tests/*.spec.ts` |
+| `GET /workspace`、`GET /workspace/{client_path:path}` | `web/static/app/index.html`（`frontend/` 的提交构建，Vue 3） | health、settings；首页（`/workspace/`，WS-01 侧栏 + 标签；旧 `/workspace/companies`、`/workspace/directory` 重定向到首页）另消费 `/api/v1/companies*`（§3.5.1；项目名称在侧栏展开公司时才读取 `projects`），写操作包括公司清单增删改、子目录补建确认、项目归属、发票标签与凭证草稿保存 / 导出（同号检查 `same-number` 只读，可跨两家公司；属期文件夹移动须在页面确认；工资社保确认写 申报数据.json），以及经确认的 `PUT /api/v1/settings` 切换监控目录；全局「设置」（`/workspace/settings`，WS-13）已全量原生 Vue 化并完成去代码块化与全模块汇集（零 `iframe`，[设置注册表](../SETTINGS_ARCHITECTURE_DESIGN.md#sections)驱动的单滚动视图，直接消费 `/api/v1/settings*`、`/api/v1/bridge/*`、`/api/v1/documents/state?selection_only=true`、`/api/v1/documents/*`、`/api/v1/skins*`、`/api/v1/app-icon`、`/api/v1/preferences`、`/api/v1/temporary-recognition/settings`、`/api/v1/ocr/*`、`/api/v1/tax-kb/*`、[Agent 管理](#agent-gateway)、`/api/v1/sources*`、`/api/v1/companies`、`/api/v1/diagnostics/*`、`/api/v1/about*`、`/api/v1/update/*`、`/api/v1/server/shutdown` 与 `stores/workspace.ts` 浏览器端界面偏好）；比较与同号检查的“原票”消费 `preview-jobs`（创建、页面、文本、续租）；监控目录的目录标签另消费经典首页同一组勾选接口（`selection-summary`、`preview-jobs` 完整源文件队列、`print-jobs`、`trash-jobs` 预备与确认、单据页入库会话交接）；侧栏置顶、展开与宽度只存浏览器 `localStorage` | 所有客户端路由返回同一外壳，`Cache-Control: no-store`；资源带 `?v=` 内容哈希走 immutable；`include_in_schema=false`，不改变桌面 OpenAPI 握手；构建缺失时 404；复用经典页面活动皮肤首屏注入，`no_skin` 跳过且不重置保存状态；外壳单一 SSE，原生成本台账按版本重读；临时识别共用既有 API | `test_workspace_frontend.py`、`frontend/tests/*.spec.ts` |
 | `GET /favicon.ico` | 静态响应 | 无业务数据 | `include_in_schema=false`，但仍属于 FastAPI 路由契约 | API 静态契约 |
 
 API 路由分布：页面、官网、打印页、`/workspace`、health 与桌面握手在 `api/app.py`；其余 `/api/v1` 路由按领域在 `api/routes/*.py`，由 `create_app` 按原注册顺序 `include_router`，因此路径匹配顺序与拆分前一致；共享的来源校验、认证 transcript 与错误映射在 `api/common.py`。
@@ -718,6 +756,8 @@ API 路由分布：页面、官网、打印页、`/workspace`、health 与桌面
 `active_skin_link` 在 head 内先注入受校验的 skin identity，再加载版本化 CSS，防止暗色换页先闪白。默认“无皮肤”即 White；`website-dark` 为 Dark。`no_skin` 恢复请求不注入皮肤且禁用外观切换，不改写已保存状态；`/backend` 与打印页不增加切换入口。单据白纸和源票面不反色。动效服从 `prefers-reduced-motion`。
 
 `common.js.api` 对真实请求计数，超过 180ms 显示轻量转圈，读取完最后一个响应 JSON 或失败后收回；预览 keep-alive 不参与显示。按钮的 `setBusy` 单独保存原尺寸、DOM 节点与禁用态，只在真实操作中转圈。导航沿用原生点击、下载和浏览器历史，支持 CSS 跨文档过渡，并在 pageshow/pagehide 或取消超时后清理标志。ResizeObserver 将当前顶栏高度交给列表操作栏/设置分类的 sticky top；根元素与 body 的横向裁切使用 clip，避免皮肤改变纵向 sticky 容器。
+
+<a id="http-api"></a>
 
 ## 3. HTTP API 总表
 
@@ -776,7 +816,7 @@ preview 和 print 都以短期内存 job 输出，不能把 PNG、XML 文本或�
 |---|---|---|---|
 | `GET /api/v1/cost-analysis` | `cost_snapshot` | 必含 watch/source/target、成本三路径、items/project_summary/invoice_reference/checks、状态统计、兼容 `reference_markup_rate`、`reference_tax_profile`、`item_catalog`、`reference_exclusions`、`outbound_summary`、`sync`；`invoice_reference` 行另含 `reference_cost_unit_price/reference_cost_basis/reference_cost_note/reference_cost_basis_text` 、来源发票 `sources[]{id,invoice_number,source,seller,invoice_date,quantity,amount}`、品目表 `member_keys/merge_note/reference_output_tax_rate/reference_output_tax_rate_percent` 与销项比对 `outbound_quantity/outbound_amount/outbound_unit_price/outbound_invoice_count/actual_markup_rate/actual_markup_text/outbound_compare/outbound_compare_text/outbound_suggested_quantity`，`average_unit_price` 仍是纯不含税库存均价 | 兼容完整读取与设置页；在线程池读取，旧 schema 修复受 profile 写锁保护 |
 | `GET /api/v1/cost-analysis/view` | `cost_view` | `view=details/project/reference/checks`，page/page_size，可选 revision；返回当前标签行、全局 counts/stats、revision/provisional/editable/updating；临时 / 空快照的 `sync.review_count`、`sync.not_parsed_count` 为 null（未统计，不是 0） | 成本页；每页最多 200，旧 revision 返回 409；繁忙时读取缓存而不等待整轮汇总 |
-| `POST /api/v1/cost-analysis/reference-status` | `save_cost_reference_status` | `{items:[{key,invoiced_quantity,reference_markup_rate_percent,reference_markup_locked}], tax_profile?:{taxpayer_type,output_tax_rate_percent}, item_catalog?:{items:{原名称:{standard_name,type,output_tax_rate_percent}}}, reference_exclusions?:{keys:[reference_key], invoices:[invoice:号码|source:文件名]}}` | 成本页；JSON 解析后在线程池写状态 JSON/工作簿，非法/超量数量、加价率或税务设置（类型不在 general/small_scale、税率不在 [0,100)）、品目表（类型不在 goods/expense/fixed_asset、标准名称超 60 字、税率非法）或移除清单（键不是 40 位十六进制、发票标识非法）`400`；不带 `tax_profile` / `item_catalog` 时保留已保存设置；带 `item_catalog` 时先迁移已保存的已开状态 |
+| `POST /api/v1/cost-analysis/reference-status` | `save_cost_reference_status` | `{items:[{key,invoiced_quantity,reference_markup_rate_percent,reference_markup_locked}], tax_profile?:{taxpayer_type,output_tax_rate_percent}, item_catalog?:{items:{原名称:{standard_name,type,output_tax_rate_percent}}}, reference_exclusions?:{keys:[reference_key], invoices:[invoice:号码\|source:文件名]}}` | 成本页；JSON 解析后在线程池写状态 JSON/工作簿，非法/超量数量、加价率或税务设置（类型不在 general/small_scale、税率不在 [0,100)）、品目表（类型不在 goods/expense/fixed_asset、标准名称超 60 字、税率非法）或移除清单（键不是 40 位十六进制、发票标识非法）`400`；不带 `tax_profile` / `item_catalog` 时保留已保存设置；带 `item_catalog` 时先迁移已保存的已开状态 |
 | `POST /api/v1/cost-analysis/open-summary` | `open_cost_summary` | 打开当前 `watch_dir/成本发票汇总.xlsx` | 成本页；缺失时返回结构化失败 |
 
 `cost_snapshot` 的 schema 自愈和 `reference-status` 的状态/工作簿写入都使用所捕获 `TargetProfile` 的 monitor 写锁。完成前若活动 profile 改变，只保留旧 profile 自己的落盘结果，不清当前缓存且不发送当前 profile 的事件；这两条文件 I/O 路径不能在事件循环中等待锁。
@@ -1014,12 +1054,12 @@ python -m invoice_hub.bank.voucher_cli export --company <公司资料夹> [--dra
 | `POST /api/v1/companies/{company_id}/projects/rename` | `rename_project` | 请求 `{revision, from_name, to_name, preview_hash, confirm: true, sync_service_costs?, service_costs_revision?}`；在 `PRICING_LOCK -> _projects._lock` 锁序下重验 `preview_hash`，重写人工归属并单跳折叠 `aliases`，按勾选同步更新 `服务成本归集.json` | 同源写；不修改源发票；缺确认 422；预览过期/版本变化 409 `COMPANY_PROJECTS_CONFLICT` |
 | `GET /api/v1/invoice-tags`、`PUT /api/v1/invoice-tags` | `state.company_views.invoice_tags` / `save_invoice_tags` | 发票标签定义（WS-06）：`{revision, tags: [{id, name, color, meaning}]}`；PUT 以 `{revision, tags}` 整体替换（无 `id` 为新建），返回 `purged_companies` 与 `purge_failed`（删除标签时从各公司资料夹移除标记） | 存 `runtime/local_state/invoice_tags.json`；同源写；名称 1—12 字不重复、颜色 `#RRGGBB`、意义 ≤120 字、最多 30 个，否则 422 `INVOICE_TAGS_INVALID`；版本不符 409 `INVOICE_TAGS_CONFLICT`；损坏 409 `INVOICE_TAGS_UNREADABLE` |
 | `GET/PUT /api/v1/companies/{company_id}/invoice-tags` | `company_invoice_tags` / `save_company_invoice_tags` | 公司发票的标记：`{revision, invoices: {发票号码: [标签 id]}}`；PUT `{revision, changes: {发票号码: [标签 id]}}`，空列表清除 | 存公司资料夹根目录 `发票标签.json`；同源写；未知标签 422；版本不符 409；损坏文件拒绝覆盖。标签只用于显示，不改金额、状态、勾选合计或投影字段 |
-| `GET/PUT /api/v1/companies/{company_id}/payroll` | `payroll` / `save_payroll` | 工资社保（WS-05 第三阶段）：GET（可选 `reveal=true`）返回 `folder/folder_present`、`files[]`（`kind=excel/pdf/image/other`，`status=parsed/skipped/error`，图片提示不识别）、`months[]`（`month/source/rows[{insurance, total, unit, personal, checks[]}]/unit_total/personal_total/total/checks_ok`）、`confirmed`（已写入的社保明细）、`tax_file/tax_revision`、`people[]`（默认脱敏）与 `people_masked`；PUT `{revision, months: {YYYY-MM: {rows, source} | null}}` 写 `申报数据.json` 的 `社保明细`（null 删除该月） | GET 只读；PUT 同源写；没有 申报数据.json 409 `PAYROLL_TAX_MISSING`；文件损坏 409 `PAYROLL_TAX_UNREADABLE`（不覆盖）；revision 不符 409 `PAYROLL_CONFLICT`；月份或行格式不对 422 `PAYROLL_INVALID`；保留文件其他键 |
+| `GET/PUT /api/v1/companies/{company_id}/payroll` | `payroll` / `save_payroll` | 工资社保（WS-05 第三阶段）：GET（可选 `reveal=true`）返回 `folder/folder_present`、`files[]`（`kind=excel/pdf/image/other`，`status=parsed/skipped/error`，图片提示不识别）、`months[]`（`month/source/rows[{insurance, total, unit, personal, checks[]}]/unit_total/personal_total/total/checks_ok`）、`confirmed`（已写入的社保明细）、`tax_file/tax_revision`、`people[]`（默认脱敏）与 `people_masked`；PUT `{revision, months: {YYYY-MM: {rows, source} \| null}}` 写 `申报数据.json` 的 `社保明细`（null 删除该月） | GET 只读；PUT 同源写；没有 申报数据.json 409 `PAYROLL_TAX_MISSING`；文件损坏 409 `PAYROLL_TAX_UNREADABLE`（不覆盖）；revision 不符 409 `PAYROLL_CONFLICT`；月份或行格式不对 422 `PAYROLL_INVALID`；保留文件其他键 |
 | `GET /api/v1/companies/{company_id}/period-folders?key=`；`POST /api/v1/companies/{company_id}/period-folders/moves`、`POST /api/v1/companies/{company_id}/period-folders/moves/{job_id}/confirm`、`GET /api/v1/companies/{company_id}/period-folders/moves/{job_id}` | `period_folders` / `prepare_source_move` / `confirm_source_move` / `source_move` | 属期文件夹核对与移动（WS-05 第二阶段）：GET 按内容期间对照所在属期文件夹，返回 `folders[]`、`items[]`（`file` 子目录内相对路径、`folder/folder_period/content_period`、`status=ok/mismatch/outside/unknown`、建议 `target` 与 `target_exists`）与 `mismatched`；POST moves `{key, items: [{file, target}]}` 只生成计划（`job_id/state/files[{file, target, new_folder, status}]`），confirm `{confirmed: true}` 逐文件执行，GET 读执行日志 | `key` 只能是 `input_deduction_dir` / `bank_flow_dir`，否则 422 `SOURCE_MOVE_INVALID`；子目录缺失 409；同源写；目标已有同名、越出子目录、链接、新文件夹不是 `YYYY-MM`、与监控目录重叠 422；计划 5 分钟过期 409 `SOURCE_MOVE_EXPIRED`；文件或目标变化 409 `SOURCE_MOVE_STALE` 且一个都不移动；重放确认只返回已记录结果；不返回绝对路径 |
-| `GET/POST /api/v1/companies/{company_id}/voucher-drafts` | `state.company_views.voucher_drafts` / `generate_voucher_draft` | GET：列出公司资料夹 `做账草稿/` 下的 `凭证草稿_*.xlsx`（`name/size/modified_ns`），并带 `formats[]`（`key/label/status=verified|experimental|custom/note/file_suffix`，自定义模板另有 `usable/mapping/unmatched/missing`）与 `template_folder`，以及 `inputs`（`做账草稿/账套读回/` 下可选的 `booked` 序时账与 `ledgers` 科目表快照、`tax_file` 是否已有 申报数据.json、`current_month`）。POST（WS-05 第二阶段）`{from, to, month_end?, booked?, ledger?, confirm: true}`：与 `voucher_cli draft` 同一入口生成 `凭证草稿_<起>_<止>.xlsx`，已有同期表先备份到 `做账草稿/历史/` 并沿用审核；返回 `name/tax_file_created/vouchers/low_confidence/missing_accounts/backup/carried{kept, review_again, new, gone, summaries_kept}` | GET 只读；POST 同源写，未确认、月份格式 / 起晚于止 / 未来月份、读回文件不在列出范围 422 `VOUCHER_DRAFT_INVALID`；缺对账单 / 科目表 / 发票明细等生成失败 422 `VOUCHER_DRAFT_GENERATE_FAILED`；现有表无法读取 422 `VOUCHER_DRAFT_UNREADABLE`（不覆盖）；不写 `凭证/`、不连接账套 |
+| `GET/POST /api/v1/companies/{company_id}/voucher-drafts` | `state.company_views.voucher_drafts` / `generate_voucher_draft` | GET：列出公司资料夹 `做账草稿/` 下的 `凭证草稿_*.xlsx`（`name/size/modified_ns`），并带 `formats[]`（`key/label/status=verified\|experimental\|custom/note/file_suffix`，自定义模板另有 `usable/mapping/unmatched/missing`）与 `template_folder`，以及 `inputs`（`做账草稿/账套读回/` 下可选的 `booked` 序时账与 `ledgers` 科目表快照、`tax_file` 是否已有 申报数据.json、`current_month`）。POST（WS-05 第二阶段）`{from, to, month_end?, booked?, ledger?, confirm: true}`：与 `voucher_cli draft` 同一入口生成 `凭证草稿_<起>_<止>.xlsx`，已有同期表先备份到 `做账草稿/历史/` 并沿用审核；返回 `name/tax_file_created/vouchers/low_confidence/missing_accounts/backup/carried{kept, review_again, new, gone, summaries_kept}` | GET 只读；POST 同源写，未确认、月份格式 / 起晚于止 / 未来月份、读回文件不在列出范围 422 `VOUCHER_DRAFT_INVALID`；缺对账单 / 科目表 / 发票明细等生成失败 422 `VOUCHER_DRAFT_GENERATE_FAILED`；现有表无法读取 422 `VOUCHER_DRAFT_UNREADABLE`（不覆盖）；不写 `凭证/`、不连接账套 |
 | `GET/PUT /api/v1/companies/{company_id}/voucher-drafts/{name}` | `voucher_draft` / `save_voucher_draft` | GET 读“凭证审核”表，按凭证返回 `month/number/date/approval/debit_total/credit_total/errors/warnings/lines[]`（`row` 为表内行号；摘要、科目编码、科目名称、借贷、供应商、数量、待处理、置信度、依据），并带 `revision`（文件 SHA-256）、`books_error`、`books_source`、`approved`、`blocked`；校验复用导出的 `jierui.validate`，只读该草稿生成时用的科目表（`草稿生成参数.json` 记的 `做账草稿/账套读回/科目表_*.json` 快照或 `凭证/科目表.json`；命令行生成的表按最新快照，`books_source` 为其相对路径；记录的快照不在时全部不可审核）与 `辅助核算档案.json`；保存与导出用同一份。GET 另返回每张凭证的 `source_documents[]`（发票：种类、号码、开票日期、记入期、`cross` 跨期、`override` 人工调整、`movable`；银行流水：不可调整）、`periods_revision/periods_error/cross_period_hint`、草稿的只读核对表 `sheets[]`（`name/columns/rows/truncated`，每表最多 2000 行）与 `current_month`。PUT `{revision, vouchers: [{month, number, approval?, move_month?, date?, lines?: [{row, summary?, code?, debit?, credit?, supplier?}]}]}` 只改已有行的这几列（改编码时同步科目名称）、审核列，以及所属期 / 记账日期（移月时重编号），返回重读结果与 `saved_rows/saved_approvals/moved[]`（`from/to` 的月份与凭证号）；所属期为未来月份或格式不对 422 `VOUCHER_DRAFT_INVALID` | 同源写；只接受 `做账草稿/` 内非链接的 `凭证草稿_*.xlsx`，否则 422 `VOUCHER_DRAFT_INVALID` / 404 `VOUCHER_DRAFT_NOT_FOUND`；表不可读 422 `VOUCHER_DRAFT_UNREADABLE`；版本不符 409 `VOUCHER_DRAFT_CONFLICT`；要审核通过的凭证校验不过时 422 `VOUCHER_DRAFT_NOT_APPROVABLE`（`error.details[]` 逐张列原因），整批不写；改过且本次未重新审核的已通过凭证清空审核；不写 `凭证/`、不连接账套，导出仍由 `voucher_cli export` 读同一工作簿 |
 | `POST /api/v1/companies/{company_id}/voucher-drafts/{name}/rebook` | `rebook_voucher_invoice` | 改记入期（WS-05 第二阶段）：`{revision, number, month, reason}`，`month` 为空或等于开票月即撤销调整；写 `做账草稿/记入期调整.json` 后按该表上次生成参数重新生成（沿用审核）；返回 `periods_revision`、`generation_remembered`、`out_of_range`、`generated`（同生成结果） | 同源写；发票不在 成本发票明细.csv、月份格式错或晚于本月 422 `VOUCHER_DRAFT_INVALID`；revision 不符 409 `VOUCHER_PERIODS_CONFLICT`；调整文件损坏 409 `VOUCHER_PERIODS_UNREADABLE`；不移动任何源文件 |
-| `POST /api/v1/companies/{company_id}/voucher-drafts/{name}/export` | `export_voucher_draft` | 页面导出（WS-05 第二阶段 / BK-01）：请求 `{revision, preparer, after?: {YYYY-MM: 账套已用到的号}, format?: jierui|ningmeng|yonyou_t3|template:<文件名>, confirm: true}`，调用 `jierui.export`（format 决定写出格式，默认捷锐）（与 `voucher_cli export` 同一输入：科目表、辅助核算档案、`凭证/导入/模板原件.xlsx`，输出 `做账草稿/捷锐导入_<月>_<时间>.xlsx`、`已导出凭证.json`、`做账习惯.json`）；返回 `files[]`（只含文件名）、`exported/skipped`、`errors[]`、`blocked_months[]`、`warnings[]`、`duplicates[]`、`learned` | 同源写；未确认、缺制单人（1—20 字）、`after` 不是 0—999 整数、未知格式或模板缺必需列 422 `VOUCHER_DRAFT_INVALID`；缺科目表 409 `VOUCHER_DRAFT_BOOKS_UNAVAILABLE`；revision 不符（在导出锁内复核）409 `VOUCHER_DRAFT_CONFLICT`；只导出“通过”的凭证，某月有不合格凭证整月不写，已导出过的跳过；不写 `凭证/`、不连接账套 |
+| `POST /api/v1/companies/{company_id}/voucher-drafts/{name}/export` | `export_voucher_draft` | 页面导出（WS-05 第二阶段 / BK-01）：请求 `{revision, preparer, after?: {YYYY-MM: 账套已用到的号}, format?: jierui\|ningmeng\|yonyou_t3\|template:<文件名>, confirm: true}`，调用 `jierui.export`（format 决定写出格式，默认捷锐）（与 `voucher_cli export` 同一输入：科目表、辅助核算档案、`凭证/导入/模板原件.xlsx`，输出 `做账草稿/捷锐导入_<月>_<时间>.xlsx`、`已导出凭证.json`、`做账习惯.json`）；返回 `files[]`（只含文件名）、`exported/skipped`、`errors[]`、`blocked_months[]`、`warnings[]`、`duplicates[]`、`learned` | 同源写；未确认、缺制单人（1—20 字）、`after` 不是 0—999 整数、未知格式或模板缺必需列 422 `VOUCHER_DRAFT_INVALID`；缺科目表 409 `VOUCHER_DRAFT_BOOKS_UNAVAILABLE`；revision 不符（在导出锁内复核）409 `VOUCHER_DRAFT_CONFLICT`；只导出“通过”的凭证，某月有不合格凭证整月不写，已导出过的跳过；不写 `凭证/`、不连接账套 |
 | `GET /api/v1/companies/{company_id}/directories/{key}/invoices` | `directory_invoices` | 与 `GET /api/v1/invoices` 相同的筛选与分页参数和行结构（目录页的开票时间表头消费已有 `date_sort=asc/desc`，全选沿用同一参数，排序在分页之前），另有可选 `tag`（按标签筛选，先筛后分页）；每行附 `tags`（标签 id），返回 `tags_error`（标记文件读不出时说明原因，列表照常）；非活动目录读上次汇总，`read_only=true`、行内 `detail_url=""`；活动目录交给 `state.invoices`，`read_only=false` | 未知子目录 404 `COMPANY_DIRECTORY_NOT_FOUND`；只读行不能用于预览、打印、改名、删除（这些接口仍校验活动 `target_id`） |
 
 失败统一为 `{ok:false, detail, error:{code, message, field?}}`：422 `COMPANY_INVALID`（`field` 指向 `name/root_dir/subdirs.<key>/taxpayer_periods[...]/revision`）、409 `COMPANY_REVISION_CONFLICT`。
@@ -1083,6 +1123,8 @@ health 的当前 API 契约是 `2026-08-02-release-update-v1`，做账协议是 
 
 部分旧式 AppState 操作使用 HTTP `200 + {ok:false,message}` 表达可诊断业务失败，例如目录不可用、打开文件失败和 monitor 未 ready。前端必须同时检查 HTTP 状态和 `payload.ok`。
 
+<a id="sse"></a>
+
 ## 5. SSE 事件契约
 
 事件保存在 SQLite `events`，每条包含 `seq/event_type/task_id/payload/error/ts`。客户端首次无游标连接从当前 `max_seq` 后开始，避免回放全部历史；显式 `after` 用于测试或受控回放；浏览器重连使用 `Last-Event-ID`。
@@ -1097,6 +1139,8 @@ health 的当前 API 契约是 `2026-08-02-release-update-v1`，做账协议是 
 | 皮肤与平台动作 | `skin.imported/replaced/enabled/reset`、`invoice.local_file_*`、`cost_analysis.summary_opened` | 主要用于诊断与审计，不都触发页面重载 |
 
 `common.js.connectEvents()` 显式监听重建、目录切换、成本状态、monitor、发票变化和手改同步；它同时实现 `onerror` 可见断线状态与 `onopen` 重连刷新。页面可按原因过滤，不能假定所有事件都要重取所有接口。
+
+<a id="sequence"></a>
 
 ## 6. 关键运行时序
 

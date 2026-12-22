@@ -1,6 +1,20 @@
 # InvoiceHub 实现状态
 
-**截至 2026-12-18，公开版本为 v1.0.0。** [版本源](src/invoice_hub/version.py)仍为 `1.0.0 / stable`。下表按代码所在位置区分进度。目标版本见[开发顺序](docs/PRODUCT_BACKLOG.md#next-delivery)，提交与工作区见[分支记录](docs/BRANCH_STATUS.md)，历次验证见[变更日志](CHANGELOG.md)。
+[文档导航](docs/README.md) · [开发顺序](docs/PRODUCT_BACKLOG.md#next-delivery) · [分支与提交](docs/BRANCH_STATUS.md) · [验收缺口](docs/MIGRATION_GAP_CHECKLIST.md) · [变更日志](CHANGELOG.md)
+
+**截至 2026-12-22，公开版本为 v1.0.0。** [版本源](src/invoice_hub/version.py)仍为 `1.0.0 / stable`。下表按代码所在位置区分进度。目标版本见[开发顺序](docs/PRODUCT_BACKLOG.md#next-delivery)，提交与工作区见[分支记录](docs/BRANCH_STATUS.md)，历次验证见[变更日志](CHANGELOG.md)。
+
+<a id="agent-status"></a>
+
+## Agent 与 MCP 在哪个版本可用
+
+| 所在版本 | 可用范围 |
+|---|---|
+| v1.0.0 与本地 `main` | 不含网关和「Agent 与 MCP」设置 |
+| 本地集成线 N2（含 N0、N1） | 已实现本机 MCP 与 CLI、配对与吊销、读取授权、脱敏、三客户端配置、事件订阅与审计。工作区有设置、全局审批和活动面板。税务工具包括六项查询和两项需人工批准的提案 |
+| 本分支已合流 `codex/agent-preset-tasks` | 增加[四项只读预制任务](docs/AGENT_ACCESS_DESIGN.md#presets)、设置页发起与回执、客户端配置检测/更新（`refresh`）和网关重启后工具目录刷新 |
+
+[如何配对](docs/AGENT_ACCESS_DESIGN.md#connect) · [三款客户端各测到哪一步](docs/AGENT_ACCESS_DESIGN.md#client-acceptance) · [待验场景](docs/MIGRATION_GAP_CHECKLIST.md#agent-gaps)。通用 L1/L2 写工具、真实账套与系统操作均未开放。
 
 ## v1.0.0 之后的开发增量
 
@@ -22,18 +36,17 @@
 
 2026-12-14—16 已合流本地 N2：[BE-P4-06 前后端](docs/architecture/INTERFACES_AND_FLOWS.md#etax-flow)支持七类本地快照、申报前逐栏分差、异常凭证红灯与回执预演确认，无浏览器采集、自动申报、真实账套写入或 MCP 写工具；Ink Pulse 与 Animal Island 已完成 BUG-09 `:where(body:not([data-page="workspace"]))` 零特异度隔离改造、五外观双尺寸 Chrome 回归与视觉 QA 签收并恢复启用（工作区蒙版/纹理/立绘氛围重设计另记入 `WS-15`）。工作区首屏与跨标签通知联动更新 `#appIconLink`；Tauri 桌面宿主改为主线程串行单次合成，同步更新窗口、任务栏、托盘与 macOS Dock。[图标与皮肤验收缺口](docs/MIGRATION_GAP_CHECKLIST.md)仍保留双平台实测。
 
-| 模块 | 已集成到本地 N2（含 N0/N1/BE-P4-05/06 与 v1.2 收口），未进 main | 仍待验收或后续工作 |
+| 模块 | 已集成到本地 N2 与本集成线，未进 main | 仍待验收或后续工作 |
 |---|---|---|
 | 工作区与设置 | 原生业务模块与皮肤适配（含 BUG-09 零特异度隔离并恢复双装饰皮肤）、预览与通知、监控同步修正、15 项设置中心与筛选、关于页离线文档及致谢免责、支持包脱敏、自动化下拉导航，在起始页顶部挂接月度办税日历并下调原欢迎区、侧栏增「税务知识库 · 办税日历」常驻入口、设置 `#tax-kb` 增免登录三源总览；`WS-15` 已实现 | 待视觉确认；待桌面外链、下载与原生交互验收 |
 | 成本与模板 | [波次 1 后端](docs/architecture/INTERFACES_AND_FLOWS.md#cost-wave1)、[波次 2 工作台](docs/architecture/INTERFACES_AND_FLOWS.md#cost-wave2)与 BUG-07/08/09 收口均已合流 N2：四台账、三种口径、五类规则模板、多票拆分、三层脱敏推荐、批次核销与 390px 拆票抽屉满宽横滚，单票高级预检与独立 `/costs` 保留 | 待真实业务副本、官方空表上传电税与双平台验收。无自动开具 |
 | 开票草稿 | AUTO-02 规则、原双模板与入账清册/批量查验/海关缴款书填充器（防公式注入与全文本读回）、[逐行读回校验](src/invoice_hub/services/invoicing_automation.py)、本地公司[核准档案/计划/读回/暂存/确认/四态列表/同品目分批核销 HTTP 工作流](docs/architecture/INTERFACES_AND_FLOWS.md#invoice-draft-flow)、单票草稿工作台、`credit_quota` 只读参考与 2 MiB 原子预检历史卷；单票桥接独立保留 | 仍仅限本地公司企业购方应税蓝字单票，待真实官方空白模板/编码树、真实业务副本与门户验收。不开放 MCP 写入，无自动开具 |
 | 服务器来源 | SFTP 系统凭据、来源绑定和只读消费已接入。可靠游标协议有合成适配器 | 标准 SMB/SFTP 仍核对目录。待实服、凭据库、权限变化及真实性能复验 |
-| 本机 Agent | 配对、授权规则、14 个基础只读工具、事件等待与订阅、审计分页、三客户端配置适配器、N1 `#agent` 管理与全局审批/活动面板 | 待 WorkBuddy、Codex、Claude Code 实机及 Windows SID / 管道验收。L1/L2 未开放 |
-| 税务知识 | 36 省 `znhd` 适配、双栏阅读、有界缓存、全局与公司资料夹级 `.md` 笔记、公司税务画像三字段本地匹配、8 个税务 MCP 工具与全局/页内共用审批卡，增设目录路由（共 21 条），优先核对总局、江苏、上海，补齐总局法规库在线检索与正文净化、36 省 9 位 `12366` 日历编码与起始页/知识库双挂载、`scope=local` 查询范围切换与低门槛交互/免配置全文 AI 辅助卡 | 待全量 36 省实站联调与客户端实机验收。公司 B8 仅支持手工记录与显式假设测算，D0–D5、行业图谱原型与电税采集均未上线 |
-| 质量与发布 | ENG-06 全量启用 ruff `B904/B905/E4/I`、5 服务模块 mypy（`check_untyped_defs = true`）、复用等价成本计算、补充 macOS 隔离启动诊断 | 待 Linux CI 实跑 `lint-tools` 与 `mypy`；Gatekeeper 终止带隔离属性的样本，尚无隔离 health、monitor 与退出证据。Windows 安装器改造延后 |
+| 本机 Agent | 配对、授权规则、14 个基础只读工具 + 4 个预制快捷任务（`AgentPresetTasks.vue` 与回执）、事件等待与订阅、审计分页、三客户端配置适配器与托管 `refresh` 更新、网关启动标识重连刷新、N1 `#agent` 管理与全局审批/活动面板 | 待 WorkBuddy、Codex、Claude Code 实机及 Windows SID / 管道验收（见[待验场景](docs/MIGRATION_GAP_CHECKLIST.md#agent-gaps)）。L1/L2 未开放 |
+| 税务知识 | 36 省 `znhd` 适配、双栏阅读、有界缓存、全局与公司资料夹级 `.md` 笔记、公司税务画像三字段本地匹配、8 个[税务 MCP](docs/TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md#tax-tools) 工具与全局/页内共用审批卡，增设目录路由（共 21 条），优先核对总局、江苏、上海，补齐总局法规库在线检索与正文净化、36 省 9 位 `12366` 日历编码与起始页/知识库双挂载、`scope=local` 查询范围切换与低门槛交互/免配置全文 AI 辅助卡 | 待全量 36 省实站联调与客户端实机验收。公司 B8 仅支持手工记录与显式假设测算，D0–D5、行业图谱原型与电税采集均未上线 |
+| 质量与发布 | ENG-06 全量启用 ruff `B904/B905/E4/I`、5 服务模块 mypy（`check_untyped_defs = true`）、复用等价成本计算、补充 macOS 隔离启动诊断、新增 `docs/README.md` 导航与 `check_doc_sync.py` 只读收尾检查 | 待 Linux CI 实跑 `lint-tools` 与 `mypy`；Gatekeeper 终止带隔离属性的样本，尚无隔离 health、monitor 与退出证据。Windows 安装器改造延后 |
 
-N1、BE-P4-05 前后端、BE-P4-06 电税只读前后端及 `codex/v1.2-closure` 收口批次均已合流本地 N2 并通过合成回归与视觉 QA；`codex/tax-kb-three-sources-and-ux` 已于 2026-12-18 合流本地 N2，未合入 `main`。正式开具与正式申报均由人工完成，尚无浏览器采集端。
-
+N1、BE-P4-05 前后端、BE-P4-06 电税只读前后端、`codex/v1.2-closure` 收口批次及 `codex/tax-kb-three-sources-and-ux` 已合流本地 N2，本分支在此基础上继续合流了抵扣清单维度修复与 Agent 预制任务，均未合入 `main`。正式开具与正式申报均由人工完成，尚无浏览器采集端。
 ## 多公司工作区当前汇总
 
 下表包含开发线，已发布范围以 [v1.0.0 说明](README.md)为准。[三轮真实验收](docs/MIGRATION_GAP_CHECKLIST.md#ws-real-acceptance)已有 15/37 项勾选，余 22 项。该清单单独记录真实业务与平台覆盖，不能换算为新版开发完成率。
@@ -67,4 +80,5 @@ N1、BE-P4-05 前后端、BE-P4-06 电税只读前后端及 `codex/v1.2-closure`
 - Tauri 2 在固定 `127.0.0.1:8766` 校验后端归属，支持桌面和浏览器。关闭窗口、停止 localhost、停止 monitor 是独立操作。详见[平台架构](docs/architecture/PLATFORM_ARCHITECTURE.md)与[监控规则](docs/architecture/rules/MONITORING.md)。
 - 当前发行禁用宿主自动安装更新，未发布公开 Feed。L10-E 仅验证不可安装的恢复样本，internal-alpha 的构建和烟测不证明产品更新、签名或公证通过。详见[更新体系](docs/release/UPDATE_SYSTEM.md)与[发行规则](docs/architecture/rules/RELEASE.md)。
 - [通用任务交接](docs/AGENT_HANDOFF.md)是仓库外的开发工具，与产品的[本机 Agent 网关](docs/architecture/rules/AGENT_ACCESS.md)分开。真实资料、凭据、旧私有历史和交接日志不进入公开输入。
-- [任务导航](docs/architecture/AGENT_TASK_MAP.md#quick-lookup)列出各功能规则及最低验收。自动化记录不替代真实默认配置、Windows BAT、浏览器前台、系统原生弹窗和双平台成品验收。真实账套操作须另行明确授权。
+- 维护仓库的 Agent 按[开工步骤](docs/architecture/AGENT_TASK_MAP.md#task-start)定位规则和最低验收，按[收尾清单](docs/architecture/AGENT_TASK_MAP.md#task-closeout)主动更新文档。检查工具只读比对任务起点，异常关闭后由接手者补查。
+- 自动化记录不替代真实默认配置、Windows BAT、浏览器前台、系统原生弹窗和双平台成品验收。真实账套操作须另行明确授权。

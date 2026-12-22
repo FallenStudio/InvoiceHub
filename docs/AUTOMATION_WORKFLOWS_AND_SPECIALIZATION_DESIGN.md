@@ -1,6 +1,8 @@
-# 自动化工作台、MCP 首个自动化流程与财税专业化优化设计（未实现）
+# 自动化工作台、MCP 与财税专业化设计
 
-> 本文为 `v1.0.0` 上线后的设计提案与工程规划，**不代表已实现产品能力**。现行能力与接口以[实现状态](../IMPLEMENTATION_STATUS.md)、[接口与流程](architecture/INTERFACES_AND_FLOWS.md)与源码为准；待办拆分与排期见[未来工作总览 AUTO-01—04](PRODUCT_BACKLOG.md#auto-01)。
+**已有实现**　开发版已提供[自动化下拉导航与 Agent 管理](architecture/INTERFACES_AND_FLOWS.md#agent-ui)、[本地开票草稿](architecture/INTERFACES_AND_FLOWS.md#invoice-draft-flow)、[电税本地证据后端](architecture/INTERFACES_AND_FLOWS.md#etax-flow)及[税务 MCP 工具](TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md#tax-tools)。
+
+**后续设计**　下文的浏览器操作、MCP 开票暂存写入和演练沙箱均为方案。当前[只读接入](AGENT_ACCESS_DESIGN.md#connect)不提供开具或申报工具。进度见[实现状态](../IMPLEMENTATION_STATUS.md)与[待办](PRODUCT_BACKLOG.md#auto-01)。
 
 ## 1. 背景与总体定位
 
@@ -27,8 +29,8 @@
 | 分栏项 | 定位 | 承接能力与数据衔接 | 计划阶段 |
 |---|---|---|---|
 | **凭证生成**（默认首项） | 账务处理自动化 | 承接现有凭证草稿生成/审核/导出（[WS-05](PRODUCT_BACKLOG.md#ws-05) / [BK-01](PRODUCT_BACKLOG.md#bk-01)）、库存核对、工资社保、映射规则、账套设置，并逐步接入 [AUTO-03](PRODUCT_BACKLOG.md#auto-03) 专业化规则引擎 | 现有基线平移 + 持续深化 |
-| **自动化开票** | 销项开票受控自动化 | 承接 [AUTO-02](PRODUCT_BACKLOG.md#auto-02)：从成本分析 V2 报价单 / [COST-08](PRODUCT_BACKLOG.md#cost-08) 待开清单发起开票任务、开票前授信额度与编码/混税率预检、受控 Chrome 蓝字录票草稿、全表精确验收、已开票预览回采与回写核销 | MCP 成立后首条落地（`v1.2`） |
-| **电税只读取数与对账** | 防御性只读采集与预检 | 承接 [AUTO-04](PRODUCT_BACKLOG.md#auto-04)：基于用户本机已登录 Chrome 低频只读同步税费种认定/征期、触发官方发票与勾选清单导出归集、申报前“电税预填 vs 账面”差异对照、申报后回执与社保明细回写（**不做自动申报**） | 衔接 MCP 落地（`v1.2+`） |
+| **自动化开票** | 销项开票受控自动化 | 承接 [AUTO-02](PRODUCT_BACKLOG.md#auto-02)：从成本分析 V2 报价单 / [COST-08](PRODUCT_BACKLOG.md#cost-08) 待开清单发起开票任务、开票前授信额度与编码/混税率预检、受控 Chrome 蓝字录票草稿、全表精确验收、已开票预览回采与回写核销 | 本地草稿已接入，浏览器流程待开发 |
+| **电税只读取数与对账** | 防御性只读采集与预检 | 承接 [AUTO-04](PRODUCT_BACKLOG.md#auto-04)：基于用户本机已登录 Chrome 低频只读同步税费种认定/征期、触发官方发票与勾选清单导出归集、申报前“电税预填 vs 账面”差异对照、申报后回执与社保明细回写（**不做自动申报**） | 本地证据后端已接入，浏览器采集待开发 |
 | **税务测算与政策知识库** | 涉税计算、公开知识库与问答 | 承接工作区 B8 手工记录与税务工作台 D0–D5 政策引擎（[税务工作台设计](TAX_WORKBENCH_DESIGN.md)）、申报表行次映射、征期提醒与留存备查清单，并内置离线只读「公开法规 + 12366 业务问答」双栏阅读器与三层静态预解读卡（[TAX-01](PRODUCT_BACKLOG.md#tax-01) / [TAX-02](PRODUCT_BACKLOG.md#tax-02)），划词/追问无缝交接外部 Agent MCP | 第 4/5 优先衔接推进 |
 | **可扩展自动化槽位（`xxx...`）** | 声明式工作流注册表 | 预留给后续受控流程：银行对账单/回单 Agent 辅助导入与纠错（[BANK-01](PRODUCT_BACKLOG.md#bank-01) / [AGENT-04](PRODUCT_BACKLOG.md#agent-04)）、进项勾选抵扣核对、期末结转检查单、账套只读对账/读回等 | 按需扩展 |
 

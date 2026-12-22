@@ -1,8 +1,29 @@
 # InvoiceHub 数据结构与算法
 
+[架构总图](../DEVELOPMENT_ARCHITECTURE.md#overview) · [接口与流程](INTERFACES_AND_FLOWS.md) · [任务导航](AGENT_TASK_MAP.md#quick-lookup)
+
+- **数据来源**　[真值层级](#sources) · [文件格式](#file-formats) · [SQLite](#sqlite) · [票头提取](#extraction) · [成本均价](#costs)
+- **Agent 与 MCP**　[授权与过滤](#agent-data) · [税务提案](#tax-proposals) · [任务回执](#agent-receipts) · [重连标识](#agent-generation)
+
 ## 2026-12-18 税务画像与引用
 
 按所选月份回看生效身份 `period_taxpayer_type`，当前身份独立保留。地区、会计准则与行业读登记值，未登记才列缺项。适用候选先筛地区和效力，再按标签或官网标题字面命中，标题匹配至少两个字符。返回 `untagged_count`，不持久化公司维度或推断适用性。引用原文缺失时页面以空的当前效力提示无法复核，MCP 保留 `document_missing_from_cache`。已批准笔记记录配对来源，正文与收据落盘后尝试钉选。
+
+<a id="agent-generation"></a>
+
+## 2026-12-16 网关启动标识和适配器更新
+
+私有运行目录下 `local_state/agent/generation.json` 仅含随机生成的 32 位小写十六进制 generation。它不含路径、启动命令、凭据或业务数据，不能用作授权证明。客户端观察到变化时重新认证。当前运行实例的工具定义由服务端闭集生成，不从标识文件读取。
+
+配置检测分别比较客户端条目、私有安装清单和当前启动参数。只有原托管内容仍匹配清单才允许 refresh。先在内存剔除旧条目并插入新条目，再按原文件及 Skill 的前后哈希核对，沿用备份、事务和回滚机制。只对安装时由本实例创建且用户未编辑的 Skill 提供更新。
+
+<a id="agent-receipts"></a>
+
+## 2026-12-15 预制任务摘要与回执
+
+发票汇总从分页前的 `stats.filtered` 取数。文件数与去重计价票数分列，无有效金额时合计为 null。同票核对读分组统计，成本同步读 `sync`。缺少或暂存的投影拒绝出数。仅保留允许的标量，金额维持两位小数字符串。
+
+回执键为 128 位随机值，进程内最多 64 条，按单调时钟 900 秒失效。可选的 `launch_requested` 仅标识已请求打开，锁内置位后不重置，不改变调用状态。网关在锁内核对配对、工具及月份后仅允许一次 waiting → running，随后记录失败码或过滤后的摘要与策略版本。读取复核活动目录、吊销和结果版本。无业务表、投影或日志新增，重启不恢复。
 
 ## 2026-12-14 电税暂存与逐栏核对
 
@@ -72,6 +93,8 @@
 
 复用 `events` 表，无 schema 变更。事件回放在 SQL 按 `seq`、允许类型和 `payload_json.target_id` 过滤，先过滤再分页，投影只选 `seq/event_type/ts`。内部查询可跳过已核实不匹配的历史。公共游标只随可见事件推进。活动分页按已登记审计类型过滤并倒序返回。审计 payload 只含网关生成的 Agent/会话/请求 ID 和受控元数据，业务快照与票面正文继续留在原来源。
 
+<a id="agent-data"></a>
+
 ## 2026-12-07 Agent 授权设置与输出视图（BE-P4-01）
 
 - `settings.agent_gateway.v1`：version/revision、agents（agent_id → source/token_hash/revoked/target_id/level/created_at）与 rules。令牌明文在 `runtime/local_state/agent/<source>.json`，HMAC 密钥在 `<agent_id>.json`；均以私有权限原子发布。SQLite 仍只存设置、任务、事件和缓存，发票与做账文件没有新主存储。
@@ -82,6 +105,8 @@
 - 设置以严格运行时模型校验（不依赖 assert，`python -O` 仍拒绝坏版本/字段）；取得独占端点后将遗留 pending 授权标为 `approval_interrupted`，不会重放原工具调用。
 - 适配器 revision 是原配置与 Skill 原始字节的规范 SHA-256；after_hash 绑定两个候选。原始备份和 fragment 所有权 manifest 只在 Agent 私有目录。transaction 在首个配置写入前标 pending，正常完成 completed，可确认回滚 rolled_back，歧义 recovery_required；后两种未知状态 pending/recovery_required 拒绝继续写。原配置其他成员不重新序列化。
 - 生命周期和读取独立于 AppState 公开方法；调用前后活动 target、身份与策略 revision 必须闭合。服务读取可重建缓存不属于业务写入，但源发票、CSV/XLSX/人工 JSON 必须保持字节不变。
+
+<a id="tax-proposals"></a>
 
 ### TAX-02 提案任务与全局笔记
 
@@ -341,6 +366,8 @@ Windows回收在PreDeleteItem保护后，再检查PostDeleteItem返回的实际�
 
 ## 开发工具检查点模型
 
+[本仓库的收尾检查](AGENT_TASK_MAP.md#task-closeout)复用指定任务首个完整 Git 快照和现有文件摘要。路径集合按实际存在的文件计算，未暂存删除与已暂存删除同样处理。用内容哈希判断日志和文件地图是否更新，修改权限位不算回填。跨工作树或范围不完整时单独核对。无需新增私有字段。
+
 [交接协议](../AGENT_HANDOFF.md) 使用 v2 状态（含 references），兼容原字节 v1 事件；首事件完整，后续 put/edit/drop 增量通过哈希链重建状态。CURRENT 是有预算的摘要，全文仍在 journal，INDEX 是定位投影；无语义变化不提交，只更新本任务视图，日志缓存仅在单次命令内有效。所有 project 共用私有根目录写锁，实例数据只在仓库外，不进入发票或 SQLite 主数据。
 
 功能约束按需读取：[提取与分类](rules/INVOICE_EXTRACTION.md)、[成本](rules/COST_ANALYSIS.md)、[做账](rules/BOOKKEEPING.md)、[税务设计](rules/TAX_WORKBENCH.md)。先按 [任务快速索引](AGENT_TASK_MAP.md#quick-lookup) 定位全部命中项，再读取规则全文及对应实现章节；AGENTS.md 保留全局必读规则。
@@ -369,6 +396,8 @@ Windows回收在PreDeleteItem保护后，再检查PostDeleteItem返回的实际�
 > 当前发行边界：候选树、Git 对象和托管面验证已通过，公开图只含脱敏根及其后代。`v0.3` Tauri 只增加壳/安装协议，不重写业务数据链。
 > 校验规则：精确的当前本地与 GitHub HEAD 以实时 Git 引用和双向差异为准。
 > 阅读目标：理解数据为什么这样组织、算法保护什么业务事实，以及失败时为什么宁可留空或待核对。
+
+<a id="sources"></a>
 
 ## 1. 先建立真值层级
 
@@ -405,7 +434,7 @@ flowchart TD
 | 做账业务状态 | 公司资料夹 `凭证/` 下的配置、目录、映射、状态、批次和日志 | 否，必须保护 | 严格 schema、跨进程写锁、revision/CAS；异常时保留原文件并停止写入 |
 | 可重建投影 | 普通 CSV/XLSX、成本明细 CSV、成本汇总 XLSX | 是 | 缺失、源变化或 schema 过期时重建 |
 | 运行状态 | PID、lock、processed、monitor/server status、日志、偏好 | 部分可恢复 | 多个文件各有用途，不能把诊断快照当唯一进程真值 |
-| SQLite | task/event；预留 settings/cache 仓储 | 可按用途恢复 | 不存发票主数据 |
+| SQLite | 任务、事件、通知、设置与缓存 | 可按用途恢复 | 不存发票主数据 |
 
 “源发票是事实”不等于自动识别永远正确。人工校正是显式覆盖层，不改源文件；下次重建先重新提取，再把覆盖层应用到投影。
 
@@ -443,6 +472,8 @@ flowchart TD
 做账模型使用稳定 `posting_key = SHA256(company_id + event_type + anchor_business_key)` 识别业务事件；科目、日期、规则、证据和完整分录进入 `proposal_revision_hash`，不能进入 posting key。这样规则变化只产生同一事件的新 revision，不会制造第二个可执行事件。审批和导出均复用 `VoucherExecutabilityValidator` 的结构化 `blockers[]`。
 
 Pydantic 模型不是数据库表。它们主要是跨模块和 API 契约；源发票主数据仍不进入 SQLite。
+
+<a id="file-formats"></a>
 
 ## 4. 文件格式与位置
 
@@ -761,6 +792,8 @@ WS-02 新建工作区（`company_setup.py`）沿用 schema v1 公司清单；独
 边界   不写源发票、CSV 或任何投影字段，不影响金额、状态与勾选合计；损坏文件拒绝读写
 ```
 
+<a id="sqlite"></a>
+
 ## 5. SQLite schema 与真实使用情况
 
 连接启用 WAL 和 foreign keys，并把 `row_factory` 设为 `sqlite3.Row`。
@@ -799,9 +832,10 @@ CREATE TABLE IF NOT EXISTS cache (
 
 | 表 | 当前仓储能力 | 当前主要消费者 | 结论 |
 |---|---|---|---|
-| `tasks` | create/update/get | 手动重建、发票重命名、任务查询 API | 已投入使用 |
-| `events` | append/list-after/bounds | monitor、AppState、SSE、诊断 | 已投入使用 |
-| `settings` | get/set 和 JSON 包装 | 当前没有主要业务调用者 | 仓储已实现，不能宣称设置已迁入 SQLite |
+| `tasks` | create/update/get | 手动重建、重命名、Agent 读取授权与税务提案 | 已投入使用 |
+| `events` | append/list-after/bounds | monitor、SSE、Agent 事件订阅与审计 | 已投入使用 |
+| `settings` | get/set 和 JSON 包装 | 开发版 Agent 配对元数据、访问规则、调用计数 | 明文令牌保存在私有文件中 |
+| `notifications` | 应用内通知与已读状态 | 侧栏红点与图标 | 与 Agent 活动审计分开 |
 | `cache` | 只有表结构，仓储没有主要读写 API | 无 | 预留能力，不是发票缓存真值 |
 
 事务由 `session()` 上下文在正常返回时 commit，最后总会 close。当前没有跨表外键；`events.task_id` 是关联信息但没有数据库级 foreign key。SQLite 任何时候都不能新增发票主表来替代源文件，除非产品边界和 `AGENTS.md` 先正式变更。
@@ -838,6 +872,8 @@ updated = intersection 中 mtime_ns 或 size 不同的路径
 这样 60 秒周期检查不必重读全部发票正文。代价是极端情况下“内容改变但 mtime 和 size 完全相同”不会被识别；手动强制重建可绕过。Watchdog 事件也不直接决定修改结果，只触发同一签名检查，避免重复/临时事件导致无谓全量解析。
 
 关联测试：`test_monitor_sync_rebuilds_outputs_and_processed_state`、坏 processed 恢复、daemon 文件事件测试。
+
+<a id="extraction"></a>
 
 ## 7. 票头提取与准确性算法
 
@@ -965,6 +1001,8 @@ score     = int(amount_ok) + int(tax_ok)  # 0..2
 同一家族依次分析 XML/OFD/PDF，但最终选择键是：校验分数、是否有行、是否非失败/跳过、格式优先级。也就是说，结构化格式不是无条件胜出；一个金额税额都失败的 XML 不能压过校验通过的 PDF。完全并列时才按 XML > OFD > PDF。
 
 未选中的尝试仍用于诊断；最佳候选未通过时，说明中附同票候选摘要。测试：`test_same_family_prefers_candidate_passing_amount_and_tax`、并列格式优先测试、结构化 XML 优先测试。
+
+<a id="costs"></a>
 
 ## 9. 成本均价和开票参考
 

@@ -1,6 +1,8 @@
 # 设置中心信息架构、去噪标准与后续模块设置规划
 
-> **文档状态**：2026-12-01 定稿，2026-12-02 增补第 5 节「关于与更新」升级与诊断脱敏蓝图（`WS-14`），2026-12-07 随 `TAX-01` K1 前端在「连接与识别」增补 `#tax-kb` 税务知识库（扩展至 **4 组 14 项**；#sources 亦接入两步 `settings/preview` + SFTP 凭据与状态组件）。本文档第 1—3 节记录已落地的设置中心去代码块化标准与全量汇集现状；第 4—6 节为面向后续版本新模块与体验升级的设置规划蓝图（**未实现部分**随对应功能里程碑按需启用，现状一律以源码、测试与 [实现状态](../IMPLEMENTATION_STATUS.md) 为准）。
+[文档导航](README.md) · [设置分类表](#sections) · [Agent 配对](AGENT_ACCESS_DESIGN.md#connect) · [关于与更新](#ws-14-about-design)
+
+下表对应本地开发版。[实现状态](../IMPLEMENTATION_STATUS.md#agent-status)说明下载版、集成线与联调增量的区别。
 
 - 相关入口：[未来工作总览](PRODUCT_BACKLOG.md) · [页面规则](architecture/rules/WEB_UI.md) · [工作区前端设计标准](design/WORKSPACE_UI_STANDARD.md) · [文件地图](architecture/FILE_MAP.md)
 
@@ -31,7 +33,9 @@
 
 ---
 
-## 3. 当前已汇集全景（4 组 13 项，已实现）
+<a id="sections"></a>
+
+## 3. 开发版设置分类（4 组 15 项）
 
 | 分组 | 分类（Hash） | 对应组件 / 后端契约 | 主要可设置内容 |
 |---|---|---|---|
@@ -44,26 +48,23 @@
 | | 临时识别（`#temporary`） | `SettingsTemporaryPanel.vue`（`/api/v1/temporary-recognition/settings`） | 每批文件上限（1—50）、识别完成后自动打开结果开关 |
 | | 公司配置总览（`#companies`） | `SettingsCompaniesPanel.vue`（`stores/companies.ts`） | 已登记公司只读状态一览、添加公司资料夹、一键直达单家公司的「公司档案与目录 / 成本 V2 规则 / 做账与凭证模板」 |
 | **连接与识别** | OCR 识别（`#ocr`） | `SettingsOcrPanel.vue`（`/api/v1/ocr/settings` + `preferences.ocr_candidate_dir`） | 完整原生编辑：服务模式（停用/PaddleOCR 官方 API/自建服务）、服务地址、超时（3—120 秒）、Access Token 录入与清除、云端隐私确认、按公司勾选启用云端 OCR、OCR 默认候选目录、打开日志与单文件识别页 |
-| | 服务器与缓存（`#sources`） | `SettingsSourcesPanel.vue`（`/api/v1/sources*`） | 添加/移除挂载共享与 SFTP 来源、SSH 主机指纹核对信任、单源离线缓存上限（64 MiB—10 GiB）、关联公司与资料角色绑定、一键清空离线缓存 |
+| | 服务器与缓存（`#sources`） | `SettingsSourcesPanel.vue`（`/api/v1/sources*`） | 挂载共享与 SFTP、主机指纹、凭据、缓存和来源绑定 |
+| | 税务知识库（`#tax-kb`） | `SettingsTaxKbPanel.vue` | 联网策略、缓存配额和官方来源检测 |
+| | Agent 与 MCP（`#agent`） | `SettingsAgentPanel.vue`、`stores/agents.ts` | 配对、客户端配置、规则、权限模拟与活动审计。[联调增量](AGENT_ACCESS_DESIGN.md#presets)另有预制任务与回执 |
 | **系统与关于** | 运行与监控（`#runtime`） | `SettingsRuntimePanel.vue` + `ShutdownDialog.vue`（`/api/v1/bridge/*`、`/api/v1/server/shutdown`） | 本地服务与独立监控中文状态、监控启停/重新汇总/打开日志与运行目录、关闭本系统；PID/锁文件/停止标记/触发方式折叠查看 |
 | | 诊断与支持（`#diagnostics`） | `SettingsDiagnosticsPanel.vue`（`/api/v1/diagnostics/*`） | 配置健康检查、导出脱敏支持包、复制诊断摘要、系统浏览器打开 `/backend`；内部路径与原始摘要文本折叠查看 |
 | | 关于与更新（`#about`） | `SettingsAboutPanel.vue`（`/api/v1/about*`、`/api/v1/update/*`） | 版本与平台、官网/GitHub/更新日志/反馈弹窗、手工检查更新与 macOS/Tauri 委托安装；构建技术详情默认折叠 |
 
 ---
 
-## 4. 后续新模块与新功能的设置蓝图（未实现，按路线预留）
+## 4. 设置归属与后续扩展
 
-按 [PRODUCT_BACKLOG.md](PRODUCT_BACKLOG.md#next-delivery) 已确认的 `1 → 6 → 3 → 2 → 4 || 5` 推进顺序，提前明确各后续模块在设置中心的落位、作用域与持久化边界，确保新功能落地时不破坏现有清爽结构：
-
-| 路线顺位 / 编号 | 规划模块与设计真值 | 设置归属分组 & 作用域 | 规划可配置内容 |
-|---|---|---|---|
-| **第 1 优先**<br>`COST-08`（`v1.1.0`） | 成本分析 V2「库存与开票」核销（[COST_ANALYSIS_V2_DESIGN.md](COST_ANALYSIS_V2_DESIGN.md)） | 业务与数据 › 公司配置总览（**公司级**） | 核销口径、差异标红/卖超已阅确认与单公司成本规则继续归属公司成本页；全局「公司配置总览」仅按需补充是否已建账/启用状态指示，不在全局做一刀切覆盖。 |
-| **第 2 优先**<br>`WS-14`（`v1.1.0`） | 「关于与更新」分组信息架构升级、离线更新日志/隐私/致谢弹窗与诊断支持包真实脱敏（见本文档 [第 5 节](#ws-14-about-design)） | 系统与关于 › **关于与更新** / **诊断与支持**（`global`） | ① 更新卡片就近提供「检查更新」「更新日志（`vX.Y.Z >` 离线弹窗）」「自动检查更新」开关（不加静默自动安装）；<br>② 官网（默认打开内置离线 `/website/`，同时展示在线域名 `lyc1126.github.io/InvoiceHub`）与开发者（`手冻僵的Fallen` → GitHub 主页）；<br>③ 「报告问题」「功能建议」分流入口与「导出诊断报告」直达（补齐支持包真实路径与敏感字段遮盖，并附分享前自查提示）；<br>④ 「隐私政策」与「致谢」应用内离线弹窗直看（同步补全中文隐私说明、入包清单与 Tauri/Rust 第三方清单）。 |
-| **第 3 优先**<br>`WS-08` / `WS-09` / `ENG-09`（`v1.1+`） | 服务器链接深化与增量缓存治理（[SERVER_CONNECTION_AND_CACHE_DESIGN.md](SERVER_CONNECTION_AND_CACHE_DESIGN.md#12-各模块关联服务器资料的接入边界)） | 连接与识别 › **服务器与缓存**（`global`） | ① **系统凭据库安全引用**（突破仅 SSH Agent 限制，只存凭据标识不落明文密码）；<br>② **跨模块来源绑定开关**（按绑定声明是否向账簿/成本/单据/做账只读接入远端代际，未就绪模块显式标注“未接入”）；<br>③ **本机解析缓存与历史代际容量策略**（如开放调整保留代际数与缓存上限，继续遵守绝不删改源发票与人工修订的红线）；<br>④ 远程可靠变更游标状态与手工强制全量核对。 |
-| **第 4 优先**<br>`AGENT-01` / `02` / `04`（`v1.1+` / `v1.2`） | Agent 与 MCP 本地网关接入（[AGENT_ACCESS_DESIGN.md](AGENT_ACCESS_DESIGN.md#56-灵活控制模型建议只读阶段先落地)） | 连接与识别 › 新增 **Agent 与 MCP**（`global`） | ① **MCP 网关总开关、本机 Socket 状态与配对令牌管理**（吊销/重签）；<br>② **一键适配器管理**：展示检测到的客户端（WorkBuddy → Codex → Claude Code），提供 dry-run 差异预览、备份并接入、一键移除与备份还原；<br>③ **三层灵活控制模型**：配对初始预设（只看汇总 / 只读脱敏 / 只读完整）、询问卡片默认超时（默认 10 分钟，超时拒绝）、按 Agent 维度的规则表（谁 × 看哪里 × 看什么 × 看多细 + 有效期）与“权限模拟”只读预览；<br>④ **脱敏与用量红线**：默认隐藏字段（税号/对方名称/备注/票面预览）、单次行数与每日调用上限；<br>⑤ **审批与审计日志**：只记摘要与写差异、不记录完整票面，可选择是否纳入支持包。 |
-| **第 4–5 优先**<br>`AUTO-01`–`04`、`INVOICE_BUSINESS_LAYER`（`v1.2+`） | 自动化工作台、开票业务层与财税成长体系（[自动化设计](AUTOMATION_WORKFLOWS_AND_SPECIALIZATION_DESIGN.md#43-面向财会小白学生与初学者的渐进式成长体系入门--中级实务--cpa-级严谨度)、[开票规则层](INVOICE_BUSINESS_LAYER_DESIGN.md)） | 连接与识别 › 新增 **自动化与带教**（`global`）<br>+ **公司档案扩展**（`company`） | **全局设置**：<br>① **三层教学解释卡默认深度**（入门白话 / 中级实务 / CPA 原文溯源）；<br>② **全脱敏内置合成演练沙箱**一键开启/关闭（独立零风险演练公司，不混入真实公司统计）；<br>③ **开票业务层与官方模板通道**：蓝字前置门禁开关策略、官方批量开票/明细导入 Excel 模板目录；<br>④ **电税防御性只读取数策略**：采集限流与 DOM 改版熔断阈值（硬约束：永不提供自动申报或静默提交开关）。<br>**公司设置扩展**：在 `CompanySettings.vue` 新增显式 `accounting_standard`（小企业会计准则 / 企业会计准则，未设标未知不猜）、行业分类与省级地区码。 |
-| **第 5 优先**<br>`TAX-01` / `TAX-02`、D0–D5（`v1.2+`） | 双核税务工作台与公开知识库（[知识库与 MCP 设计](TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md#41-联网检索防-ssrf-白名单与有界缓存机制)、[税务工作台设计](TAX_WORKBENCH_DESIGN.md#31-入口布局和动效)） | 常规与界面 › **界面与偏好**（`global`）<br>+ 连接与识别 › 新增 **税务知识库**（`global`） | **界面与偏好（D1 阶段）**：<br>① **税费计算器入口位置**（`tax_calculator_placement`: 界面内悬浮 vs 首页置顶栏，互斥保存于 `preferences.json`，附「重置悬浮位置」清除 `tax_calculator_anchor`）。<br>**税务知识库与规则包（Phase K1–K3）**：<br>② **联网模式与有界离线缓存管理**（`runtime/local_state/tax_kb/cache.sqlite`）：联网源偏好（官方白名单直连 / 可选轻量索引）、缓存容量上限调整（16–256 MiB，默认 64 MiB）、已用空间与钉选篇数查看、一键清理未钉选缓存；<br>③ **检索与展示偏好**：默认优先地区码（全国 + 指定省市）、已废止条文默认折叠开关；<br>④ **MCP L0 税务知识与脱敏画像暴露开关**（遵循零幻觉与严禁 LLM 口算税额铁律）。 |
-| **第 5 优先**<br>`BK-01` / `FEEDBACK-01`（`v1.2+`） | 凭证导出与公网反馈收口（[FEEDBACK_DESIGN.md](FEEDBACK_DESIGN.md)） | 业务与数据 / 系统与关于 | 凭证默认导出格式与默认制单人偏好；若后续启用公网反馈中转，仅在「关于与更新」的反馈入口内管理持久回执记录与隐私确认，不另增复杂面板。 |
+| 事项 | 归属与范围 |
+|---|---|
+| 成本核销、凭证模板、开票与税务测算 | 公司业务页维护各自配置，全局「公司配置总览」负责跳转 |
+| 来源、税务知识库、外部客户端 | 复用[连接与识别](#sections)下的三个独立面板。配对按活动目录授权，授权卡与活动面板见[界面契约](architecture/INTERFACES_AND_FLOWS.md#agent-ui) |
+| 反馈和诊断 | 使用「系统与关于」。公网反馈中转的启用范围见[反馈设计](FEEDBACK_DESIGN.md) |
+| 后续扩展 | [辅助导入](PRODUCT_BACKLOG.md#agent-04)、完整政策引擎与演练沙箱按[开发顺序](PRODUCT_BACKLOG.md#next-delivery)评估，不预置不可用开关 |
 
 ---
 
@@ -73,7 +74,7 @@
 
 > 2026-12-02 结合 Vibe Island「关于」页信息组织与本仓库现状实测核对后确认（[WS-14](PRODUCT_BACKLOG.md#ws-14)），2026-12-03 已在 `codex/ws-14-about-and-redaction` 完成前后端与打包白名单落地，双平台正式打包成品验收待后续统一执行。
 
-### 5.1 现状缺口与学习取舍
+### 5.1 改造前的问题与设计取舍
 
 当前 [SettingsAboutPanel.vue](../frontend/src/components/SettingsAboutPanel.vue) 已完成去代码块化与基本外链/更新检查，但对照成熟桌面工具的「关于」体验存在五处实测缺口：
 
@@ -128,16 +129,8 @@
 
 ---
 
-## 6. 未来设置中心工程演进机制（触发条件与扩展契约）
+## 6. 设置注册与回归
 
-当前已扩展至 14 项分类并仍通过 `SETTINGS_GROUPS`（[settingsHelpers.ts](../frontend/src/settingsHelpers.ts)）分组维护，结构轻巧清晰。**当「连接与识别」组继续新增未来模块（例如 `AGENT-01` 与 `AUTO-01` 落地、总分类超过 15 项）时**，按以下轻量机制平滑升级，避免重新膨胀：
-
-1. **声明式设置注册表（`frontend/src/settingsRegistry.ts`）**：
-   - 将每个设置子面板抽象为标准描述符：`{ id, group, label, scope: 'global' | 'device_ui' | 'company_index', keywords: string[], capabilityKey?, component }`。
-   - 新增模块只需在注册表追加一项并挂载独立 `Settings<Domain>Panel.vue`，无需手改侧栏循环与键盘导航逻辑。
-2. **页内关键词快速筛选**：
-   - 在侧栏顶部增加轻量筛选输入框（按中文标题、关键词与同义词如“缓存 / Token / 滚动条 / 快捷键 / 规则包”实时高亮或过滤分类），不引入重型全文索引依赖。
-3. **统一草稿与能力守卫**：
-   - 保持各分类 `v-show` 保活与脏状态守卫；任何依赖外部组件/特性开关的设置页通过 `capabilityKey` 判定是否展示，未发布或未开启能力的模块保持静默隐藏。
-4. **持续去噪回归门禁**：
-   - 保持 [settings.spec.ts](../frontend/tests/settings.spec.ts) 中的去噪结构断言：主设置区零 `<code>`、所有技术 `<dl class="settings-kv">` 与 `<pre>` 必须位于默认折叠的 `<details>` 内，防止后续迭代回潮。
+- [settingsRegistry.ts](../frontend/src/settingsRegistry.ts) 定义分组、分类、作用域、关键词与可选能力标识。[settingsHelpers.ts](../frontend/src/settingsHelpers.ts) 复用同一注册表。
+- [WorkspaceSettings.vue](../frontend/src/components/WorkspaceSettings.vue) 挂载各面板，按标题与关键词筛选，支持键盘导航并保留分类草稿。新增分类时同步注册项、面板与上表。
+- [settings.spec.ts](../frontend/tests/settings.spec.ts) 检查主设置区无 `<code>`，技术详情仅放在默认折叠的 `<details>` 内。

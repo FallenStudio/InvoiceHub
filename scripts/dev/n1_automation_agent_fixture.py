@@ -56,6 +56,7 @@ def create_fixture(root: Path, runtime_root: Path | None = None):
     fake_home = root / "fake_home"
     (fake_home / ".workbuddy").mkdir(parents=True)
     (fake_home / ".codex").mkdir(parents=True)
+    os.environ["INVOICE_HUB_DISABLE_OPEN"] = "1"
     os.environ["HOME"] = str(fake_home)
     os.environ["XDG_CONFIG_HOME"] = str(fake_home / ".config")
     os.environ["USERPROFILE"] = str(fake_home)
@@ -87,6 +88,8 @@ def create_fixture(root: Path, runtime_root: Path | None = None):
     BackgroundSyncService.run_background_diagnostics = lambda *args, **kwargs: None
 
     app = create_app(root, config_path=str(config))
+    # The temporary data root contains no launcher. Use the tested checkout for stdio only.
+    app.state.agent_adapters.core = Path(__file__).resolve().parents[2]
     state = app.state.invoice_hub
     created = state.companies.create_company(
         {
