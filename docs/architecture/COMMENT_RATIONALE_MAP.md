@@ -1,5 +1,45 @@
 # InvoiceHub 注释与设计原因地图
 
+## 2026-12-22 完整票号与供应商明细核对
+
+完整票号保留前导零。税额行和价税合计行均可能用于发票读回，所以按用户选择追加到各行。辅助证据不能借导出户名消除同额歧义。守护见 workspace-p3.spec.ts 和 test_voucher_import_check.py。
+
+## 2026-12-22 捷锐导出与序时账隔离核对
+
+导出号可能因跳过未审核或已导出的凭证而变化，须回查所选文件的导出记录。只比较张数和借贷总额会漏掉科目错位、供应商变更和分差转移。标准九列序时账还缺少供应商，不能用摘要或原导出补作独立证据。`test_voucher_import_check.py` 同时守护换号、分录重复、同额误配、预检与读回分离、缺完整票号时重新生成暂停。
+
+## 2026-12-22 月末结账前核查
+
+空月份也会缺银行对账单，不能靠遍历凭证收集全部异常。多份审核表可能重复包含同一业务，选一份计数并单独提醒其他表尚未办结的更正。见 `test_month_close_month_and_table_isolation` 和 `test_month_close_does_not_hide_correction_in_other_current_book`。核查期间换表会让旧凭证号指向另一笔业务，整体读取变化须拒绝，单项反查仍需比对修订。见 `test_month_close_rejects_concurrent_workbook_change`、`month-review.spec.ts` 和 `workspace-p3.spec.ts`。
+
+## 2026-12-22 人工科目建议与分歧复核
+
+生成分录也会通过审核。若把所有通过行写入旧习惯文件，导出会反过来改变下一次重建的依据。绑定来源的工作区只随正式导出保留人工改科目的证据，见 `test_manual_account_advice_only_after_export` 和 `test_default_and_summary_only_do_not_teach`。已导出的原表仍可登记更正，读取建议要复查原表。缺失样本可能隐藏分歧，见 `test_account_advice_previous_month_respects_correction` 与 `test_partial_history_never_turns_a_conflict_into_a_suggestion`。
+
+## 2026-12-22 多账户、多税种与跨期冲销凭证
+
+不同银行的流水编号、日期、金额和余额均可能相同。去重和序时账配对都必须区分本方账户。新增账户后用旧手续费快照中的贷方编码识别原户，防止重导。见 `test_two_accounts_same_flow_fees_and_readback` 和 `test_previously_exported_fee_not_reissued_for_new_account`。仅勾选不能证明原购入挂在待认证，见 `test_prior_pending_input_readback_once`。仅批准红票不能证明蓝票已处理，见 `test_credit_partial_and_excess`。
+
+## 2026-12-21 凭证审核体验与生成准确性
+
+分批审核会改变同签名凭证的排列。若以本批序号认定已有导出，后审批的一张可能永远被跳过。`test_same_entries_different_origins_in_reverse_batches` 核对两份独立历史和重试。跨月表仍可阅读，但缺资料不能借用另一月对账单。由 `test_missing_bank_is_scoped_to_month_in_review_and_export` 覆盖外部填入通过和分月拦截。分栏先记下筛选顺序再保存，防止移除当前项后跳过下一张，由 `workspace-p3.spec.ts` 守护。
+
+## 2026-12-21 凭证备份空间与历史核查
+
+`company_voucher_archive.Entry.scan/view` 分开扫描清单和核实本页内容，避免大量历史反复读取所有配套文件。只有合格的同公司清单才能提供期间。`inventory` 单独补查当前关联，防止达到扫描上限后把中断备份误报成丢失。`test_archive_many_batches_check_only_page_and_preserve_active` 与 `test_archive_read_rejects_marker_change` 守护页内读取量、截断与关联变化。前端的名称、自然序号和时间仅用于辨认，配对、预览、查询与确认始终绑定服务端原标识。
+
+## 2026-12-21 配套文件备份与人工确认恢复
+
+配套文件由公司各期共用，不能按页面选中的月份或最近历史猜测恢复方向。`Publication.begin` 先存两侧原件，`Recovery` 以当前表锁定目标，`_guard` 在临时文件落盘后重验，失败保留核对依据。`VoucherRecovery` 只查询未决批次，不继承上次勾选。`test_recovery_interrupted_again`、`test_recovery_late_edit_during_flush` 和工作区前端测试守护再次中断、另存和丢回执。
+
+## 2026-12-21 凭证发布中断与重连核查
+
+先更新参数再替换审核表时，网络中断可能留下旧表和新参数，单靠工作簿可读或进程内锁无法证明版本一致。`Publication` 在更新前独占创建摘要记录，结果不明时保留核对依据。撤回仅限当前仍匹配候选的配套文件，防止覆盖第三方修改。守护见 `test_reconnect_checks_whole_publication`、`test_generation_parameters_interrupted_and_invalid_marker`、`test_interrupted_first_generation_never_looks_empty`、`test_marker_flush_failure_keeps_original` 和 `test_windows_open_handle_prevents_draft_replacement`。
+
+## 2026-12-21 凭证连续翻页与写入中断核对
+
+`company_vouchers._published` 处理替换后回执丢失，若文件已经等于新表，盲目回滚将导致旧记入期配上新分录。分不清时停止重放，页面不得用另一张可读审核表解除锁定。`draft_history` 的复用以原件完整摘要为准，防止时间戳和长度相同的替换穿透。守护见 `test_verified_timeline_reuse_and_invalidation`、`test_changed_while_serving_cached_page_is_conflict`、`test_save_failure_does_not_replay_or_misreport`、`test_rebook_lost_ack_keeps_new_metadata_and_does_not_replay` 与 `workspace-p3.spec.ts`。
+
 ## 2026-12-21 大型凭证工作簿稳定性
 
 长表的写入时间会扩大与外部编辑重叠的窗口。`company_vouchers._require_revision` 在候选写完后核对原表，重生成失败要恢复关联参数。`company_voucher_versions.backup` 分块复制后核验目标摘要。`review_record.read` 不能跳过空段，长备注丢失中段仍可能是合法 JSON。`jierui.read_review_xlsx` 关闭只读工作簿后释放共享字符串引用，避免两次打开之间重复保留大块历史。守护见 `tests/test_voucher_pipeline.py` 的 `late_external_edit`、`incomplete_streamed_backup`、`unselected_history_damage`、`long_records` 与 `check_sheet_ignores_external_dimensions`。

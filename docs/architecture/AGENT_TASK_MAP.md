@@ -1,5 +1,51 @@
 # InvoiceHub Agent 工程任务导航
 
+<a id="task-auto-03c"></a>
+
+## 2026-12-22 完整票号与供应商明细核对
+
+[AUTO-03C-6a](../PRODUCT_BACKLOG.md#auto-03c) 读[做账](rules/BOOKKEEPING.md)与[页面](rules/WEB_UI.md)。从 CompanyVouchers 的 appendNumber 到既有保存和读回，独立明细见 [核对脚本](INTERFACES_AND_FLOWS.md#voucher-import-check)。短测 test_voucher_import_check、test_voucher_pipeline 的读回路径、workspace-p3.spec.ts、类型、构建、voucher_pipeline_e2e.mjs。检查同税额、前导零、放弃修改及供应商匹配歧义。
+
+## 2026-12-22 捷锐导出与序时账隔离核对
+
+[AUTO-03C-6](../PRODUCT_BACKLOG.md#auto-03c) 读[做账](rules/BOOKKEEPING.md)。从 `company_vouchers.export_draft`、`jierui.export`、`review_record.snapshot` 到 [离线核对](INTERFACES_AND_FLOWS.md#voucher-import-check)，再看 `vouchers.load_booked` 和 `already_booked`。运行 `tests/test_voucher_import_check.py`、`test_voucher_pipeline.py`、`test_company_voucher_generate.py`、`test_company_vouchers.py`、`test_export_profiles.py` 和下方 10.2、10.3 的做账与银行回归。核对空账、接号、换序、辅助证据缺失、分录错位、部分或重复批次、整月读回及同税额保护。隔离演练不操作外部系统。
+
+## 2026-12-22 月末结账前核查
+
+[AUTO-03C-5](../PRODUCT_BACKLOG.md#auto-03c) 读[做账](rules/BOOKKEEPING.md)、[页面](rules/WEB_UI.md)、[成本](rules/COST_ANALYSIS.md)和[监控](rules/MONITORING.md)。从 `MonthClose.vue`、`MonthReview.vue`、`CompanyVouchers.vue` 到 `companies.py`、`company_month_close.py`、`company_voucher_sources.py` 和 `company_voucher_versions.py`。沿用下方凭证流水线及月度核对回归。加测 `test_voucher_pipeline.py -k month_close`、`test_company_month_review.py`、`test_source_bindings.py`、`month-review.spec.ts`、`workspace-p3.spec.ts`。核对无表、多表、空月份、资料缺口、失效分摊、跨表更正、换表冲突、过期响应及未保存保护。用 `voucher_pipeline_e2e.mjs` 与 `month_review_e2e.mjs` 从两处入口走查反查和重新核验。
+
+## 2026-12-22 人工科目建议与分歧复核
+
+[AUTO-03C-4](../PRODUCT_BACKLOG.md#auto-03c) 读[做账](rules/BOOKKEEPING.md)和[页面](rules/WEB_UI.md)。从 `company_voucher_review`、`company_voucher_habits`、`jierui.export` 到 `company_vouchers` 和 `CompanyVouchers.vue`。沿用下方凭证回归。加测仅人工修改且成功导出才记录、预览与重试、跨月更正、缺表及路径越界、同一往来多科目、科目停用、不同供应商、采购映射和还原。运行 `workspace-p3.spec.ts` 与 `voucher_pipeline_e2e.mjs` 核对宽窄屏填入、清空供应商提示和放弃改动。
+
+## 2026-12-22 多账户、多税种与跨期冲销凭证
+
+[AUTO-03C-3](../PRODUCT_BACKLOG.md#auto-03c) 读[做账](rules/BOOKKEEPING.md)和[页面](rules/WEB_UI.md)。由 `bank.checks`、`bank.matching`、`bank.classify` 到 `bank.voucher_checks`、`bank.vouchers`，由 `company_voucher_sources` 到 `jierui.export`。沿用下节回归范围。加测多户同额、内部转账、缺单、旧手续费、混合税费、跨期勾选、红蓝票全额和部分冲销、原始成本与导出前置关系。
+
+## 2026-12-21 凭证审核体验与生成准确性
+
+[AUTO-03C-1/2](../PRODUCT_BACKLOG.md#auto-03c) 读[做账](rules/BOOKKEEPING.md)和[页面](rules/WEB_UI.md)。从 `CompanyVouchers`、`company_vouchers`、`company_voucher_sources`、`bank.vouchers`、`bank.ledger`、`bank.classify`、`jierui.export_matches` 进入。最低回归凭证流水线、公司草稿生成与审核、月度核对、银行底稿和导出格式、工作区、API 与前端契约、前端类型、全量单元测试和构建。用 `voucher_pipeline_e2e.mjs`、`month_review_e2e.mjs` 和 `workspace_p3_e2e.mjs` 检查筛选、连续审核、来源与更正、分月预览和移动端交互。
+
+## 2026-12-21 凭证备份空间与历史核查
+
+[AUTO-03B-8](../PRODUCT_BACKLOG.md#auto-03b) 读[做账](rules/BOOKKEEPING.md)与[页面](rules/WEB_UI.md)。从 `CompanyVouchers`、`VoucherArchive`、公司路由到 `company_voucher_archive.inventory`。最低覆盖 `tests/test_voucher_pipeline.py`、`tests/test_source_bindings.py`、公司草稿、API、静态页面契约、工作区前端（含 `tests/test_workspace_frontend.py::test_workspace_internal_checks_are_not_business_labels`）、类型检查、构建与 `scripts/dev/voucher_pipeline_e2e.mjs`，检查公司切换、无表中断、部分统计、千批翻页、同名核查与恢复边界。调整其他页面文案还须回归对应确认请求及浏览器场景。
+
+## 2026-12-21 配套文件备份与人工确认恢复
+
+[AUTO-03B-7](../PRODUCT_BACKLOG.md#auto-03b) 读[做账](rules/BOOKKEEPING.md)和[页面](rules/WEB_UI.md)规则。由 `CompanyVouchers`、`VoucherRecovery` 经 `companies`、`company_views` 到 `company_vouchers.recover_metadata`、`company_voucher_publication.Recovery`。沿用下节凭证、工作区、月度核对回归，增加 `tests/test_company_views.py`、`tests/test_source_bindings.py`、`tests/test_voucher_pipeline.py` 的恢复、重连及写满场景、`frontend/tests/workspace-p3.spec.ts` 的首次中断和切换公司。运行 `scripts/dev/voucher_pipeline_e2e.mjs`，检查 1440/390 像素、旧记录、确认前无写入、确认后仅参数改变。
+
+## 2026-12-21 凭证发布中断与重连核查
+
+[AUTO-03B-6](../PRODUCT_BACKLOG.md#auto-03b) 读[做账](rules/BOOKKEEPING.md)和[页面](rules/WEB_UI.md)规则。审核表、生成参数和改期中断从 `company_voucher_publication`、`company_vouchers.generate_draft/check_publication`、`company_month_review.attach_vouchers` 和 `CompanyVouchers.vue` 进入。沿用下节回归范围，增加 `tests/test_company_month_review.py`、`test_reconnect_checks_whole_publication`、`test_generation_parameters_interrupted_and_invalid_marker`、首次生成中断与记录写满。无头 Chrome 检查版本不一致时历史备份可查、审批入口收起。Windows 句柄专项在临时公司测试保存、重生成、改期和参数文件占用，禁止以其他平台跳过为通过。
+
+大表回归使用 `python -B scripts/dev/voucher_workbook_benchmark.py --invoices 1500 --events 6 --first-events 100`。实际网络盘须使用专门授权的隔离临时目录，逐项核对替换前后断连、重连与外部另存。故障注入与挂载盘实测分开记录。
+
+## 2026-12-21 凭证连续翻页与写入中断核对
+
+[AUTO-03B-5](../PRODUCT_BACKLOG.md#auto-03b) 先读[做账](rules/BOOKKEEPING.md)和[页面](rules/WEB_UI.md)规则。定位 `company_views.voucher_history`、`company_voucher_versions.HistoryCache`、`company_vouchers.draft_history/_published` 与 `CompanyVouchers.vue`。最低运行 `tests/test_voucher_pipeline.py`、公司草稿读写和生成、银行凭证、`frontend/tests/workspace-p3.spec.ts`、类型检查、构建、凭证流水线及月度核对浏览器走查。重点检查命中时换表、跨公司与备份隔离、同版本并发、占用、写满、回执丢失和只查不重放。
+
+安装项目测试依赖后，使用 `python -B scripts/dev/voucher_workbook_benchmark.py --pages-only --invoices 200 --events 100` 测连续五页。可选 `--libreoffice`。Windows 单独运行 `python -m pytest tests/test_voucher_pipeline.py -k windows_open_handle`，在其他平台会跳过。真实网络盘需独立隔离目录，不在真实公司目录试断写。
+
 ## 2026-12-21 大型凭证工作簿稳定性
 
 [AUTO-03B-4](../PRODUCT_BACKLOG.md#auto-03b) 先读[做账规则](rules/BOOKKEEPING.md)，定位 `jierui.read_review_xlsx/write_review_xlsx`、`review_record`、`company_vouchers`、`company_voucher_rows`、`company_voucher_versions` 与 `company_month_review`。最低回归凭证流水线、公司草稿生成和读写、月度核对、银行凭证与底稿、凭证浏览器走查和月度核对走查。重点核对写入末段冲突、记录缺段、异常备份、手改与撤销。

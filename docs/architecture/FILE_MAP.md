@@ -1,5 +1,37 @@
 # InvoiceHub 完整文件地图
 
+## 2026-12-22 捷锐导出与序时账隔离核对
+
+`scripts/dev/voucher_import_check.py` 是离线开发验收脚本，只读工作区捷锐格式 XLSX、同目录导出快照及指定序时账副本。`tests/test_voucher_import_check.py` 复用凭证流水线的临时公司，以独立合成序时账核对。脚本不接入产品 API、外部导入 runner 或批次回写。
+
+## 2026-12-22 月末结账前核查
+
+`src/invoice_hub/services/company_month_close.py` 汇总月度核对、往来及抵扣、现行表索引和所选凭证详情。`api/routes/companies.py` 注册只读入口。`company_voucher_sources.py` 取完整重建结果，`company_vouchers.py` 交给详情读取，`company_voucher_versions.py` 记录其他现行表的待更正编号。`frontend/src/components/MonthClose.vue` 是 `MonthReview.vue` 与 `CompanyVouchers.vue` 共用的清单。测试与浏览器脚本见[任务导航](AGENT_TASK_MAP.md#task-auto-03c)。
+
+## 2026-12-22 人工科目建议与分歧复核
+
+`src/invoice_hub/services/company_voucher_habits.py` 从重建分录提取可核对的科目选择，读取同公司原审核表并汇总建议。`company_voucher_review.py` 记录和撤销人工选择，`bank/review_record.py` 校验私有字段，`bank/jierui.py` 随正式导出记载样本。`company_vouchers.py` 将建议交给 `frontend/src/components/CompanyVouchers.vue`。测试入口为 `tests/test_voucher_pipeline.py`、`frontend/tests/workspace-p3.spec.ts` 以及 `scripts/dev/voucher_pipeline_fixture.py` 和 `voucher_pipeline_e2e.mjs`。
+
+## 2026-12-22 多账户、多税种与跨期冲销凭证
+
+`src/invoice_hub/bank/voucher_checks.py` 核对申报资料中重复字段、账号映射、转账双方、缴款行与红蓝票累计余额。`bank/vouchers.py` 负责组合分录和进销存，`services/company_voucher_sources.py` 建立证据和前置凭证关系，`bank/jierui.py` 供预览与写出共同校验。测试见 `tests/test_bank_vouchers.py` 与 `tests/test_voucher_pipeline.py`。
+
+## 2026-12-21 凭证备份空间与历史核查
+
+`src/invoice_hub/services/company_voucher_archive.py` 只读核查配套目录和历史审核表，复用发布清单解析与历史文件名规则。公司路由及 `company_views.py` 核对本地来源。`frontend/src/components/VoucherArchive.vue` 在 `CompanyVouchers.vue` 内按需加载，可切换到 `VoucherBackups.vue` 核对同名历史。`VoucherRecovery.vue` 单独处理人工确认。验收从 `tests/test_voucher_pipeline.py`、`frontend/tests/workspace-p3.spec.ts` 和 `scripts/dev/voucher_pipeline_e2e.mjs` 进入。
+
+## 2026-12-21 配套文件备份与人工确认恢复
+
+`frontend/src/components/VoucherRecovery.vue` 是 `CompanyVouchers.vue` 的公司级恢复弹窗。`src/invoice_hub/api/routes/companies.py` 和 `services/company_views.py` 限定登记公司与本机来源，`services/company_vouchers.py` 管理写锁和冲突，`services/company_voucher_publication.py` 负责同批次归档、预览、校验与恢复。运行数据仅在私有公司 `做账草稿/配套备份/` 和草稿目录。验收见[任务导航](AGENT_TASK_MAP.md)。
+
+## 2026-12-21 凭证发布中断与重连核查
+
+`src/invoice_hub/services/company_voucher_publication.py` 负责工作区生成或改期时的三文件摘要、替换核对和配套文件撤回。`company_vouchers.py` 负责服务错误与审核表发布顺序，`company_month_review.py` 在关联审核表时复核。故障注入及 Windows 专项在 `tests/test_voucher_pipeline.py`。`scripts/dev/voucher_workbook_benchmark.py` 可单设首张记录数，`scripts/dev/voucher_pipeline_e2e.mjs` 在隔离公司核对版本冲突提示。
+
+## 2026-12-21 凭证连续翻页与写入中断核对
+
+`scripts/dev/voucher_workbook_benchmark.py` 增加跨平台连续翻页入口。`company_views.py` 为每个服务实例持有 `company_voucher_versions.py` 的单张复核记录缓存。`company_vouchers.py` 核对原件及写入结果，`CompanyVouchers.vue` 查询不确定的目标。守护测试位于 `tests/test_voucher_pipeline.py` 和 `frontend/tests/workspace-p3.spec.ts`。
+
 ## 2026-12-21 大型凭证工作簿稳定性
 
 `scripts/dev/voucher_workbook_benchmark.py` 只在临时目录内复用 `tests/test_voucher_pipeline.py` 的合成公司与进销项投影，按操作分进程测量，可选 LibreOffice 无界面另存。读写由 `src/invoice_hub/bank/jierui.py`、`src/invoice_hub/bank/review_record.py` 与 `src/invoice_hub/services/company_vouchers.py` 实现，分录迁移、备份及月度追溯分别见 `company_voucher_rows.py`、`company_voucher_versions.py` 和 `company_month_review.py`。
