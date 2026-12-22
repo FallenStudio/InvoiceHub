@@ -6,6 +6,12 @@
 - **Agent 与 MCP**　[设置和审批](#agent-ui) · [网关与管理](#agent-gateway) · [事件与审计](#agent-events-activity) · [预制任务](#agent-presets) · [配置与重连](#agent-update)
 - **业务专题**　[成本工作台](#cost-wave2) · [开票草稿](#invoice-draft-flow) · [税务知识库](#tax-kb-api) · [电税只读](#etax-flow)
 
+## 2026-12-22 财税 MCP 固定提示词、办税日历工具与「试试这样用」引导（TAX-06）
+
+- **MCP 只读 `prompts` 原语**：`mcp/protocol.py` 在 `initialize` 能力声明新增 `"prompts": {}`，初始化就绪后开放 `prompts/list`（拒非法多余参数或非空 `cursor`，返回 5 个封闭提示词目录）与 `prompts/get`（严格校验参数类型、ASCII 地区码/年月、长度上限并拒绝控制字符与换行符，非法输入返 JSON-RPC `-32602`）。提示词由 `mcp/prompts.py` 静态渲染为 `role: "user"` 数据边界消息，不读私有业务文件、不联网、不绕过后续任何 `tools/call` 配对、策略、脱敏或审批校验。
+- **L0 只读办税日历工具**：`mcp/tools.py` 新增 `invoicehub.get_tax_calendar`（归属 `tax_kb` 模块，当前工具总数 28 项），必填 `month`（ASCII `YYYY-MM`），可选 `region_code`（默认 `000000`）与 `local_only`（默认 `false`），拒绝与通用 `period` 冲突。`AgentGateway._dispatch` 调用 `TaxKnowledgeService.calendar(month, region_code, local_only=...)`；`AgentRedactor.filter` 在 `redacted` 模式下仅对该工具放行公开日历字段（`items` 内 `calendar_id/tax_item/start_date/end_date/authority_code/authority_name/note` 及顶层 `month/region_code/region_label/source_url/notice`），仍先执行 `denied_fields` 与 `summary_only`，且豁免 `authority_name` 避免误触发敏感扫描阻断。
+- **适配器双路 `SKILL.md` 与前端引导**：`agent_adapters.py` 升级随客户端安装的 `SKILL.md`（固化脱敏拆词、A/B 双路检索、全文与修订核对、四段输出与禁口算/拍板/筹划红线），保留三代官方 `SKILL` 哈希记录支持旧安装 `refresh` / `remove` 与用户手改 `409` 拦截。前端 `TaxAgentPromptExamples.vue`（消费 `taxKbPrompts.ts`）分别挂入 `SettingsAgentPanel.vue` 与 `TaxKnowledgeBase.vue`（顶部默认折叠，不挤占 390px 首屏），支持模式切换、一键复制与剪贴板失败只读文本框兜底，严守零 `<code>` 与零公司 PII。
+
 ## 2026-12-18 税务检索与提案回执
 
 `search_tax_kb` 将 `scope/page/limit/source_id/category/topic_id/browse/sort_by` 转交同一知识库服务。单源官网翻页须指定 online 和来源，排序范围见 `sort_scope`。税种标签仅接受 local，错误组合返回 `TAX_KB_FILTER_INVALID`。来源状态按所选地区与单源或综合节点读取。全文支持 `local_only`。导读省略版本时用 `external-v1`。提案返回 `pending_approval` 和 `request_id`，人工批准或查询同号已保存回执后触发 `workspace:tax-kb-updated`，仅重读当前全局笔记页，保留筛选、页码与公司草稿。

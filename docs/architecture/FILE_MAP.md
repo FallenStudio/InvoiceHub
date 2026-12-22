@@ -39,6 +39,13 @@
 
 <a id="agent-presets"></a>
 
+## 2026-12-22 财税 MCP 双路检索、固定提示词与「试试这样用」引导（TAX-06）
+
+- `src/invoice_hub/mcp/prompts.py` 封闭注册 5 个只读财税 MCP 固定提示词（`tax_clause_lookup`、`tax_policy_compare`、`tax_qa_and_solution`、`tax_company_check`、`tax_filing_deadline_check`），执行 ASCII 地区码/年月与单行防注入校验，仅返回 `role: "user"` 模板。
+- `src/invoice_hub/mcp/protocol.py` 在 `initialize` 声明 `"prompts": {}` 并实现 `prompts/list` / `prompts/get`；`src/invoice_hub/mcp/tools.py`、`services/tax_kb.py`（`calendar(..., local_only=...)`）、`services/agent_gateway.py` 与 `services/agent_redaction.py` 新增 L0 只读工具 `invoicehub.get_tax_calendar`（总计 28 个工具）及公开日历字段脱敏放行；`services/agent_adapters.py` 升级双路检索 `SKILL.md` 并维护三代官方哈希追溯（`_LEGACY_SKILL` / `_PRESET_SKILL` / `SKILL`）。
+- `frontend/src/taxKbPrompts.ts` 定义 5 条零公司 PII 的通用财税提问示例及「附带双路核验指令 / 简洁问法」双模式；`frontend/src/components/TaxAgentPromptExamples.vue` 提供一键复制与剪贴板失败手动复制兜底（零 `<code>` / `<pre>` / `v-html`），分别挂载于 `SettingsAgentPanel.vue` 与 `TaxKnowledgeBase.vue`（顶部可折叠入口）并重建 `web/static/app/`。
+- 回归覆盖 `tests/test_mcp_stdio.py`、`tests/test_tax_mcp_tools.py`、`tests/test_agent_policy.py`、`tests/test_agent_gateway.py`、`tests/test_agent_adapters.py`、`frontend/tests/{tax-kb,n1-automation-agent-ui}.spec.ts` 及 `scripts/dev/{n1_automation_agent_e2e.mjs,wave0_sources_taxkb_e2e.mjs}`。
+
 ## 2026-12-16 Agent 版本联动
 
 - `services/agent_adapters.py` 负责条目检测与更新预演。`frontend/src/stores/agents.ts`、`SettingsAgentPanel.vue` 和 `AgentPresetTasks.vue` 展示入口状态，阻止明显未就绪的配置继续发起任务。

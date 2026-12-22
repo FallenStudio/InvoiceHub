@@ -216,6 +216,7 @@
 | [TAX-03](#tax-03) | 起始页月度办税日历改为真实月历网格形态，鼠标悬停日期 300ms 后悬浮展示对应申报内容与申报截止期 | P1 | 已实现，合成验收（2026-12-16） | v1.2+ |
 | [TAX-04](#tax-04) | 公开税费知识库联网复刻与直达桥接重构（主源：电子税务局税费知识库；专项：12366 办税指南与税法查询；仅保留「联网 / 本地缓存」两态，每板块保留官网直达） | P1 | 进行中（总局、江苏、上海应用内抽样通过，13 地网页直达） | v1.2+ |
 | [TAX-05](#tax-05) | 税务知识库政策文档多维度排序显示（发布时间、生效时间、相关性、权威级别、本地缓存/钉选优先） | P1 | 已实现，合成验收（2026-12-16） | v1.2+ |
+| [TAX-06](#tax-06) | 财税 MCP 双路检索编排、固定提示词（MCP Prompts）、办税日历工具与「试试这样用」引导体验 | P1 | 进行中（2026-12-22 本地集成线已实现并通过前后端与五外观 Chrome 合成回归，待三客户端实机与双平台成品验收） | v1.2+ |
 | [ENG-01](#eng-01) | Windows Rust clippy 清零后改为阻断 | P2 | 已完成（已随 `v1.0.0` 发布） | v1.0.0 |
 | [ENG-02](#eng-02) | 判定开票参考保存时未使用的工作簿状态读取 | P2 | 已完成（2026-11-24，已随 `v1.0.0` 发布） | v1.0.0 |
 | [ENG-03](#eng-03) | AppState 按领域拆分为独立服务 | P1 | 已完成（2026-11-10，已随 `v1.0.0` 发布） | v1.0.0 |
@@ -800,6 +801,19 @@ MCP 的 `source_id`、栏目和排序参数归入 [TAX-02](#tax-02)，维持现�
   - 后端单测覆盖全部合法 `sort_by` 排序顺序、非法值 `422` 拦截、缺失日期 `NULLS LAST` 稳定排序、多源去重合并后的时间/权威/钉选排序一致性；
   - 前端 Vitest 与真实 Chrome E2E 覆盖排序下拉交互、API 查询串传递、列表渲染顺序实时变化、缺日期文案友好展示及 390px 窄屏零溢出。
 - 影响范围：`src/invoice_hub/storage/tax_kb_cache.py`、`src/invoice_hub/services/tax_kb_providers.py`、`src/invoice_hub/services/tax_kb.py`、`src/invoice_hub/api/routes/tax_kb.py`、`frontend/src/stores/taxKb.ts`、`frontend/src/components/TaxKnowledgeBase.vue`、`tests/test_tax_kb.py`、`frontend/tests/tax-kb.spec.ts`、`scripts/dev/wave0_sources_taxkb_e2e.mjs`、`web/static/app/`、[接口与流程](architecture/INTERFACES_AND_FLOWS.md)与[税务规则](architecture/rules/TAX_WORKBENCH.md)。
+
+<a id="tax-06"></a>
+
+### TAX-06 财税 MCP 双路检索编排、固定提示词（MCP Prompts）与「试试这样用」引导体验
+
+- 优先级 / 状态 / 目标版本：P1 / 进行中（2026-12-22 本地集成线已完成后端协议、办税日历工具、三代 Skill 兼容升级、前端「试试这样用」及合成 Chrome 回归，待三客户端实机与双平台成品验收） / v1.2+（依赖 `TAX-02`、`AGENT-01`）
+- 问题与证据：外部 Agent 仅凭自然语言提问时未必主动并行检索 A 级法规与 B 级 12366/统一库官方问答；协议层缺少标准 `prompts/list` 与 `prompts/get` 原语，12366 办税日历尚未暴露为 L0 工具；前端缺少在未打开具体文档前即可一键复制的通用脱敏提问模板。
+- 方案与已落地范围（详见[设计 §5.4](TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md#tax-06-prompts-and-qa-design)）：
+  1. **MCP 只读 `prompts` 原语**：`mcp/protocol.py` 声明 `"prompts": {}` 并实现 `prompts/list` / `prompts/get`，`mcp/prompts.py` 封闭注册 5 个财税提示词（`tax_clause_lookup`、`tax_policy_compare`、`tax_qa_and_solution`、`tax_company_check`、`tax_filing_deadline_check`），严格执行 ASCII 地区码/年月、单行禁控制字符、长度上限与仅 `role: "user"` 数据边界，不绕过任何 `tools/call` 策略与脱敏校验；
+  2. **`invoicehub.get_tax_calendar` 与双路 `SKILL.md` 升级**：复用 `TaxKnowledgeService.calendar(..., local_only=...)` 与统一 L0 脱敏放行（总工具数 28 项），升级 `agent_adapters.py` 的 `SKILL.md` 并保留 `_LEGACY_SKILL` / `_PRESET_SKILL` / `SKILL` 三代官方哈希追溯，支持旧版未改动安装平滑 `refresh` / `remove` 且用户手改继续返回 `409 ADAPTER_ENTRY_CONFLICT`；
+  3. **前端「试试这样用」一键复制引导**：抽象 `frontend/src/taxKbPrompts.ts` 与 `TaxAgentPromptExamples.vue`，分别挂载于 `SettingsAgentPanel.vue` 与 `TaxKnowledgeBase.vue`（顶部默认折叠，零 `<code>`、零公司 PII、支持「附带双路核验指令 / 简洁问法」切换与剪贴板失败手动兜底）。
+- 验收标准与待验项：后端/stdio 单测、前端 Vitest/构建及两套隔离无头 Chrome 回归（含五外观 × 1440/390）已通过；剩余 WorkBuddy / Codex / Claude Code 三客户端实机发现 `prompts/list` 差异核验、真实官网双路检索效果、真实默认配置、Windows BAT/管道、前台浏览器拉起、原生选择器与双平台打包成品待验收。
+- 影响范围：`src/invoice_hub/mcp/{protocol.py,prompts.py,tools.py}`、`src/invoice_hub/services/{tax_kb.py,agent_gateway.py,agent_redaction.py,agent_adapters.py}`、`frontend/src/{taxKbPrompts.ts,components/{TaxAgentPromptExamples,SettingsAgentPanel,TaxKnowledgeBase}.vue}`、`tests/{test_mcp_stdio,test_tax_mcp_tools,test_agent_policy,test_agent_gateway,test_agent_adapters}.py`、`frontend/tests/{tax-kb,n1-automation-agent-ui}.spec.ts`、`scripts/dev/{n1_automation_agent_e2e,wave0_sources_taxkb_e2e}.mjs`、`web/static/app/`、[设计 §5.4](TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md#tax-06-prompts-and-qa-design)、[Agent 接入设计](AGENT_ACCESS_DESIGN.md)与架构地图/规则。
 
 ## 工程防护（ENG）
 

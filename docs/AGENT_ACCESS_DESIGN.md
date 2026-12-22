@@ -137,13 +137,13 @@ flowchart LR
 
 ## 4. 能力目录与分级
 
-[工具定义](../src/invoice_hub/mcp/tools.py)和[预制任务定义](../src/invoice_hub/mcp/presets.py)列出联调工作树的 **27 个入口**。工具名以 `invoicehub.` 开头。
+[工具定义](../src/invoice_hub/mcp/tools.py)和[预制任务定义](../src/invoice_hub/mcp/presets.py)列出当前集成线的 **28 个工具入口**（另在 [prompts.py](../src/invoice_hub/mcp/prompts.py) 封闭注册 **5 个只读财税固定提示词**，经 `prompts/list` 与 `prompts/get` 提供，不读私有文件且不绕过 `tools/call` 策略）。工具名以 `invoicehub.` 开头。
 
 | 分组 | 数量 | 使用边界 |
 |---|---:|---|
 | [基础查询](architecture/INTERFACES_AND_FLOWS.md#agent-gateway) | 14 | 发票、成本、单据预览、业务资料、做账状态、监控及任务等。不能启停监控或切换目录 |
 | [事件等待](architecture/INTERFACES_AND_FLOWS.md#agent-events-activity) | 1 | `wait_for_events` 最长等待 60 秒。资源订阅单独提供 |
-| [税务查询与提案](TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md#tax-tools) | 8 | 六项查询。两项提案仅在用户逐次批准并通过复核后保存导读或全局笔记 |
+| [税务查询与提案](TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md#tax-tools) | 9 | 七项只读查询（含 12366 办税日历 `get_tax_calendar`）与两项需人工批准复核的提案；另配 5 个只读财税 Prompts（[TAX-06](TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md#tax-06-prompts-and-qa-design)） |
 | [预制任务](#presets) | 4 | 复用基础查询的权限，只返回摘要。目录由网关从配对中取得 |
 
 通用写工具未开放。[AGENT-03](PRODUCT_BACKLOG.md#agent-03) 预留 L1 可撤销修改和 L2 导出、迁移等操作。[辅助导入](#assisted-import)仍是方案。当前不能通过 MCP 改发票、开票、报税或操作真实账套。

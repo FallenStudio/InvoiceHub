@@ -2,6 +2,18 @@
 
 ## 未发布
 
+### 2026-12-22 财税 MCP 双路检索编排、固定提示词与「试试这样用」引导（TAX-06）
+
+- **任务需求与起点**：在独立工作树 `codex/tax-06-prompts-and-integration`（起点 `codex/n2-unified-integration@d087860`，不触碰主工作区 `codex/month-review-import` 与 `main`）完成 `codex/fix-deduction-dimensions` 与 `codex/agent-preset-tasks` 双分支合流后，接续实现 [TAX-06](docs/PRODUCT_BACKLOG.md#tax-06) 全部前后端与协议能力。
+- **后端与 MCP 协议**：
+  - 新增静态只读模块 `src/invoice_hub/mcp/prompts.py` 并在 `mcp/protocol.py` 声明 `"prompts": {}` 能力、实现 `prompts/list` 与 `prompts/get`；封闭注册 5 个财税固定提示词（`tax_clause_lookup`、`tax_policy_compare`、`tax_qa_and_solution`、`tax_company_check`、`tax_filing_deadline_check`），统一使用 ASCII `[0-9]` 校验地区码与年月、禁止换行及控制字符/Unicode 行分隔符、返回 JSON-RPC `-32602` 非法参数错误，仅输出 `role: "user"` 数据边界消息，不读私有文件且不绕过 `tools/call` 配对、策略、脱敏与审批。
+  - 在 `mcp/tools.py`、`services/tax_kb.py`（`calendar(..., local_only=...)`）、`services/agent_gateway.py` 与 `services/agent_redaction.py` 新增第 28 个 L0 只读工具 `invoicehub.get_tax_calendar`（拒绝通用 `period` 冲突，仅对该工具放行公开办税日历字段并豁免 `authority_name` 避免误报脱敏阻断，继续遵守 `denied_fields` 与 `summary_only`，官方空月与离线/仅查本机均诚实说明“不可视作无需申报”）。
+  - 在 `services/agent_adapters.py` 升级随客户端分发的 `SKILL.md`，固化脱敏拆词、A/B 双路检索、全文与修订核对、四段输出及禁口算/禁拍板/禁筹划红线；保留 `_LEGACY_SKILL` / `_PRESET_SKILL` / `SKILL` 三代官方哈希集合，确保旧版未改动安装仍可安全 `refresh` 或 `remove`，用户手改文件继续返回 `409 ADAPTER_ENTRY_CONFLICT`。
+- **前端「试试这样用」引导与构建**：
+  - 新增 `frontend/src/taxKbPrompts.ts` 与 `frontend/src/components/TaxAgentPromptExamples.vue`，分别挂载于 `SettingsAgentPanel.vue`（卡片区）与 `TaxKnowledgeBase.vue`（顶部默认折叠入口，不挤占 390×844 首屏），提供 5 条通用脱敏提问示例、「附带双路核验指令 / 简洁问法」切换、一键复制与剪贴板失败只读文本框兜底，严守零 `<code>` / `<pre>` / `v-html` 与零公司 PII，并同步重建 `web/static/app/`。
+- **验证范围**：后端专项与跨模块回归 342 项 `pytest`（覆盖 `test_mcp_stdio`、`test_tax_mcp_tools`、`test_agent_{policy,gateway,adapters,presets,activity}`、`test_tax_kb*`、`test_company_deduction`、`test_api_contract`、`test_workspace_frontend`、`test_frontend_contract`、`test_browser_e2e`、`test_release`、`test_appstate_service_wiring`）、`test_development_documentation`、`ruff check src tests scripts`、`mypy`、`compileall`、`git diff --check` 全通；前端 `vue-tsc`、全量 Vitest（35 文件 283 项）、`vite build` 与 `node --check` 全通；本机无头 Chrome 隔离运行 `scripts/dev/n1_automation_agent_e2e.mjs`（零控制台错误）与 `scripts/dev/wave0_sources_taxkb_e2e.mjs`（五外观 × 1440/390 窄屏及「试试这样用」展开零溢出）全部通过。
+- **未覆盖项**：WorkBuddy / Codex / Claude Code 三客户端实机对 `prompts/list` 的原生发现差异及真实提问双路触发效果、真实官方公网站点端到端联调、真实业务副本、真实默认配置、正式 Windows BAT / Windows SID 命名管道、默认浏览器前台拉起、系统原生选择器弹窗及双平台正式打包成品；未推送远端、未合入 `codex/n2-unified-integration` 或 `main`。
+
 ### 2026-12-22 独立集成分支合流抵扣修复与 Agent 预制任务
 
 - 在隔离工作树（起点 `codex/n2-unified-integration@d087860`，不触碰主工作区与 `main`）依次非快进合入 `codex/fix-deduction-dimensions@68bc24e` 与 `codex/agent-preset-tasks@3d4069e`，融合 `agent_gateway.py`、`agent_redaction.py` 与 `test_development_documentation.py` 冲突，保留双边架构锚点、文档导航与 N2 增量并重建前端产物。

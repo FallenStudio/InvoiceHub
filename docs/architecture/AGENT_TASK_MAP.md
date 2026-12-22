@@ -98,9 +98,11 @@ TAX-03/04/05 接续先读[待办](../PRODUCT_BACKLOG.md#tax-03)、[TAX-04 后续
 
 ### 税务知识与画像 MCP（TAX-02 / BE-P4-04）
 
+2026-12-22 接续 `TAX-06` 新增 `mcp/prompts.py`（5 个只读财税固定提示词及 `prompts/list`/`get`）、`invoicehub.get_tax_calendar`（总工具数 28 项）、三代官方 `SKILL.md` 升级兼容与前端 `taxKbPrompts.ts` / `TaxAgentPromptExamples.vue`（「试试这样用」卡片，分别挂于 `SettingsAgentPanel.vue` 与 `TaxKnowledgeBase.vue` 顶部可折叠区）；最低验收补充 `test_agent_policy.py`、`test_agent_adapters.py`、`frontend/tests/{tax-kb,n1-automation-agent-ui}.spec.ts` 与 `wave0_sources_taxkb_e2e.mjs` / `n1_automation_agent_e2e.mjs`。
+
 2026-12-18 联动验收增加 `test_agent_policy.py` 的公开原文与私有同名字段隔离、`test_agent_gateway.py` 的本地翻页、临时授权、批准时规则与标签复查、来源和钉选，以及 `n1_automation_agent_e2e.mjs` 中已打开全局笔记列表的自动刷新。
 
-入口为 `mcp/tools.py`、`services/agent_gateway.py`、`storage/tax_kb_notes.py`、`storage/tax_kb_cache.py` 与 `api/routes/agents.py`。法规正文不得静默截断；公司数据始终受 Agent L0 policy/redaction；提案在批准前不写入，审批时复核策略 revision、TargetProfile、PII、法规哈希/效力/修订关系与笔记 revision CAS。最低验收 `test_tax_mcp_tools.py`、`test_agent_gateway.py`、`test_mcp_stdio.py`、`test_tax_kb.py`、`test_tax_kb_notes.py` 及 Ruff/compileall。税务知识库内嵌审批卡片与全局 `AgentApprovalModal.vue` 及设置 `#agent` 管理页均已通过合成 Chrome E2E；真实官方站、三客户端实机端到端与发行验收仍未完成。
+入口为 `mcp/tools.py`、`mcp/prompts.py`、`mcp/protocol.py`、`services/agent_gateway.py`、`services/agent_redaction.py`、`services/agent_adapters.py`、`storage/tax_kb_notes.py`、`storage/tax_kb_cache.py` 与 `api/routes/agents.py`。法规正文不得静默截断；公司数据始终受 Agent L0 policy/redaction；提案在批准前不写入，审批时复核策略 revision、TargetProfile、PII、法规哈希/效力/修订关系与笔记 revision CAS。最低验收 `test_tax_mcp_tools.py`、`test_agent_gateway.py`、`test_agent_policy.py`、`test_agent_adapters.py`、`test_mcp_stdio.py`、`test_tax_kb.py`、`test_tax_kb_notes.py` 及 Ruff/compileall。税务知识库内嵌审批卡片、全局 `AgentApprovalModal.vue`、设置 `#agent` 管理页与「试试这样用」引导均已通过合成 Chrome E2E；真实官方站、三客户端实机端到端与发行验收仍未完成。
 
 <a id="task-invoicing"></a>
 

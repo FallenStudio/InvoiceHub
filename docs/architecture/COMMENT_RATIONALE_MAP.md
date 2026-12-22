@@ -5,6 +5,13 @@
 - **业务保护**　[票头与同票](#invoice-guards) · [成本](#cost-guards) · [监控](#monitor-guards)
 - **Agent 与 MCP**　[本机授权](#agent-guards) · [预制任务](#preset-guards) · [税务审批](#proposal-guards)
 
+## 2026-12-22 TAX-06 只读 Prompts、日历脱敏豁免与三代官方 Skill 兼容
+
+- `mcp/prompts.py` 与 `mcp/tools.py` 的地区码和年月正则统一使用 ASCII `[0-9]`（禁用默认 Unicode `\d`），防止全角数字（如 `３２００００`）绕过格式校验；`prompts/get` 仅以 JSON 参数块加显式数据边界声明生成 `role: "user"` 文本，且绝不调用 `GatewayClient` 或触碰私有文件，确保不绕过后续 `tools/call` 授权。
+- `agent_redaction.py::AgentRedactor.filter` 的 `collect()` 仅对 `invoicehub.get_tax_calendar` 的 `items[].authority_name` 豁免敏感词登记（公开税务机关名称），且日历白名单字段 `CALENDAR_PUBLIC_FIELDS` 仅对该工具生效，避免误触发 `REDACTION_BLOCKED` 的同时绝不放松其他工具的脱敏拦截。
+- `agent_adapters.py` 保留 `_LEGACY_SKILL`（v1 无 `skill_hash` 清单兼容）、`_PRESET_SKILL`（v2 预制任务）与当前 `SKILL`（v3 双路检索与办税日历）三代官方哈希集合 `OFFICIAL_SKILL_HASHES`：未改动旧版可平滑 `refresh`/`remove`，任何用户本地改动仍按 `409 ADAPTER_ENTRY_CONFLICT` 拒写。
+- `TaxAgentPromptExamples.vue` 结构上不接收公司名/税号/金额 props，且在 `TaxKnowledgeBase.vue` 顶部默认折叠，保证零公司 PII 拼接且不挤占 390×844 首屏检索与首条结果。守护见 `test_mcp_stdio.py`、`test_agent_policy.py`、`test_agent_gateway.py`、`test_agent_adapters.py`、`frontend/tests/{tax-kb,n1-automation-agent-ui}.spec.ts` 与两套 Chrome E2E。
+
 ## 2026-12-18 税务授权和公开正文
 
 `agent_gateway.py` 将访问放行时的规则判定绑定到单次提案，保存前复核策略版本、有效判定、会话与目录。仅检查永久 allow 会误拒 once/session。公开法规、笔记和导读可有同名字段，`AgentRedactor.filter` 依工具和返回分组识别公开原文，字段禁用仍先执行。守护见 `test_agent_gateway.py`、`test_agent_policy.py` 及 `n1_automation_agent_e2e.mjs`。

@@ -8,13 +8,14 @@
 - macOS/Unix 使用 `runtime/local_state/agent/gateway.sock`，目录 `0700`、socket `0600`，双方校验 peer UID。Windows 使用当前用户 SID 的 protected DACL Named Pipe，拒绝远程客户端并校验双方进程 SID。禁止 TCP 降级，也不放宽 `_require_same_origin_write`。
 - 启动只清理同属当前用户、私有权限、连接明确被拒且 inode 未变的 stale socket；活动或结果不明确的端点保留并拒绝第二实例。取得端点后，遗留 pending 授权标 `approval_interrupted`，不自动恢复调用或重提。
 - 基础业务工具目录封闭为 14 个 L0（与税务工具分组独立）：health、list_invoices、invoice_detail、selection_summary、cost_view、consistency_report、document_preview、business_dossier、bookkeeping_state、vouchers、accounts、mapping_rules_preview、bridge_status、get_task。禁止动态方法、SQL、路径执行及原生打开、选择器、回收站、shutdown、update、真实账套 apply。
+- MCP 只读 `prompts`（`prompts/list` / `prompts/get`）在 `mcp/prompts.py` 封闭维护 5 个静态财税提示词；参数强制 ASCII 地区码/年月、单行禁控制字符与长度上限，非法输入返 JSON-RPC `-32602`，仅返回 `role: "user"` 数据边界消息，不读私有业务文件、不联网、不绕过后续任何 `tools/call` 授权与脱敏检查。
 - [四项预制任务](../../AGENT_ACCESS_DESIGN.md#presets)仅为既有 L0 的摘要别名。网关从已认证配对注入目标，禁止模型传目标、公司或级别。沿用底层模块的授权、额度、审批与返回限制。回执不授予权限，不能由 HTTP 或客户端提供结果。只审计工具、参数字段名与执行元数据，禁止记录回执值。
-- 基础工具每次调用必须携带当前 `target_id`；公司只能指向包含活动目录的已登记公司。基础查询中仅发票列表接受 `period` 并按月过滤。税务组 `get_company_tax_profile` 可选月份，`explain_tax_estimate` 必填月份。预制任务仅发票汇总可选月份。其余工具拒绝非空期间，防止误返全年数据。任务读取要求任务具有相同 `target_id`，授权任务还须属于当前 Agent。
+- 基础工具每次调用必须携带当前 `target_id`；公司只能指向包含活动目录的已登记公司。基础查询中仅发票列表接受 `period` 并按月过滤。税务组 `get_company_tax_profile` 可选月份，`explain_tax_estimate` 必填月份，`get_tax_calendar` 必填 `month` 并拒绝通用 `period` 冲突。预制任务仅发票汇总可选月份。其余工具拒绝非空期间，防止误返全年数据。任务读取要求任务具有相同 `target_id`，授权任务还须属于当前 Agent。
 - 金额、数量、税率直接复用既有领域服务的 Decimal 结果，不另写公式或第二套投影读取；未知继续为空。只读允许既有服务更新可重建读取缓存，不允许改变业务文件。
 
 ## 配对、规则与返回数据
 
-税务工具仅在公开法规返回分组保留原文和来源字段，私有笔记、导读与公司自由文本继续脱敏。先执行字段禁用。提案按配对来源记名，仅所属 Agent 可查任务。临时访问判定只绑定该次提案，批准前重验规则判定与版本，不能替代保存批准。
+税务工具仅在公开法规与 `get_tax_calendar` 公开日历返回分组保留原文、来源与机关字段（`authority_name` 豁免仅限日历工具），私有笔记、导读与公司自由文本继续脱敏。先执行字段禁用。提案按配对来源记名，仅所属 Agent 可查任务。临时访问判定只绑定该次提案，批准前重验规则判定与版本，不能替代保存批准。升级随适配器分发的官方 `SKILL.md` 时须保留历史官方版本兼容校验，确保未改动旧版可平滑 `refresh`/`remove` 且用户自改文件一律返回 `409 ADAPTER_ENTRY_CONFLICT`。
 
 - 配对先零写 preview，再生成 5 分钟有效的一次性确认码；确认在领域 RLock → `bookkeeping_write_lock` 下复核 revision / preview hash / 无链接路径后提交。长期令牌与 HMAC 密钥只进私有文件；SQLite 只存令牌哈希及元数据。规则、吊销也使用同一双锁与 CAS；损坏设置或凭据保留原状并拒写。
 - 默认无规则为 ask；先取最具体规则，同等具体程度按 deny > ask > allow，字段关闭取并集、限额取最小值。明细粒度为 summary_only / redacted / full，不能用较低粒度的 allow 读取更高粒度。
