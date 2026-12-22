@@ -111,6 +111,12 @@
 - 验证：`ruff check src tests scripts`、`compileall -q src tests scripts`、`mypy`（含 `check_untyped_defs = true`）全过；`vue-tsc`、全量 Vitest（35 文件 268 项）、`vite build` 与 `web/static/app/` 逐字节一致通过；全量 pytest（`PYTHONPATH=src`，1859 passed / 17 skipped / 0 failed，共 1876 项，含 5 条既有 SWIG 弃用警告；未加 `PYTHONPATH` 复现既有 2 项 `temporary_recognition` worker 基线失败）；本机 Chrome **五外观**通过 `cost_v2_e2e.mjs`（含 `cart-ink-pulse-desktop`/`cart-animal-island-desktop` 与新版 `cart-mobile` 视觉 QA 终签 PASS）、`wave4_native_skins_e2e.mjs`、`classic_home_e2e.mjs`，**三外观**通过 `invoicing_drafts_e2e.mjs`、`etax_readonly_e2e.mjs`、`wave0_sources_taxkb_e2e.mjs`；`test_development_documentation` 与 `git diff --check` 全通。
 - 未覆盖：真实业务副本、真实官方空白模板列位核验（三类新模板使用合成模板）、真实电税登录/浏览器采集、真实账套写入、Linux 平台 `lint-tools-py314.lock` CI 实跑、Windows BAT、浏览器前台拉起、系统原生选择器、双平台打包成品及默认配置；没有为这些合成验收宣称真实企业已验收。
 
+### 2026-12-15 核对候选范围并修复抵扣清单漏读
+
+- 从电税前端工作区 `27a14b1` 只读核对开发线，在 `main@b44f1f2` 上单独建立 `codex/fix-deduction-dimensions`。两组源码候选、三客户端实际覆盖和待验项见[分支记录](docs/BRANCH_STATUS.md)。
+- 真实副本发现导出表自报范围错误会截掉明细。只读解析先重置工作表范围，再按实际行校验表头、税款所属期、明细和合计。真正只有标题的表继续保留未知属期。合成用例覆盖 A1、截行、截列和原件字节保护。
+- 在主线加修复的隔离检出通过 583 项 Python 回归、31 项 Vue 用例、5 项 Rust 选择器与生命周期契约、16 项文档契约、Ruff 和编译检查。另在两份临时候选叠加同一修复，复验[真实副本与清单差异](docs/MIGRATION_GAP_CHECKLIST.md#deduction-dimensions)。未修改真实资料，未验真实默认配置、正式 Windows BAT、默认浏览器前台、原生弹窗和打包成品，未合入主线。
+
 ### 2026-12-14 电税只读本地前端工作台（BE-P4-06 / AUTO-04）
 
 - 从 `codex/n2-unified-integration@27a14b1` 切出 `codex/be-p4-06-etax-frontend`，将「自动化 › 电税只读取数与对账」从静态边界说明页升级为本地公司电税只读核对工作台，完整消费 `GET /api/v1/etax/guardrails` 与 6 条 `/api/v1/companies/{company_id}/etax/*` 接口；永久保留不做自动申报边界与绿/黄/红三色防御性只读矩阵，不接入浏览器自动采集或 MCP 写工具。

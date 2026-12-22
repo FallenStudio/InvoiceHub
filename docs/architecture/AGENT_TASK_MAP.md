@@ -406,6 +406,8 @@ OFD 专用入口为 `services/ofd_rendering.py`（含共享 `verify_ofd_componen
 
 ## 10.4 公司清单（WS-07）
 
+抵扣导出表漏行或属期未知时，从 `company_deduction.py::parse_deduction_workbook` 核对实际行列，再查 `source_move.py::period_folder_check`。同时跑 `test_company_deduction.py` 和 `test_source_move.py`，区分范围错误、真实空表与缺列。
+
 WS-02 目录保护另读 `services/company_directory_guard.py`，最低增加 `tests/test_company_directory_guards.py`（同名替换、根 / 前缀链接、junction、文件父路径、共享上级与嵌套清单损坏）；`test_company_setup.py` 同时覆盖任务 binding / 签名损坏和登记前目录替换。只读发现不写目录；POSIX 句柄创建与 Windows / 网络盘真实语义分别验收。
 
 必读功能规则：[做账（公司清单）](rules/BOOKKEEPING.md#company-registry)、[监控与关闭](rules/MONITORING.md)、[页面/API](rules/WEB_UI.md)；方案与后续步骤见[未来工作总览 WS-07](../PRODUCT_BACKLOG.md#ws-07)。

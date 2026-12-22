@@ -2,6 +2,14 @@
 
 2026-12-18 核对本地分支，远端状态沿用上次记录。先看[开发顺序](PRODUCT_BACKLOG.md#next-delivery)决定接哪项，再按本页核对提交归属。能力与限制见[实现状态](../IMPLEMENTATION_STATUS.md)，历次验证见[变更日志](../CHANGELOG.md)。
 
+<details>
+<summary>2026-12-15 抵扣修复与三客户端初步复核记录</summary>
+
+- 在 `main@b44f1f2` 建立 `codex/fix-deduction-dimensions@68bc24e`（`company_deduction.py` `sheet.reset_dimensions()`），补齐抵扣表短范围自报导致漏读的修复与真实副本复核，见[抵扣清单与真实副本复核](MIGRATION_GAP_CHECKLIST.md#deduction-dimensions)。
+- macOS ARM64 三客户端初步证据（临时用户配置经适配器预演/安装/移除并直启 stdio 验证 23 工具与订阅）：WorkBuddy 5.3.14 在独立目录拉起适配器子进程（未取得调用/审批/重启订阅证据）；Codex CLI 0.177.4 app-server 发现 23 工具与 1 资源并经管理接口验证拒绝与单次放行；Claude Code 专用代理停用，仅验证适配器与直连 stdio 协议。上述证据仍不替代真实桌面人工审批、重启订阅与双平台成品验收。
+
+</details>
+
 ## 公开与本地基线
 
 | 范围 | Git 证据 | 结论 |
@@ -16,6 +24,7 @@
 | 税务三源与低门槛体验 | `codex/tax-kb-three-sources-and-ux`（基础本地提交为 `ca5cba5`，三源、皮肤与 TAX-02 收尾提交为 `46ab6a6`）起点 `codex/n2-unified-integration@15f5de6` | 2026-12-16 补齐总局法规库 `search5` 在线检索与 `.arc_cont` 正文提取、修复 36 省 9 位 `12366` 办税日历机关码与地市回退、新增 `scope=auto\|online\|local`、起始页顶部挂载月度办税日历并下调原欢迎区、侧栏新增直达按钮及降低知识库/AI 辅助解读与设置门槛，并登记预览复核待办 `TAX-03/04/05`。接续实现月历网格、六种排序、主源五栏目与 12366 两专项，补齐三源分页与动态正文。2026-12-17 接续 TAX-04，完成总局、江苏、上海应用内抽样，加入主题及指南目录、附件元数据、引文和缓存 v3。新增 HTTPS 连接复用、常用词管理和按原文地区复制。查询保留总局、江苏及 13 地直达，江苏网页明确提供北京参考。已在 `b9c0941` 合流 N2，未推送或合入 main |
 | 开票前端 | `codex/be-p4-05-frontend` 起点 `codex/n2-unified-integration@4b846c5` | 已通过独立复核、微修视觉 QA 与合成 Chrome 回归并合流至 `codex/n2-unified-integration`。未推送或合入 main |
 | 开票后端 | `codex/be-p4-05-part2@1ecd170` | 自 N0 本地提交 BE-P4-05 第 2 部分：本地核准档案、服务端计划、读回、暂存、确认回执、四态计划列表与同品目分批核销。未推送或合入 main |
+| 抵扣清单漏读修复 | `codex/fix-deduction-dimensions@68bc24e`（起点 `main@b44f1f2`） | `company_deduction.py` `sheet.reset_dimensions()` 实际单元格读取修复与单测，已非快进合流至 `codex/tax-06-prompts-and-integration`，未推送或合入 main |
 | 本地 N2 | 本地集成提交 `codex/n2-unified-integration@b9c0941` | 由 `codex/n1-automation-agent-ui@6c929e5` 依次非快进合流 `codex/be-p4-05-part2@1ecd170`、`codex/cost-09-wave1-backend@d7a61f2`、`codex/cost-09-wave2-frontend@89fe8a8`、`codex/app-icon-and-hide-skins@e94671d`、`codex/be-p4-05-frontend@f204306`、`codex/be-p4-06-etax-readonly@c91abed` 及 `codex/v1.2-closure@b1fd893`（含 `codex/be-p4-06-etax-frontend@00b7693`），保留各特性分支作为回退点。2026-12-18 自 `15f5de6` 非快进合入 `codex/tax-kb-three-sources-and-ux@46ab6a6`，未推送或合入 main |
 | 成本后端波次 1 | `codex/cost-09-wave1-backend@d7a61f2` | 已合入 `codex/n2-unified-integration@bda9d80`，父提交为 `3eb7b87` 和 `d7a61f2` |
 | 成本界面波次 2 | `codex/cost-09-wave2-frontend@89fe8a8` | 已合入 `codex/n2-unified-integration@d5c0139`，装饰皮肤样式权重与窄屏抽屉缺陷（`BUG-09`）已随 `codex/v1.2-closure` 合流 N2。未推送或合入 main |
