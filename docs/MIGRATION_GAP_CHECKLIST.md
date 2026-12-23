@@ -10,13 +10,13 @@
 
 - [x] 合成目录下验证隔离配置的安装与恢复、默认条目保护、stdio 冷启动、网关重启通知、配置更新预演及构建归档。Codex 新会话与 WorkBuddy 内置客户端已有四项回执。
 - [ ] Claude Code 在允许访问网关的标准环境下，用默认配置完成四项与税务模型对话轮次。2026-12-23 隔离 `--strict-mcp-config` 已验证 29 工具与 5 财税斜杠 Prompt 原生发现，但模型轮次受本机 API Key `403` 限制未完成；临时许可已撤回，原受限入口返回 `HUB_ACCESS_DENIED`。
-- [ ] 三款桌面客户端逐一重启，核对直接提问、设置页打开、预填或粘贴、发送、批准或拒绝、回执与旧会话刷新。系统接收打开请求只证明已派发。
-- [ ] 实测事件订阅、吊销后停止通知、真实官方站与税务提案审批。2026-12-23 已在隔离环境实测 12366 办税日历、统一库 A/B 双路检索及带附件全文读取（WorkBuddy 与 Codex CLI 实调通过），事件订阅、吊销通知、真实税务提案审批及获授权业务副本金额核对仍待补验。
+- [ ] 三款桌面客户端逐一重启，核对直接提问、设置页打开、预填或粘贴、发送、批准或拒绝、回执与旧会话刷新。2026-12-23 已在合成联调实例完成三客户端官方 `refresh` 升级，并在真实 WorkBuddy 5.13.1 桌面端（`get_tax_calendar` 江苏 2026-12）与 Codex 桌面端（双路检索 + 第 11 号公告核对）窗口跑通直接提问与粘贴调用；Claude 桌面端、应用内审批批准/拒绝与旧会话刷新仍待补验。系统接收打开请求只证明已派发。
+- [ ] 实测事件订阅、吊销后停止通知、真实官方站与税务提案审批。2026-12-23 已在隔离环境与 WorkBuddy/Codex 桌面端实测 12366 办税日历、统一库 A/B 双路检索及带附件全文读取，事件订阅、吊销通知、真实客户端触发 MCP 笔记回写后的应用内审批及获授权业务副本金额核对仍待补验。
 - [ ] Windows 当前用户管道、正式 BAT、双平台成品与实际升级后重连。保留其他 MCP 配置，检查旧回执隔离。
 
 ## 2026-12-23 统一任务线（N3）与 TAX-06 实测验收
 
-在主工作区新建 `codex/n3-unified-integration` 汇合 `codex/month-review-import` 与 `codex/tax-06-prompts-and-integration`（提交归属见[分支状态](BRANCH_STATUS.md)，总工具 29 项 + 5 只读财税 Prompts），完成真实 stdio 进程、12366/统一库公网站点、隔离 `HOME` 三代 `SKILL.md` 升级与三款本机客户端 CLI 协议实测（WorkBuddy 2.185.0 / Claude Code 2.1.280 原生发现 5 财税斜杠 Prompt，Codex CLI 0.177.4 未调 `prompts/list` 并通过工具与 `SKILL.md` 实调），同步收口修复实测暴露的 `category` Schema 说明、税务工具省略 `target_id` 绑定配对目标与公开法规附件名误触 `REDACTION_BLOCKED` 三处问题并复验通过。仍待桌面 GUI 交互、Claude 正常 API Key 推理轮次、真实业务副本、真实默认配置、Windows BAT/管道、前台浏览器拉起、原生选择器与双平台打包成品验收；不增加下方工作区三轮 15/37 勾选数。
+在主工作区新建 `codex/n3-unified-integration` 汇合 `codex/month-review-import` 与 `codex/tax-06-prompts-and-integration`（提交归属见[分支状态](BRANCH_STATUS.md)，总工具 29 项 + 5 只读财税 Prompts），完成真实 stdio 进程、12366/统一库公网站点、隔离 `HOME` 三代 `SKILL.md` 升级、三款本机客户端 CLI 协议实测及 WorkBuddy 5.13.1 / Codex 桌面端 GUI 真实提问验收，同步修复 `category` Schema 说明、税务工具省略 `target_id` 绑定配对目标、公开法规附件名误触 `REDACTION_BLOCKED` 与 WorkBuddy 会话 `realpath` 解引用 `.venv/bin/python` 四处问题，并收口完成设置页去权限模拟器/默认脱敏视图、政策阅读器双视口排版与 MCP 笔记回写引导闭环。仍待 Claude 正常 API Key 推理轮次、真实客户端触发应用内税务提案审批与旧会话刷新、真实业务副本、真实默认配置、Windows BAT/管道、前台浏览器拉起、原生选择器与双平台打包成品验收；不增加下方工作区三轮 15/37 勾选数。
 
 2026-12-22 AUTO-03C-6a 可选追加票号和独立辅助明细核对已在合成公司走查。仍需独立确认供应商和科目编码，不自动采集或入账。
 

@@ -224,6 +224,23 @@ describe("Tax KB markdown sanitization & prompt builder", () => {
     expect(fullPrompt).toContain("tax_tags: []");
     expect(fullPrompt).not.toContain("region_code:");
     expect(fullPrompt).not.toContain("agent_source: workbuddy");
+
+    const mcpWritebackPrompt = buildTaxKbAgentPrompt({
+      docId: DOC_A,
+      title: "公告",
+      docNo: "2023-19",
+      effectiveStatus: "现行有效",
+      authorityLevel: "A_STATUTE",
+      includeFullText: false,
+      includeReturnTemplate: false,
+      includeMcpWriteback: true,
+      taxTags: ["增值税"],
+    });
+    expect(mcpWritebackPrompt).toContain("invoicehub.propose_tax_note");
+    expect(mcpWritebackPrompt).toContain(`[{"doc_id": "${DOC_A}"}]`);
+    expect(mcpWritebackPrompt).toContain("invoicehub.propose_tax_insight");
+    expect(mcpWritebackPrompt).toContain("批准并保存");
+    expect(mcpWritebackPrompt).not.toContain("schema: invoicehub.tax_kb.note/1");
   });
 });
 

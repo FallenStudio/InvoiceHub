@@ -20,7 +20,6 @@ import {
   type AgentPreviewPlan,
   type AgentRule,
   type AgentRuleAction,
-  type AgentSimulateResult,
   type AgentSource,
 } from "../stores/agents";
 import { useCompaniesStore } from "../stores/companies";
@@ -99,24 +98,12 @@ const ruleDraft = ref<{
 });
 const ruleError = ref("");
 
-// --- 5. Permission Simulator ---
-const simAgentId = ref("");
-const simCompanyId = ref("");
-const simPeriod = ref("");
-const simModule = ref("invoices");
-const simDetailLevel = ref<AgentDetailLevel>("redacted");
-const simLoading = ref(false);
-const simError = ref("");
-const simResult = ref<AgentSimulateResult | null>(null);
-
 const effectiveTargetId = computed(() => String(props.activeTargetId || "").trim());
 const gatewayStatus = computed(() => store.state?.status ?? "stopped");
 const gatewayStatusTone = computed(() =>
   gatewayStatus.value === "running" ? "pill-ok" : gatewayStatus.value === "unavailable" ? "pill-danger" : "pill-warn",
 );
 const activeUnrevokedAgents = computed(() => store.activeAgents.filter((item) => !item.revoked));
-const monitoredCompanies = computed(() => companies.companies.filter((item) => item.monitored));
-const simModuleOptions = computed(() => AGENT_MODULE_OPTIONS.filter((item) => item.value !== "*"));
 
 const bindingLabels = {
   missing: "尚未配置 InvoiceHub", current: "InvoiceHub 入口与当前版本一致",
@@ -135,18 +122,6 @@ const orderedAdapters = computed(() =>
       state: live?.state ?? "idle",
     };
   }),
-);
-
-watch(
-  activeUnrevokedAgents,
-  (list) => {
-    if (!simAgentId.value && list.length) {
-      simAgentId.value = list[0]!.id;
-    } else if (simAgentId.value && !list.some((item) => item.id === simAgentId.value)) {
-      simAgentId.value = list[0]?.id ?? "";
-    }
-  },
-  { immediate: true },
 );
 
 watch(
@@ -191,6 +166,7 @@ async function refreshAll(): Promise<void> {
 
 // --- Pairing Flow ---
 function openPairWizard(): void {
+  pairDetailLevel.value = "redacted";
   pairError.value = "";
   pairCode.value = "";
   pairRemainingSeconds.value = 0;
@@ -520,42 +496,6 @@ async function deleteRule(index: number): Promise<void> {
   await commitRules(current, "已删除授权规则。");
 }
 
-// --- Permission Simulator ---
-async function runSimulation(): Promise<void> {
-  if (simLoading.value) return;
-  simError.value = "";
-  simResult.value = null;
-  if (!simAgentId.value) {
-    simError.value = "请先配对至少一个有效的外部 Agent 再运行权限模拟。";
-    return;
-  }
-  const period = simPeriod.value.trim();
-  if (period && !/^[1-9]\d{3}-(?:0[1-9]|1[0-2])$/.test(period)) {
-    simError.value = "测试期间留空或填写 YYYY-MM 格式（例如 2026-06）。";
-    return;
-  }
-  const selectedAgent = store.activeAgents.find((item) => item.id === simAgentId.value);
-  const targetId = selectedAgent?.target_id || effectiveTargetId.value;
-  if (!targetId) {
-    simError.value = "当前缺少有效 target_id，无法模拟。";
-    return;
-  }
-  simLoading.value = true;
-  try {
-    simResult.value = await store.simulate(simAgentId.value, {
-      target_id: targetId,
-      company_id: simCompanyId.value,
-      period,
-      module: simModule.value,
-      detail_level: simDetailLevel.value,
-    });
-  } catch (cause) {
-    simError.value = formatAgentError(cause);
-  } finally {
-    simLoading.value = false;
-  }
-}
-
 onMounted(() => {
   void store.loadState(true);
   void store.loadAdapters(true);
@@ -571,7 +511,7 @@ onBeforeUnmount(() => {
     <div class="settings-panel__head settings-panel__head--split">
       <div>
         <h3>Agent 与 MCP</h3>
-        <p>管理本机配对的外部只读 Agent（L0）、客户端一键配置适配器、分层授权规则与权限模拟器。</p>
+        <p>管理本机配对的外部只读 Agent（L0）、客户端一键配置适配器与分层授权规则。</p>
       </div>
       <div class="ws-row-actions">
         <button type="button" class="ghost" @click="emit('openActivity')">查看活动审计</button>
@@ -768,73 +708,6 @@ onBeforeUnmount(() => {
             </tr>
           </tbody>
         </table>
-      </div>
-    </article>
-
-    <!-- Card 4: Permission Simulator -->
-    <article class="settings-card">
-      <div class="settings-card__head">
-        <div>
-          <h4>权限模拟器（只读预演）</h4>
-          <p>模拟指定已配对 Agent 在目标模块、公司、期间与脱敏级别下的最终判定结果，不触发任何实际读取或写入。</p>
-        </div>
-      </div>
-
-      <div class="settings-form-grid">
-        <label class="field">
-          <span>测试 Agent</span>
-          <select v-model="simAgentId" :disabled="!activeUnrevokedAgents.length || simLoading">
-            <option v-if="!activeUnrevokedAgents.length" value="">暂无生效中的 Agent</option>
-            <option v-for="agent in activeUnrevokedAgents" :key="agent.id" :value="agent.id">
-              {{ store.pairingLabel(agent.id) }}
-            </option>
-          </select>
-        </label>
-        <label class="field">
-          <span>目标模块</span>
-          <select v-model="simModule" :disabled="simLoading">
-            <option v-for="mod in simModuleOptions" :key="mod.value" :value="mod.value">{{ mod.label }}</option>
-          </select>
-        </label>
-        <label class="field">
-          <span>请求脱敏级别</span>
-          <select v-model="simDetailLevel" :disabled="simLoading">
-            <option v-for="lvl in AGENT_DETAIL_LEVELS" :key="lvl.value" :value="lvl.value">{{ lvl.label }}</option>
-          </select>
-        </label>
-        <label class="field">
-          <span>公司范围（可选，须已监控）</span>
-          <select v-model="simCompanyId" :disabled="simLoading">
-            <option value="">不限定单公司（当前活动目录）</option>
-            <option v-for="co in monitoredCompanies" :key="co.id" :value="co.id">{{ co.name }}</option>
-          </select>
-        </label>
-        <label class="field">
-          <span>所属期（可选，YYYY-MM）</span>
-          <input v-model="simPeriod" type="text" placeholder="留空或如 2026-06" :disabled="simLoading">
-        </label>
-      </div>
-
-      <div class="settings-actions">
-        <button type="button" class="primary" :disabled="simLoading || !activeUnrevokedAgents.length" @click="runSimulation">
-          {{ simLoading ? "模拟中…" : "运行权限模拟" }}
-        </button>
-      </div>
-
-      <p v-if="simError" class="banner banner--error" role="alert">{{ simError }}</p>
-      <div v-if="simResult" class="agent-sim-result" role="status">
-        <div class="settings-title-line">
-          <span
-            class="tag"
-            :class="simResult.action === 'allow' ? 'pill-ok' : simResult.action === 'deny' ? 'pill-danger' : 'pill-warn'"
-          >判定结果：{{ agentActionLabel(simResult.action) }}</span>
-          <span class="tag">视图级别：{{ agentDetailLabel(simResult.detail_level) }}</span>
-          <span class="tag">行数上限：{{ simResult.max_rows }}</span>
-          <span class="tag">日调用上限：{{ simResult.daily_calls }}</span>
-        </div>
-        <p class="muted">
-          {{ simResult.denied_fields.length ? `屏蔽字段：${simResult.denied_fields.join("、")}` : "无额外字段屏蔽（仍受 L0 脱敏与只读边界保护）。" }}
-        </p>
       </div>
     </article>
 

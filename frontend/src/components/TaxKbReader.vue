@@ -77,6 +77,8 @@ const selectedExcerpt = ref("");
 // Default ON so ordinary users with zero MCP setup can copy once and paste straight into any AI chat;
 // paired MCP users still receive doc_id + tool hints and may uncheck for a shorter prompt.
 const includeFullContext = ref(true);
+// Default ON so paired MCP Agents can directly submit a global note proposal for one-click in-app approval.
+const includeMcpWriteback = ref(true);
 const insightModalOpen = ref(false);
 const noteModalOpen = ref(false);
 const editingNote = ref<TaxKbNoteItem | null>(null);
@@ -203,6 +205,20 @@ watch(
   },
 );
 
+watch(
+  () => docNotes.value.map((n) => `${n.note_id}:${n.revision}`).join(","),
+  () => {
+    if (!docNotes.value.length) return;
+    const current = docNotes.value.find((n) => n.note_id === selectedDocNoteId.value);
+    const target = current ?? docNotes.value[0];
+    if (!target) return;
+    selectedDocNoteId.value = target.note_id;
+    if (!rightNoteDetail.value || rightNoteDetail.value.note_id !== target.note_id || rightNoteDetail.value.revision !== target.revision) {
+      void loadRightNote(target.note_id);
+    }
+  },
+);
+
 onBeforeUnmount(() => clearTimeout(highlightTimer));
 
 function captureSelection(): void {
@@ -225,8 +241,11 @@ async function copyAgentPrompt(options: {
   excerpt?: string;
   clauseRef?: string;
   question?: string;
+  mcpWritebackOnly?: boolean;
 }): Promise<void> {
   if (!doc.value) return;
+  const writeback = options.mcpWritebackOnly ? true : includeMcpWriteback.value;
+  const activeGlobalNote = !isCompanyNoteScope.value ? activeDocNoteSummary.value : null;
   const prompt = buildTaxKbAgentPrompt({
     docId: doc.value.doc_id,
     title: doc.value.title,
@@ -248,14 +267,19 @@ async function copyAgentPrompt(options: {
       RELATION_LABELS[alert.relation_type] ?? alert.relation_type, alert.title, alert.doc_no,
       alert.affected_clauses, alert.note,
     ].filter(Boolean).join(" · ")),
-    includeReturnTemplate: includeFullContext.value,
+    includeReturnTemplate: !options.mcpWritebackOnly && includeFullContext.value,
+    includeMcpWriteback: writeback,
+    existingNoteId: activeGlobalNote?.note_id,
+    existingNoteRevision: activeGlobalNote?.revision,
   });
   try {
     await copyTextToClipboard(prompt);
     toast(
-      includeFullContext.value
-        ? "已复制问题与完整政策原文，可直接粘贴给任意 AI 或 Agent"
-        : "已复制精简提问（含文档编号与 MCP 工具提示）",
+      options.mcpWritebackOnly
+        ? "已复制 MCP 回写笔记指令：发送给已配对 Agent 后在页面点击「批准并保存」即可生成全局笔记"
+        : includeFullContext.value
+          ? "已复制问题与完整政策原文（含 MCP 回写与手工粘贴说明）"
+          : "已复制精简提问（含文档编号与 MCP 工具/回写提示）",
     );
   } catch {
     toast("写入剪贴板失败，请手动复制", "error");
@@ -555,13 +579,13 @@ async function onNoteSaved(saved: TaxKbNoteItem): Promise<void> {
 
           <section class="tax-kb-card tax-kb-ai-card" aria-label="AI 与 Agent 辅助解读">
             <div class="tax-kb-ai-card__head">
-              <strong>AI / Agent 辅助解读（免配置即用）</strong>
-              <span class="tag pill-ok">免配置 · 支持 MCP</span>
+              <strong>AI / Agent 辅助解读</strong>
+              <span class="tag pill-ok">免配置 · 支持 MCP 回写</span>
             </div>
             <ol class="tax-kb-ai-steps">
-              <li>点下方问题一键复制（默认已附政策全文）</li>
-              <li>粘贴给常用 AI 或已配对本地 Agent</li>
-              <li>把有用结论存为笔记，点依据自动定位原文</li>
+              <li>点下方问题一键复制，粘贴给已配对 Agent 或任意 AI</li>
+              <li>已连 MCP 的 Agent 解读后可调用 <strong>propose_tax_note</strong> 发起回写提案</li>
+              <li>在页面点击「批准并保存」自动生成全局笔记，或点击下方手动粘贴</li>
             </ol>
             <div class="tax-kb-quick-asks">
               <button
@@ -580,14 +604,23 @@ async function onNoteSaved(saved: TaxKbNoteItem): Promise<void> {
             <div class="actions">
               <button
                 type="button"
+                class="primary"
+                @click="copyAgentPrompt({ question: '请完整解读本政策的核心结论、适用条件、实操步骤与风险提示，并通过 invoicehub.propose_tax_note 提交为待审批脱敏全局笔记。', mcpWritebackOnly: true })"
+              ><WorkspaceIcon name="copy" />复制 MCP 解读并回写笔记指令</button>
+              <button
+                type="button"
                 class="ghost"
                 :disabled="Boolean(notesReadonlyReason)"
                 @click="openCreateNoteModal"
-              >+ 把 AI 回复存为{{ noteScopeLabel }}笔记</button>
+              >+ 手动粘贴为{{ noteScopeLabel }}笔记</button>
             </div>
             <label class="tax-kb-checkbox tax-kb-ai-toggle">
               <input v-model="includeFullContext" type="checkbox">
-              <span>附带政策全文与笔记格式（无需 MCP）。仅当 AI 已连接到当前 InvoiceHub 并能读取这篇原文时，才建议取消勾选。</span>
+              <span>附带政策全文（未连 MCP 时建议开启；已连 MCP 可取消以缩短提示词）</span>
+            </label>
+            <label class="tax-kb-checkbox tax-kb-ai-toggle">
+              <input v-model="includeMcpWriteback" type="checkbox">
+              <span>引导 MCP Agent 解读后直接发起回写笔记提案（页面点击「批准并保存」后落盘）</span>
             </label>
           </section>
 

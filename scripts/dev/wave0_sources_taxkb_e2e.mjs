@@ -436,7 +436,25 @@ await runBrowserScenario({
     assert.equal(await reader.locator('.tax-kb-original script').count(), 0);
     assert.equal(await page.evaluate(() => window.__xss), undefined);
     assert((await reader.innerText()).includes('AI 预解读草稿'));
-    assert.equal(await reader.locator('.tax-kb-ai-toggle input[type="checkbox"]').isChecked(), true);
+    assert.equal(await reader.getByRole('checkbox', { name: /附带政策全文/ }).isChecked(), true);
+    assert.equal(await reader.getByRole('checkbox', { name: /引导 MCP Agent/ }).isChecked(), true);
+    await reader.getByRole('button', { name: '复制 MCP 解读并回写笔记指令' }).waitFor({ state: 'visible' });
+    const rightPaneBounds = await page.evaluate(() => {
+      const insight = document.querySelector('.tax-kb-insight');
+      if (!insight) return { ok: false, reason: 'missing .tax-kb-insight' };
+      const outer = insight.getBoundingClientRect();
+      const overflowing = [];
+      for (const sel of ['.tax-kb-isolation-header', '.tax-kb-ai-card', '.tax-kb-ai-toggle', '.tax-kb-right-tabs']) {
+        for (const el of insight.querySelectorAll(sel)) {
+          const rect = el.getBoundingClientRect();
+          if (rect.right > outer.right + 1 || el.scrollWidth > el.clientWidth + 1) {
+            overflowing.push({ sel, right: rect.right, outerRight: outer.right, scrollWidth: el.scrollWidth, clientWidth: el.clientWidth });
+          }
+        }
+      }
+      return { ok: overflowing.length === 0, overflowing };
+    });
+    assert.equal(rightPaneBounds.ok, true, `Right insight pane overflowed: ${JSON.stringify(rightPaneBounds.overflowing)}`);
 
     await reader.locator('button.tax-kb-clause-btn').first().click();
     const highlighted = reader.locator('.tax-kb-md__block.is-highlighted');

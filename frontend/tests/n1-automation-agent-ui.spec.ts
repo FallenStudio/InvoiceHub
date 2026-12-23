@@ -164,8 +164,8 @@ describe("N1-1: Automation dropdown navigation & sub-workflow shell (AUTO-01)", 
   });
 });
 
-describe("N1-2: SettingsAgentPanel (pairing, revoke, adapters, rules CAS, simulator, zero <code>)", () => {
-  it("completes two-step pairing, adapter dry-run diff/apply + recovery stop, rules 409 CAS reload, simulator, and revoke", async () => {
+describe("N1-2: SettingsAgentPanel (pairing, revoke, adapters, rules CAS, default redacted, no simulator, zero <code>)", () => {
+  it("completes two-step pairing (default redacted), adapter dry-run diff/apply + recovery stop, rules 409 CAS reload, omits simulator, and revokes", async () => {
     const calls: RecordedCall[] = [];
     const state = {
       version: 1,
@@ -326,11 +326,18 @@ describe("N1-2: SettingsAgentPanel (pairing, revoke, adapters, rules CAS, simula
     expect(adapterCards[2]!.text()).toContain("需要人工恢复");
     expect(adapterCards[2]!.findAll("button")[0]!.attributes("disabled")).toBeDefined();
 
-    // 2) Two-step pairing flow: preview -> pairings -> confirm (never exposes raw token).
+    // 2) Two-step pairing flow: default detail_level is redacted; preview -> pairings -> confirm (never exposes raw token).
     await wrapper.findAll("button").find((b) => b.text() === "新建 Agent 配对")!.trigger("click");
     await flushPromises();
+    const pairSelects = wrapper.get(".ws-modal").findAll("select");
+    expect((pairSelects[1]!.element as HTMLSelectElement).value).toBe("redacted");
+    expect((pairSelects[1]!.findAll("option")[0]!.element as HTMLOptionElement).value).toBe("redacted");
     await wrapper.findAll("button").find((b) => b.text() === "生成一次性配对码")!.trigger("click");
     await flushPromises();
+    expect(calls).toContainEqual(expect.objectContaining({
+      url: "/api/v1/agents/preview",
+      body: expect.objectContaining({ action: "pair", args: expect.objectContaining({ detail_level: "redacted" }) }),
+    }));
     expect(wrapper.text()).toContain("PAIR-ONE-TIME-CODE");
     await wrapper.findAll("button").find((b) => b.text() === "确认完成配对")!.trigger("click");
     await flushPromises();
@@ -362,11 +369,9 @@ describe("N1-2: SettingsAgentPanel (pairing, revoke, adapters, rules CAS, simula
     expect(state.rules).toHaveLength(1);
     expect(state.rules[0]!.detail_level).toBe("summary_only");
 
-    // 5) Permission simulator runs read-only POST /{agent_id}/simulate and renders result.
-    await wrapper.findAll("button").find((b) => b.text() === "运行权限模拟")!.trigger("click");
-    await flushPromises();
-    expect(wrapper.get(".agent-sim-result").text()).toContain("判定结果：允许");
-    expect(wrapper.get(".agent-sim-result").text()).toContain("buyer_tax_id");
+    // 5) Permission simulator is omitted from the production SettingsAgentPanel UI.
+    expect(wrapper.text()).not.toContain("权限模拟器");
+    expect(wrapper.findAll("button").some((b) => b.text() === "运行权限模拟")).toBe(false);
 
     // 6) Two-step revoke confirmation.
     await wrapper.findAll("table button").find((b) => b.text() === "吊销")!.trigger("click");

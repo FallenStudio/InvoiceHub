@@ -247,6 +247,9 @@ export interface TaxKbPromptOptions {
   revisionAlerts?: readonly string[];
   stale?: boolean;
   includeReturnTemplate?: boolean;
+  includeMcpWriteback?: boolean;
+  existingNoteId?: string;
+  existingNoteRevision?: number;
 }
 
 export function buildTaxKbAgentPrompt(options: TaxKbPromptOptions): string {
@@ -266,6 +269,14 @@ export function buildTaxKbAgentPrompt(options: TaxKbPromptOptions): string {
 
   const fullText = options.includeFullText ? options.fullContentMd?.trim() : "";
   const region = options.regionCode && /^[0-9]{6}$/.test(options.regionCode) ? options.regionCode : "";
+  const suggestedNoteId = (options.existingNoteId || `kb-${options.docId.slice(0, 8)}-note`)
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]/g, "-")
+    .slice(0, 64);
+  const expectedRevision = typeof options.existingNoteRevision === "number" && options.existingNoteRevision > 0
+    ? options.existingNoteRevision
+    : 0;
+  const tags = JSON.stringify(options.taxTags ?? []);
   const lines = [
     fullText
       ? "请根据下附完整原文解读。无需配置 MCP。若未使用工具，注明依据为所附原文即可，不要推断连接状态。"
@@ -290,7 +301,7 @@ export function buildTaxKbAgentPrompt(options: TaxKbPromptOptions): string {
     );
   }
   lines.push(
-    `- ${fullText ? '可选核验' : '读取全文'}工具：\`invoicehub.get_tax_policy_full\`（使用已配对实例的当前 target_id 和上列 doc_id，读取完整正文、修订提醒及关联问答）${options.companyTaxpayerLabel ? " 与 `invoicehub.get_company_tax_profile`" : ""}。`,
+    `- ${fullText ? "可选核验" : "读取全文"}工具：\`invoicehub.get_tax_policy_full\`（传上列 doc_id，税务工具可省略 target_id 由已认证网关绑定配对目录，读取完整正文、修订提醒及关联问答）${options.companyTaxpayerLabel ? " 与 `invoicehub.get_company_tax_profile`" : ""}。`,
     `- 具体问题：${question}`,
   );
   if (fullText) {
@@ -300,17 +311,30 @@ export function buildTaxKbAgentPrompt(options: TaxKbPromptOptions): string {
       fullText.replace(/<(?=[a-z!/])/gi, "&lt;"),
     );
   }
-  if (options.includeReturnTemplate) {
-    // Copy the document's metadata, independent of the search station and the receiving client.
-    const tags = JSON.stringify(options.taxTags ?? []);
+  if (options.includeMcpWriteback) {
     lines.push(
       "",
-      "### 如需回填保存为 InvoiceHub 全局解读笔记，请严格按以下脱敏 YAML Frontmatter + Markdown 格式输出（agent_source 按实际客户端选 workbuddy、codex、claude_code 或 other，禁用公司名、税号、票号或金额，重要结论行末附 [依据：原文精确条款]）：",
+      "### 解读完成后通过 InvoiceHub MCP 回写生成全局笔记（推荐）",
+      "如果当前会话已连接 InvoiceHub MCP 服务，请完成解读后**直接调用 `invoicehub.propose_tax_note`** 提交待审批笔记提案（严禁包含任何真实公司名、税号、发票号、账号或营业额，关键结论行末附 `[依据：原文精确条款]`，待我在 InvoiceHub 页面点击「批准并保存」后自动落盘）：",
+      `- \`note_id\`: \`"${suggestedNoteId}"\`（若该编号已存在冲突，可先调 \`invoicehub.list_tax_notes\` 读取最新 revision 填入 \`expected_revision\`，或换唯一小写编号）`,
+      `- \`title\`: ${JSON.stringify(options.title + "实务解读")}`,
+      `- \`related_docs\`: \`[{"doc_id": "${options.docId}"}]\``,
+      `- \`tax_tags\`: \`${tags}\``,
+      `- \`expected_revision\`: \`${expectedRevision}\``,
+      "- `content_md`: 你的脱敏 Markdown 解读正文（禁原生 HTML）。",
+      "- 如需同时生成结构化导读卡，也可再调用 `invoicehub.propose_tax_insight`（`doc_id` 同上，`action_steps` / `pitfalls` 中的 `clause_ref` 须逐字匹配原文）。",
+    );
+  }
+  if (options.includeReturnTemplate) {
+    // Copy the document's metadata, independent of the search station and the receiving client.
+    lines.push(
+      "",
+      "### 如未连接 MCP、需手动粘贴保存为 InvoiceHub 全局解读笔记，请严格按以下脱敏 YAML Frontmatter + Markdown 格式输出（agent_source 按实际客户端选 workbuddy、codex、claude_code 或 other，禁用公司名、税号、票号或金额，重要结论行末附 [依据：原文精确条款]）：",
       "```markdown",
       "---",
       "schema: invoicehub.tax_kb.note/1",
-      `note_id: kb-${options.docId.slice(0, 8)}-note`,
-      `title: ${JSON.stringify(options.title + '实务解读')}`,
+      `note_id: ${suggestedNoteId}`,
+      `title: ${JSON.stringify(options.title + "实务解读")}`,
       "author_kind: external_agent",
       "agent_source: other",
       "review_status: ai_draft",

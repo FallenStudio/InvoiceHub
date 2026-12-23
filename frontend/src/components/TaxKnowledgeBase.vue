@@ -593,7 +593,16 @@ watch(
 );
 
 function refreshApprovedNotes(): void {
-  // Agent proposals target global notes only. Keep the current filters and company drafts intact.
+  // Agent proposals target global notes and document insights. Refresh both the
+  // open reader (notes tab + insight card) and the global notes list without disturbing company drafts.
+  if (store.activeDocId) {
+    if (!isCompanyNoteScope.value) {
+      void store.loadDocNotes(store.activeDocId, null);
+    }
+    if (store.docDetail?.document.doc_id === store.activeDocId) {
+      void store.openDocument(store.activeDocId, "local");
+    }
+  }
   if (authorityTab.value === "NOTES" && !isCompanyNoteScope.value && viewMode.value === "library") {
     void runNotesSearch(notePage.value);
   }

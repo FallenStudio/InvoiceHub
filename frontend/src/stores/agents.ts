@@ -124,8 +124,8 @@ export const AGENT_DETAIL_LEVELS: ReadonlyArray<{
   label: string;
   hint: string;
 }> = [
+  { value: "redacted", label: "脱敏视图（推荐）", hint: "默认推荐：对税号、账号、对手方等敏感字段做稳定脱敏占位，并允许税务知识库与办税日历查询。" },
   { value: "summary_only", label: "仅摘要", hint: "只返回统计与汇总结构，隐藏明细与身份信息。" },
-  { value: "redacted", label: "脱敏视图（推荐）", hint: "对税号、账号、对手方等敏感字段做稳定脱敏占位。" },
   { value: "full", label: "完整只读", hint: "允许读取原始业务字段（仍严格只读，不可写入业务数据）。" },
 ];
 

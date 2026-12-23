@@ -60,6 +60,9 @@
 | 能列出工具，调用返回 `HUB_NOT_RUNNING` | 离线时桥接进程仍可列出随包工具。检查对应实例的网关是否运行，以及配置指向的运行目录。 |
 | 调用返回 `HUB_ACCESS_DENIED` | 客户端进程访问本机私有通道被拒，网关可能未收到调用。记录当前环境的限制，保留原有安全策略。 |
 | 已发送，仍在等待或回执已过期 | 先查客户端调用记录、待批准请求和 InvoiceHub 活动审计。结果不明时不要重发。服务重启后旧指令失效。 |
+| WorkBuddy 5.13.1 连接器搜索找不到 `invoicehub` 或未启用 | 连接器主搜索栏只搜市场连接器；本地 `~/.workbuddy/mcp.json` 位于连接器页右上角蓝色 **「自定义连接器」** 弹窗中，且外部写入条目默认处于 `trust-pending`，需用户在界面点击信任/启用后才会拉起服务。 |
+| WorkBuddy 5.13.1 桌面端输入 `/` 未弹出 `/invoicehub:tax_*` | WorkBuddy 5.13.1 桌面壳层 `@genie/agent-harness` 仅代理 `tools` 与 `resources`、未向输入框 `/` 菜单转发 MCP `prompts/list`（仅内置 CLI 支持）。直接复制网页「试试这样用」提示词、在政策阅读器点「复制 MCP 解读并回写笔记指令」或勾选配套 `SKILL.md` 即可正常触发全部工具。 |
+| 开发态 `.venv` 下 WorkBuddy 探针正常但聊天报 `unavailable` | WorkBuddy 5.13.1 在会话 `session/new` 前对 stdio `command` 执行 `fs.realpath()`，会把 `.venv/bin/python` 符号链接解析到宿主基座 Python 而跳过 `pyvenv.cfg`。`scripts/tools/invoicehub.py` 现已在未激活虚拟环境时安全校验并恢复同核 `.venv` 的 `site-packages`（拒绝符号链接 `.venv` 且不影响打包发行版）。 |
 
 <a id="client-acceptance"></a>
 
@@ -73,9 +76,9 @@
 
 | 客户端 | 实测协议与工具/Prompt 发现 | 本次调用实证与收口结果 | 尚未确认 |
 |---|---|---|---|
-| WorkBuddy 内置客户端 `2.185.0` | 发现全部 29 项工具；**主动调用 `prompts/list`** 并将 5 个财税 Prompt 注册为 `/invoicehub:tax_*` 斜杠命令 | 零 `target_id` 触发 `/invoicehub:tax_filing_deadline_check 2026-12 320000`（真 `prompts/get` + 2 次工具调用、0 次 `SCOPE_DENIED`）；逐字粘贴前端「试试这样用」双路提示词并行检索 A 级法规（`180` + `chinatax_12366_law`）与 B 级问答（`181` + `B_OFFICIAL_QA`）并读回 16 篇官方全文，0 次 `TAX_KB_FILTER_INVALID`；同步定位并修复公开法规附件名误触 `REDACTION_BLOCKED` 问题后实站复验通过 | 桌面 GUI 窗口手工点击/粘贴、应用内审批弹窗与旧会话刷新 |
+| WorkBuddy 内置客户端 `2.185.0` & 桌面端 `5.13.1` | 内置 CLI 发现 29 工具并**主动调用 `prompts/list`** 注册 5 个 `/invoicehub:tax_*`；桌面端 `5.13.1` 在「自定义连接器」手动信任后发现全部 29 工具，但桌面壳 `/` 菜单未代理 `prompts/list` | CLI 复测零 `target_id` 与双路检索零报错；桌面端真机排查并修复 `resolveHarnessMcpServers` 对 `.venv/bin/python` 执行 `fs.realpath()` 导致会话报 `unavailable` 的问题后，在真实 WorkBuddy 窗口成功调用 `get_tax_calendar` 查询江苏 2026-12 实时办税日历（`available / online_live`）并核对办税指南 | 桌面端应用内税务提案审批弹窗与旧会话刷新 |
 | Claude Code `2.1.280` | 发现全部 29 项工具；**主动调用 `prompts/list`** 并将 5 个财税 Prompt 注册为 `/mcp__invoicehub__tax_*` 斜杠命令 | `--strict-mcp-config` 隔离连接状态 `connected`，完整验证 29 工具与 5 财税斜杠 Prompt 原生发现 | 当前本机 Claude API Key 返回 `403`（分组停用），未完成模型推理调用轮次；默认受限环境通道访问另见下方 |
-| Codex CLI `0.177.4`（`app-server`） | 发现全部 29 项工具与 1 项资源；启动时**未调用 `prompts/list`**（客观验证配套双路 `SKILL.md` + 前端「试试这样用」三层互补设计的必要性） | 通过 `mcpServer/tool/call` 实测 `invoicehub.get_tax_calendar`（江苏 `2026-12`，`online_live` 3 条）与 `invoicehub.search_tax_kb`（`chinatax_znhd` `category="181"`，`online_live` 2 条）成功 | 桌面 GUI 会话粘贴「试试这样用」与真实审批流 |
+| Codex CLI `0.177.4` & Codex 桌面端 | CLI 发现 29 工具与 1 资源、启动时**未调用 `prompts/list`**（客观验证配套双路 `SKILL.md` + 前端「试试这样用」三层互补设计） | CLI 通过 `mcpServer/tool/call` 实测办税日历与 `181` 问答；Codex 桌面端真机窗口逐字粘贴「试试这样用」双路提示词，成功调用 InvoiceHub 并行检索 A/B 双路并核对《2024 年第 11 号公告》输出四段式答复 | 桌面端应用内审批弹窗与旧会话刷新 |
 
 ### 2026-12-16 常驻开发实例
 
@@ -182,9 +185,9 @@ flowchart LR
 
 <a id="56-灵活控制模型建议只读阶段先落地"></a>
 
-### 5.6 访问规则与模拟
+### 5.6 访问规则与默认脱敏
 
-设置页可管理预设、单条规则和权限模拟。规则按身份、目录、公司、期间、模块、明细粒度判定。先选最具体的匹配，同等具体时依次优先拒绝、询问、允许。无匹配时询问。模拟只显示判定结果。
+设置页可管理快捷预设与单条规则，新建配对、新增规则与下拉选项均默认首选「脱敏视图（`redacted`）」。规则按身份、目录、公司、期间、模块、明细粒度判定；先选最具体的匹配，同等具体时依次优先拒绝、询问、允许，无匹配时默认询问。正式版设置页不展示面向排障的权限模拟器卡片（后端只读预演接口保留供测试与诊断）。
 
 ## 6. 审批与活动面板
 

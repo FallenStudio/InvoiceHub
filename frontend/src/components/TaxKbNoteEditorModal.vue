@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
+import { copyTextToClipboard } from "../settingsHelpers";
 import {
   TAX_KB_REGIONS,
   TAX_KB_TAGS,
@@ -8,6 +9,7 @@ import {
   type TaxKbNoteItem,
   useTaxKbStore,
 } from "../stores/taxKb";
+import { buildTaxKbAgentPrompt } from "../taxKbMarkdown";
 import { toast } from "../toast";
 import WsModal from "./WsModal.vue";
 
@@ -165,6 +167,30 @@ function fillTemplate(): void {
   formReasons.value = [];
 }
 
+async function copyMcpWritebackInstruction(): Promise<void> {
+  const doc = props.defaultDoc;
+  if (!doc) return;
+  const prompt = buildTaxKbAgentPrompt({
+    docId: doc.doc_id,
+    title: doc.title,
+    docNo: doc.doc_no,
+    effectiveStatus: doc.effective_status || "VALID",
+    authorityLevel: doc.authority_level,
+    contentHash: doc.content_hash,
+    taxTags: selectedTags.value.length ? selectedTags.value : doc.tax_tags,
+    includeFullText: false,
+    includeReturnTemplate: false,
+    includeMcpWriteback: true,
+    focusQuestion: "请先读取并完整解读本政策的核心结论、适用前提与实务要点，完成后直接调用 invoicehub.propose_tax_note 提交待审批脱敏全局笔记。",
+  });
+  try {
+    await copyTextToClipboard(prompt);
+    toast("已复制 MCP 回写笔记指令：发给已配对 Agent 后在页面点「批准并保存」即可自动生成笔记");
+  } catch {
+    toast("写入剪贴板失败，请手动复制", "error");
+  }
+}
+
 async function onSubmit(): Promise<void> {
   if (submitDisabled.value) return;
   formError.value = "";
@@ -280,6 +306,10 @@ async function onSubmit(): Promise<void> {
         当前公司或笔记归档范围已切换，为防止跨公司错写已锁定保存。请关闭弹窗并在目标范围重新打开。
       </p>
       <p v-else-if="readonlyReason" class="banner banner--error" role="alert">{{ readonlyReason }}</p>
+      <div v-if="!isEdit && !isCompanyScope && defaultDoc" class="tax-kb-mcp-hint" role="note">
+        <span>已接入 WorkBuddy / Codex 等 MCP 客户端？无需手动粘贴，可直接让 Agent 解读后调用 <strong>propose_tax_note</strong> 发起回写提案，你在页面点击「批准并保存」即可自动生成笔记。</span>
+        <button type="button" class="ghost" @click="copyMcpWritebackInstruction">复制 MCP 回写指令</button>
+      </div>
       <div class="period-segment" role="group" aria-label="笔记录入模式">
         <button
           type="button"

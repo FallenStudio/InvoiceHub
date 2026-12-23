@@ -255,3 +255,45 @@ def test_running_stdio_follows_restarted_gateway_without_replaying(hub, monkeypa
         process.wait(timeout=8)
         reader.join(timeout=2)
         new.close()
+
+
+def test_launcher_survives_realpath_dereferenced_venv_python(hub, tmp_path):
+    """MCP hosts that canonicalize command via realpath() must still reach sibling .venv deps."""
+    real_python = os.path.realpath(sys.executable)
+    gateway, _, state = hub
+    pair(gateway)
+    args = {"target_id": state.active_profile.id, "detail_level": "full"}
+    # Deliberately omit PYTHONPATH so only invoicehub.py's own core + sibling .venv restoration runs.
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+    request = {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "invoicehub.health", "arguments": args}}
+    result = subprocess.run(
+        [real_python, str(ROOT / "scripts/tools/invoicehub.py"), "mcp", "--source", "codex",
+         "--runtime-dir", str(state.layout.runtime_dir)],
+        input=messages(*initialize(), request), capture_output=True, cwd=tmp_path, env=env, timeout=10,
+    )
+    assert result.returncode == 0 and not result.stderr, result.stderr.decode()
+    frames = [json.loads(line) for line in result.stdout.splitlines()]
+    assert frames[-1]["result"]["structuredContent"] == state.health()
+
+
+def test_launcher_ignores_symlinked_sibling_venv(tmp_path, monkeypatch):
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("invoicehub_launcher_test", ROOT / "scripts/tools/invoicehub.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    outside = tmp_path / "outside"
+    sp = outside / ("Lib/site-packages" if os.name == "nt" else f"lib/python{sys.version_info.major}.{sys.version_info.minor}/site-packages")
+    sp.mkdir(parents=True)
+    (outside / "pyvenv.cfg").write_text(f"version = {sys.version_info.major}.{sys.version_info.minor}.0\n", encoding="utf-8")
+
+    fake_core = tmp_path / "core"
+    fake_core.mkdir()
+    (fake_core / ".venv").symlink_to(outside, target_is_directory=True)
+
+    added = []
+    monkeypatch.setattr(module.sys, "prefix", module.sys.base_prefix)
+    monkeypatch.setattr(module.site, "addsitedir", lambda p: added.append(p))
+    module._restore_sibling_venv_site_packages(fake_core)
+    assert added == []

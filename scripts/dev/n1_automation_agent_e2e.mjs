@@ -175,11 +175,11 @@ await runBrowserScenario({
       delete window.__copiedTaxPrompt;
     });
 
-    // Policy preset + Permission simulator
+    // Policy preset + production UI omits permission simulator & defaults pairing to redacted
     await agentPanel.getByRole('button', { name: '脱敏只读放行', exact: true }).click();
     await agentPanel.locator('table[aria-label="Agent 授权规则列表"] tbody tr').first().waitFor({ state: 'visible' });
-    await agentPanel.getByRole('button', { name: '运行权限模拟', exact: true }).click();
-    await agentPanel.locator('.agent-sim-result').getByText('判定结果：允许').waitFor();
+    assert.equal(await agentPanel.getByText('权限模拟器').count(), 0);
+    assert.equal(await agentPanel.getByRole('button', { name: '运行权限模拟' }).count(), 0);
 
     // Activity modal
     await agentPanel.getByRole('button', { name: '查看活动审计', exact: true }).click();

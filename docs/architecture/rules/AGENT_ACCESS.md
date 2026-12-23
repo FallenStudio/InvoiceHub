@@ -40,7 +40,7 @@ bank 模块只有 `invoicehub.bank_layout_preview`。必须指定含活动目录
 - 原生打开限设置页显式点击。管理接口必须验证回环同源 Origin，只收回执，禁止接收 URL、应用路径、命令或指令文本。按回执和当前配对生成固定协议目标，一次回执最多派发一次，结果不明不重发。禁止 MCP 或 CLI 暴露此能力，禁止自动发送、批准或改动启动器。
 
 - Claude Code 以默认用户级 MCP 条目为接入与验收基准。专用启动器不属于产品依赖。受限环境的拒绝与临时许可下的成功须分别记录，不据此要求其他用户改动启动器。见[排障](../../AGENT_ACCESS_DESIGN.md#client-troubleshooting)与[三端实测](../../AGENT_ACCESS_DESIGN.md#client-acceptance)。
-- WorkBuddy → Codex → Claude Code，使用已核实的 stdio 配置位置；启动命令绑定当前 Python、随包启动器及同一 runtime，路径不依赖客户端 cwd。客户端名称只作显示，不参与信任判断。
+- WorkBuddy → Codex → Claude Code，使用已核实的 stdio 配置位置；启动命令绑定当前 Python、随包启动器及同一 runtime，路径不依赖客户端 cwd。随包启动器 `scripts/tools/invoicehub.py` 须兼容客户端对 `.venv/bin/python` 执行 `realpath` 解引用的场景：仅在非虚拟环境且同核非符号链接 `.venv` 主次版本匹配时恢复其 `site-packages`，不影响打包发行版。正式版设置页默认以 `redacted`（脱敏视图）作为配对与规则首选项，不暴露面向排障的权限模拟器卡片。客户端名称只作显示，不参与信任判断。
 - 安装/移除必须先零写 diff，再按领域锁 → 跨进程锁复核配置+Skill 内容哈希 CAS、lstat 与所有权。修改前时间戳私有备份；只改本条目，既有 Skill 不冒领。损坏 JSON/TOML、重复键、链接、用户改过本条目均拒写。
 - 在首个客户端文件写入前持久化事务意图；普通失败只在文件仍为已知前/后像时回滚。崩溃或并发改写导致 pending / recovery_required 时停止继续安装，通过检测状态与私有备份人工核对恢复，不能自动重试或覆盖陌生内容。
 - 凭据、化名密钥、适配器原配置备份及事务文件不进支持包、发布输入或仓库。管理 API 返回 diff 不包含其他 MCP 条目内容。

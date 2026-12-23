@@ -2,6 +2,18 @@
 
 ## 未发布
 
+### 2026-12-23 WorkBuddy / Codex 桌面端真机联调、启动器 realpath 修复与财税工作台交互优化
+
+- **桌面端真机问题定位与 `realpath` 兼容修复**：
+  - 按授权将本机合成联调实例 `127.0.0.1:18766` 切至统一集成线 `codex/n3-unified-integration` 并在设置页对 WorkBuddy / ChatGPT/Codex / Claude Code 完成官方 `refresh` 升级后，在 WorkBuddy 5.13.1 桌面端实测定位三项真机行为：1) 本地 `~/.workbuddy/mcp.json` 条目位于「连接器 › 自定义连接器」弹窗且默认 `trust-pending` 需手动信任；2) WorkBuddy 5.13.1 桌面壳 `@genie/agent-harness` 未向 `/` 输入框代理 MCP `prompts/list`；3) WorkBuddy 5.13.1 在 `session/new` 前通过 `resolveHarnessMcpServers` 对 stdio `command` 执行 `fs.realpath()`，导致 `.venv/bin/python` 被解引用为宿主 Python、跳过 `pyvenv.cfg` 而在建连网关前以退出码 `1` 失败。
+  - 在 `scripts/tools/invoicehub.py` 新增 `_restore_sibling_venv_site_packages()`：仅当 `sys.prefix == sys.base_prefix` 且同核 `.venv`、`pyvenv.cfg`、`site-packages` 均非符号链接、路径严格收敛在 `.venv` 内且 Python 主次版本匹配时恢复 `site-packages`（不改动客户端 `mcp.json`、不触发二次信任审批、打包发行版无操作），补充 `test_mcp_stdio.py` 两条回归测试并通过 WorkBuddy 5.13.1 Electron 执行器实测恢复 29/29 工具；随后在真实 **WorkBuddy 5.13.1 桌面端**（查询 2026-12 江苏官方办税日历 `online_live` + 核对办税指南）与 **Codex 桌面端**（双路检索跨月红字数电票 + 核对 2024 年第 11 号公告）均成功跑通调用。
+- **四项桌面 GUI 反馈优化**：
+  1. **移除正式版权限模拟器**：在 `SettingsAgentPanel.vue` 移除面向排障的「权限模拟器」卡片（保留后端只读 `/simulate` 接口供测试/诊断，精简设置页噪音）。
+  2. **默认脱敏权限固化为「脱敏视图」**：在 `stores/agents.ts` 将 `脱敏视图（推荐）`（`redacted`）调至 `AGENT_DETAIL_LEVELS` 首项，并在 `SettingsAgentPanel.vue::openPairWizard()` 显式重置默认级别为 `redacted`，与后端 `Rule` / `Arguments` 默认值保持一致。
+  3. **修复政策阅读器参差错位与右侧文字裁切**：在 `prototype.css` 为 `.tax-kb-insight`、`.tax-kb-isolation-header`、`.tax-kb-card`、`.tax-kb-md`、`.tax-kb-alert`、`.tax-kb-quick-asks` 等网格容器补齐 `grid-template-columns: minmax(0, 1fr)` 与 `min-width: 0`，放开 `.tax-kb-right-tabs` 与 `.tax-kb-checkbox`/`.tax-kb-ai-toggle` 自动换行与宽度收敛，并将 `.tax-kb-status-bar` 改为顶对齐；重建 `web/static/app/` 后在 `1200×800` 与 `1440×900` 实测嵌入式阅读器 98 个子元素零横向溢出、零文字裁切。
+  4. **打通 AI 解读经 MCP 回写生成笔记闭环**：在 `src/invoice_hub/mcp/tools.py` 为 `propose_tax_note` / `propose_tax_insight` 补全参数 Schema 说明；在 `taxKbMarkdown.ts`、`TaxKbReader.vue` 与 `TaxKbNoteEditorModal.vue` 新增默认开启的 MCP 回写引导与一键「复制 MCP 解读并回写笔记指令」按钮（仍严格经由应用内「批准并保存」二次确认，零绕过）；并在 `TaxKnowledgeBase.vue::refreshApprovedNotes()` 补齐批准后自动刷新当前打开阅读器的关联笔记与导读卡。
+- **验证范围与未覆盖项**：`vue-tsc --noEmit`、36 文件 306 项 Vitest、`vite build`、150 项 Agent/MCP/税务后端 `pytest`、`test_development_documentation.py`、`ruff`、`compileall`、`git diff --check`、两套真机 Chrome E2E（`n1_automation_agent_e2e.mjs` 与 `wave0_sources_taxkb_e2e.mjs` 含阅读器右侧包围盒零溢出断言）、WorkBuddy 5.13.1 Electron `realpath` 执行器实测，以及内置浏览器对 `127.0.0.1:18766` 的 `1200×800` / `1440×900` 实测与真实 WorkBuddy / Codex 桌面端窗口提问调用均通过。**未覆盖**：Claude 桌面端正常 API Key 推理轮次、真实客户端触发 `propose_tax_note` 后的应用内弹窗端到端人工批准与旧会话刷新、真实企业业务副本、本机真实默认配置、正式 Windows BAT / Windows SID 命名管道、默认浏览器前台拉起、系统原生选择器弹窗及 macOS DMG / Windows ZIP 打包成品。
+
 ### 2026-12-23 统一任务线合流（N3）与 TAX-06 实站、协议及三客户端验收
 
 - **统一任务线收口（N3）**：在主工作区自 `codex/n2-unified-integration@d087860` 建立本地统一集成线 `codex/n3-unified-integration`，依次非快进合入 `codex/month-review-import@2b5a345`（`f9b4eef`，WS-16 / BANK-01 / AUTO-03A/B/C）与 `codex/tax-06-prompts-and-integration@c2899be`（抵扣维度修复、`agent-preset-tasks` 与 `TAX-06`），业务源码零冲突合流（工具总数汇合为 29 项 + 5 个只读财税 Prompts），融合测试、前端构建产物及 13 份文档冲突；完整保留 `main@b44f1f2`、`codex/n2-unified-integration@d087860`、各特性分支及独立工作树（含常驻 `18766` 实例所依赖的 `agent-preset-tasks` 工作树）原样未改，未推送或合入 `main`。
