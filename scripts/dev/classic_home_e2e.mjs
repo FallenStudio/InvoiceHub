@@ -45,8 +45,67 @@ await runBrowserScenario({ name: 'classic-home', fixture: 'classic_home_fixture.
       assert(kept, 'CLASSIC_LOCAL_REFRESH_LOST: unchanged invoice rows were replaced');
     }
     const screenshots = [];
-    async function capture(label) {
-      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${label}: page overflows`);
+    async function assertClassicLayout(label, expectSingleRowDesktop) {
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+      const layout = await page.evaluate(() => {
+        const topbar = document.querySelector('.topbar');
+        const brand = document.querySelector('.topbar .brand');
+        const enter = document.querySelector('#enterWorkspaceBtn');
+        const power = document.querySelector('#systemPowerBtn');
+        const pageHead = document.querySelector('.page-head');
+        const target = document.querySelector('#targetText');
+        const eventState = document.querySelector('#eventState');
+        const tablePanel = document.querySelector('.panel--table');
+        const tableShell = document.querySelector('.panel--table .table-shell');
+        const navLinks = [...document.querySelectorAll('.topbar .nav-link')];
+        const topbarRect = topbar.getBoundingClientRect();
+        const brandRect = brand.getBoundingClientRect();
+        const enterRect = enter.getBoundingClientRect();
+        const powerRect = power.getBoundingClientRect();
+        const pageHeadRect = pageHead.getBoundingClientRect();
+        const targetRect = target.getBoundingClientRect();
+        const eventStateRect = eventState.getBoundingClientRect();
+        const panelRect = tablePanel.getBoundingClientRect();
+        const shellRect = tableShell.getBoundingClientRect();
+        const navRows = new Set(navLinks.map(a => Math.round(a.getBoundingClientRect().top / 16)));
+        return {
+          docOverflow: document.documentElement.scrollWidth - innerWidth,
+          topbarHeight: Math.round(topbarRect.height),
+          topbarBottom: topbarRect.bottom,
+          pageHeadTop: pageHeadRect.top,
+          targetTop: targetRect.top,
+          eventStateTop: eventStateRect.top,
+          navRows: navRows.size,
+          brandMidY: (brandRect.top + brandRect.bottom) / 2,
+          enterMidY: (enterRect.top + enterRect.bottom) / 2,
+          powerMidY: (powerRect.top + powerRect.bottom) / 2,
+          enterWidth: enterRect.width,
+          enterOverflow: enter.scrollWidth - enter.clientWidth,
+          enterRight: enterRect.right,
+          powerLeft: powerRect.left,
+          powerRight: powerRect.right,
+          innerWidth,
+          shellRightOverflow: shellRect.right - panelRect.right,
+        };
+      });
+      assert(layout.docOverflow <= 1, `${label}: page overflows horizontally by ${layout.docOverflow}px`);
+      assert(layout.topbarBottom <= layout.pageHeadTop + 1, `${label}: sticky topbar overlaps .page-head (${layout.topbarBottom} > ${layout.pageHeadTop})`);
+      assert(layout.topbarBottom <= layout.targetTop + 1, `${label}: sticky topbar overlaps #targetText`);
+      assert(layout.topbarBottom <= layout.eventStateTop + 1, `${label}: sticky topbar overlaps #eventState`);
+      assert(layout.enterOverflow <= 1, `${label}: #enterWorkspaceBtn text overflows (${layout.enterOverflow}px, width=${layout.enterWidth})`);
+      assert(layout.enterRight <= layout.powerLeft + 1, `${label}: #enterWorkspaceBtn overlaps #systemPowerBtn`);
+      assert(layout.powerRight <= layout.innerWidth + 1, `${label}: #systemPowerBtn clips past right viewport edge`);
+      assert(Math.abs(layout.enterMidY - layout.brandMidY) <= 24, `${label}: #enterWorkspaceBtn wrapped off brand row`);
+      assert(Math.abs(layout.powerMidY - layout.brandMidY) <= 24, `${label}: #systemPowerBtn wrapped off brand row`);
+      assert(layout.shellRightOverflow <= 1, `${label}: invoice table shell overflows panel right edge (${layout.shellRightOverflow}px)`);
+      if (expectSingleRowDesktop) {
+        assert.equal(layout.navRows, 1, `${label}: desktop nav wrapped onto ${layout.navRows} rows`);
+        assert(layout.topbarHeight <= 104, `${label}: desktop topbar too tall (${layout.topbarHeight}px)`);
+      }
+    }
+    async function capture(label, expectSingleRowDesktop = false) {
+      await assertClassicLayout(label, expectSingleRowDesktop);
       await page.screenshot({ path: resolve(output, `${label}.png`), fullPage: true, animations: 'disabled' });
       screenshots.push(label);
     }
@@ -148,10 +207,12 @@ await runBrowserScenario({ name: 'classic-home', fixture: 'classic_home_fixture.
     await reset;
     await waitCount(100);
     async function captureBoth(label) {
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await assertClassicLayout(`${label}-1280`, true);
       await page.setViewportSize({ width: 1440, height: 900 });
-      await capture(label);
+      await capture(label, true);
       await page.setViewportSize({ width: 390, height: 844 });
-      await capture(label + '-mobile');
+      await capture(label + '-mobile', false);
       await page.setViewportSize({ width: 1440, height: 900 });
     }
     await captureBoth('classic-light');
@@ -174,11 +235,20 @@ await runBrowserScenario({ name: 'classic-home', fixture: 'classic_home_fixture.
     await captureBoth('classic-no-skin');
     const served = await page.evaluate(async () => {
       const src = document.querySelector('script[src*="page-index.js"]').src;
-      return { src, js: await (await fetch(src)).text() };
+      const cssHref = document.querySelector('link[href*="app.css"]').href;
+      return {
+        src,
+        js: await (await fetch(src)).text(),
+        cssHref,
+        css: await (await fetch(cssHref)).text(),
+      };
     });
     assert.match(served.src, /\?v=20261218-preview-text-1$/);
     const sourceHash = createHash('sha256').update(await readFile(resolve(repo, 'web/static/js/page-index.js'))).digest('hex');
     assert.equal(createHash('sha256').update(served.js).digest('hex'), sourceHash);
+    assert.match(served.cssHref, /\?v=20261223-bug10-topbar-1$/);
+    const cssSourceHash = createHash('sha256').update(await readFile(resolve(repo, 'web/static/css/app.css'))).digest('hex');
+    assert.equal(createHash('sha256').update(served.css).digest('hex'), cssSourceHash);
     for (const area of ["bookkeeping","settings"]) {
       const script = "page-" + area + ".js";
       const local = await readFile(resolve(repo, "web/static/js", script), "utf8");

@@ -2,6 +2,14 @@
 
 ## 未发布
 
+### 2026-12-23 修复经典首页顶栏布局与窄按钮溢出（BUG-10）
+
+- **问题根因与修复**：
+  - 经典首页（`/`）顶栏 `<header class="topbar">` 含 `.brand`、`<nav>`、`#enterWorkspaceBtn`（「新版工作区」）与 `#systemPowerBtn` 四个直接子元素，但 `web/static/css/app.css` 仍使用三列网格（`minmax(200px, 1fr) auto 44px`），导致 `#enterWorkspaceBtn` 被压入 44px 电源列产生文字溢出、电源键被挤至第二行撑高顶栏（143–152px）。现通过 `body[data-page] .topbar:has(#enterWorkspaceBtn)` 分配四列单行网格（`minmax(200px, 1fr) auto auto 44px`），并在 `<= 1180px` / `<= 640px` 收敛为两行布局（首行 `.brand` + `#enterWorkspaceBtn` + `.system-power`，次行横向滚动 `<nav>`）。
+  - 为 `.business-dossier__head` 补充 `flex-wrap: wrap` 与 `.business-dossier__head .btn` 不折行保护（`flex: 0 0 auto; white-space: nowrap`），同步调整 `web/static/skins/ink-pulse/skin.css` 的 `.business-dossier--wide` 栅格占比与 `.table-shell` `max-width: 100%`，防止「打开公司资料夹」文字竖向换行与列表容器右缘越界。
+  - 将全部 10 份经典 HTML 模板的静态资源版本升级至 `app.css?v=20261223-bug10-topbar-1`，同步更新静态契约测试并在 `scripts/dev/classic_home_e2e.mjs` 补充五外观 × 三视口（`1440×900`、`1280×800`、`390×844`）顶栏单行高度、不遮挡 `.page-head`、`#enterWorkspaceBtn` 零溢出、`.table-shell` 不越界及 `app.css` 哈希核验断言。
+- **验证范围与未覆盖项**：通过 166 项 Python 契约/API/文档 `pytest`、`ruff check src tests scripts`、`mypy`、`compileall`、41 项 Node 前端交互测试、36 文件 306 项 Vitest、`vue-tsc --noEmit`、`git diff --check`，以及隔离无头 Chrome 实跑 `classic_home_e2e.mjs`、`wave4_native_skins_e2e.mjs`、`cost_v2_e2e.mjs`（五外观全通，零控制台错误）；桌面端顶栏高由 143–152px 收敛至 79–88px，`#enterWorkspaceBtn` 溢出由 15–18px 归零。**未覆盖**：真实默认配置、真实业务副本、正式 Windows BAT、浏览器前台拉起、系统原生选择器与双平台打包成品；未推送远端、未合入 `main`。
+
 ### 2026-12-23 WorkBuddy / Codex 桌面端真机联调、启动器 realpath 修复与财税工作台交互优化
 
 - **桌面端真机问题定位与 `realpath` 兼容修复**：

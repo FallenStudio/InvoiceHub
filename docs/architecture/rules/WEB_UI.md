@@ -70,6 +70,8 @@
 - 代码与验收定位：web/templates/、web/static/、services/document_index.py、documents.py、file_preview.py、invoice_printing.py、preview_print.py、invoice_selection.py；任务导航第 9—11 节。Python 模块目录（extraction/projections/monitoring/services/bookkeeping/runners/platform/release）相对 `src/invoice_hub/`，其余路径相对仓库根。
 - 导航：[任务入口](../AGENT_TASK_MAP.md#task-web) · [架构总入口](../../DEVELOPMENT_ARCHITECTURE.md) · [文件地图](../FILE_MAP.md) · [接口与流程](../INTERFACES_AND_FLOWS.md) · [数据与算法](../DATA_AND_ALGORITHMS.md) · [设计原因](../COMMENT_RATIONALE_MAP.md)。
 
+- 2026-12-23 经典首页顶栏与资料夹排版守护（`BUG-10`）：经典模板 `app.css?v=20261223-bug10-topbar-1` 必须通过 `body[data-page] .topbar:has(#enterWorkspaceBtn)` 为 4 子元素顶栏提供四列单行网格（`<= 1180px` 折成首行品牌/入口/电源键、次行横向导航），避免 `#enterWorkspaceBtn` 被压入 44px 电源列或将电源键挤落第二行；`.business-dossier__head .btn` 保持 `flex: 0 0 auto; white-space: nowrap` 防竖向折行，`.table-shell` 保持 `max-width: 100%`；`scripts/dev/classic_home_e2e.mjs` 须在五外观 × 三视口（1440 / 1280 / 390）下断言顶栏不遮挡 `.page-head`、`#enterWorkspaceBtn` 零溢出且served `app.css` 哈希一致。
+
 ## 接口、资源与交互
 
 - 经典首页局部刷新（2026-11-22）：相同来源和内容的行在 SSE/读取后复用 DOM，行身份必须同时包含目标、位置键与源路径，临时结果转完整时重置可操作阶段；全选/清空只同步复选框属性，不重建表格。保留未变化行的焦点、内部滚动和未保存目录草稿；筛选/排序仍取后端全量结果，旧代次不回填。合成回归与指定重绘故障检出见[运行说明](../../BROWSER_E2E.md)，本机 Chrome 与 GitHub Linux/配套 Chromium 的结果分别记录。

@@ -430,7 +430,7 @@ body::after {
 }
 
 body[data-page="index"] .business-dossier--wide {
-  grid-template-columns: minmax(360px, 0.75fr) minmax(0, 1.25fr);
+  grid-template-columns: minmax(min(100%, 420px), 0.9fr) minmax(0, 1.1fr);
   align-items: center;
   gap: 16px 24px;
   margin-top: 0;
@@ -438,11 +438,13 @@ body[data-page="index"] .business-dossier--wide {
 
 body[data-page="index"] .business-dossier--wide .business-dossier__head {
   align-items: center;
+  min-width: 0;
 }
 
 body[data-page="index"] .business-dossier--wide .business-dossier__links {
   position: relative;
   z-index: 1;
+  min-width: 0;
   justify-content: flex-end;
 }
 
@@ -723,6 +725,7 @@ body[data-page="settings"] .watch-dir-option__remove:hover:not(:disabled) {
 
 .table-shell,
 .document-preview-scroll {
+  max-width: 100%;
   border: 2px solid #05060a;
   border-radius: 13px;
   background:
