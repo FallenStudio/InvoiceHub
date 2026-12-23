@@ -139,3 +139,99 @@ def test_remove_keeps_later_unrelated_server_bytes(adapters):
     adapters.apply(adapters.preview("workbuddy", "remove", False))
     assert '"later" : {"command":"synthetic"}' in config.read_text()
     assert json.loads(config.read_text())["mcpServers"] == {"later": {"command": "synthetic"}}
+
+
+@pytest.mark.parametrize("source", ["workbuddy", "codex", "claude"])
+def test_managed_refresh_is_atomic_and_preserves_other_clients(adapters, source, tmp_path):
+    config, skill = adapters._paths(source)
+    config.parent.mkdir(parents=True)
+    original = (b'# keep\n[mcp_servers.other]\ncommand="other"\n' if source == "codex"
+                else b'{"mcpServers": {"other": {"command": "other"}}}')
+    config.write_bytes(original)
+
+    def binding():
+        return next(item["binding"] for item in adapters.detect() if item["source"] == source)
+
+    assert binding() == "missing"
+    adapters.apply(adapters.preview(source, "install", False))
+    assert binding() == "current"
+    adapters.core = tmp_path / "next-core"
+    assert binding() == "outdated"
+    before = config.read_bytes()
+    plan = adapters.preview(source, "refresh")
+    assert config.read_bytes() == before and "other" not in plan["diff"]
+    config.write_bytes(before + b" ")
+    with pytest.raises(AgentError, match="STALE_REVISION"):
+        adapters.apply(plan)
+    config.write_bytes(before)
+    adapters.apply(plan)
+    assert "next-core" in config.read_text() and binding() == "current"
+    assert not skill.exists()
+    installed = config.read_bytes()
+    config.write_bytes(installed.replace(b"next-core", b"custom"))
+    assert binding() == "conflict"
+    with pytest.raises(AgentError, match="ADAPTER_ENTRY_CONFLICT"):
+        adapters.preview(source, "refresh")
+    config.write_bytes(installed)
+    adapters.apply(adapters.preview(source, "remove"))
+    assert config.read_bytes() == original and binding() == "missing"
+
+
+def test_refresh_skill_only_if_owned_and_unchanged(adapters, monkeypatch):
+    from invoice_hub.services import agent_adapters as module
+    adapters.apply(adapters.preview("codex", "install"))
+    _, skill = adapters._paths("codex")
+    monkeypatch.setattr(module, "SKILL", SKILL + "new release")
+    assert adapters.detect()[1]["binding"] == "outdated"
+    adapters.apply(adapters.preview("codex", "refresh"))
+    assert skill.read_text() == module.SKILL
+    skill.write_text("user edit")
+    with pytest.raises(AgentError, match="ADAPTER_ENTRY_CONFLICT"):
+        adapters.preview("codex", "refresh")
+    assert skill.read_text() == "user edit"
+
+
+def test_skill_upgrade_preserves_legacy_v1_and_v2_compatibility_while_protecting_user_edits(adapters, monkeypatch):
+    from invoice_hub.services import agent_adapters as module
+    from invoice_hub.services.agent_adapters import (
+        _LEGACY_SKILL,
+        _PRESET_SKILL,
+        OFFICIAL_SKILL_HASHES,
+    )
+
+    assert len(OFFICIAL_SKILL_HASHES) == 3
+    assert 'category="181"' in SKILL and "invoicehub.get_tax_calendar" in SKILL and "严禁口算税额" in SKILL
+
+    # 1. Legacy v1 install (without skill_hash in manifest) -> outdated -> clean refresh to v3.
+    with monkeypatch.context() as old:
+        old.setattr(module, "SKILL", _LEGACY_SKILL)
+        adapters.apply(adapters.preview("workbuddy", "install"))
+    manifest = adapters.root / "workbuddy.adapter.json"
+    owned = json.loads(manifest.read_bytes())
+    del owned["skill_hash"]
+    private_json(manifest, owned)
+    _, wb_skill = adapters._paths("workbuddy")
+    assert adapters.detect()[0]["binding"] == "outdated"
+    adapters.apply(adapters.preview("workbuddy", "refresh"))
+    assert wb_skill.read_text() == SKILL and adapters.detect()[0]["binding"] == "current"
+    with pytest.raises(AgentError, match="ADAPTER_ALREADY_CURRENT"):
+        adapters.preview("workbuddy", "refresh")
+
+    # 2. v2 preset-skill install (with skill_hash in manifest) -> outdated -> refresh or remove cleanly,
+    #    while any user edit fails closed with 409 ADAPTER_ENTRY_CONFLICT.
+    with monkeypatch.context() as prev:
+        prev.setattr(module, "SKILL", _PRESET_SKILL)
+        adapters.apply(adapters.preview("claude", "install"))
+    _, claude_skill = adapters._paths("claude")
+    assert adapters.detect()[2]["binding"] == "outdated"
+    claude_skill.write_text(_PRESET_SKILL + "\n# user local tweak\n")
+    assert adapters.detect()[2]["binding"] == "conflict"
+    for op in ("refresh", "remove"):
+        with pytest.raises(AgentError, match="ADAPTER_ENTRY_CONFLICT"):
+            adapters.preview("claude", op)
+    claude_skill.write_text(_PRESET_SKILL)
+    assert adapters.detect()[2]["binding"] == "outdated"
+    adapters.apply(adapters.preview("claude", "refresh"))
+    assert claude_skill.read_text() == SKILL and adapters.detect()[2]["binding"] == "current"
+    adapters.apply(adapters.preview("claude", "remove"))
+    assert not claude_skill.exists()

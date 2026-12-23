@@ -1,5 +1,23 @@
 # 迁移与公开缺口清单
 
+[文档导航](README.md) · [版本范围](../IMPLEMENTATION_STATUS.md) · [Agent 补验](#agent-gaps) · [工作区真实验收](#ws-real-acceptance) · [发布缺口](#发布缺口)
+
+<a id="agent-gaps"></a>
+
+## Agent 与 MCP 待验场景
+
+[客户端实测](AGENT_ACCESS_DESIGN.md#client-acceptance)集中记录 2026-12-15 至 16 日及 2026-12-23（TAX-06 统一集成线 N3）的配置、协议发现、实站调用、原生打开与回执证据。以下为 Agent/MCP 补验清单，独立于工作区三轮真实资料验收。
+
+- [x] 合成目录下验证隔离配置的安装与恢复、默认条目保护、stdio 冷启动、网关重启通知、配置更新预演及构建归档。Codex 新会话与 WorkBuddy 内置客户端已有四项回执。
+- [ ] Claude Code 在允许访问网关的标准环境下，用默认配置完成四项与税务模型对话轮次。2026-12-23 隔离 `--strict-mcp-config` 已验证 29 工具与 5 财税斜杠 Prompt 原生发现，但模型轮次受本机 API Key `403` 限制未完成；临时许可已撤回，原受限入口返回 `HUB_ACCESS_DENIED`。
+- [ ] 三款桌面客户端逐一重启，核对直接提问、设置页打开、预填或粘贴、发送、批准或拒绝、回执与旧会话刷新。系统接收打开请求只证明已派发。
+- [ ] 实测事件订阅、吊销后停止通知、真实官方站与税务提案审批。2026-12-23 已在隔离环境实测 12366 办税日历、统一库 A/B 双路检索及带附件全文读取（WorkBuddy 与 Codex CLI 实调通过），事件订阅、吊销通知、真实税务提案审批及获授权业务副本金额核对仍待补验。
+- [ ] Windows 当前用户管道、正式 BAT、双平台成品与实际升级后重连。保留其他 MCP 配置，检查旧回执隔离。
+
+## 2026-12-23 统一任务线（N3）与 TAX-06 实测验收
+
+在主工作区新建 `codex/n3-unified-integration` 汇合 `codex/month-review-import` 与 `codex/tax-06-prompts-and-integration`（提交归属见[分支状态](BRANCH_STATUS.md)，总工具 29 项 + 5 只读财税 Prompts），完成真实 stdio 进程、12366/统一库公网站点、隔离 `HOME` 三代 `SKILL.md` 升级与三款本机客户端 CLI 协议实测（WorkBuddy 2.185.0 / Claude Code 2.1.280 原生发现 5 财税斜杠 Prompt，Codex CLI 0.177.4 未调 `prompts/list` 并通过工具与 `SKILL.md` 实调），同步收口修复实测暴露的 `category` Schema 说明、税务工具省略 `target_id` 绑定配对目标与公开法规附件名误触 `REDACTION_BLOCKED` 三处问题并复验通过。仍待桌面 GUI 交互、Claude 正常 API Key 推理轮次、真实业务副本、真实默认配置、Windows BAT/管道、前台浏览器拉起、原生选择器与双平台打包成品验收；不增加下方工作区三轮 15/37 勾选数。
+
 2026-12-22 AUTO-03C-6a 可选追加票号和独立辅助明细核对已在合成公司走查。仍需独立确认供应商和科目编码，不自动采集或入账。
 
 ## 2026-12-22 捷锐导出与序时账隔离核对
@@ -88,12 +106,20 @@
 
 ## 2026-12-15 v1.2 收口后的剩余缺口
 
-下列项已在特性分支 `codex/v1.2-closure`（切自 `codex/be-p4-06-etax-frontend`，均未合流 N2 与 `main`）完成代码实现、独立复核加固与合成回归，未增加下方真实资料勾选：
+下列项已在特性分支 `codex/v1.2-closure`（已合流本地 N2，未合入 `main`）完成代码实现、独立复核加固与合成回归，未增加下方真实资料勾选：
 - 后端合成 `pytest`：成本参考状态（BUG-07）、空白分组（BUG-08）、TAX-01 公司税务画像/公司级笔记安全与共享锁、AUTO-02 三类官方模板填充器（防公式注入与全文本读回）及 2 MiB 容量预警/已确认草稿原子预检历史卷；
 - 真机 Chrome **五外观**（默认浅色 / `website-dark` / `ink-pulse` / `animal-island` / `?no_skin=1`）：`cost_v2_e2e.mjs`（含两款皮肤下的抽屉主按钮对比度与 390px 满载 6 列拆票抽屉）、`wave4_native_skins_e2e.mjs`、`classic_home_e2e.mjs` 及视觉 QA 签收；
 - 真机 Chrome **三外观**（默认浅色 / `website-dark` / `?no_skin=1`）+ Vitest：`invoicing_drafts_e2e.mjs`（`credit_quota` 只读参考、2 MiB 容量预警）、`etax_readonly_e2e.mjs`、`wave0_sources_taxkb_e2e.mjs`（TAX-01）。
 
 仍待：真实业务副本金额与逐票口径、真实官方空白模板字段核对（入账清册/批量查验/海关缴款书）、真实电税登录与浏览器采集、经典首页既有顶栏遮挡与窄按钮排版（非 BUG-09 引入，见 `PRODUCT_BACKLOG.md`）、Windows 正式 BAT、浏览器前台拉起、系统原生选择器、双平台打包成品与默认配置验收。
+
+<a id="deduction-dimensions"></a>
+
+## 2026-12-15 抵扣清单与真实副本复核
+
+- 修复前，两份自报范围只有 A1 的工作表被当成空清单。修复后，按实际单元格识别三份表的属期及全部明细，逐表复算金额、税额和有效抵扣税额，与合计行一致。一个文件夹月份与表内属期不同，已验证只读提示，未移动文件。
+- 在仓库外分别对主线加修复、[两个候选](BRANCH_STATUS.md)加修复执行公司只读刷新和复读。25 张原票（进项 19、销项 6）的独立提取结果、两份逐票表与目录 API 的票号、日期、未税金额、税额、价税合计一致，分月账簿守恒，活动目录不变。另将两处抵扣来源的三份表汇入隔离副本同一角色。16 条中 10 条匹配，6 条仅在清单，后者所在属期的进项税额与序时账借方逐笔金额集合相符。不能据此判定资料齐全或申报完成。
+- 销项各月未税金额和税额与序时账贷方合计相符。按价税合计对应时，两笔分项各差一分、方向相反，保留人工核对。没有改账、写回预估或核实实物库存。未增加三轮勾选，未验证真实移动、默认配置或平台成品。
 
 ## 2026-12-14 AUTO-04 本地证据与验收缺口
 
@@ -109,8 +135,8 @@
 
 | 范围 | 已有证据 | 仍需补验 |
 |---|---|---|
-| 本机 Agent 与税务提案 | N0 有 L0 网关、事件审计、税务 MCP 和页内审批，N1 管理、全局审批与活动面板有合成 Chrome 记录 | 三客户端重启、真实授权与订阅、Windows 管道、真实官方站、双平台成品 |
-| 统一成本 | [台账与多票接口](architecture/INTERFACES_AND_FLOWS.md#cost-wave1)与五入口[工作台](architecture/INTERFACES_AND_FLOWS.md#cost-wave2)已通过独立复核与合成 Chrome 回归并合流 N2（BUG-09/07/08 合成收口在 `codex/v1.2-closure`） | 真机交互、同购方同期多笔实票核对、真实模板及业务副本 |
+| 本机 Agent 与税务提案 | [开发与发布范围](../IMPLEMENTATION_STATUS.md#agent-status) | [按场景补验](#agent-gaps) |
+| 统一成本 | [台账与多票接口](architecture/INTERFACES_AND_FLOWS.md#cost-wave1)与五入口[工作台](architecture/INTERFACES_AND_FLOWS.md#cost-wave2)已通过独立复核与合成 Chrome 回归并合流 N2（BUG-09/07/08 合成收口已合流 N2） | 真机交互、同购方同期多笔实票核对、真实模板及业务副本 |
 | 库存、模板与草稿 | 四态核销与合同价偏差、单票预检、双模板、精确读回，以及 N2 已合流的本地[开票档案、计划、读回、回采暂存、确认回执、四态列表恢复与同品目分批核销](architecture/INTERFACES_AND_FLOWS.md#invoice-draft-flow)（含逐票/永久改码、并发/重启丢回执、税额分差拦截与跨公司/来源隔离合成测试）及单票草稿前端工作台 | 档案及四态界面已通过独立复核、视觉 QA 与合成 Chrome 回归并合流 N2，仍待真实业务副本金额及模板、官方编码树依据、真实电税页面、桌面下载与双平台成品；无自动开具、提交或作废 |
 | 来源与设置 | 凭据、绑定、完整代际、游标协议与设置已有开发线覆盖 | 真实 SMB/SFTP 与系统凭据库、权限变化、默认配置、BAT、浏览器前台及原生选择器。标准 SMB/SFTP 不具备可靠游标 |
 
@@ -339,10 +365,11 @@ WS-01—07 登记这份清单时仅有合成资料验证。验收后逐项勾选
 - [ ] Windows 原生解压/命令执行验收；本机静态验证不能替代。
 - [x] Claude Code 从通用检查点实际接手补充并交回；Mac 最终便携包在新解压目录、内嵌 Python 下通过普通文件/通用 actor/漂移及未知操作验收。结果不推导为所有 Agent 或网络盘自动互通。
 
-## Agent 阅读与定位入口（2026-09-11）
+## Agent 阅读与文档维护
 
 - [x] 全局必读规则与功能细则分层，按问题索引覆盖提取、成本、监控、页面/单据、做账、税务、Windows、macOS、Tauri 与发行；规则迁移不降低既有验收门槛。
-- [x] [任务索引](architecture/AGENT_TASK_MAP.md#quick-lookup)、文件地图与 CLAUDE 入口指向同一套规则。此项只表示文档导航，跨 Agent 检查点与自动接力仍未实施。
+- [x] [开工步骤](architecture/AGENT_TASK_MAP.md#task-start)、[任务索引](architecture/AGENT_TASK_MAP.md#quick-lookup)与[收尾清单](architecture/AGENT_TASK_MAP.md#task-closeout)由 AGENTS 和 CLAUDE 共用。文档契约检查导航、链接与锚点。
+- [x] 2026-12-16 增加本任务日志、文件增删与地图漏改检查。Agent 负责核实和回填正文。意外关闭后按[交接协议](AGENT_HANDOFF.md)接手补查，未设置后台自动写入。
 
 ## 税务计算器与资料读取（设计阶段）
 

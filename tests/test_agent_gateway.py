@@ -558,3 +558,95 @@ def test_bank_preview_requires_ui_file_and_cannot_save(hub, tmp_path):
     assert user["layout_hash"] != plan and not (root/"银行版式.json").exists()
     assert http.post(base, json=dict(mapping=mapping, layout_hash=user["layout_hash"], revision=0)).status_code == 200
     assert http.post(base+"/preview", json=dict(file_ref=ref, use_agent=True)).status_code == 422
+
+
+def test_tax_calendar_tool_supports_online_cache_local_only_empty_month_and_policy(hub, monkeypatch):
+    gateway, _, _ = hub
+    session = pair(gateway, level="redacted")[0]
+    rules(gateway, [{"module": "tax_kb", "action": "allow", "detail_level": "redacted"}])
+    fetches = []
+
+    def fake_calendar(month, region_code="000000"):
+        fetches.append((month, region_code))
+        if month == "2026-11":
+            return {
+                "month": month,
+                "region_code": region_code,
+                "region_label": "江苏省" if region_code == "320000" else "全国",
+                "status": "unannounced",
+                "notice": f"{month} 官方办税日历暂未公布或为空，请以主管税务机关当期通知为准（不可视作无需申报）。",
+                "items": [],
+                "source_url": "https://12366.chinatax.gov.cn/bsfw/calendar/main",
+            }
+        return {
+            "month": month,
+            "region_code": region_code,
+            "region_label": "江苏省",
+            "status": "available",
+            "notice": "",
+            "items": [{
+                "calendar_id": "20261201",
+                "tax_item": "增值税及附加税费",
+                "start_date": "2026-12-01",
+                "end_date": "2026-12-15",
+                "authority_code": "132000000",
+                "authority_name": "国家税务总局江苏省税务局",
+                "note": "按月申报",
+            }],
+            "source_url": "https://12366.chinatax.gov.cn/bsfw/calendar/main",
+        }
+
+    monkeypatch.setattr(gateway.tax_kb.provider, "fetch_calendar", fake_calendar)
+
+    # Uncached local_only never triggers outbound network and honestly states unknown deadline.
+    local_miss = call(gateway, session, "get_tax_calendar", detail_level="redacted", month="2026-12", region_code="320000", local_only=True)
+    assert local_miss["mode"] == "offline_cache" and local_miss["items"] == [] and "不可视作无需申报" in local_miss["notice"]
+    assert fetches == []
+
+    # Online call fetches and caches; subsequent call hits cache_fresh without re-fetching.
+    live = call(gateway, session, "get_tax_calendar", detail_level="redacted", month="2026-12", region_code="320000")
+    assert live["mode"] == "online_live" and live["status"] == "available" and live["region_label"] == "江苏省"
+    assert live["items"][0]["tax_item"] == "增值税及附加税费" and live["items"][0]["authority_name"] == "国家税务总局江苏省税务局"
+    cached = call(gateway, session, "get_tax_calendar", detail_level="redacted", month="2026-12", region_code="320000", local_only=True)
+    assert cached["mode"] == "cache_fresh" and cached["items"] == live["items"] and len(fetches) == 1
+
+    # Unannounced empty month preserves honest warning notice.
+    empty = call(gateway, session, "get_tax_calendar", detail_level="redacted", month="2026-11", region_code="320000")
+    assert empty["status"] == "unannounced" and empty["items"] == [] and "不可视作无需申报" in empty["notice"]
+
+    # Conflicting period argument and denied tax_kb policy both fail closed.
+    with pytest.raises(AgentError, match="SCOPE_DENIED"):
+        call(gateway, session, "get_tax_calendar", detail_level="redacted", month="2026-12", period="2026-12")
+    with pytest.raises(AgentError, match="INVALID_ARGUMENTS"):
+        call(gateway, session, "get_tax_calendar", detail_level="redacted", month="2026-13")
+    rules(gateway, [{"module": "tax_kb", "action": "deny"}])
+    with pytest.raises(AgentError, match="SCOPE_DENIED"):
+        call(gateway, session, "get_tax_calendar", detail_level="redacted", month="2026-12")
+
+
+def test_tax_tools_bind_paired_target_when_target_id_omitted_without_weakening_scope(hub, monkeypatch, tmp_path):
+    gateway, _, state = hub
+    session = pair(gateway, level="redacted")[0]
+    rules(gateway, [{"module": "tax_kb", "action": "allow", "detail_level": "redacted"},
+                    {"module": "system", "action": "allow", "detail_level": "redacted"}])
+    monkeypatch.setattr(gateway.tax_kb, "calendar", lambda month, region_code="000000", *, local_only=False: {
+        "month": month, "region_code": region_code, "region_label": "江苏省",
+        "mode": "online", "status": "available", "notice": "", "source_url": "https://12366.chinatax.gov.cn/",
+        "items": [{"calendar_id": "c1", "tax_item": "增值税", "start_date": "2026-12-01", "end_date": "2026-12-15",
+                   "authority_code": "132000000", "authority_name": "江苏省税务局", "note": ""}],
+    })
+    # Omitting target_id on tax tools binds the authenticated pairing target cleanly.
+    cal = gateway.call(session, "invoicehub.get_tax_calendar", {"month": "2026-12", "region_code": "320000", "detail_level": "redacted"})
+    assert cal["region_label"] == "江苏省" and cal["items"][0]["authority_name"] == "江苏省税务局"
+    # Explicitly passing a wrong target_id still fails closed with SCOPE_DENIED.
+    with pytest.raises(AgentError, match="SCOPE_DENIED"):
+        gateway.call(session, "invoicehub.get_tax_calendar", {"target_id": "foreign", "month": "2026-12", "detail_level": "redacted"})
+    # Base tools continue to require explicit target_id.
+    with pytest.raises(AgentError, match="INVALID_ARGUMENTS"):
+        gateway.call(session, "invoicehub.health", {"detail_level": "redacted"})
+    # Switching active watch_dir invalidates omitted target_id too (never follows active switch blindly).
+    other = tmp_path / "other_watch"
+    other.mkdir()
+    state.update_settings({"watch_dir": str(other)})
+    with pytest.raises(AgentError, match="SCOPE_DENIED"):
+        gateway.call(session, "invoicehub.get_tax_calendar", {"month": "2026-12", "region_code": "320000", "detail_level": "redacted"})

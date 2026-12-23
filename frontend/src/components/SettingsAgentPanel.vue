@@ -26,6 +26,8 @@ import {
 import { useCompaniesStore } from "../stores/companies";
 import { toast } from "../toast";
 import AgentClientIcon from "./AgentClientIcon.vue";
+import AgentPresetTasks from "./AgentPresetTasks.vue";
+import TaxAgentPromptExamples from "./TaxAgentPromptExamples.vue";
 import WsModal from "./WsModal.vue";
 
 // Native Settings panel for Local Agent & MCP Gateway (AGENT-01 / N1-2).
@@ -116,12 +118,19 @@ const activeUnrevokedAgents = computed(() => store.activeAgents.filter((item) =>
 const monitoredCompanies = computed(() => companies.companies.filter((item) => item.monitored));
 const simModuleOptions = computed(() => AGENT_MODULE_OPTIONS.filter((item) => item.value !== "*"));
 
+const bindingLabels = {
+  missing: "尚未配置 InvoiceHub", current: "InvoiceHub 入口与当前版本一致",
+  manual: "手动配置的入口一致", outdated: "启动入口或配套 Skill 待更新",
+  external: "已存在其他 InvoiceHub 配置", conflict: "托管配置已被更改，请核对", invalid: "无法安全读取配置",
+};
+const adapterActions = { install: "写入", refresh: "更新", remove: "移除" };
 const orderedAdapters = computed(() =>
   AGENT_SOURCES.map((meta) => {
     const live = store.adapters.find((item) => item.source === meta.id);
     return {
       ...meta,
       detected: live?.detected ?? false,
+      binding: live?.binding,
       transport: live?.transport ?? "stdio",
       state: live?.state ?? "idle",
     };
@@ -306,7 +315,7 @@ async function confirmRevoke(): Promise<void> {
 }
 
 // --- One-Click Client Adapters ---
-async function runAdapterPreview(source: AgentSource, operation: "install" | "remove"): Promise<void> {
+async function runAdapterPreview(source: AgentSource, operation: AgentAdapterPreview["operation"]): Promise<void> {
   if (adapterBusy.value) return;
   adapterBusy.value = true;
   adapterError.value = "";
@@ -330,7 +339,7 @@ async function confirmAdapterApply(): Promise<void> {
   try {
     const res = await store.applyAdapter(adapterPreview.value);
     const clientLabel = agentSourceLabel(res.source);
-    const opLabel = res.operation === "install" ? "写入" : "移除";
+    const opLabel = adapterActions[res.operation];
     adapterModalOpen.value = false;
     adapterPreview.value = null;
     restartBannerClient.value = res.restart_client ? clientLabel : "";
@@ -670,7 +679,7 @@ onBeforeUnmount(() => {
           </div>
           <p class="muted">{{ item.summary }}</p>
           <div class="settings-title-line">
-            <span class="tag">{{ item.detected ? "已检测到客户端目录" : "未检测到默认目录" }}</span>
+            <span class="tag">{{ item.binding ? bindingLabels[item.binding] : item.detected ? "检测到配置文件" : "未检测到配置文件" }}</span>
             <span class="tag">传输：{{ item.transport }}</span>
           </div>
           <p v-if="item.state === 'recovery_required' || item.state === 'pending'" class="overview-notice overview-notice--warn">
@@ -681,18 +690,24 @@ onBeforeUnmount(() => {
               type="button"
               class="primary"
               :disabled="adapterBusy || item.state === 'recovery_required' || item.state === 'pending'"
-              @click="runAdapterPreview(item.id, 'install')"
-            >预览并配置</button>
+              v-if="!item.binding || item.binding === 'missing' || item.binding === 'outdated'"
+              @click="runAdapterPreview(item.id, item.binding === 'outdated' ? 'refresh' : 'install')"
+            >{{ item.binding === "outdated" ? "预览更新" : "预览并配置" }}</button>
             <button
               type="button"
               class="ghost"
               :disabled="adapterBusy || item.state === 'recovery_required' || item.state === 'pending'"
+              v-if="!item.binding || item.binding === 'current' || item.binding === 'outdated'"
               @click="runAdapterPreview(item.id, 'remove')"
             >预览移除</button>
           </div>
         </div>
       </div>
     </article>
+
+    <AgentPresetTasks :active="props.active" :target="effectiveTargetId" />
+
+    <TaxAgentPromptExamples />
 
     <!-- Card 3: Policy Rules & Presets -->
     <article class="settings-card">
@@ -911,7 +926,7 @@ onBeforeUnmount(() => {
     <!-- Modal 3: Adapter Dry-Run Diff Preview & Apply -->
     <WsModal
       v-if="adapterModalOpen && adapterPreview"
-      :title="`${agentSourceLabel(adapterPreview.source)} 配置${adapterPreview.operation === 'install' ? '写入' : '移除'}预演`"
+      :title="`${agentSourceLabel(adapterPreview.source)} 配置${adapterActions[adapterPreview.operation]}预演`"
       subtitle="请核对以下配置差异（纯文本预览）；确认后将自动备份原配置并原子写入。"
       :wide="true"
       @close="adapterModalOpen = false"
@@ -919,7 +934,7 @@ onBeforeUnmount(() => {
       <div class="tax-kb-modal-form">
         <p v-if="adapterError" class="banner banner--error" role="alert">{{ adapterError }}</p>
         <div class="settings-title-line">
-          <span class="tag">操作：{{ adapterPreview.operation === "install" ? "写入 MCP 配置" : "移除 MCP 条目" }}</span>
+          <span class="tag">操作：{{ adapterActions[adapterPreview.operation] + " MCP 条目" }}</span>
           <span class="tag">配套 Skill：{{ adapterPreview.install_skill ? "同步处理" : "不改动" }}</span>
         </div>
         <div class="agent-diff-box" role="region" aria-label="配置变更差异">{{ adapterPreview.diff || "（配置无差异变更）" }}</div>

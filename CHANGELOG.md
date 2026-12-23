@@ -2,6 +2,40 @@
 
 ## 未发布
 
+### 2026-12-23 统一任务线合流（N3）与 TAX-06 实站、协议及三客户端验收
+
+- **统一任务线收口（N3）**：在主工作区自 `codex/n2-unified-integration@d087860` 建立本地统一集成线 `codex/n3-unified-integration`，依次非快进合入 `codex/month-review-import@2b5a345`（`f9b4eef`，WS-16 / BANK-01 / AUTO-03A/B/C）与 `codex/tax-06-prompts-and-integration@c2899be`（抵扣维度修复、`agent-preset-tasks` 与 `TAX-06`），业务源码零冲突合流（工具总数汇合为 29 项 + 5 个只读财税 Prompts），融合测试、前端构建产物及 13 份文档冲突；完整保留 `main@b44f1f2`、`codex/n2-unified-integration@d087860`、各特性分支及独立工作树（含常驻 `18766` 实例所依赖的 `agent-preset-tasks` 工作树）原样未改，未推送或合入 `main`。
+- **TAX-06 四层实测验收**：
+  - **阶段 A · 真实 stdio 进程**：独立启动 `scripts/tools/invoicehub.py mcp`，实测 `initialize`（`capabilities.prompts == {}`）、`tools/list`（29 项）、`prompts/list`（5 项）、5 项合法 `prompts/get`（仅 `role: "user"` 数据边界）及 7 项非法/注入参数（含全角地区码 `３２００００`、非法月份 `2026-13`、换行、Unicode 行分隔符 `\u2028`、未知 Prompt、缺必填项、超 120 字）均严格返回 JSON-RPC `-32602`。
+  - **阶段 B · 真实官方公网站点**：经真实 MCP `tools/call`（默认 `redacted`）连查 `12366.chinatax.gov.cn` 与 `znhd.jiangsu.chinatax.gov.cn:8443`：`get_tax_calendar` 实测 2026-04 全国（143 条）/江苏（3 条）/上海（1 条）及 2026-12 江苏（3 条，`online_live`）、`local_only=True`（`cache_fresh`）、空月诚实提示“不可视作无需申报”及 `period` 冲突拦截（`SCOPE_DENIED`）；A/B 双路检索（`180` 法规 1,895 命中 / `181` 问答 362 命中 / 12366 指南 86 命中）与 `get_tax_policy_full` 完整透出正文（250 / 8,167 / 1,340 字）且零合成公司 PII 泄露；`get_company_tax_profile` 脱敏返回准入维度与 `missing_fields`；17 条活动审计日志零 PII 留痕。
+  - **阶段 C · 隔离 `HOME` 三代官方 `SKILL.md` 升级**：在独立临时 `HOME` 逐一验证 WorkBuddy、Codex、Claude Code 三款适配器的 v3 全新安装、v1→v3 与 v2→v3 平滑 `refresh` 升级、用户手改 `SKILL.md` 时 `refresh`/`remove` 均返回 `409 ADAPTER_ENTRY_CONFLICT`，以及洁净移除后无关 MCP 条目逐字节保留。
+  - **阶段 D · 三款本机客户端实测**（全隔离临时配置与透明 stdio 记录器，未触碰用户真实配置与常驻 `18766` 实例）：
+    - **WorkBuddy 内置客户端 2.185.0**：发现全部 29 项工具，**原生调用 `prompts/list`** 并将 5 个财税 Prompt 注册为 `/invoicehub:tax_*` 斜杠命令；实测触发 `prompts/get`、`get_tax_calendar` 与逐字粘贴前端「试试这样用」双路检索（并行 A 级法规 + B 级问答 + 12366 指南并拉取 16 篇官方全文，输出四段式实操答复）。
+    - **Claude Code 2.1.280**：发现全部 29 项工具，**原生调用 `prompts/list`** 并将 5 个财税 Prompt 注册为 `/mcp__invoicehub__tax_*` 斜杠命令（后续模型推理轮次因当前本机 Claude API Key 返回 `403 API Key 所属分组已停用` 未完成对话答复，MCP 接入与协议发现正常）。
+    - **Codex CLI 0.177.4**（`app-server`）：发现全部 29 项工具与 1 项资源，启动时**未调用 `prompts/list`**（实证 `TAX-06` 配套双路 `SKILL.md` + 前端「试试这样用」三层互补设计的必要性）；通过 `mcpServer/tool/call` 实测 `get_tax_calendar`（江苏 2026-12，`online_live` 3 条）与 `search_tax_kb(category="181")`（B 级问答，`online_live` 2 条）通过。
+- **验收期发现并收口复验的三处真实缺陷**：
+  1. **`search_tax_kb` 传 `category` 缺 `source_id="chinatax_znhd"` 说明**：首轮 WorkBuddy 实测因此触发 14 次 `TAX_KB_FILTER_INVALID` 重试。现于 `src/invoice_hub/mcp/tools.py` 补全参数 Schema 描述，并同步更新 `prompts.py`、`agent_adapters.py`（`SKILL.md`）与 `frontend/src/taxKbPrompts.ts`；WorkBuddy 复测 `TAX_KB_FILTER_INVALID` 降至 **0 次**。
+  2. **新会话直接触发 `/invoicehub:tax_*` 或「试试这样用」缺少 `target_id`**：`AUTO-03B-8` 收起界面原始 `target_id` 后，首轮 WorkBuddy 调用 `/invoicehub:tax_filing_deadline_check` 盲猜导致 35 次 `SCOPE_DENIED`。现新增 `TaxArguments`（仅 9 项 `tax_kb`/`tax` 工具可选省略 `target_id`，由已认证 `AgentGateway` 严格绑定配对目标 `agent["target_id"]`；显式传错目标或活动 `watch_dir` 切换后仍返 `SCOPE_DENIED`，15 项基础工具与 `wait_for_events` 仍强制必填 `target_id`）并补守护单测；WorkBuddy 复测零 `target_id` 仅发 2 次精准调用、**0 次 `SCOPE_DENIED`**。
+  3. **公开法规附件名误触 `REDACTION_BLOCKED`**：实测 `chinatax_12366_law` 带官方附件的公告（如《国家税务总局公告 2024 年第 11 号》附 `数电发票样式.doc`、`红字发票信息确认单.doc`）在默认 `redacted` 模式下因 `document.attachments[].name` 被误登记为敏感词并在正文命中而整篇阻断。现于 `agent_redaction.py` 仅对 `invoicehub.get_tax_policy_full` 的 `document.attachments[].name` 与 `size_bytes` 定向放行（不放宽 `insight`、顶层 `document.name`、`summary_only`、`denied_fields` 及其他工具）并补守护单测；实站复验 3 篇原本被阻断的官方公告（含 2024 年第 11 号 11,801 字全文与附件列表）全部正常透出。
+- **验证范围与未覆盖项**：统一集成线全套跨模块后端回归、静态门禁（`ruff`、`mypy`、`compileall`、`git diff --check`）、文档契约、前端 `vue-tsc` / 36 文件 306 项 Vitest / `vite build`、两次隔离无头 Chrome 回归（`n1_automation_agent_e2e.mjs` 与 `wave0_sources_taxkb_e2e.mjs` 五外观 × 1440/390）以及上述四阶段实测全部通过（1 项 Windows 专用文件占用测试在 macOS 跳过；保留既有 SWIG 弃用警告）。**未覆盖**：Claude Code 模型推理轮次（受本机 API Key 403 限制）、三款桌面 GUI 客户端窗口手工点击/粘贴/应用内审批确认、真实企业业务副本、本机真实默认配置、正式 Windows BAT / Windows SID 命名管道、默认浏览器前台拉起、系统原生选择器弹窗及 macOS DMG / Windows ZIP 打包成品；用户现有三客户端配置文件与常驻 `18766` 实例未作改动。
+
+### 2026-12-22 财税 MCP 双路检索编排、固定提示词与「试试这样用」引导（TAX-06）
+
+- **任务需求与起点**：在独立工作树 `codex/tax-06-prompts-and-integration`（起点 `codex/n2-unified-integration@d087860`，不触碰主工作区 `codex/month-review-import` 与 `main`）完成 `codex/fix-deduction-dimensions` 与 `codex/agent-preset-tasks` 双分支合流后，接续实现 [TAX-06](docs/PRODUCT_BACKLOG.md#tax-06) 全部前后端与协议能力。
+- **后端与 MCP 协议**：
+  - 新增静态只读模块 `src/invoice_hub/mcp/prompts.py` 并在 `mcp/protocol.py` 声明 `"prompts": {}` 能力、实现 `prompts/list` 与 `prompts/get`；封闭注册 5 个财税固定提示词（`tax_clause_lookup`、`tax_policy_compare`、`tax_qa_and_solution`、`tax_company_check`、`tax_filing_deadline_check`），统一使用 ASCII `[0-9]` 校验地区码与年月、禁止换行及控制字符/Unicode 行分隔符、返回 JSON-RPC `-32602` 非法参数错误，仅输出 `role: "user"` 数据边界消息，不读私有文件且不绕过 `tools/call` 配对、策略、脱敏与审批。
+  - 在 `mcp/tools.py`、`services/tax_kb.py`（`calendar(..., local_only=...)`）、`services/agent_gateway.py` 与 `services/agent_redaction.py` 新增 L0 只读工具 `invoicehub.get_tax_calendar`（拒绝通用 `period` 冲突，仅对该工具放行公开办税日历字段并豁免 `authority_name` 避免误报脱敏阻断，继续遵守 `denied_fields` 与 `summary_only`，官方空月与离线/仅查本机均诚实说明“不可视作无需申报”）。
+  - 在 `services/agent_adapters.py` 升级随客户端分发的 `SKILL.md`，固化脱敏拆词、A/B 双路检索、全文与修订核对、四段输出及禁口算/禁拍板/禁筹划红线；保留 `_LEGACY_SKILL` / `_PRESET_SKILL` / `SKILL` 三代官方哈希集合，确保旧版未改动安装仍可安全 `refresh` 或 `remove`，用户手改文件继续返回 `409 ADAPTER_ENTRY_CONFLICT`。
+- **前端「试试这样用」引导与构建**：
+  - 新增 `frontend/src/taxKbPrompts.ts` 与 `frontend/src/components/TaxAgentPromptExamples.vue`，分别挂载于 `SettingsAgentPanel.vue`（卡片区）与 `TaxKnowledgeBase.vue`（顶部默认折叠入口，不挤占 390×844 首屏），提供 5 条通用脱敏提问示例、「附带双路核验指令 / 简洁问法」切换、一键复制与剪贴板失败只读文本框兜底，严守零 `<code>` / `<pre>` / `v-html` 与零公司 PII，并同步重建 `web/static/app/`。
+- **验证范围**：后端专项与跨模块回归 342 项 `pytest`（覆盖 `test_mcp_stdio`、`test_tax_mcp_tools`、`test_agent_{policy,gateway,adapters,presets,activity}`、`test_tax_kb*`、`test_company_deduction`、`test_api_contract`、`test_workspace_frontend`、`test_frontend_contract`、`test_browser_e2e`、`test_release`、`test_appstate_service_wiring`）、`test_development_documentation`、`ruff check src tests scripts`、`mypy`、`compileall`、`git diff --check` 全通；前端 `vue-tsc`、全量 Vitest（35 文件 283 项）、`vite build` 与 `node --check` 全通；本机无头 Chrome 隔离运行 `scripts/dev/n1_automation_agent_e2e.mjs`（零控制台错误）与 `scripts/dev/wave0_sources_taxkb_e2e.mjs`（五外观 × 1440/390 窄屏及「试试这样用」展开零溢出）全部通过。
+- **未覆盖项**：WorkBuddy / Codex / Claude Code 三客户端实机对 `prompts/list` 的原生发现差异及真实提问双路触发效果、真实官方公网站点端到端联调、真实业务副本、真实默认配置、正式 Windows BAT / Windows SID 命名管道、默认浏览器前台拉起、系统原生选择器弹窗及双平台正式打包成品；未推送远端、未合入 `codex/n2-unified-integration` 或 `main`。
+
+### 2026-12-22 独立集成分支合流抵扣修复与 Agent 预制任务
+
+- 在隔离工作树（起点 `codex/n2-unified-integration@d087860`，不触碰主工作区与 `main`）依次非快进合入 `codex/fix-deduction-dimensions@68bc24e` 与 `codex/agent-preset-tasks@3d4069e`，融合 `agent_gateway.py`、`agent_redaction.py` 与 `test_development_documentation.py` 冲突，保留双边架构锚点、文档导航与 N2 增量并重建前端产物。
+- 本次合流通过 Agent/MCP/税务/抵扣清单及前端全量（281 项）合成回归、Ruff 与 Vue 类型检查/构建；未覆盖真实三客户端实机、真实业务副本、真实默认配置、Windows BAT/管道、前台浏览器拉起、原生选择器与双平台打包成品，未推送或合入 `main`。
+
 ### 2026-12-22 凭证功能本地归档与稳定版本隔离
 
 - 从 `codex/month-review-import@6c3c81c` 收尾，将 AUTO-03B-5 至 8、AUTO-03C-1 至 6a 的代码、构建资源和测试归档到 `17c3559`。同步分支记录与实际导入待办。未改稳定分支、版本号、标签、发布流程或发行包，未推送。
@@ -211,6 +245,35 @@
 - 后端相关回归 281 项、前端 35 个文件 277 项通过。Vue 类型检查、生产构建、隔离 Chrome 五外观双尺寸合成回归、Ruff、mypy、编译与脚本语法检查通过。构建保留运行时字体解析和大文件提示，Python 测试有第三方弃用提示。
 - 未核实所有地区与全部资料、跨页全量排序、地区及税种代码表。12366 另有一篇表单读取超时、一篇问答附件清单失败。未使用真实默认配置或账套，未验收正式 Windows BAT、正式入口浏览器前台拉起、原生选择器与打包成品。MCP 参数扩展归入 [TAX-02](docs/PRODUCT_BACKLOG.md#tax-02)。
 
+### 2026-12-16 统一 Agent 开工阅读、文档回填和中断接手
+
+- 为避免功能已实现却仍标为待开发，AGENTS 与 CLAUDE 共用[开工步骤](docs/architecture/AGENT_TASK_MAP.md#task-start)和[收尾清单](docs/architecture/AGENT_TASK_MAP.md#task-closeout)。Agent 在正常结束前按差异更新相关页面，接手时复核中断后遗留的文档与验收项。
+- 新增只读检查，按任务首次快照识别本轮日志和文件地图漏改，提示需要复核的使用指南、版本和 MCP 文档。交接记录保留在仓库外，关闭窗口不会触发后台改写。
+- 核对入口、链接和锚点、初始已有改动、中间检查点、文件增删与跨工作树边界，执行文档及交接回归、静态检查与差异检查。未重测产品、真实资料与默认配置、客户端、正式 Windows BAT、浏览器前台、原生选择器和成品。
+
+### 2026-12-16 按使用任务整理文档入口，校正 Agent 与 MCP 的实现和验收范围
+
+- 首页与使用指南直达[文档导航](docs/README.md)。首次使用、日常操作、排障、客户端接入与开发查阅分开，保留原有文档路径。按[实现状态](IMPLEMENTATION_STATUS.md#agent-status)、[客户端实测](docs/AGENT_ACCESS_DESIGN.md#client-acceptance)和[待验场景](docs/MIGRATION_GAP_CHECKLIST.md#agent-gaps)分工，精简重复工单和设计说明。
+- 对照网关工具定义、设置注册表、路由与分支差异，纠正只读网关、管理页和税务工具仍写作待开发的问题。分开标明 v1.0.0、本地集成线及独立工作树，保留 Claude Code 临时许可与受限环境的区别。更新架构总图、专题索引和任务跳转。
+- 本次仅调整文档，核对文档契约、本地链接及锚点、工程文件与接口覆盖、Git 差异。未重跑客户端、业务副本、真实默认配置、Windows 管道或正式 BAT、浏览器前台拉起、系统原生弹窗及打包产物验收。
+
+### 2026-12-16 补充三客户端默认配置、升级与排障说明
+
+- 对照配置适配器、设置页和已有合成验收记录，补齐三款客户端的用户级配置位置、原位更新与跨运行目录迁移步骤。明确 Claude Code 使用默认 MCP 配置，单机启动器限制与历史临时许可分开记录。
+- 根据 Codex 收到指令后提示找不到工具的反馈，按窗口、会话工具和网关回执整理[排障步骤](docs/AGENT_ACCESS_DESIGN.md#client-troubleshooting)。同步实现状态与待验清单。本次只核对文档契约、本地链接和差异，未重测客户端或安装包。
+
+### 2026-12-16 常驻开发实例、三端配置与工具更新
+
+- Codex 收到草稿后提示找不到工具。原测试配置已移除，仅检测文件存在无法判断条目。设置页现区分缺失、匹配、待更新和冲突。托管条目可预演更新，保留其他配置和用户修改。网关重启后，旧 stdio 进程通知客户端刷新目录，重新认证后再调用，已发送的任务不重放。
+- 在专用合成实例上配置三个用户级入口，分别核对其他配置字节。两轮冷启动共 24 个回执成功。桌面自带 Codex 新会话发现 27 个工具并完成四项，模型另按原格式完成一次自检。WorkBuddy 内置客户端按用户配置完成四项。Claude 默认入口选中了自检工具，本机通道拒绝连接，未改动启动器。
+- 已验证后台重启时更换工具定义、托管更新与拒绝覆盖、合成核心归档、Python 相邻回归、前端全量测试、类型检查和构建。Chrome 验证三个入口状态和合成流程。未覆盖真实业务目录、在用聊天热刷新、正式 Windows BAT、浏览器前台自动拉起、系统原生选择器或真实成品升级。
+
+### 2026-12-16 预制任务从设置页请求系统打开客户端
+
+- 预览工作区点击 Claude Code 链接没有可见反馈。改为点击「复制并打开」时，由本机服务按回执和配对选择协议，分别显示剪贴板和系统反馈。只接受回环同源请求，每份回执只请求打开一次。系统超时后保留手动复制与查询，避免重复开窗。Claude Code 面板补充网关连接被拒和服务未运行的排查说明。
+- macOS 三个协议均匹配预期应用。合成自检请求交给 Codex 和 Claude Code 各一次，系统接受，未发送，回执保持等待。专项测试覆盖配对、跨来源、并发重复、超时与吊销。前端全量测试、类型检查和构建通过。Chrome 在隔离环境验过禁用打开提示、桌面和窄屏布局、真实 stdio 子进程及汇总回执。
+- 未修改代理、启动器权限或用户配置。系统接受不证明窗口可见或预填成功。未实测 WorkBuddy 原生打开、桌面聊天发送、真实默认配置和公司副本、正式 Windows BAT、浏览器前台自动拉起、系统选择器或成品。
+
 ### 2026-12-16 TAX-04 传输纠错与续开方案复核
 
 - 在 `codex/tax-kb-three-sources-and-ux@ca5cba5` 的既有未提交工作树上局部推进，保留其它 TAX-03、TAX-04、TAX-05 与 WS-15 修改。没有暂存、提交或推送。
@@ -277,6 +340,25 @@
 - **验证范围**：`ruff check src tests scripts`、`mypy`（含 `check_untyped_defs = true`）、`compileall -q src tests scripts` 全通；后端与契约回归 `test_tax_kb`（含 `fgk` 检索、`.arc_cont` 净化、9 位机关码排序与 `scope=local` 合成用例）、`test_tax_kb_notes`、`test_tax_mcp_tools`、`test_workspace_frontend`、`test_frontend_contract`、`test_api_contract`、`test_browser_e2e`、`test_appstate_service_wiring` 与 `test_development_documentation` 全通；前端 `vue-tsc`、全量 Vitest（35 文件 270 项，含起始页日历 DOM 顺序、离线一键开启、`scope=local`、热搜芯片与默认全文 AI 复制新用例）及 `vite build` 与 `web/static/app/` 一致；本机真实 Chrome 跑通扩展后的 `wave0_sources_taxkb_e2e.mjs`（带离线三源合成桩与容器右边界防溢出断言，覆盖起始页蓝/红区像素顺序、1440×900 与 390×844、浅/深/`?no_skin=1` 三外观）及邻接 `n1_automation_agent_e2e.mjs`、`cost_v2_e2e.mjs`（五外观），经三轮独立视觉 QA 审查修复全部阻断与对比度项并终签通过；`git diff --check` 零问题。
 - **未覆盖项**：全量 36 省真实公网站点端到端联调（仅在编码前对总局 `search5`、`fgk` 单篇详情与 `12366` 江苏/全国日历接口做了只读探测，自动化与 E2E 全程离线合成）、真实默认配置、正式 Windows BAT、浏览器前台拉起、系统原生选择器弹窗及双平台打包成品；装饰皮肤工作区蒙版/立绘重设计仍按用户指示保持未改并留待 `WS-15`。
 
+### 2026-12-15 Claude Code 四项任务、单次审批与客户端打开反馈
+
+- 使用 Claude Code 2.1.280、临时会话配置和合成公司。客户端可列出工具，但原有启动环境拒绝连接私有网关。获准仅对测试进程和合成通道临时放行后，中文请求正确选择四个工具，四条独立回执与直接调用逐项相同。设置页先拒绝发票汇总，旧回执为 APPROVAL_DENIED 且无摘要，新回执选择「仅这一次」后显示一张计价票、重复文件零、价税合计 1130.00 元，询问规则保留。测试后已恢复启动环境，无永久放行。
+- 原有通道访问被拒会误报未运行。MCP 与 CLI 现在把建立连接时的权限错误单独报告为 HUB_ACCESS_DENIED。恢复原环境后用 Claude Code 自检确认此码。预览页点击外部链接没有可见唤起，现将入口改为「复制并尝试打开」，提示复制状态和手动发送方法，继续以网关回执判断执行结果。
+- Python 回归 418 项通过、11 项 Windows 测试跳过，前端 258 项通过，类型检查、构建、编译、Ruff 和合成 Chrome 场景通过。前台预览核对了提示和等待状态，未核对系统剪贴板内容。未验证原生窗口成功唤起和输入框预填、真实默认业务配置、正式 Windows BAT、浏览器前台自动拉起、原生选择器、真实副本或成品。
+
+### 2026-12-15 实机验证两款客户端按中文任务名选工具与回传摘要
+
+- 在预制任务工作树中，用两款客户端当前用户的配置临时接入合成目录。先用一条中文请求提出四个任务，不提供工具标识，再向各客户端提供一组按设置页格式生成的四条带回执指令。逐次比对网关审计、参数、摘要及对应回执，未使用真实业务资料。测试后移除两处临时条目，原文件内容和权限模式均已核对。
+- Codex CLI 与 WorkBuddy 自带的无界面客户端均选中四个预制工具，开票月份正确，直接调用的四项摘要完全一致。两端各四条回执均为 completed，摘要与直接调用相同。WorkBuddy 前两组限制过严的测试没有业务调用，恢复工具搜索和延迟执行能力后才跑通。实测步骤与判据见[接入设计](docs/AGENT_ACCESS_DESIGN.md#client-acceptance)。
+- 首次带回执测试中，WorkBuddy 把重复文件数 0 复述成去重有效票数 0。为发票汇总保留第一段 JSON 和结构化结果，另从过滤后的字段生成一段中文摘要，区分重复文件数与去重计价票数。两端分别按原样本再测一次，均正确显示重复文件数 0、去重计价票数 1，与回执一致。新增测试覆盖单票、重复、空值及字段禁用。Python 专项与相邻回归 415 通过、11 项 Windows 测试跳过，Ruff 和编译通过。
+- 内置浏览器可进入合成设置页并生成任务指令，外部协议导航受限，未证实桌面唤起、预填、聊天窗口发送和客户端审批界面。Claude Code 保留先前适配器与 stdio 证据，未改代理。本轮未测 InvoiceHub 真实默认配置、正式 Windows BAT、浏览器前台自动拉起、原生选择器、成品或真实副本。
+
+### 2026-12-15 三客户端的四项只读预制任务与设置页回执
+
+- 为让用户在客户端和 InvoiceHub 两处发起固定任务，先为连接自检、发票汇总、同票核对、成本同步检查增加 MCP 摘要入口，再在「设置 → Agent 与 MCP」增加任务指令、尝试唤起客户端、手动复制和结果查询。工具从已认证配对取目标，按原有规则执行，只有网关能写回结果。客户端配置保留其他条目，卸载前按安装版本核对配套 Skill。
+- 在隔离用户目录及合成数据下，各适配器安装后按配置冷启动 stdio 三轮，36 次结果和对应回执一致，卸载后原配置逐字节恢复。另用真实 Codex app-server 三轮发现 27 项并显式调用四项，12 次收到一致回执。Chrome 经 WorkBuddy 配置的 stdio 子进程验证页面显示合成汇总、清除旧结果及相邻配对、审批和活动流程。Python 专项及相邻回归 414 通过、11 跳过，前端 258 通过，类型检查、构建、Ruff 和编译通过。
+- 未验证模型自行选工具、桌面链接实际唤起和预填、WorkBuddy 或 Claude Code 客户端完成四项、真实默认配置和公司副本、Windows SID 和正式 BAT、前台浏览器拉起、系统原生选择器或双平台打包成品。未修改真实客户端配置或代理。
+
 ### 2026-12-15 v1.2 缺陷与衔接收口及独立复核加固（BUG-09/07/08、TAX-01、AUTO-02/04、ENG-06）
 
 - 起点与边界：从 `codex/be-p4-06-etax-frontend@00b7693`（上一轮电税只读前端工作的本地提交）切出 `codex/v1.2-closure`。先补 `docs/PRODUCT_BACKLOG.md` 的六组待办细化并修 `FILE_MAP` 的 etax 组件覆盖（`a825cf9`），随后按 BUG-07/08 → TAX-01 → `credit_quota` → 模板 → 公司级笔记 → 容量分卷 → BUG-09 → ENG-06 → 文档收尾推进 10 个本地提交（`00b7693..f23ab94`），并在此基础上完成独立验收复核、8 项阻断/高危与 9 组中危缺陷修复及全套文档复盘（工作树待提交）；未推送、未合流 N2/`main`。仅合成数据、本机 Chrome 与自动化，不涉及真实账套、电税门户或发布。
@@ -288,6 +370,12 @@
 - **ENG-06**：启用 ruff `B904`/`B905`/`E4`/`I`（保留 `api/routes/system.py` 500 兜底 `from exc` 并收窄 `services/invoice_list.py` 异常捕获）；`pyproject.toml` 新增 5 个服务模块的 mypy 配置（`follow_imports=skip`、`check_untyped_defs=true`），`requirements/lint-tools*` 加入 mypy 2.4.1 及依赖的哈希锁，CI 增 `mypy` 步骤。
 - 验证：`ruff check src tests scripts`、`compileall -q src tests scripts`、`mypy`（含 `check_untyped_defs = true`）全过；`vue-tsc`、全量 Vitest（35 文件 268 项）、`vite build` 与 `web/static/app/` 逐字节一致通过；全量 pytest（`PYTHONPATH=src`，1859 passed / 17 skipped / 0 failed，共 1876 项，含 5 条既有 SWIG 弃用警告；未加 `PYTHONPATH` 复现既有 2 项 `temporary_recognition` worker 基线失败）；本机 Chrome **五外观**通过 `cost_v2_e2e.mjs`（含 `cart-ink-pulse-desktop`/`cart-animal-island-desktop` 与新版 `cart-mobile` 视觉 QA 终签 PASS）、`wave4_native_skins_e2e.mjs`、`classic_home_e2e.mjs`，**三外观**通过 `invoicing_drafts_e2e.mjs`、`etax_readonly_e2e.mjs`、`wave0_sources_taxkb_e2e.mjs`；`test_development_documentation` 与 `git diff --check` 全通。
 - 未覆盖：真实业务副本、真实官方空白模板列位核验（三类新模板使用合成模板）、真实电税登录/浏览器采集、真实账套写入、Linux 平台 `lint-tools-py314.lock` CI 实跑、Windows BAT、浏览器前台拉起、系统原生选择器、双平台打包成品及默认配置；没有为这些合成验收宣称真实企业已验收。
+
+### 2026-12-15 核对候选范围并修复抵扣清单漏读
+
+- 从电税前端工作区 `27a14b1` 只读核对开发线，在 `main@b44f1f2` 上单独建立 `codex/fix-deduction-dimensions`。两组源码候选、三客户端实际覆盖和待验项见[分支记录](docs/BRANCH_STATUS.md)。
+- 真实副本发现导出表自报范围错误会截掉明细。只读解析先重置工作表范围，再按实际行校验表头、税款所属期、明细和合计。真正只有标题的表继续保留未知属期。合成用例覆盖 A1、截行、截列和原件字节保护。
+- 在主线加修复的隔离检出通过 583 项 Python 回归、31 项 Vue 用例、5 项 Rust 选择器与生命周期契约、16 项文档契约、Ruff 和编译检查。另在两份临时候选叠加同一修复，复验[真实副本与清单差异](docs/MIGRATION_GAP_CHECKLIST.md#deduction-dimensions)。未修改真实资料，未验真实默认配置、正式 Windows BAT、默认浏览器前台、原生弹窗和打包成品，未合入主线。
 
 ### 2026-12-14 电税只读本地前端工作台（BE-P4-06 / AUTO-04）
 

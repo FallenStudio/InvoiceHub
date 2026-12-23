@@ -801,7 +801,9 @@ class TaxKnowledgeService:
 
     # ---- 12366 monthly calendar ---------------------------------------------------------
 
-    def calendar(self, month: str, region_code: str = "000000") -> dict:
+    def calendar(self, month: str, region_code: str = "000000", *, local_only: bool = False) -> dict:
+        if type(local_only) is not bool:
+            raise TaxKnowledgeError("TAX_KB_FILTER_INVALID", "local_only 必须是布尔值。")
         if not re.fullmatch(r"\d{4}-(?:0[1-9]|1[0-2])", str(month or "")):
             raise TaxKnowledgeError("TAX_KB_FILTER_INVALID", "month 必须是 YYYY-MM。")
         raw_region = (region_code or "000000").strip()
@@ -818,14 +820,19 @@ class TaxKnowledgeService:
         cached = self.cache.cached_search(key)
         if isinstance(cached, list) and cached and isinstance(cached[0], dict):
             return {**cached[0], "mode": "cache_fresh"}
-        if not self._online():
+        if local_only or not self._online():
+            notice = (
+                "当前为仅查本机缓存模式，且本机尚未缓存该月 12366 办税日历；请允许联网后再核验当期申报期限（不可视作无需申报）。"
+                if local_only
+                else "当前处于离线模式，无法获取 12366 办税日历；请联网后再核验当期申报期限（不可视作无需申报）。"
+            )
             return {
                 "month": month,
                 "region_code": region,
                 "region_label": resolved_label,
                 "status": "offline",
                 "mode": "offline_cache",
-                "notice": "当前处于离线模式，无法获取 12366 办税日历；请联网后再核验当期申报期限。",
+                "notice": notice,
                 "items": [],
                 "source_url": "https://12366.chinatax.gov.cn/bsfw/calendar/main",
             }

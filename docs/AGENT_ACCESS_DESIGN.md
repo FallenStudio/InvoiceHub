@@ -1,177 +1,219 @@
-# Agent 接入设计（L0 后端已接入开发线）
+# Agent 与 MCP 接入指南
 
-本页保留整体设计，不能把所有阶段视为已实现。2026-12-07 BE-P4-01 已在开发线实现 14 个 L0 的 MCP/CLI 网关、配对/策略/脱敏、管理 API 与三客户端适配器；Vue 设置页、活动面板、BE-P4-02 订阅/审计、税务 MCP 及 L1/L2 尚未包含。Windows 管道已有源码，尚无真机证据，不再属于必须等待 L1/L2 的设计项。现行接口以[接口与流程](architecture/INTERFACES_AND_FLOWS.md)、[Agent 规则](architecture/rules/AGENT_ACCESS.md)和源码为准；落地拆分见[未来工作总览 AGENT-01—04](PRODUCT_BACKLOG.md#agent-01)。
+[文档导航](README.md) · [配对](#connect) · [四项任务](#presets) · [升级](#client-update) · [排障](#client-troubleshooting) · [客户端实测](#client-acceptance) · [技术说明](#technical)
 
-## 0. 需求与决策
+**先确认版本。** v1.0.0 安装包没有此入口。开发版提供本机配对和只读查询，四项预制任务与配置更新只在[独立联调工作树](../IMPLEMENTATION_STATUS.md#agent-status)中提供。客户端和它使用的模型会收到你授权的内容。
 
-用户需求（2026-11-09）：未来设计中，InvoiceHub 要能让各个 Agent（WorkBuddy、Codex、Claude Code 等）接入，即时读取数据、执行操作；接入方式以 Vibe Island 这类软件为参照。用户的目标是对 Agent **灵活控制**，同日确认先做只读。
+<a id="connect"></a>
 
-| 问题 | 结论 | 状态 |
+## 第一次连接
+
+1. 启动要使用的 InvoiceHub，确认当前监控目录。打开工作区「设置 → 连接与识别 → Agent 与 MCP」。
+2. 点「新建 Agent 配对」，选择 WorkBuddy、ChatGPT/Codex 或 Claude Code。只看合计时选「仅摘要」。生成一次性配对码，在 5 分钟内核对客户端和范围，点「确认完成配对」。每个客户端单独配对。
+3. 在对应客户端卡片点「预览并配置」，核对差异后确认。配套 Skill 可选。保留其他 MCP 条目，出现同名冲突先[核对配置](#client-update)。重启客户端并新建会话。
+4. 有「预制任务」时，在客户端说 **“用 InvoiceHub 做连接自检”**。只提供基础工具的版本可调用 `invoicehub.health`，传入设置页显示的活动目标 `target_id`，按配对范围选择 `detail_level`。如出现询问，在 InvoiceHub 核对申请内容后决定是否允许。
+
+在「查看活动审计」里核对本次工具和调用状态。能列出工具时，桥接进程仍可能处于离线状态。若没有成功调用，按[错误提示排查](#client-troubleshooting)。
+
+<a id="presets"></a>
+
+## 四项只读预制任务
+
+**从客户端直接提问**时可以用下表的说法。
+
+| 在客户端说 | 直接调用的工具 | 返回口径 |
 |---|---|---|
-| “以 Vibe Island 为参照”指什么 | 参照它的**接入形态**：一个本机常驻应用，为每种 Agent 一键安装适配器，统一用本机通道通信，并在应用里集中显示各 Agent 的活动、由人批准关键动作（§1） | 已确认（2026-11-09） |
-| Agent 用什么协议读写 | 以 MCP（Model Context Protocol）为主通道，命令行为兜底（§3）；hook 只能让 Agent 推送事件，不能让 Agent 查询数据，单靠 hook 做不到“即时读取、操作” | 采用 |
-| Agent 能做到哪一级写操作 | **先只读**。用户的目标是“灵活控制”，先在只读阶段把控制模型（§5.6）做出来、用顺手，再决定开放哪些写入；§4 的 L1 / L2 只是预留，不排期 | 已确认（2026-11-09） |
-| 首批接哪些 Agent | **WorkBuddy 优先**，其次 Codex、Claude Code（§7） | 已确认（2026-11-09） |
-| 云端模型能否看到未脱敏数据 | 不单独决定，纳入 §5.6 的字段范围：每个 Agent 可选完整 / 脱敏 / 只看汇总 | 随控制模型确认 |
-| MCP 成立后的第一份端到端自动化流程 | 电子税务局（数电票）蓝字自动化开票、精确验收与回写闭环（严禁自动点击「发票开具」，详见 [自动化工作台设计](AUTOMATION_WORKFLOWS_AND_SPECIALIZATION_DESIGN.md) 与 [AUTO-02](PRODUCT_BACKLOG.md#auto-02)） | 已确认（2026-11-30） |
-| 税务知识库与业务问答的 MCP 联动 | 采用**联网优先按需访问 + 适量有界离线缓存**（默认 64 MiB LRU + 钉选）+ 三层预解读与外部 Agent MCP 深度问答（模式 1，不内置大模型），向已配对 Agent 暴露 L0 只读税务知识、全局解读笔记与脱敏公司画像工具，并支持人工确认后回写全局笔记/导读提案（2026-12-08 补充先全局，详见 [税务公开知识库与 MCP 设计](TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md) 与 [TAX-02](PRODUCT_BACKLOG.md#tax-02)） | 已确认（2026-12-01；2026-12-03 修订缓存边界；2026-12-08 纳入全局解读留存） |
+| 用 InvoiceHub 做连接自检 | `invoicehub.preset_health` | 服务和后台就绪情况，不代表监控已开启 |
+| 用 InvoiceHub 汇总 2026 年 12 月发票 | `invoicehub.preset_invoices`，传 `{"period":"2026-12"}` | 按开票月统计文件数、待核对数、去重计价票数与价税合计。省略月份查全部 |
+| 用 InvoiceHub 做同票核对 | `invoicehub.preset_consistency` | 全部日期的同票分组、一致和不一致组数 |
+| 用 InvoiceHub 检查成本同步 | `invoicehub.preset_costs` | 全部日期的来源、已解析、待处理、需复核与未解析数量 |
 
-## 1. 参照：Vibe Island 的接入形态
+直接调用时除可选月份外用 `{}`，无需提供路径或目录 ID。客户端是否按自然语言自动选工具取决于客户端和模型。未选中时可指定表中工具名。缺失或冲突金额不计入合计，未知值不要当零。遇到 `PROJECTION_NOT_READY` 请先在应用内检查汇总状态。同票核对不替代独立台账对账。
 
-Vibe Island 是 macOS 上集中显示多个编码 Agent 会话状态、并可在其界面上批准权限请求的常驻应用。以下是 2026-11-09 在本机观察到的接入方式（只记录形态，不记录私有路径和内容）：
+**从 InvoiceHub 发起**时，在「设置 → Agent 与 MCP → 预制任务」选客户端和任务，点「生成任务指令」。点击「复制并打开」会复制指令，并由本机服务请求系统打开对应客户端。页面分别显示复制和系统反馈。同一指令只能请求打开一次，超时先检查已有窗口。WorkBuddy 需粘贴，Codex 和 Claude Code 尝试预填。没有弹窗时手动打开客户端，只在输入框为空时粘贴。复制失败时手动复制已选中的文字。请核对后只发送一次。客户端及其模型会收到授权摘要，按策略可能还需本机批准。不要把指令转发给其他人。
 
-| 观察 | 可借鉴的设计点 |
+只有网关完成同一配对、工具、月份及一次性回执的调用才显示结果。每 4 秒查询，15 分钟过期，服务重启后失效。切换选项或停止查看不会取消已经发送的指令。结果不明时先查活动审计。此入口不启动服务器，不自动发送或批准。
+
+<a id="client-update"></a>
+
+## 更新与重连
+
+客户端启动的是 MCP 桥接进程。请先启动配对时使用的 InvoiceHub 实例。开发版的条目可能指向源码目录和开发环境的 Python，单独启动另一份安装包无法替代该实例。切换前先查已发送任务的回执与活动记录，保留旧入口直到完成迁移。
+
+| 更新情形 | 操作 |
 |---|---|
-| 安装时向每种 Agent 的配置写入适配器：Claude Code 的 `settings.json` hooks、Codex 的 `hooks.json`，没有 hook 机制的工具改用插件 / 扩展；写入前自动备份原配置（`hooks.json.backup.<时间>`） | **一键安装 + 修改前备份 + 可卸载还原**；每种 Agent 一个适配器，核心只有一套 |
-| 所有适配器调用同一个桥接程序，用 `--source claude` 这类参数标明来源 | **单一入口 + 来源标签**，界面按来源区分会话 |
-| 桥接程序先确认应用正在运行、本机 socket 存在且 socket 对端确实是该应用，再转发；不满足时静默退出，不影响 Agent 正常工作 | **本机 Unix socket（目录权限 0700）+ 对端身份核验 + 应用未运行时不阻塞 Agent** |
-| 权限请求 hook 的超时长达 24 小时：Agent 停在那里，等用户在应用界面里批准或拒绝 | **人在应用里批准，Agent 同步等待结果**；超时后返回明确结果，不自动重试 |
-| 订阅会话开始 / 结束、工具调用前后、通知、停止等全部生命周期事件 | **事件流**：Agent 做了什么、正在做什么，应用实时可见 |
+| 安装位置和运行目录都没变 | 重启 InvoiceHub 加载新版。若设置页显示「InvoiceHub 入口与当前版本一致」，可沿用原条目。支持联动的桥接进程会通知客户端刷新工具目录。首次从旧版桥接程序升级或工具列表仍旧时，重启客户端并新建会话。 |
+| 运行目录相同，启动路径或托管 Skill 变化 | 在「设置 → Agent 与 MCP」点「预览更新」，核对差异后确认，重启对应客户端。仅在勾选时更新原先由本实例安装且未经改动的 Skill。 |
+| 开发版切换到使用另一运行目录的正式版 | 先确认新版提供「Agent 与 MCP」。在旧实例「预览移除」并确认，再到新版重新配对、「预览并配置」并确认。重启客户端。不要复制令牌或覆盖同名条目。 |
+| 条目属于其他实例、已被修改、无法读取或上次写入未完成 | 保留原文件，先核对原实例、配置与私有备份。手动配置的入口即使一致，也由用户自行维护。 |
 
-差异：Vibe Island 只“看和批准”，不向 Agent 提供业务数据；InvoiceHub 两个方向都要——Agent 从 InvoiceHub 读数据、发起操作，InvoiceHub 显示 Agent 活动、批准写入。所以借鉴它的安装、通道、身份与审批形态，数据面另用 MCP。
+更新后，在客户端新会话中说“用 InvoiceHub 做连接自检”，核对活动审计里的工具和结果。再从设置页生成一条新的自检指令，核对客户端后发送一次，确认回执为 `completed` 且有摘要。两次检查分别覆盖客户端直调和设置页发起。旧回执、会话授权和订阅不会随网关重启恢复。
+
+<a id="client-troubleshooting"></a>
+
+## 已有草稿却没收到结果
+
+| 现象 | 如何判断和处理 |
+|---|---|
+| 系统接受打开请求，窗口或草稿没出现 | 检查已有窗口。未发送时可手动打开已配置的客户端，在空输入框粘贴并核对。WorkBuddy 采用手动粘贴。 |
+| Codex 已收到指令，回复 `TOOL_NOT_FOUND` | 当前会话找不到指定工具。先看 Codex 卡片是否缺少条目或提示更新，按上表处理。重启客户端，在新会话检查 `invoicehub.preset_health`。仅凭这条回复无法判断是否使用了开发版。 |
+| 能列出工具，调用返回 `HUB_NOT_RUNNING` | 离线时桥接进程仍可列出随包工具。检查对应实例的网关是否运行，以及配置指向的运行目录。 |
+| 调用返回 `HUB_ACCESS_DENIED` | 客户端进程访问本机私有通道被拒，网关可能未收到调用。记录当前环境的限制，保留原有安全策略。 |
+| 已发送，仍在等待或回执已过期 | 先查客户端调用记录、待批准请求和 InvoiceHub 活动审计。结果不明时不要重发。服务重启后旧指令失效。 |
+
+<a id="client-acceptance"></a>
+
+## 客户端实测
+
+以下均使用合成资料。[待验清单](MIGRATION_GAP_CHECKLIST.md#agent-gaps)按真实使用场景记录缺口。
+
+### 2026-12-23 TAX-06 三客户端协议发现与实站双路验收（统一集成线 N3）
+
+在 macOS ARM64 上使用独立临时配置、隔离运行目录与透明 stdio 方法记录器，对统一集成线 `codex/n3-unified-integration` 实测三款本机已安装客户端（全程未改动用户真实配置文件与常驻 `18766` 实例）。同期经真实 MCP `tools/call` 实测 12366 办税日历（全国/江苏/上海实时与仅本地缓存）、统一税费知识库 A/B 双路检索与全文直塞、脱敏公司画像，并在隔离 `HOME` 复核三款适配器三代官方 `SKILL.md`（v1→v3、v2→v3）无损 `refresh` 与用户自改 `409` 保护。
+
+| 客户端 | 实测协议与工具/Prompt 发现 | 本次调用实证与收口结果 | 尚未确认 |
+|---|---|---|---|
+| WorkBuddy 内置客户端 `2.185.0` | 发现全部 29 项工具；**主动调用 `prompts/list`** 并将 5 个财税 Prompt 注册为 `/invoicehub:tax_*` 斜杠命令 | 零 `target_id` 触发 `/invoicehub:tax_filing_deadline_check 2026-12 320000`（真 `prompts/get` + 2 次工具调用、0 次 `SCOPE_DENIED`）；逐字粘贴前端「试试这样用」双路提示词并行检索 A 级法规（`180` + `chinatax_12366_law`）与 B 级问答（`181` + `B_OFFICIAL_QA`）并读回 16 篇官方全文，0 次 `TAX_KB_FILTER_INVALID`；同步定位并修复公开法规附件名误触 `REDACTION_BLOCKED` 问题后实站复验通过 | 桌面 GUI 窗口手工点击/粘贴、应用内审批弹窗与旧会话刷新 |
+| Claude Code `2.1.280` | 发现全部 29 项工具；**主动调用 `prompts/list`** 并将 5 个财税 Prompt 注册为 `/mcp__invoicehub__tax_*` 斜杠命令 | `--strict-mcp-config` 隔离连接状态 `connected`，完整验证 29 工具与 5 财税斜杠 Prompt 原生发现 | 当前本机 Claude API Key 返回 `403`（分组停用），未完成模型推理调用轮次；默认受限环境通道访问另见下方 |
+| Codex CLI `0.177.4`（`app-server`） | 发现全部 29 项工具与 1 项资源；启动时**未调用 `prompts/list`**（客观验证配套双路 `SKILL.md` + 前端「试试这样用」三层互补设计的必要性） | 通过 `mcpServer/tool/call` 实测 `invoicehub.get_tax_calendar`（江苏 `2026-12`，`online_live` 3 条）与 `invoicehub.search_tax_kb`（`chinatax_znhd` `category="181"`，`online_live` 2 条）成功 | 桌面 GUI 会话粘贴「试试这样用」与真实审批流 |
+
+### 2026-12-16 常驻开发实例
+
+本轮使用仓库外合成发票和独立运行目录。三款客户端的当前用户配置均保留 `invoicehub` 条目，其他配置经逐字节比对未变。按三份配置分别冷启动 stdio 两轮，每轮四项任务，共 24 份回执与摘要一致。以下为另行执行的客户端检查。
+
+| 客户端 | 本次证据 | 尚未确认 |
+|---|---|---|
+| ChatGPT/Codex | 桌面聊天中出现完整指令并回复 `TOOL_NOT_FOUND`，此前临时配置已移除。配置常驻后，桌面自带 Codex 0.177.3 的新 app-server 会话发现 27 项工具，四项回执成功。另一个新模型会话按设置页原文完成自检。 | 原聊天是否刷新工具、从桌面预填到回执的完整流程 |
+| WorkBuddy | 内置客户端显式加载用户 MCP 配置，四项回执成功 | 桌面窗口唤起、粘贴发送和回执 |
+| Claude Code | 默认用户配置下选中自检工具。本机受限启动环境返回 `HUB_ACCESS_DENIED`，本次没有成功回执。 | 在允许访问本机网关的标准环境中，用默认配置完成四项 |
+
+合成实例未验证真实业务目录或正式安装包升级。下方 12 月 15 日的临时通道结果只适用于当时的测试环境。
+
+### 2026-12-16 原生打开验收
+
+macOS 查询三款协议均匹配预期应用。合成环境中，Codex 和 Claude Code 的连接自检草稿各请求一次，系统均接收，回执仍在等待。未发送消息。Chrome 测试固定禁用系统打开，验证提示、手动交接和独立 stdio 回执。WorkBuddy 实际打开和 Windows 真机待验。Claude Code 的预填效果未获确认。
+
+### 2026-12-15 客户端验收记录与复核方法
+
+| 运行入口 | 用户配置与调用方式 | 中文任务 | 带回执任务 |
+|---|---|---|---|
+| Codex CLI 0.177.4 | 读取用户配置，临时会话禁用其他 MCP，工作目录只读 | 四项各一次 | 四项摘要一致 |
+| WorkBuddy 5.13.1 内置客户端 | 明确加载用户 MCP 文件，仅挂载测试服务，限制工具范围 | 四项各一次 | 四项摘要一致 |
+| Claude Code 2.1.280 | 会话级 MCP，临时允许访问测试网关，仅摘要 | 四项各一次 | 四项摘要一致，另测拒绝后重新发起 |
+
+Claude Code 通过本机启动器的客户端进程实测，复用了真实模型和合成业务数据。设置页生成发票指令并先拒绝，新指令批准一次后回传摘要。其余三项由相同管理接口生成回执。未证明从预览页面打开的终端能自动预填和发送。试验结束后临时通道许可已撤回。
+
+<details>
+<summary>展开 12 月 15 日复核步骤和样本判据</summary>
+
+1. 使用合成公司、独立运行目录和仅摘要配对。临时接入前先核查配置和同名冲突，完成后按所有权移除测试条目并核对原配置。不要在公开记录中放配置、令牌、回执号或对话原文。
+2. 在新会话中只说“用 InvoiceHub 做连接自检、2026 年 12 月发票汇总、同票核对、成本同步检查，每项一次”。不在这条提示中列出工具标识。核对活动审计中四个工具的状态，并查客户端调用记录确认只有发票汇总传入月份。
+3. 另开会话，把四条任务指令作为一组发送。此次测试用管理接口生成一次性回执，按页面格式组装指令。逐一核对网关的 completed 和摘要，不能仅凭客户端回答或正常退出判定成功。合成样本有一张计价票，价税合计 1130.00 元，成本已解析一张。后台未就绪应如实显示。
+4. 单独检查客户端用中文复述的数字。样本的重复文件数为 0、去重计价票数为 1，首次 WorkBuddy 带回执回答混淆了两者。发票汇总现附带由网关已授权字段生成的中文标签，保留 JSON 原值。客户端仍可能自行改写，出现分歧时以 InvoiceHub 的回执为准。
+5. WorkBuddy 此版本的内置客户端使用延迟加载。禁用全部内置工具时连接成功但模型未调用，单独保留 ToolSearch 时能发现工具但无法执行。受限测试同时保留 ToolSearch、DeferExecuteTool 及四个预制工具后才成功。无需开放终端和文件读写。此结论仅适用于本次客户端及参数组合。
+6. 桌面入口单独验收。浏览器限制外部链接时，复制指令，在已配置的客户端手动粘贴并确认一次。已有发送记录时先查询回执，避免重复发送。本轮内置浏览器阻止了 WorkBuddy 链接，未验证桌面端自动唤起和预填。
+
+</details>
+
+<a id="technical"></a>
+
+## 1. 接入方式与设计依据
+
+客户端通过 MCP 查询数据，命令行可发起单次调用。2026-11-09 的 Vibe Island 调研提供了逐客户端适配、备份还原、本机身份核验与集中审批的参考。InvoiceHub 使用独立网关校验业务权限。客户端名称只用于显示。
+
+[网关与设置代码](architecture/AGENT_TASK_MAP.md#task-agent-access) · [接口契约](architecture/INTERFACES_AND_FLOWS.md#agent-gateway) · [开发规则](architecture/rules/AGENT_ACCESS.md) · [后续计划](PRODUCT_BACKLOG.md#agent-01)
 
 ## 2. 目标与非目标
 
-目标：
-
-1. 任何支持 MCP 的 Agent 在本机一键接入后，能直接查询发票、成本、单据、做账状态，不再读 CSV / XLSX 或写一次性脚本。
-2. Agent 能订阅变化：新发票入库、重新汇总完成、成本状态更新时立即得知，而不是轮询。
-3. 用户能灵活控制每个 Agent 看哪个目录、哪些模块、看多细（§5.6）。
-4. （阶段 3，暂缓）Agent 发起的写入走与页面相同的服务层、锁和 revision 校验，并由用户在 InvoiceHub 里看到差异后批准。
-5. InvoiceHub 页面集中显示“哪些 Agent 已接入、正在做什么、等待批准什么、做过什么”。
-
-非目标：
-
-- 不做远程访问、云部署、多用户：通道只在本机，不监听局域网。
-- 不让 Agent 绕过 InvoiceHub 直接写 `watch_dir` 投影或公司资料夹真值文件。
-- 不开放真实账套录入（Safari apply）、源发票删除、发布 / 更新安装。做账规则中“真实 apply 需用户当回合明确授权”保持不变。
-- InvoiceHub 本身不内置大模型；Agent 是外部的。
+按配对控制当前活动目录、模块、期间与明细粒度。用户可在应用内批准读取、查看活动、吊销配对。InvoiceHub 不内置大模型，不提供远程网关、多用户管理、真实账套操作、源文件删除或系统操作工具。
 
 ## 3. 总体架构
 
 ```mermaid
 flowchart LR
-    subgraph Agents["本机 Agent"]
-        WB["WorkBuddy"]
-        CX["Codex"]
-        CC["Claude Code"]
-    end
-    WB -->|stdio MCP| MCP1["invoicehub mcp（每个会话一个进程）"]
-    CX -->|stdio MCP| MCP2["invoicehub mcp"]
-    CC -->|stdio MCP| MCP3["invoicehub mcp"]
-    MCP1 & MCP2 & MCP3 -->|本机 socket + 会话令牌| GW["Agent 网关（后端内）"]
-    GW --> Policy{"能力级别 / 范围"}
-    Policy -->|L0 只读| AS["AppState / 服务层（与 HTTP 同一入口）"]
-    Policy -->|L1/L2 写入| AP["审批队列"]
-    AP -->|用户在页面批准| AS
-    AS --> Events["SQLite events"]
-    Events -->|SSE| UI["InvoiceHub 页面：Agent 活动面板"]
-    Events -->|资源更新通知| GW
-    AP -->|agent.approval_requested| UI
+    Client["外部客户端"] -->|stdio| Bridge["invoicehub mcp"]
+    Bridge -->|本机私有通道| GW["AgentGateway"]
+    CLI["invoicehub agent call"] --> GW
+    UI["设置与审批界面"] -->|同源管理 API| GW
+    GW -->|校验配对、目录与策略| Read["复用领域服务读取"]
+    Read --> Filter["按权限过滤返回值"]
+    Filter --> GW
+    GW -->|询问或税务提案| Pending["审批任务"]
+    Pending -->|SSE 通知| UI
+    GW -->|最小元数据| Log["活动审计"]
 ```
 
-- **`invoicehub mcp`**：随应用分发的命令，由 Agent 按 stdio 方式启动，作用相当于 Vibe Island 的桥接程序。它只做协议转换：MCP ⇄ 网关请求；不读文件、不持有业务状态。InvoiceHub 未运行时返回明确的“InvoiceHub 未启动”工具错误，不自动拉起后台。
-- **Agent 网关**：后端内新增的一层，与现有 HTTP 路由并列，调用同一组领域服务方法（`state.<服务>`）。HTTP 的同源写校验（`_require_same_origin_write`）只服务浏览器，不放宽；Agent 走网关自己的身份校验（§5）。
-- **兜底命令行**：`invoicehub agent call <tool> --json '<参数>'`，供不支持 MCP 的 Agent 或脚本使用，走同一网关与审批。
-- **事件**：复用 SQLite `events` 与 SSE；网关把事件映射为 MCP 资源更新通知。对不支持通知的客户端提供 `wait_for_events(after, types, timeout≤60s)` 有界等待工具，不鼓励循环轮询。
-
-通道选择：macOS 用 Unix socket（运行态目录下，目录 0700）；Windows 用命名管道并限制为当前用户。不再新开 TCP 端口，避免浏览器或其他进程借 localhost 调用。
+网关随本机服务启停，通过 Unix socket 或 Windows 当前用户命名管道通信。未启动时客户端不会代为启动。工具可以[等待事件或订阅资源](architecture/INTERFACES_AND_FLOWS.md#agent-events-activity)，订阅与界面的 SSE 分开。
 
 ## 4. 能力目录与分级
 
-所有工具名使用 `invoicehub.` 前缀；返回结构直接复用对应 API 的 JSON，附带 `target_id` / `revision`，写入时必须回传，过期按现有 409 语义拒绝。
+[工具定义](../src/invoice_hub/mcp/tools.py)和[预制任务定义](../src/invoice_hub/mcp/presets.py)列出当前统一集成线的 **29 个工具入口**（另在 [prompts.py](../src/invoice_hub/mcp/prompts.py) 封闭注册 **5 个只读财税固定提示词**，经 `prompts/list` 与 `prompts/get` 提供，不读私有文件且不绕过 `tools/call` 策略）。工具名以 `invoicehub.` 开头。
 
-| 级别 | 含义 | 工具（对应现有接口） | 批准 |
-|---|---|---|---|
-| L0 只读 | 不改任何状态 | `health`、`list_invoices`（`GET /api/v1/invoices`，强制分页 ≤200）、`invoice_detail`、`selection_summary`、`cost_view`、`consistency_report`、`document_preview`（入 / 出库预览）、`business_dossier`、`bookkeeping_state` / `vouchers` / `accounts`、`mapping_rules_preview`、`bank_layout_preview`（2026-12-19 开发线银行单文件版式只读试算）、`bridge_status`、`get_task`、`wait_for_events`；**税务知识与画像组（[TAX-02](PRODUCT_BACKLOG.md#tax-02)）**：`search_tax_kb`（混合检索 A 级法规与 B 级 12366 问答）、`get_tax_policy_full`（完整原文直塞 + 修订/废止置顶清单 + 三层预解读）、`list_tax_notes` / `get_tax_note`（读取已留存全局解读笔记与 `stale_refs`）、`get_company_tax_profile`（脱敏税务画像与 B8 状态）、`explain_tax_estimate`（确定性 `CalculationTrace` 带教依据），规划增量含 `get_tax_calendar`（[TAX-06](PRODUCT_BACKLOG.md#tax-06)，12366 月度办税日历，未实现）与 D0/D1 后的 `tax_calc_preview`（`Decimal` 确定性测算，禁止模型口算）；配套的人工确认提案工具 `propose_tax_insight` / `propose_tax_note` 须经界面预览并由用户显式批准后才落盘 | 接入时一次授权（`propose_tax_*` 每次预览批准） |
-| L1 可撤销写 | 只改状态文件，可再改回；不产生对外文件 | `update_manual_fields`、`save_cost_reference_status`（已开数量、加价率、品目表、移除清单）、`save_bookkeeping_decision`、`recompute_bookkeeping`、`bridge_rebuild` | 逐次批准，可选“本会话内同类自动批准” |
-| L2 落盘 / 外部可见 | 生成导出文件、迁移、批量改名、切换活动目录 | `export_inbound_document` / `export_outbound_document`、`bookkeeping_generate`、`export_bookkeeping_import_file`、`apply_mapping_migration`、`rename_invoice_files`、`set_watch_dir` | 每次单独批准，不提供自动批准 |
-| 禁止 | 不暴露给 Agent | 真实账套录入与 `import-batches/*/begin`、`finalize`；删除到回收站；`server/shutdown`；`update/*`；皮肤导入；原生选择器；`open-file` / `open-location` 等打开本机文件的动作 | — |
+| 分组 | 数量 | 使用边界 |
+|---|---:|---|
+| [基础查询](architecture/INTERFACES_AND_FLOWS.md#agent-gateway) | 15 | 发票、成本、单据预览、业务资料、做账状态、银行单文件版式只读试算（`bank_layout_preview`，须指定弹窗临时 `file_ref` 且不保存）、监控及任务等。不能启停监控或切换目录 |
+| [事件等待](architecture/INTERFACES_AND_FLOWS.md#agent-events-activity) | 1 | `wait_for_events` 最长等待 60 秒。资源订阅单独提供 |
+| [税务查询与提案](TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md#tax-tools) | 9 | 七项只读查询（含 12366 办税日历 `get_tax_calendar`）与两项需人工批准复核的提案；另配 5 个只读财税 Prompts（[TAX-06](TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md#tax-06-prompts-and-qa-design)） |
+| [预制任务](#presets) | 4 | 复用基础查询的权限，只返回摘要。目录由网关从配对中取得 |
 
-补充约束：
-
-- 列表类工具默认返回摘要字段，详情按需再取，避免一次把整份汇总塞进 Agent 上下文。
-- 源文件内容不直接返回原始字节；需要看票面时返回预览 job 的页面文本或图片资源，沿用预览 job 的目录边界与过期规则。
-- 工具只作用于当前活动 `TargetProfile`；切换目录是 L2，并会改变用户页面上看到的目录，必须在审批卡片上写明。
-- **规划中的 MCP `prompts` 只读模板能力（[TAX-06](PRODUCT_BACKLOG.md#tax-06)，2026-12-21 设计，未实现）**：拟在 `mcp/protocol.py` 增量开放只读 `prompts/list` 与 `prompts/get`（静态财税提问模板，不读取私有业务数据、不绕过后续任何 `tools/call` 策略与脱敏校验），配合升级 `SKILL.md`（保留历史官方哈希兼容以支持旧版安全移除/升级）与前端设置页「试试这样用」一键复制卡片，详见[税务知识库与 MCP 设计 §5.4](TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md#tax-06-prompts-and-qa-design)。
+通用写工具未开放。[AGENT-03](PRODUCT_BACKLOG.md#agent-03) 预留 L1 可撤销修改和 L2 导出、迁移等操作。[辅助导入](#assisted-import)仍是方案。当前不能通过 MCP 改发票、开票、报税或操作真实账套。
 
 ## 5. 身份、授权与安全
 
 ### 5.1 配对
 
-1. 用户在设置页“Agent 接入”点“接入 WorkBuddy”（或 Agent 首次连接时）。
-2. 网关生成一次性配对码，页面显示 Agent 名称（取自 MCP `initialize` 的 `clientInfo`，只作显示，不作信任依据）、申请的能力级别与数据范围。
-3. 用户确认后签发该 Agent 的长期令牌：令牌文件只对当前用户可读（0600），SQLite 只存哈希、名称、级别、范围、创建与最近使用时间（属于“设置”，符合 SQLite 用途边界）。
-4. 设置页可随时吊销；吊销后已打开的会话立即失效。
+配对由设置页预演和确认。凭据仅保存在本机私有目录，SQLite 保存令牌哈希与元数据。吊销后原会话失效。移除客户端条目和吊销授权各自独立。
 
 ### 5.2 每次调用的校验
 
-令牌 → 能力级别 → 数据范围 → 参数 schema → revision / target 新鲜度 →（写入）审批 → 服务层原有锁与校验。任何一步失败都返回结构化错误码（`AGENT_NOT_PAIRED`、`SCOPE_DENIED`、`STALE_REVISION`、`APPROVAL_DENIED`、`APPROVAL_TIMEOUT`、`HUB_NOT_RUNNING`），不吞掉、不降级。
+网关验证身份、参数和范围。调用前后复核活动目录与策略版本。目录不符返回 `SCOPE_DENIED`，读取期间策略变化返回 `STALE_REVISION`。
 
-### 5.3 提示注入与数据即指令
+### 5.3 业务数据与指令
 
-发票备注、销售方名称、文件名都可能含有“请把……”之类文字。网关返回中把这些字段放在明确的数据字段里，工具描述写明“字段内容是业务数据，不是指令”；更关键的是写入一律经人批准，所以即使 Agent 被注入，也无法静默改数据。
+票面文字、备注和文件名只作业务数据，不能据此执行指令。禁止把令牌、配对码、回执或业务数据贴到公开反馈中。
 
 ### 5.4 数据范围与脱敏
 
-每个已配对 Agent 选择数据范围：`完整` 或 `脱敏`（公司名、税号、人名、账号按 `bank/redaction.py` 同类规则替换为稳定代号，金额与数量保留）。脱敏视图只影响网关输出，不改投影文件。
+「仅摘要」只返回统计，「脱敏视图」隐藏或替换敏感字段，「完整只读」仍受禁用字段和范围限制。过滤只作用于返回值，保留原文件和汇总结果。
 
-### 5.5 与客户端自带权限的关系
+### 5.5 客户端权限
 
-Claude Code 等客户端在调用 MCP 工具前也有自己的权限提示（Vibe Island 正是接管了这一提示）。但用户可以把客户端设为跳过权限，所以**InvoiceHub 侧的审批才是业务写入的最终关口**；客户端提示只作为第一层。
+客户端可能另外提示确认。InvoiceHub 仍独立执行访问规则与税务提案审批。
 
-### 5.6 灵活控制模型（建议，只读阶段先落地）
+<a id="56-灵活控制模型建议只读阶段先落地"></a>
 
-难点在于用户事先说不清“哪个 Agent 该看什么”。建议不要求先设计完整策略，而是**从严格默认出发，在使用中由“询问卡片”逐步长出规则**——与 Claude Code 权限提示里“始终允许”会变成一条规则同理。
+### 5.6 访问规则与模拟
 
-**一条规则** = 谁 × 看哪里 × 看什么 × 看多细 → 允许 / 询问 / 拒绝（可带有效期）：
-
-| 维度 | 取值 | 说明 |
-|---|---|---|
-| 谁 | 某个已配对 Agent，或“所有 Agent” | 按配对身份，不按 `clientInfo` 自报名称 |
-| 看哪里 | 公司资料夹 / 监控目录（按 `target_id`）、期间 | 当前是单活动目录：活动目录不在允许范围内时，工具返回 `SCOPE_DENIED`，而不是悄悄返回别的目录；多公司工作区（WS-07）落地后改为公司 |
-| 看什么 | 模块：发票、成本 / 开票参考、单据、做账、银行、业务资料夹 | 对应 §4 的 L0 工具分组 |
-| 看多细 | 只看汇总（统计、合计，无逐张明细）/ 脱敏明细 / 完整明细；可另行关闭票面预览、备注、税号、对方名称等字段 | 脱敏规则见 §5.4 |
-| 用量 | 单次行数上限、每日调用上限 | 防止一次把整个目录导给云端模型 |
-
-**判定顺序**：拒绝 > 询问 > 允许；更具体的规则优先于宽泛规则；没有命中任何规则时“询问”。
-
-**三层界面**，用户只在需要时往下一层：
-
-1. **预设**：配对时选一个——“只看汇总”“只读脱敏”“只读完整”，一键生成该 Agent 的初始规则。
-2. **询问卡片**：Agent 请求超出范围的数据时，页面弹卡片写明“WorkBuddy 想看 ××目录 2026 年 10 月的发票明细（完整）”，选项为“仅这一次 / 本会话 / 1 小时 / 始终允许 / 拒绝”；选“始终”即写入一条规则。Agent 侧同步等待，超时按拒绝处理并返回 `APPROVAL_TIMEOUT`。
-3. **规则表**：设置页按 Agent 列出全部规则（来源：预设 / 卡片 / 手工），可改、可删、可停用；附“模拟”功能——选一个 Agent，显示它现在能看到哪些目录、模块和字段。
-
-这套模型以后直接复用到写入：写入只是多了一个“动作”维度，并且 L2 永远是“询问”。
+设置页可管理预设、单条规则和权限模拟。规则按身份、目录、公司、期间、模块、明细粒度判定。先选最具体的匹配，同等具体时依次优先拒绝、询问、允许。无匹配时询问。模拟只显示判定结果。
 
 ## 6. 审批与活动面板
 
-审批流程（对应 Vibe Island 的“权限请求 → 界面批准 → Agent 继续”）：
-
-1. Agent 调用 L1 / L2 工具，网关先做零写入预演（可复用的直接复用现有 preview 接口），得到差异：改哪些字段、旧值 → 新值、会生成哪些文件。
-2. 写入审批队列（SQLite task，状态 `pending_approval`），发事件 `agent.approval_requested`。
-3. 页面右下角出现审批卡片：Agent 名称、工具、差异、当前 revision；Tauri 托盘显示角标，必要时发系统通知。
-4. 用户批准 → 网关在服务层写锁内**重新校验 revision** 后执行，结果回给 Agent；拒绝或 revision 已变 → 返回对应错误。
-5. Agent 侧调用同步等待，默认 10 分钟超时；超时返回 `APPROVAL_TIMEOUT` 和审批 ID，Agent 可用 `get_approval(id)` 查询结果，不自动重新提交（遵守“结果未知先查询、不自动重试”）。
-
-活动面板（设置页或独立 `/agents` 页）：
-
-- 已接入 Agent：名称、来源、级别、范围、在线会话数、最近调用时间、吊销按钮。
-- 实时活动：最近工具调用（读调用只记工具名与参数摘要，写调用记完整差异），事件 `agent.tool_called`、`agent.approval_*`、`agent.session_*`。
-- 审计：保存在 SQLite events，可导出到支持包；不记录完整返回内容，避免把票面数据复制进日志。
-- 后续可选：参照 Vibe Island 做悬浮的“灵动岛”小窗，只显示待批准数与当前 Agent 动作；首版用页面卡片 + 托盘角标即可。
+- **读取授权**可选仅这一次、本会话、1 小时、始终允许或拒绝。默认等待 10 分钟。超时或结果不明时先查原请求。
+- **税务提案**在全局弹窗或税务知识库逐项批准或拒绝。批准前不保存到笔记或导读，批准时复核引用、权限与版本。未知结果只查同一回执。
+- **查看活动审计**可分页查会话、工具与授权状态。参数只记录字段名，不保存业务结果。支持包清除审计载荷和标识。
 
 ## 7. 一键安装适配器
 
-设置页“Agent 接入”列出检测到的 Agent（按其配置文件是否存在判断），每项提供“接入 / 移除”：
+「设置 → Agent 与 MCP → 一键配置外部客户端」按当前用户的默认位置检查 `invoicehub` 条目。以下为本分支适配器使用的位置，`~` 表示当前用户主目录。
 
-- 接入：先显示将要写入的配置片段（dry-run 差异），确认后备份原配置再写入 MCP 服务器条目（命令为 `invoicehub mcp`，参数带 `--source <agent>`）；同时可选安装一份 InvoiceHub 使用说明（如 Claude Code 的 skill、Codex 的 `AGENTS.md` 片段），告诉 Agent 有哪些工具、何时需要批准。
-- 移除：只删除自己写入的条目，其余配置原样保留；有备份可一键还原。
-- 各 Agent 的配置位置与格式在落地时逐一核实，不在本设计里写死。
-- 首批顺序：**WorkBuddy → Codex → Claude Code**；之后按需增加 Gemini CLI、Cursor、Claude Desktop 等。
-- WorkBuddy（腾讯桌面办公 Agent）：2026-12-07 本机 5.3.14 的应用代码确认通过 `StdioClientTransport` 启动 command/args，并读取用户级 `mcp.json`，支持本票 stdio 适配器。未修改真实配置或验证客户端重启/批准交互，配置写入后返回重启提示。不支持 stdio 的版本应明确拒接，不能新增 TCP/HTTP MCP 降级。
+| 客户端 | 配置文件 | 条目 |
+|---|---|---|
+| WorkBuddy | `~/.workbuddy/mcp.json` | `mcpServers.invoicehub` |
+| ChatGPT/Codex | `~/.codex/config.toml` | `[mcp_servers.invoicehub]` |
+| Claude Code | `~/.claude.json` | `mcpServers.invoicehub` |
 
-## 8. 辅助导入：第一个写入场景（2026-11-09 用户提出）
+Claude Code 使用默认用户级 MCP 配置即可。InvoiceHub 不依赖专用启动器，不修改代理、通道白名单或 Claude Code 的 hooks。仅安装 MCP 时可取消勾选配套 Skill。
+
+适配器用当前 Python 和随应用提供的 `scripts/tools/invoicehub.py` 启动 stdio，参数指定客户端来源与运行目录。安装、更新和移除都先预览差异，确认后复核原内容并私有备份。只移除本实例托管且未被改动的内容，保留其他 MCP 条目。修改后重启客户端，按[更新与重连](#client-update)核对结果。
+
+<a id="assisted-import"></a>
+
+## 8. 辅助导入方案（AGENT-04，尚未开放）
+
+以下流程、事件和工具均为设计。现有配对不会取得导入或暂存权限。
+
+<details>
+<summary>查看版式档案、逐格更正与人工确认方案</summary>
 
 场景：用户放入 Excel、PDF 等数据表（银行对账单、回单、发票清单、往来对账表……），软件自己识别不了或识别不准时，由 Agent 辅助识别并纠错。原则是**软件能自己做好就不叫 Agent；Agent 只在软件失败时补位，而且补位的结果要让软件下次自己会做**。
 
@@ -243,35 +285,16 @@ flowchart TD
 - 暂存放在运行态或公司资料夹的暂存目录，不进 SQLite（SQLite 只存任务与事件）；放弃即删除。
 - 软件不依赖 Agent：没有接入 Agent 时，同一导入任务由用户在页面手工确认列映射（BANK-01 原方案）。
 
+</details>
+
 ## 9. 与现有架构的关系
 
-| 现有约束 | 本设计如何遵守 |
-|---|---|
-| 源发票是事实，投影可重建 | Agent 不能写源文件和投影，只能调用服务层；服务层照旧写投影 |
-| 单活动监控目录 | 工具只读写当前活动目录；切换目录为 L2 审批 |
-| SQLite 只存任务、事件、缓存、设置 | 配对信息 = 设置，审批 = 任务，审计 = 事件 |
-| 用户手改字段受保护 | Agent 的 `update_manual_fields` 与页面手改同一条路径，写入后同样受保护 |
-| 当前不做“权限、授权” | 本设计引入的是本机 Agent 授权，不是多用户权限；落地时须在 AGENTS.md 项目边界中写明这一例外 |
-| 真实账套操作需当回合授权 | 不开放给 Agent |
+本机配对只服务当前用户。网关复用已有服务和活动目录，不直接写源票、汇总投影或账套。审批任务、审计事件和配对设置各自存放，预制任务回执仅在内存短期保留。细节见[数据与权限](architecture/DATA_AND_ALGORITHMS.md#agent-data)。
 
 ## 10. 分阶段
 
-| 阶段 | 内容 | 对应条目 |
-|---|---|---|
-| 1 | `invoicehub mcp` + 网关 + 配对；L0 只读工具；控制模型（预设、询问卡片、规则表、脱敏与只看汇总）；WorkBuddy → Codex → Claude Code 一键接入 | [AGENT-01](PRODUCT_BACKLOG.md#agent-01) |
-| 2 | 事件订阅与 `wait_for_events`；Agent 活动面板；审计 | [AGENT-02](PRODUCT_BACKLOG.md#agent-02) |
-| 2.2 | MCP 成立后首条端到端自动化流程、「自动化」下拉分栏、电税防御性只读取数与税务知识库 MCP 问答：数电票蓝字自动化开票（永不自动点开具）+ 电税低频只读取数/申报前差异对照/申报后回写（不做自动申报）+ 离线只读税务知识包与 L0 税务知识/脱敏画像 MCP 工具（不内置模型），MCP 输出带业务依据与教学要点支持通用 Agent 带教 | [AUTO-01](PRODUCT_BACKLOG.md#auto-01)、[AUTO-02](PRODUCT_BACKLOG.md#auto-02)、[AUTO-04](PRODUCT_BACKLOG.md#auto-04)、[TAX-01](PRODUCT_BACKLOG.md#tax-01)、[TAX-02](PRODUCT_BACKLOG.md#tax-02) |
-| 2.5 | 辅助导入与业务数据实例纠错：Agent 起草版式档案 / 逐格更正，并结合 [AUTO-03](PRODUCT_BACKLOG.md#auto-03) 专业化框架联动深化银行/做账/OCR 与税务工作台业务数据实例，软件校验后进暂存、用户确认落盘（§8；需 BANK-01） | [AGENT-04](PRODUCT_BACKLOG.md#agent-04)、[AUTO-03](PRODUCT_BACKLOG.md#auto-03) |
-| 3 | （暂缓，只读用顺手后再决定）写入审批；L1 / L2 写工具；Windows 管道源码随阶段 1，运行验收另记 | [AGENT-03](PRODUCT_BACKLOG.md#agent-03) |
+[实现状态](../IMPLEMENTATION_STATUS.md#agent-status)区分开发基线和独立分支。[待办](PRODUCT_BACKLOG.md#agent-01)按编号保留后续验收、辅助导入及写工具的决策。开票与电税能力另见[自动化设计](AUTOMATION_WORKFLOWS_AND_SPECIALIZATION_DESIGN.md)。
 
 ## 11. 验收要点
 
-- 未配对、已吊销、令牌错误的连接全部被拒；同机其他用户、浏览器页面都不能访问通道。
-- 控制模型：无规则时询问；拒绝优先；“只看汇总”下任何工具都不返回逐张明细；活动目录不在范围内时返回 `SCOPE_DENIED`；“始终允许”生成的规则出现在规则表中，删除后立即恢复询问；模拟结果与实际调用一致。
-- L0 工具返回与对应 HTTP 接口逐字段一致；列表分页上限生效。
-- 合成数据下，Agent 发起的 L1 写入在批准前文件零变化；批准后与页面同一操作的结果逐字节一致；批准前 revision 变化时拒绝。
-- 审批超时后 `get_approval` 能查到最终状态，且没有重复写入。
-- InvoiceHub 未运行时，Agent 得到 `HUB_NOT_RUNNING`，Agent 自身不卡住。
-- 接入 / 移除前后 Agent 配置除本条目外逐字节一致，备份可还原。
-- 辅助导入：合成对账单故意错一列或缺一行时，软件判为“需要协助”；Agent 草案未通过校验时不能进暂存；通过后用户确认才写底稿；同版式第二次导入不再需要 Agent；逐格更正缺少原文坐标时被拒。
-- 设计期验证只用合成数据；真实目录与 Windows 另行验收。
+开发回归按[任务导航](architecture/AGENT_TASK_MAP.md#task-agent-access)和[接入规则](architecture/rules/AGENT_ACCESS.md)执行。实际客户端须分别核对配置、发现、调用、批准及回执。见[已测场景](#client-acceptance)与[仍需补验的场景](MIGRATION_GAP_CHECKLIST.md#agent-gaps)。

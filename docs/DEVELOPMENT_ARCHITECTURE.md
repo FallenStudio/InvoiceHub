@@ -1,8 +1,10 @@
 # InvoiceHub 开发架构与工程导航
 
+[文档导航](README.md) · [架构图](#overview) · [目录职责](#folders) · [一次汇总的全过程](#pipeline) · [开发任务索引](architecture/AGENT_TASK_MAP.md#quick-lookup)
+
 > **当前状态总览**（按日期的历史阶段演进已统一收拢至 [CHANGELOG.md](../CHANGELOG.md)，本页只描述当前架构与有效边界）
 >
-> - **版本与基线**　[版本源](../src/invoice_hub/version.py)为 `1.0.0 / stable`。公开 main 源自脱敏根提交。本地开发主集成线为 `codex/n2-unified-integration`（含 N0/N1/BE-P4-05/COST-09/BE-P4-06 前后端及 v1.2 收口），税务三源、TAX-02 联动及 TAX-03/04/05 已于 2026-12-18 本地合流。精确提交与未提交范围见[分支状态](BRANCH_STATUS.md)。
+> - **版本与基线**　[版本源](../src/invoice_hub/version.py)为 `1.0.0 / stable`。公开 main 源自脱敏根提交。本地开发主集成线为 `codex/n2-unified-integration`（含 N0/N1/BE-P4-05/COST-09/BE-P4-06 前后端及 v1.2 收口），税务三源、TAX-02 联动及 TAX-03/04/05 已于 2026-12-18 本地合流，当前分支已合流抵扣维度修复与 Agent 预制任务。精确提交与未提交范围见[分支状态](BRANCH_STATUS.md)。
 > - **共享业务核心**：Python/FastAPI `/api/v1` + 独立 monitor daemon + Vue 3 工作区（`frontend/` → `web/static/app/`，桌面默认进入 `/workspace/`，与经典 `/` 互切）+ 经典页面（单据、成本 v1、做账、OCR、一致性、设置）+ 独立产品官网（`/website/`）。
 > - **已落地核心能力**：
 >   - **发票与提取底座**：PDF/OFD/XML 提取与成品油/电费等特定业务分类、同票家族纠偏、解析器版本感知自动重算、OFD 专用 Java 21 / OFDRW 渲染预览（[OFD 预览说明](OFD_PREVIEW.md)）、渐进分页读取（`storage/read_views.py`）、临时识别弹窗与勾选批量操作/原生回收站（[勾选工作流](architecture/AGENT_TASK_MAP.md#task-selection-workflow)）。
@@ -15,17 +17,26 @@
 >   - **桌面宿主与自动化门禁（Tauri 2、ENG-05/10）**：固定 `127.0.0.1:8766` 宿主所有权握手、旧 InvoiceHub 端口冲突引导恢复、桌面窗口创建失败转默认浏览器兜底、Linux Playwright 合成浏览器回归（[浏览器回归说明](BROWSER_E2E.md) · [启动排障](STARTUP_TROUBLESHOOTING.md)）。
 > - **开发增量**　[实现状态](../IMPLEMENTATION_STATUS.md)区分公开版本和开发线。下列来源绑定、Agent 网关、税务知识库和单票模板均属开发增量。完整税务政策引擎 D0–D5 仍为设计，B8 仅含手工记录与显式假设测算。
 
-BE-P3-02 在开发线接入服务器来源绑定。公司目录、账簿、项目、成本 V2 与勾稽从来源服务读取各角色的完整代际。远程投影与本机活动监控各自独立，公司人工定价及开票预估按绑定修订保存。接口和验收见[服务器设计](SERVER_CONNECTION_AND_CACHE_DESIGN.md#read-only-source-bindings)。
+**阅读范围**　[版本源](../src/invoice_hub/version.py)为 `1.0.0 / stable`。本页同时说明本地开发功能。[实现状态](../IMPLEMENTATION_STATUS.md)区分下载版、集成线和联调工作树，[分支记录](BRANCH_STATUS.md)保存具体提交归属。
 
-BE-P3-03 在开发线接入[可选来源变更游标](SERVER_CONNECTION_AND_CACHE_DESIGN.md#source-change-cursor)：独立 worker 校验日志、暂存回执及候选，来源清单原子切换目录、汇总指针与游标；不改活动 monitor 或标准 SMB/SFTP 的能力。当前仅合成适配器行使该分支。
+## 1. 按问题选择地图
 
-BE-P4-01 在 N0 接入[本机 Agent L0 网关](architecture/rules/AGENT_ACCESS.md)：MCP/CLI 经私有 socket 或当前 SID Named Pipe、配对令牌与规则调用同一领域服务；生命周期挂 `app.state`，不扩展 AppState。管理 API 提供预演/CAS、一次性配对确认、授权等待、模拟及三客户端配置适配器，返回单独脱敏，不改业务投影。N1 的 Vue 管理页有合成回归记录。L1/L2 未开放，真实客户端、Windows 管道与正式成品仍待验证。
+| 想回答的问题 | 从哪开始 | 一个例子 |
+|---|---|---|
+| 哪些模块一起改，最低测什么 | [任务导航](architecture/AGENT_TASK_MAP.md) | [监控漏同步](architecture/AGENT_TASK_MAP.md#task-monitor) |
+| 某个文件归谁负责 | [文件地图](architecture/FILE_MAP.md) | [Vue 工作区](architecture/FILE_MAP.md#workspace-files) |
+| 从页面到服务怎样调用 | [接口与运行流程](architecture/INTERFACES_AND_FLOWS.md) | [HTTP 接口表](architecture/INTERFACES_AND_FLOWS.md#http-api) |
+| 字段、计算和持久化有什么约定 | [数据结构与算法](architecture/DATA_AND_ALGORITHMS.md) | [汇总及成本文件](architecture/DATA_AND_ALGORITHMS.md#file-formats) |
+| 为何要保留某项保护 | [注释与设计原因](architecture/COMMENT_RATIONALE_MAP.md) | [监控状态的判断依据](architecture/COMMENT_RATIONALE_MAP.md#monitor-guards) |
+| 桌面和浏览器如何启动 | [平台架构](architecture/PLATFORM_ARCHITECTURE.md) | [平台责任矩阵](architecture/PLATFORM_ARCHITECTURE.md#platform-roles) |
 
-BE-P4-02 接续 Agent 开发线。网关从同一 SQLite 事件库读取活动目录的允许类型，提供有界等待与 MCP 资源通知。会话、调用及授权审计以最小元数据写入同库，活动查询由管理路由提供。详见[事件与活动接口](architecture/INTERFACES_AND_FLOWS.md#agent-events-activity)。
+**例子 · 查一次 Agent 调用**　从[配对和权限](AGENT_ACCESS_DESIGN.md#connect)进入[设置页面](architecture/INTERFACES_AND_FLOWS.md#agent-ui)，再看[工具与网关](architecture/INTERFACES_AND_FLOWS.md#agent-gateway)、[授权和回执](architecture/DATA_AND_ALGORITHMS.md#agent-data)、[失败保护](architecture/COMMENT_RATIONALE_MAP.md#agent-guards)及[专项测试](architecture/AGENT_TASK_MAP.md#task-agent-access)。跨开发会话的[任务交接](AGENT_HANDOFF.md)是独立工具。
 
-BE-P4-03/04 的公开知识库、独立笔记和税务提案共享[人工审批与收据规则](architecture/rules/TAX_WORKBENCH.md)。成本单票预检与模板下载走 [成本路由](../src/invoice_hub/api/routes/costs.py)。BE-P4-05 的[服务端计划与暂存](architecture/INTERFACES_AND_FLOWS.md#invoice-draft-flow)及本地单票工作台均已在 N2 接入。
+**其他模块**　[公司与账簿](architecture/AGENT_TASK_MAP.md#task-companies) · [只读服务器来源](architecture/AGENT_TASK_MAP.md#task-source-cache) · [成本工作台](architecture/INTERFACES_AND_FLOWS.md#cost-wave2) · [本地开票草稿](architecture/INTERFACES_AND_FLOWS.md#invoice-draft-flow) · [电税对照](architecture/INTERFACES_AND_FLOWS.md#etax-flow) · [税务知识库](architecture/AGENT_TASK_MAP.md#task-tax-kb) · [OFD 预览](OFD_PREVIEW.md) · [独立官网](../website/README.md)
 
 税务知识库开发线为[统一税费知识库、12366 两专项与本机缓存](TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md#tax-04-verification)提供独立查询入口，起始页与知识库共用办税月历。三源单独联网检索按需翻页，支持主源主题、指南目录、表证单书、附件元数据及点击阅读引文。优先实测总局、江苏、上海，13 地电税网页开放直达。江苏查询使用江苏数据，网页受限时提供北京参考。其余 22 地暂不列入查询菜单。官方请求按站点与代理短时复用连接，常用词仅保存在当前浏览器。
+
+开发前完整阅读 [AGENTS.md](../AGENTS.md)，按[开工步骤](architecture/AGENT_TASK_MAP.md#task-start)确认工作树，从[快速索引](architecture/AGENT_TASK_MAP.md#quick-lookup)进入命中的规则全文及任务行。回溯旧行为按[脱敏索引](legacy/OLD_WORKSPACE_CHANGELOG_INDEX.md)处理。
 
 ## 开发工具接力入口
 
@@ -33,28 +44,7 @@ BE-P4-03/04 的公开知识库、独立笔记和税务提案共享[人工审批�
 
 功能约束按需读取：[提取与分类](architecture/rules/INVOICE_EXTRACTION.md)、[成本](architecture/rules/COST_ANALYSIS.md)、[监控与关闭](architecture/rules/MONITORING.md)、[页面/单据/预览/皮肤](architecture/rules/WEB_UI.md)、[做账](architecture/rules/BOOKKEEPING.md)、[税务设计](architecture/rules/TAX_WORKBENCH.md)、[Windows](architecture/rules/WINDOWS.md)、[macOS 参考壳](architecture/rules/MACOS.md)、[Tauri 宿主](architecture/rules/TAURI_HOST.md)、[构建与发行](architecture/rules/RELEASE.md)。先按 [任务快速索引](architecture/AGENT_TASK_MAP.md#quick-lookup) 定位全部命中项，再读取规则全文及对应实现章节；AGENTS.md 保留全局必读规则。
 
-## 1. 这套文档解决什么问题
-
 `website/` 是公开产品介绍站点，可直接打开 HTML，也由现有 localhost 在 `/website/` 提供随包资源，运行方式见 [官网维护说明](../website/README.md)。设置页「官方网站」同窗口进入该路径，并可返回「设置 → 关于」。发票、成本、单据和工具四视图只消费本地合成演示数据，打印仅为动画，税率换算仅为官网概念示例；它不进入下方业务数据链，也不替换 `web/` 的 localhost 应用。`src/invoice_hub/website.py` 的精确白名单联动 HTTP、共享 Build ID、源码快照与双平台组装；公网部署及更新 Feed 独立，源码和静态检查不构成平台成品或浏览器视觉验收。
-
-InvoiceHub 不是只有一个 FastAPI 页面。它同时包含发票提取、文件投影、成本计算、做账安全协议、独立监控进程、Windows 正式入口、macOS 本地壳、共享浏览器页面、皮肤导入、诊断事件和离线打包。任何一个字段或状态的改动，都可能沿着多条链路传播。
-
-本页是开发者和编码 Agent 的共同入口。它回答四个问题：
-
-1. 系统由哪些层组成，真实依赖方向是什么。
-2. 一项需求应从哪个文件和哪个符号开始定位。
-3. 一段看似复杂的代码在保护什么业务事实。
-4. 修改之后还必须检查哪些接口、页面、产物、测试和文档。
-
-专题文档：
-
-- [平台架构](architecture/PLATFORM_ARCHITECTURE.md)：共享核心、Windows 与 macOS 的责任矩阵、所有权和启动时序。
-- [完整文件地图](architecture/FILE_MAP.md)：逐目录、逐文件说明职责与关联。
-- [接口与运行流程](architecture/INTERFACES_AND_FLOWS.md)：页面、API、SSE、服务和进程时序。
-- [数据结构与算法](architecture/DATA_AND_ALGORITHMS.md)：模型、数据库、投影、算法和公式。
-- [Agent 任务导航](architecture/AGENT_TASK_MAP.md)：按工程任务定位修改点和验收点。
-- [注释与设计原因地图](architecture/COMMENT_RATIONALE_MAP.md)：高价值注释点及其不变量。
-- [旧工作区功能与故障回溯索引](legacy/OLD_WORKSPACE_CHANGELOG_INDEX.md)：脱敏的历史查询入口，不含原始私有记录。
 
 ## 2. 事实来源和状态标记
 
@@ -80,6 +70,9 @@ InvoiceHub 不是只有一个 FastAPI 页面。它同时包含发票提取、文
 
 Tauri 2 只提供窗口、托盘、单实例、原生面板、打印、后端生命周期、随机令牌 Host RPC 和 updater，继续复用 Python/FastAPI/Web/monitor 业务核心。它只能绑定 `127.0.0.1:8766`，未知端口占用必须失败；不能自动换端口或接入旧实例。
 
+<details>
+<summary>展开桌面宿主握手、恢复测试与发布边界</summary>
+
 当前代码边界已实现固定端口的 spawned-child ownership：Host 先读取 bundle manifest 的原始字节并要求 SHA-256 与编译期 `INVOICE_HUB_BUNDLE_MANIFEST_SHA256` 相等。裸源码 checkout 没有该输入，因此以状态 `78` 退出；development assembler 则从 allowlisted core、schema-3 manifest 和显式 venv launcher stage 资源后注入该哈希，release profile 仍需独立的正式发行输入。Host 以新 challenge 要求 backend 回传 HMAC-SHA256，随后复核 child PID、build/package identity、静态首页和 OpenAPI 的精确 HTTP 方法。读取严格的 `startup_surface` 偏好后，必须再次发起 fresh challenge/HMAC 与 identity 复核，才 arm 授权并选择 `desktop` 的无 IPC WebView 或 `browser` 的 host-only 固定 origin opener；托盘和单实例重开同一 surface，desktop 关闭只隐藏窗口且不停止 monitor。Tray Quit 与 macOS 自定义应用菜单/Cmd-Q 只请求同一个 `app.exit(0)`；应用菜单不使用会直接绑定原生 `terminate:` 的 predefined Quit。Host 收到普通 `ExitRequested` 后请求结构化 `keep_monitor` shutdown 并有界等待 owned child，错误或超时后显式 `kill + wait`，无法确认 child 已退出则阻止 host 退出；update commit 期间普通 Quit 同样被阻止，只有 macOS 已准备 update relaunch 可跳过重复关闭。外部 AppleScript quit、Force Quit 或信号可以绕过该事件，不属于有序退出承诺。Host 只把 Host RPC token 传给其直接启动的 Python backend，backend 启动时捕获并从 descendant 环境清除；token 不进入 Web、Tauri command/event、API 响应或日志，携带 token 的 private loopback 请求显式绕过环境代理。Rust dialog 最多 120 秒，Python 等待 125 秒并在四条 picker route 上把 private failure 固定映射为脱敏 503；release-host updater metadata 与下载对象另有 5 秒时限。development profile 的 updater 委托明确禁用；它必须显式给出已存在、canonicalize 后与 bundle/core 及完整 macOS `.app` 容器双向不包含的绝对 `INVOICE_HUB_DEV_STATE_ROOT`，`Contents` sibling 同样拒绝，并在启动 Python child 前清除它。enabled updater 只在 startup gate 释放、`BackendHost` manage 后激活；激活先从 expected runtime dir 恢复 marker，随后才接受检查或安装。L9/P1-Q 已使用隔离 state root 验证 `127.0.0.1:8766` owned backend、health/background ready、首页/静态资源、desktop 默认值，以及 clean-commit 样本上真实 Cmd-Q 的 shutdown POST、stopped state、host/backend/PID/端口清理；打开的 SSE 连接由显式 `kill + wait` 兜底收束，且未触碰真实 Application Support。外部终止仍不属于该结论。该样本没有覆盖原生面板、browser/tray、真实单实例、下载/安装、DMG、签名或任何平台 release smoke。
 
 Tauri `setup` 在 `BackendHost::launch` 后也不立即将 child 放入 app state：tray 或选定 surface 的任何初始化失败都会先通过同一 structured keep-monitor shutdown 及必要的 kill+wait 收束 owned child；若仍不能确认 child 已退出，setup 会保持阻塞并重试，child mutex 或 `try_wait` 错误也不能伪装成 graceful exit，绝不返回错误后交给 `Drop`。只有确认清理且全部初始化成功后才会释放 startup gate 并 `app.manage`；updater activation 必须再晚于 manage。setup failure 不经过正常 `ExitRequested`，且 Drop 不构成可靠收尾。
@@ -97,6 +90,8 @@ public-preview 的成品 smoke 与 L10-E 保持隔离：它不复用 development
 源码采用单仓库共存，平台成品采用互斥边界：Windows 或 macOS 的 checkout 都可包含另一平台工程，但 Windows ZIP 与 macOS `.app/DMG/Sparkle ZIP` 的构建输入、依赖锁、运行时和启动器分别受独立白名单与反向平台拒绝门禁保护。共享 `src/`、`web/` 只避免业务分叉，不表示平台壳或 runtime 可以交叉进入成品。
 
 退休的预公开包和平台资产只保留在私有备份中，绝不能上传、配对或用作公开 Release 证据。macOS 正式发布仍需要新的 Developer ID、签名和公证证据。
+
+</details>
 
 ## 3. 第一性原则
 
@@ -130,50 +125,36 @@ public-preview 的成品 smoke 与 L10-E 保持隔离：它不复用 development
 - `runtime`：localhost PID、SQLite、服务日志、偏好和皮肤。
 - 每个活动目录通过 SHA1 派生的 `target_id` 获得独立档案。
 
+<a id="overview"></a>
+
 ## 4. 总体架构
 
 ```mermaid
 flowchart TB
-    User["Windows 浏览器 / macOS WKWebView"]
-    Entry["Windows 启动器 / macOS SwiftUI 壳"]
-    Web["web/templates + web/static"]
-    API["api/app.py<br/>HTTP、错误码、SSE"]
-    Service["services/ 领域服务<br/>AppState 组装"]
-    Monitor["monitoring<br/>独立 daemon 与同步状态机"]
-    Extract["extraction<br/>PDF / OFD / XML 票头提取"]
-    Projection["projections<br/>普通汇总、成本、单据"]
-    Domain["domain<br/>Pydantic 契约"]
-    Target["targets<br/>配置、路径、TargetProfile"]
-    Storage["storage<br/>原子文件读写 + SQLite"]
-    Platform["平台适配<br/>Tk / NSOpenPanel / 进程所有权"]
-    Release["release<br/>core 包与构建清单"]
-    Files["源发票与 CSV/XLSX/JSON"]
-    DB["SQLite tasks/events/settings/cache"]
-
-    User --> Entry --> API
-    User --> Web --> API
-    API --> Service
-    Service --> Monitor
-    Service --> Extract
-    Service --> Projection
-    Service --> Target
-    Service --> Storage
-    Service --> Platform
-    Monitor --> Extract
-    Monitor --> Projection
-    Monitor --> Storage
-    Extract --> Domain
-    Projection --> Domain
-    Projection --> Files
-    Target --> Domain
-    Storage --> DB
-    Entry --> Target
-    Release --> Entry
-    Release --> API
-    Release --> Web
+    Host["Tauri 2 桌面宿主"] -->|启动与校验| API["FastAPI /api/v1"]
+    Host --> Web["Vue 工作区或经典页"]
+    Browser["系统浏览器"] --> Web
+    Web -->|同源 HTTP| API
+    API -->|SSE| Web
+    API --> Services["领域服务与 AppState"]
+    Client["开发版 MCP / CLI"] -->|本机私有通道| Gateway["AgentGateway"]
+    API -->|配对、授权与审批| Gateway
+    Gateway -->|按策略读取| Services
+    Services -->|启停与同步请求| Monitor["独立监控进程"]
+    Monitor --> Parse["提取、分类、同票核对"]
+    Source["活动目录源发票"] --> Parse
+    Parse --> Projection["普通汇总与成本投影"]
+    Services -->|查询| Projection
+    Monitor --> DB["SQLite 任务、事件、设置与缓存"]
+    Services --> DB
+    Gateway -->|审计与授权| DB
 ```
 
+桌面端由 Tauri 2 启动 Python 后端，工作区 `/workspace/` 与经典页 `/` 共用服务。浏览器也可直接访问运行中的本机服务。监控进程保持独立。Agent 网关随 FastAPI 启停，管理页面使用 HTTP，客户端调用走本机私有通道。独立官网使用合成数据，不参与业务计算。
+
 理想依赖方向是“外层适配器依赖内层领域和服务”。ENG-03 之后，用例实现在 `services/` 下的领域服务里；`AppState` 是组装根，持有共享的 config、活动 TargetProfile 与 RLock，把各领域服务暴露为公开属性，并保留切换 watch_dir、删除所选两条跨域编排；路由以 `state.<服务>.<方法>` 直接调用领域服务（ENG-08）。
+
+<a id="folders"></a>
 
 ## 5. 目录树与职责
 
@@ -183,12 +164,16 @@ flowchart TB
 ├─ config/                                   本地配置；不得泄露业务绝对路径
 ├─ .github/workflows/                        非发布 CI；不持有签名与发布权限
 ├─ docs/                                     架构、迁移、监控、Git、平台与发行手册
-├─ macos/InvoiceHubMac/                      SwiftUI/WKWebView 壳、Sparkle 与正式构建脚本
+├─ frontend/                                 Vue 工作区源码，构建到 web/static/app/
+├─ src-tauri/                                当前桌面宿主、原生交互与后端生命周期
+├─ macos/InvoiceHubMac/                      SwiftUI/WKWebView 参考壳与迁移资料
 ├─ requirements/                             按平台/用途拆分的输入与哈希锁
 ├─ scripts/dev/                              开发测试和构建入口
 ├─ scripts/tools/                            随包做账 runner 包装
 ├─ scripts/windows/                          正式 Windows 启停和 monitor 入口
 ├─ src/invoice_hub/
+│  ├─ mcp/                                   MCP 协议、客户端、工具目录与预制任务
+│  ├─ invoicing/                             开票规则与模板
 │  ├─ domain/                                领域模型与外部契约
 │  ├─ bookkeeping/                           W8/W9 做账状态、校验、映射和批次
 │  ├─ bank/                                  银行对账单/回单整理、勾稽、建议分录与脱敏底稿（命令行）
@@ -206,7 +191,7 @@ flowchart TB
 ├─ web/static/                               公共 CSS、页面 JS、内置皮肤
 ├─ tests/                                    Python、API、静态前端和发布契约
 ├─ 发票文件/                                 脱敏默认 watch_dir 占位
-└─ 根目录三个 BAT                            用户第一视图正式入口
+└─ 根目录 BAT                                Windows 启动、两种停止方式与环境诊断
 ```
 
 详细到每个文件的地图见 [FILE_MAP.md](architecture/FILE_MAP.md)。
@@ -248,9 +233,12 @@ flowchart LR
 | `storage` | `atomic_write_json`、`SQLiteRepository` | 原子读写、任务、事件 | 发票主存储 |
 | `monitoring` | `run_monitor`、`MonitorSynchronizer.run_sync` | 持续观察、变化判断、自动重建 | Web 页面生命周期 |
 | `services` | `AppState`（组装根）、各领域服务（`bookkeeping`、`documents`、`costs`、`dossier`、`preview_print`、`invoice_selection`、`invoice_list`、`invoice_rename`、`settings`、`diagnostics`、`monitor_control`、`background_sync`、`about`、`appearance`、`ocr`、`server_shutdown`、`company_registry`（WS-07 公司清单，`state.companies`）、`company_views`（按公司只读目录，`state.company_views`））、`MonitorBridge`、`SkinService`、`UpdateService` | 用例编排、并发锁、平台协调与受限更新检查 | HTTP 细节 |
+| `mcp` 与 `cli` | `GatewayClient`、`AgentGateway` | 开发版的本机协议、授权和过滤 | 直接改写发票与投影 |
 | `api` | `create_app` | HTTP、错误码、静态文件、SSE | 重复业务算法 |
-| `platform` | `pick_directory`、`open_local_path` | Windows Python 适配；macOS 原生适配在 Swift 壳 | 领域判断 |
+| `platform` | `pick_directory`、`open_local_path` | 平台适配与桌面宿主桥接，Swift 壳仅作参考 | 领域判断 |
 | `release` | `build_core`、三类 manifest、`provenance`、`update_metadata`、`sbom`、`source_snapshot` | 脱敏确定性包、身份/依赖证明、从真实产物/收据/Tag 派生的更新元数据与对应源码；公开 Feed 在 macOS 用 Tag 派生验证器复验实际成品 | 用户业务数据迁移或外部平台发布 |
+
+<a id="pipeline"></a>
 
 ## 8. 端到端主链
 
@@ -301,22 +289,20 @@ BAT/页面/monitor 触发
 | 当前实现 | Windows 与 macOS 均有 Tauri 桌面宿主 | 桌面、浏览器回退与 BAT 分开验收，见[平台架构](architecture/PLATFORM_ARCHITECTURE.md) |
 | 发布阻断 | Windows 与 macOS 正式脚本已实现但真机/签名证据未齐 | 自动化通过不等于 ZIP/DMG 已放行，必须分别执行平台手册 |
 | 当前实现 | 支持按需 PaddleOCR 官方 API 或自建服务 | 正式包不内置本地 OCR 运行时，实网及真实样本另验 |
-| 当前实现 | SQLite 建有 `settings` 和 `cache` 表 | 当前主要业务消费者集中在 `tasks/events`，不能误称已有数据库主存储 |
+| 当前实现 | SQLite 建有 `settings` 和 `cache` 表 | 开发版 Agent 用 `settings` 保存配对元数据与规则。发票仍以源文件为准 |
 
 ## 11. 文档维护规则
 
-- 新增、删除或重命名工程文件：同步 `FILE_MAP.md` 和文档契约测试。
-- 修改平台入口、选择器、进程所有权、构建握手或打包：同步 `PLATFORM_ARCHITECTURE.md` 和平台工作流。
-- 修改 API、SSE、页面消费或错误语义：同步 `INTERFACES_AND_FLOWS.md`。
-- 修改字段、公式、数据库或状态 JSON：同步 `DATA_AND_ALGORITHMS.md`。
-- 修改跨模块影响范围或验收门禁：同步 `AGENT_TASK_MAP.md`。
-- 在复杂代码旁新增注释：先核对 `COMMENT_RATIONALE_MAP.md`，只解释原因和不变量。
+按[收尾清单](architecture/AGENT_TASK_MAP.md#task-closeout)选择需要更新的地图、用户说明和验收记录。新增文档要能从[文档导航](README.md)经对应专题到达。改动架构总图涉及的模块关系时同步本页。
+
 - 回溯旧工作区功能或故障：使用 `docs/legacy/OLD_WORKSPACE_CHANGELOG_INDEX.md` 的脱敏路线；私有原文不得进入公开工作树。
 - 不在文档中写本机业务绝对路径、真实发票信息、运行态快照或本地配置值。
 - 不维护易漂移的固定测试总数；以当前测试收集结果为准。
 - 每次基线切换必须记录分支、commit、验收状态，并更新 `CHANGELOG.md`。
 
 ## 12. 相关真值文档
+
+- [文档导航](README.md) · [首次使用](USER_GUIDE.md#start) · [Agent 与 MCP](AGENT_ACCESS_DESIGN.md#connect)
 
 - [`AGENTS.md`](../AGENTS.md)
 - [`CHANGELOG.md`](../CHANGELOG.md)

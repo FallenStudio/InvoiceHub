@@ -1,8 +1,8 @@
-# 开票与用票业务层量化规则架构设计（第 1 部分已在开发线实现）
+# 开票与用票业务层量化规则架构设计（开发版含本地草稿）
 
-> **2026-12-08 实现进度**：`BE-P4-05` 第 1 部分及 `AUTO-05` 官方双模板引擎与量化 Skill 已在开发线升级落地：纯领域包 `src/invoice_hub/invoicing/` 现已支持规则 `INV-B01`–`B10`、全部 7 类官方特定业务要素校验，以及用户提供的空白官方多表模板就地填充（`pt:20260401` 四表批量开票与 `mx;20250501` 双表蓝字项目明细导入，保留隐藏版本表/字典与下拉验证、全文本 `@` 写入、折扣自动折算、多表读回核对）；对应版本化量化 Skill 已沉淀至 [模板化批量开票 Skill](skills/etax-batch-invoice-template/SKILL.md)。尚无 API、页面、暂存或 MCP 工具；仓库不附带官方二进制模板；政策数值仍待签署。见[数据与算法](architecture/DATA_AND_ALGORITHMS.md)。
+> **2026-12-08 实现进度**：`BE-P4-05` 第 1 部分及 `AUTO-05` 官方双模板引擎与量化 Skill 已在开发线升级落地：纯领域包 `src/invoice_hub/invoicing/` 现已支持规则 `INV-B01`–`B10`、全部 7 类官方特定业务要素校验，以及用户提供的空白官方多表模板就地填充（`pt:20260401` 四表批量开票与 `mx;20250501` 双表蓝字项目明细导入，保留隐藏版本表/字典与下拉验证、全文本 `@` 写入、折扣自动折算、多表读回核对）；对应版本化量化 Skill 已沉淀至 [模板化批量开票 Skill](skills/etax-batch-invoice-template/SKILL.md)。仓库不附带官方二进制模板，政策数值仍待签署。见[数据与算法](architecture/DATA_AND_ALGORITHMS.md)。
 
-> 本文为 `v1.0.0` 上线后的领域业务层架构设计，**不代表已实现产品能力**。现行能力与接口以[实现状态](../IMPLEMENTATION_STATUS.md)、[接口与流程](architecture/INTERFACES_AND_FLOWS.md)与源码为准；关联路线与待办见[未来工作总览 AUTO-01—04](PRODUCT_BACKLOG.md#auto-01)与[自动化工作台设计](AUTOMATION_WORKFLOWS_AND_SPECIALIZATION_DESIGN.md)。
+> **后续实现**　[本地公司开票工作台与 HTTP 接口](architecture/INTERFACES_AND_FLOWS.md#invoice-draft-flow)已支持核准档案、计划、读回、暂存与确认。下文受控浏览器通道仍是[自动化设计](AUTOMATION_WORKFLOWS_AND_SPECIALIZATION_DESIGN.md)。通用 MCP 写入、自动开具与申报未开放。
 >
 > **来源与时效声明**：本文核心业务规则与状态机提炼自国家税务总局体系公开的《发票电子化改革（金税四期）新电子税务局版操作指引（纳税人端）V1.0》（编写日期：2022-12-12），并结合 2026-11-30 对现行全国统一规范电子税务局（`/szzh/` 与 `dppt /invoice-business`）的脱敏结构实测做了演进校准。**凡涉及具体税率、扣除率、税收分类编码简称与优惠资格的条款，进入可计算规则包前均须按[税务政策来源与核验](TAX_POLICY_SOURCES_AND_REVIEW.md)对照最新 A 级官方原文人工复核签署**，不将 2022 版指南直接等同于永久有效税法。
 

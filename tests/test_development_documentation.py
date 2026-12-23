@@ -3,7 +3,10 @@ import re
 import shutil
 import subprocess
 from pathlib import Path
-from urllib.parse import unquote
+from urllib.parse import unquote, urlsplit
+
+import pytest
+from scripts.dev import agent_handoff, check_doc_sync
 
 ROOT = Path(__file__).resolve().parents[1]
 FILE_MAP = ROOT / "docs" / "architecture" / "FILE_MAP.md"
@@ -138,6 +141,7 @@ TAURI_FOUNDATION_FILES = tuple(
 CURRENT_FACT_DOCS = (
     *ARCHITECTURE_DOCS,
     ROOT / "docs/AGENT_HANDOFF.md",
+    ROOT / "docs/README.md",
     ROOT / "AGENTS.md",
     ROOT / "README.md",
     ROOT / "IMPLEMENTATION_STATUS.md",
@@ -174,6 +178,8 @@ NEW_GOVERNED_FILES = {
 } | {
     LEGACY_CHANGELOG_INDEX.relative_to(ROOT).as_posix(),
     "tests/test_development_documentation.py",
+    "scripts/dev/check_doc_sync.py",
+    "docs/README.md",
 }
 
 MARKDOWN_LINK_RE = re.compile(r"!?\[[^\]]*\]\((?P<target><[^>]+>|[^\s)]+)")
@@ -185,13 +191,13 @@ HISTORICAL_GIT_OBJECT_RE = re.compile(
 )
 
 
-def _git_tracked_files() -> set[str] | None:
+def _git_files(*options: str) -> set[str] | None:
     git = shutil.which("git")
     if not git:
         return None
     try:
         result = subprocess.run(
-            [git, "ls-files", "-z"],
+            [git, "ls-files", "-z", *options],
             cwd=ROOT,
             check=False,
             capture_output=True,
@@ -253,10 +259,12 @@ def _filesystem_governed_files() -> set[str]:
 
 
 def _governed_files() -> set[str]:
-    tracked = _git_tracked_files()
+    tracked = _git_files()
     if tracked is None:
         return _filesystem_governed_files()
-    return tracked | NEW_GOVERNED_FILES
+    # Check new guides before staging, keeping ignored drafts outside the inventory.
+    guides = _git_files("--others", "--exclude-standard", "--", "docs/*.md") or set()
+    return tracked | NEW_GOVERNED_FILES | guides
 
 
 def _assert_fences_are_balanced(path: Path) -> int:
@@ -303,23 +311,60 @@ def test_architecture_documents_are_interlinked_and_local_links_exist() -> None:
     assert "docs/architecture/FILE_MAP.md" in agents
     assert "docs/architecture/INTERFACES_AND_FLOWS.md" in agents
     assert "docs/architecture/DATA_AND_ALGORITHMS.md" in agents
+    assert "(docs/README.md)" in readme
 
-    broken: list[str] = []
-    for source in CURRENT_FACT_DOCS:
-        text = source.read_text(encoding="utf-8")
-        for match in MARKDOWN_LINK_RE.finditer(text):
-            target = match.group("target").strip("<>")
-            if target.startswith(("#", "http://", "https://", "mailto:")):
+
+def _markdown_anchors(text: str) -> set[str]:
+    anchors = set(re.findall(r'<a\s+(?:id|name)="([^"]+)"', text))
+    for title in re.findall(r"^#{1,6}[ \t]+(.+)$", text, re.MULTILINE):
+        # The handbook uses explicit IDs and Chinese headings with inline code.
+        slug = re.sub(r"[^\w -]", "", title.strip().lower()).replace(" ", "-")
+        anchor = slug
+        suffix = 0
+        while anchor in anchors:
+            suffix += 1
+            anchor = f"{slug}-{suffix}"
+        anchors.add(anchor)
+    return anchors
+
+
+def test_documentation_links_anchors_and_reader_navigation() -> None:
+    pages = {ROOT / name for name in _governed_files() if name.endswith(".md")}
+    pages.update(CURRENT_FACT_DOCS)
+    documents = {}
+    for path in pages:
+        assert path.resolve().is_relative_to(ROOT), path
+        documents[path] = re.sub(
+            r"(?ms)^ {0,3}(`{3,}|~{3,})[^\n]*\n.*?^ {0,3}\1[ \t]*$",
+            "", path.read_text(encoding="utf-8"),
+        )
+    anchors = {path: _markdown_anchors(text) for path, text in documents.items()}
+    links = {path: set() for path in pages}
+    broken = []
+    for source, text in documents.items():
+        # Start at the end of the label so linked images contribute both targets.
+        for raw in re.findall(r"\]\((<[^>]+>|[^\s)]+)", text):
+            url = urlsplit(raw.strip("<>"))
+            if url.scheme or url.netloc:
                 continue
-            target_path = unquote(target.split("#", 1)[0].split("?", 1)[0])
-            if not target_path:
-                continue
-            resolved = (source.parent / target_path).resolve()
-            if not resolved.exists():
-                broken.append(
-                    f"{source.relative_to(ROOT)} -> {target}"
-                )
-    assert not broken, "broken local Markdown links:\n" + "\n".join(broken)
+            target = (source.parent / unquote(url.path)).resolve() if url.path else source
+            if not target.is_relative_to(ROOT) or not target.exists():
+                broken.append(f"{source.relative_to(ROOT)} -> {raw}")
+            elif target in pages:
+                links[source].add(target)
+                if url.fragment and unquote(url.fragment) not in anchors[target]:
+                    broken.append(f"{source.relative_to(ROOT)} -> {raw}")
+    assert not broken, "broken local Markdown links:\n" + "\n".join(sorted(broken))
+
+    pending = [ROOT / "docs/README.md"]
+    seen = set()
+    while pending:
+        page = pending.pop()
+        if page not in seen:
+            seen.add(page)
+            pending.extend(links[page] - seen)
+    unreachable = sorted(p.relative_to(ROOT) for p in pages - seen if p.is_relative_to(ROOT / "docs"))
+    assert not unreachable, f"unreachable from docs/README.md: {unreachable}"
 
 
 def test_platform_architecture_covers_macos_and_shared_boundaries() -> None:
@@ -363,7 +408,11 @@ def test_agent_entries_and_scoped_rules_remain_navigable() -> None:
     assert agents.stat().st_size <= 16 * 1024
     assert claude.stat().st_size <= 4 * 1024
     for entry in (agents, claude):
-        assert "AGENT_TASK_MAP.md#quick-lookup" in entry.read_text(encoding="utf-8")
+        text = entry.read_text(encoding="utf-8")
+        for anchor in ("task-start", "quick-lookup", "task-closeout"):
+            assert f"(docs/architecture/AGENT_TASK_MAP.md#{anchor})" in text
+    assert "scripts.dev.check_doc_sync" in task_text
+    assert "(../../CHANGELOG.md#未发布)" in task_text
     for rule in ARCHITECTURE_RULES:
         assert rule.is_file()
         assert f"(rules/{rule.name})" in task_text
@@ -391,6 +440,60 @@ def test_agent_entries_and_scoped_rules_remain_navigable() -> None:
                 r'<a id="([^"]+)"></a>', destination.read_text(encoding="utf-8")
             )
             assert anchors.count(fragment) == 1, f"{source.relative_to(ROOT)} -> {target}"
+
+
+def test_closeout_distinguishes_task_changes_from_preexisting_edits() -> None:
+    log, file_map = check_doc_sync.CHANGELOG, check_doc_sync.FILE_MAP
+    tool = "src/invoice_hub/mcp/tools.py"
+    old = {"kind": "file", "sha256": "already-edited"}
+    new = {"kind": "file", "sha256": "changed-again"}
+    files = {log: old, file_map: old, tool: old}
+    before = {"files": files}
+    assert check_doc_sync.check_changes(before, before) == ([], [])
+
+    edits = {**files, tool: new, log: {**old, "executable": True}}
+    missing, review = check_doc_sync.check_changes(before, {"files": edits})
+    assert missing == [log]
+    assert "docs/AGENT_ACCESS_DESIGN.md" in review
+    assert "IMPLEMENTATION_STATUS.md" in review
+    for change in ({tool: {"kind": "missing"}}, {"docs/new.md": new}):
+        after = {"files": {**files, **change, log: new}}
+        assert check_doc_sync.check_changes(before, after)[0] == [file_map]
+        after["files"][file_map] = new
+        assert check_doc_sync.check_changes(before, after)[0] == []
+
+
+def test_closeout_uses_first_snapshot_and_rejects_other_worktrees(tmp_path, monkeypatch) -> None:
+    if not shutil.which("git"):
+        pytest.skip("Git required for a repository task")
+    root = (tmp_path / "source").resolve()
+    root.mkdir()
+    # This isolated fixture starts with an already edited, untracked changelog.
+    subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+    log = root / "CHANGELOG.md"
+    log.write_text("previous work", encoding="utf-8")
+    page = root / "README.md"
+    page.write_text("old", encoding="utf-8")
+    args = ["--state-root", str(tmp_path / "private"), "--project", "Example"]
+    task = ["--task", "docs"]
+    init = [*args, "init", *task, "--workspace", str(root), "--actor", "A",
+            "--title", "docs", "--goal", "docs", "--acceptance", "checked", "--next-step", "edit"]
+    assert agent_handoff.main(init) == 0
+    page.write_text("changed", encoding="utf-8")
+    release = [*args, "release", *task, "--actor", "A", "--expect-revision", "1",
+               "--next", "update docs", "--processes-checked"]
+    assert agent_handoff.main(release) == 0
+    journal = tmp_path / "private/Example/tasks/docs/EVENTS.jsonl"
+    saved = journal.read_bytes()
+    monkeypatch.setattr(check_doc_sync, "ROOT", root)
+    assert check_doc_sync.main([*args, *task]) == 1
+    log.write_text("current task", encoding="utf-8")
+    assert check_doc_sync.main([*args, *task]) == 0
+    monkeypatch.setattr(check_doc_sync, "ROOT", tmp_path / "other")
+    with pytest.raises(SystemExit) as error:
+        check_doc_sync.main([*args, *task])
+    assert error.value.code == 2
+    assert journal.read_bytes() == saved
 
 
 def test_architecture_mermaid_and_markdown_fences_are_balanced() -> None:

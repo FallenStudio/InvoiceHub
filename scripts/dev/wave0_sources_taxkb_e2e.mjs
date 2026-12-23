@@ -188,6 +188,16 @@ await runBrowserScenario({
         });
         const readBox = await cards.first().getByRole('button', { name: '阅读原文' }).boundingBox();
         assert(readBox && readBox.y + readBox.height <= page.viewportSize().height, JSON.stringify(readBox));
+        // Verify collapsible TAX-06 "试试这样用" panel expands cleanly without overflow across 5 skins x 1440/390.
+        const tryToggle = shell.locator('button.tax-kb-try-toggle');
+        assert.equal(await tryToggle.getAttribute('aria-expanded'), 'false');
+        await tryToggle.click();
+        assert.equal(await tryToggle.getAttribute('aria-expanded'), 'true');
+        assert.equal(await shell.locator('.tax-prompt-examples__item').count(), 5);
+        assert.equal(await shell.locator('.tax-prompt-examples code').count(), 0);
+        await assertNoOverflow(`kb-try-prompts-${theme}-${width}`);
+        await tryToggle.click();
+        assert.equal(await tryToggle.getAttribute('aria-expanded'), 'false');
         await page.screenshot({ path: resolve(output, `kb-${theme}-${width}.png`) });
         await pager.getByText('下一页').click();
         await shell.getByText('合成增值税办理事项（第 11 项）', { exact: true }).waitFor();

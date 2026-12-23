@@ -1,5 +1,18 @@
 # InvoiceHub 注释与设计原因地图
 
+[架构总图](../DEVELOPMENT_ARCHITECTURE.md#overview) · [任务导航](AGENT_TASK_MAP.md#quick-lookup) · [注释审查](#review)
+
+- **业务保护**　[票头与同票](#invoice-guards) · [成本](#cost-guards) · [监控](#monitor-guards)
+- **Agent 与 MCP**　[本机授权](#agent-guards) · [预制任务](#preset-guards) · [税务审批](#proposal-guards)
+
+## 2026-12-22/23 TAX-06 只读 Prompts、税务参数绑定、公开附件/日历脱敏豁免与三代官方 Skill 兼容
+
+- `mcp/prompts.py` 与 `mcp/tools.py` 的地区码和年月正则统一使用 ASCII `[0-9]`（禁用默认 Unicode `\d`），防止全角数字（如 `３２００００`）绕过格式校验；`prompts/get` 仅以 JSON 参数块加显式数据边界声明生成 `role: "user"` 文本，且绝不调用 `GatewayClient` 或触碰私有文件，确保不绕过后续 `tools/call` 授权。
+- `mcp/tools.py::TaxArguments` 与 `agent_gateway.py::_call` 仅允许 9 项 `tax_kb`/`tax` 工具省略 `target_id` 并由已认证网关绑定配对记录中的 `agent["target_id"]`（因 `AUTO-03B-8` 隐藏界面原始 `target_id` 后，新会话触发 MCP Prompts 或「试试这样用」无法获知目标哈希）；显式传错 `target_id` 或活动目录切换仍严格返回 `SCOPE_DENIED`，15 项基础工具与 `wait_for_events` 保持 `target_id` 必填。`search_tax_kb` 在 Schema、Prompts、`SKILL.md` 与 `taxKbPrompts.ts` 同步显式注明 `category`（`180`–`184`）须搭配 `source_id="chinatax_znhd"`，避免模型试错触发 `TAX_KB_FILTER_INVALID`。
+- `agent_redaction.py::AgentRedactor.filter` 的 `collect()` 与 `walk()` 仅对 `invoicehub.get_tax_calendar` 的 `items[].authority_name`（公开税务机关名）及 `invoicehub.get_tax_policy_full` 的 `document.attachments[].name` / `size_bytes`（已由 `cached_attachments` 严格白名单校验的官网附件元数据）定向豁免敏感词登记与字段放行，防止带官方附件的法规公告（如《国家税务总局公告 2024 年第 11 号》）误触 `REDACTION_BLOCKED`，同时绝不放松 `insight`、顶层 `document.name`、`summary_only`、`denied_fields` 及其他工具的脱敏拦截。
+- `agent_adapters.py` 保留 `_LEGACY_SKILL`（v1 无 `skill_hash` 清单兼容）、`_PRESET_SKILL`（v2 预制任务）与当前 `SKILL`（v3 双路检索与办税日历）三代官方哈希集合 `OFFICIAL_SKILL_HASHES`：未改动旧版可平滑 `refresh`/`remove`，任何用户本地改动仍按 `409 ADAPTER_ENTRY_CONFLICT` 拒写。
+- `TaxAgentPromptExamples.vue` 结构上不接收公司名/税号/金额 props，且在 `TaxKnowledgeBase.vue` 顶部默认折叠，保证零公司 PII 拼接且不挤占 390×844 首屏检索与首条结果。守护见 `test_mcp_stdio.py`、`test_agent_policy.py`、`test_agent_gateway.py`、`test_agent_adapters.py`、`frontend/tests/{tax-kb,n1-automation-agent-ui}.spec.ts` 与两套 Chrome E2E。
+
 ## 2026-12-22 完整票号与供应商明细核对
 
 完整票号保留前导零。税额行和价税合计行均可能用于发票读回，所以按用户选择追加到各行。辅助证据不能借导出户名消除同额歧义。守护见 workspace-p3.spec.ts 和 test_voucher_import_check.py。
@@ -80,6 +93,20 @@
 
 `agent_gateway.py` 将访问放行时的规则判定绑定到单次提案，保存前复核策略版本、有效判定、会话与目录。仅检查永久 allow 会误拒 once/session。公开法规、笔记和导读可有同名字段，`AgentRedactor.filter` 依工具和返回分组识别公开原文，字段禁用仍先执行。守护见 `test_agent_gateway.py`、`test_agent_policy.py` 及 `n1_automation_agent_e2e.mjs`。
 
+## 2026-12-16 客户端跨版本运行
+
+客户端可能长时间持有旧 stdio 进程。`GatewayClient.live_tools` 通过独立短会话获取新工具定义，避免发现过程占用长期调用会话。网关重启会使旧连接失效，调用前可重连，调用后不可重放。配置文件存在仍可能缺少服务条目，`AgentAdapters._binding` 单独判断。跨路径更新必须先验证托管所有权。见 `test_running_stdio_follows_restarted_gateway_without_replaying`、`test_managed_refresh_is_atomic_and_preserves_other_clients`、`test_core_tracks_and_ships_mcp_with_the_application`。
+
+<a id="preset-guards"></a>
+
+## 2026-12-15 预制任务的身份和结果
+
+`GatewayClient._exchange` 只在建立本机通道时区分权限拒绝。客户端发现工具不需要连接网关，不能由此推断服务状态。凭据读取失败仍按未配对处理。守护测试为 `test_channel_failure_is_precise_and_private_for_mcp_and_cli`。预览环境可能静默忽略外部链接。`AgentPresetTasks.vue` 在点击时启动复制，独立请求本机服务打开客户端。系统超时后窗口仍可能出现，`PresetReceipts.launch` 在锁内占用一次打开机会，锁外调用系统。回执可在系统返回前完成，迟到的打开结果不能覆盖它。守护测试见 `test_launch_reservation_releases_lock_before_os_dispatch` 和 `n1-automation-agent-ui.spec.ts`。
+
+客户端可能把重复文件数复述成计价票数。`mcp/protocol.py` 仅在发票预制汇总成功后用 `invoice_summary_text` 格式化网关已过滤的摘要，避免重新读取投影泄露禁用字段。JSON 保留在首块以兼容机器读取。守护测试为 `test_invoice_text_uses_only_filtered_gateway_fields`。
+
+`preset_arguments` 只从配对取目标，单行分页不能裁掉全量统计。`PresetReceipts.begin/finish` 阻断串单、重放及客户端伪造结果。链接打开和模型回复都不能证明网关执行成功。`AgentPresetTasks.vue` 用请求代次隔离切换前后的回执。适配器按安装时的 Skill 哈希判断是否可以清除，旧清单仅匹配旧原文。守护测试见 `test_agent_presets.py`、`n1-automation-agent-ui.spec.ts` 与 N1 浏览器场景。
+
 ## 2026-12-14 电税防误写
 
 `etax_readonly.py` 在建锁目录前先验主体，锁内重读公司。WS-07 小计跳过未知值，比较前必须检查清单证据。TAX-01 只读模式绕开建库和迁移。`guard()` 分层：凭据与红区完整模块名全局递归硬拒，短动作词拦截键名、控制字段与独立动词值，仅对顶层 `snapshots` 下精确只读证据路径（含合法 `TAX_TYPES`）放行正常业务描述，防止控制字段嵌套同名后缀绕过。税费与申报分属两个文件，写税费前把原字节原子备份为普通文件，第二步失败用备份回滚；进程中断保留标志并阻止重放，不能承诺跨文件断电原子性。仅社保回写不改税费记录与 revision。守护见 `test_etax_readonly.py`。
@@ -114,6 +141,8 @@
 | `platform/trash.py::restore_from_trash` 与 4 条 `/restore` 路由 | 删除撤销是高频容错动作，必须严禁覆盖用户删后新建的同名文件或穿越符号链接，且不得将回收站真实物理路径直接暴露给前端传入；故采用不透明 `job_id`/`trash_id` 凭据加目标存在性/链接双检查。 | `test_trash_restore.py` |
 | `src-tauri/src/app_icon.rs::AppIconState` | Python 收到宿主成功响应后才写盘。角标只取主线程锁内的已提交选择，失败重放上一帧，避免旧文件或迟到命令覆盖新图标。Windows 窗口借用句柄，须等所有窗口替换后再回收。 | `test_tauri_lifecycle_contract.py`、`cargo test` |
 | `frontend/src/scrollLock.ts`、`InvoicePreviewZoomStage.vue` | 预览抽屉与 `WsModal` 均需锁定 `html.ws-modal-open`；引用计数锁确保多层叠加关闭时不提前恢复背景滚动；缩放舞台以容器视口中心计算对称滚动补偿，使发票在滚轮与按钮缩放中保持居中均衡。 | `preview-zoom-backdrop.spec.ts`、`tests/app.spec.ts` |
+
+<a id="proposal-guards"></a>
 
 ## 2026-12-09 税务 MCP 提案审批与法规快照复核（BE-P4-04）
 
@@ -158,6 +187,8 @@
 |---|---|---|
 | `AgentGateway._wait_events` / `SQLiteRepository.scoped_event_headers` | 独立 monitor 写同一个 SQLite。等待在应用锁外，读前后重验授权，先按绑定目录过滤再分页。取消事件唤醒吊销会话。 | `tests/test_agent_activity.py` |
 | `mcp/protocol.py` 订阅线程 / `AgentGateway._audit` / 支持包 | 通知从独立会话送达并与 RPC 帧串行。只传播 URI。审计记录字段名，支持包抽掉事件载荷和标识。 | `tests/test_agent_activity.py`、`tests/test_mcp_stdio.py` |
+
+<a id="agent-guards"></a>
 
 ## 2026-12-07 本机 Agent 信任与失败边界（BE-P4-01）
 
@@ -235,8 +266,8 @@
 | 文件与符号 | 原因与不变量 | 守护 |
 |---|---|---|
 | `frontend/src/main.ts::mountWorkspace`、`frontend/src/components/ClassicModuleView.vue::onFrameLoad`、`web/static/js/workspace-embed.js`、`web/static/js/common.js` | 经典设置页仅在 URL 带 `workspace_embed=1` 且命中白名单路径时隐藏 `.topbar` 并注入桥接脚本；一旦子帧跳往 `/website/`（其「返回工作台」原指裸 `/settings#about`）、`/backend`、`/` 或 `/workspace/*`，就会在 `v-show` 常驻子帧内露出经典顶栏或二次挂载完整 Vue 工作区形成“套娃”。四层纵深防护确保结构上不可能套娃：（1）`main.ts` 检测 `window.self !== window.top` 时将路径交回同源 `window.top` 并拒绝挂载 `App.vue`；（2）`ClassicModuleView.onFrameLoad` 对每次加载核验同源路径与 `workspace_embed=1`，越界路由交还外层并重置子帧、漏参经典页原地补齐参数；（3）`workspace-embed.js` 在捕获阶段统一拦截全部 `/workspace*` 链接并在 `window` 冒泡阶段兜底拦截 `/website/` 与 `/backend`；（4）`common.js` 在 `.module-frame` 内首屏被动隐藏 `.topbar`。 | `tests/workspace_embed.test.cjs`、`frontend/tests/modules.spec.ts`、`tests/test_workspace_frontend.py` |
-| `platform/windows.py::open_local_browser_page`、`services/settings.py::open_local_page`、`services/about.py::open_about_link`、`web/static/js/page-settings.js` | `open_external_url` 必须保持纯 HTTPS 且拒绝相对路径（`test_api_contract.py` 锁定 `/api/v1/about/links/website` 返回 400），而 Tauri `main.rs::on_new_window` 拒绝除发票打印外的一切 `target="_blank"` 弹窗；因此新增独立的 `open_local_browser_page`（仅允许回环主机 + `website|backend` 固定枚举，经 `host_rpc.child_environment()` 剥离宿主令牌启动系统浏览器），并为 `open_about_link` 增加 `releases`（校验 `release_notes_url` 属于 `UPDATE_ALLOWED_HOSTS` 后打开，否则回退 `RELEASES_URL`），同时让 `installMacUpdate` 在无 `window.invoiceHubMac` 时调用 `POST /api/v1/update/install` 对接 Tauri 宿主委托更新。嵌入态 `/skins` 由 `api/workspace.py` 注入 `#embeddedSkinsBackLink` 且 `App.vue::navigate` 在 `route.fullPath === nextTarget` 时显式调用 `modules.open`，消除二次往返 `/skins -> /settings#appearance` 路由空操作死胡同。 | `tests/test_api_contract.py`、`website/tests/demo.test.cjs`、`tests/test_workspace_frontend.py` |
-| `frontend/src/components/WorkspaceSettings.vue`、`Settings*Panel.vue`、`CompanyPanel.vue`、`ShutdownDialog.vue`、`WorkspaceModule.vue`、`stores/workspace.ts` | 全局设置中心原生 Vue 化与去代码块化重构（WS-13）彻底移除 `/workspace/settings` 的 `ClassicModuleView` `iframe` 与 `100dvh` 双层滚动，收拢为 4 组 13 项单滚动视图，并将所有开发态路径墙/PID/锁文件/原始摘要 `<pre>` 收入默认折叠 `<details>`（主区零裸露 `<code>` 与顶部只读 KV 表）。加载单据状态使用 `/api/v1/documents/state?selection_only=true`，防止仅打开设置页就触发无关出库目录扫描；全部 13 分类以 `v-show` 保活并在各子面板用脏草稿守卫隔离 SSE 刷新，防止覆盖用户未保存的目录/单据/OCR/服务器来源/临时识别/标签编辑；非隔离皮肤启用前经 `prepareSkinStylesheet` 预加载 CSS；`ShutdownDialog` 新增可选 `directBehavior` 支撑设置运行页按已记住偏好单次提交并在失败时回退确认模式（不自动重发），左栏电源键保持始终确认；`SettingsCompaniesPanel` 通过 `workspace.openCompanySection`（一次性 `pendingCompanySection` 信号，由 `CompanyPanel` 在挂载与变更时消费）保证即使目标公司标签尚未挂载也能精准落地至其「设置」分区，同时严守多公司隔离不跨公司写盘；`SettingsPreferencesPanel` 通过 `workspace.stickyHScroll` 实时控制 `App.vue` 底部常驻横向滚动条挂载并支持隐藏列与侧栏布局恢复。 | `frontend/tests/settings.spec.ts`、`frontend/tests/app.spec.ts`、`tests/test_workspace_frontend.py` |
+| `platform/windows.py::open_local_browser_page`、`services/settings.py::open_local_page`、`services/about.py::open_about_link`、`web/static/js/page-settings.js` | `open_external_url` 必须保持纯 HTTPS 且拒绝相对路径（`test_api_contract.py` 锁定 `/api/v1/about/links/website` 返回 400），而 Tauri `main.rs::on_new_window` 拒绝除发票打印外的一切 `target="_blank"` 弹窗；因此新增独立的 `open_local_browser_page`（仅允许回环主机 + `website\|backend` 固定枚举，经 `host_rpc.child_environment()` 剥离宿主令牌启动系统浏览器），并为 `open_about_link` 增加 `releases`（校验 `release_notes_url` 属于 `UPDATE_ALLOWED_HOSTS` 后打开，否则回退 `RELEASES_URL`），同时让 `installMacUpdate` 在无 `window.invoiceHubMac` 时调用 `POST /api/v1/update/install` 对接 Tauri 宿主委托更新。嵌入态 `/skins` 由 `api/workspace.py` 注入 `#embeddedSkinsBackLink` 且 `App.vue::navigate` 在 `route.fullPath === nextTarget` 时显式调用 `modules.open`，消除二次往返 `/skins -> /settings#appearance` 路由空操作死胡同。 | `tests/test_api_contract.py`、`website/tests/demo.test.cjs`、`tests/test_workspace_frontend.py` |
+| `frontend/src/components/WorkspaceSettings.vue`、`Settings*Panel.vue`、`CompanyPanel.vue`、`ShutdownDialog.vue`、`WorkspaceModule.vue`、`stores/workspace.ts` | 全局设置中心原生 Vue 化与去代码块化重构（WS-13）彻底移除 `/workspace/settings` 的 `ClassicModuleView` `iframe` 与 `100dvh` 双层滚动，收拢为[设置注册表](../SETTINGS_ARCHITECTURE_DESIGN.md#sections)驱动的单滚动视图，并将所有开发态路径墙/PID/锁文件/原始摘要 `<pre>` 收入默认折叠 `<details>`（主区零裸露 `<code>` 与顶部只读 KV 表）。加载单据状态使用 `/api/v1/documents/state?selection_only=true`，防止仅打开设置页就触发无关出库目录扫描；全部 13 分类以 `v-show` 保活并在各子面板用脏草稿守卫隔离 SSE 刷新，防止覆盖用户未保存的目录/单据/OCR/服务器来源/临时识别/标签编辑；非隔离皮肤启用前经 `prepareSkinStylesheet` 预加载 CSS；`ShutdownDialog` 新增可选 `directBehavior` 支撑设置运行页按已记住偏好单次提交并在失败时回退确认模式（不自动重发），左栏电源键保持始终确认；`SettingsCompaniesPanel` 通过 `workspace.openCompanySection`（一次性 `pendingCompanySection` 信号，由 `CompanyPanel` 在挂载与变更时消费）保证即使目标公司标签尚未挂载也能精准落地至其「设置」分区，同时严守多公司隔离不跨公司写盘；`SettingsPreferencesPanel` 通过 `workspace.stickyHScroll` 实时控制 `App.vue` 底部常驻横向滚动条挂载并支持隐藏列与侧栏布局恢复。 | `frontend/tests/settings.spec.ts`、`frontend/tests/app.spec.ts`、`tests/test_workspace_frontend.py` |
 | `frontend/src/stores/system.ts`、`frontend/src/App.vue::onUpdateLinkClick` / `scrollSettingsToTop`、`frontend/src/components/InvoiceTagsEditor.vue::refreshUsage` | 左栏 `↑`（`.rail-link--update`）此前未读取 `/api/v1/about` 导致无更新也常亮绿标，且外层已在 `/settings#about` 时重复点击因 `route.fullPath` 未变成为死按钮。`system.refresh()` 以非致命 `.catch(() => null)` 读取纯本地 `/api/v1/about`（兼容未 mock 该接口的旧测试）并监听 `updates.checked` SSE，仅在 `available` 时显示绿标与圆点；点击时无论路由是否已在 `/settings#about` 均激活原生设置 `#about` 分类并滚回顶部。`InvoiceTagsEditor` 的「更新使用计数」补充 `aria-busy` 与 `toast` 提示。 | `frontend/tests/app.spec.ts`、`frontend/tests/settings.spec.ts` |
 | `frontend/src/stickyHScroll.ts`、`frontend/src/components/StickyHorizontalScrollbars.vue`、`web/static/js/common.js::bindStickyHorizontalScrollbars` | 宽列表容器（`.directory-invoices-wrap`、`.overview-table-wrap`、`.payroll__scroll`、经典 `.document-preview-scroll` / `.table-shell` 等）无 `max-height` 时原生横向滚动条落于表格底端，长列表需大幅下滚才能拖到；且若改用第二个原生 `overflow-x: auto` 影子 div，在 macOS 默认“滚动时显示滚动条”设置下会被系统隐藏并在惯性滚动时出现双向事件回环抖动。因此改由单点浮层轨道 + 指针捕获滑块（不包裹/改写 `<table>`、不拦截普通纵向 `wheel`、按 `rect.bottom <= effectiveBottom + 2` 在触达列表底端时无缝隐藏交回原生滚动条）；`MutationObserver` 过滤 `[data-sticky-hscroll-root]` 自身变更且 `rAF` 调度采用独立 `scheduled` 标志避免同步回调卡死锁。 | `frontend/tests/sticky-hscroll.spec.ts`、`tests/test_frontend_contract.py`、`tests/test_workspace_frontend.py` |
 
@@ -245,7 +276,7 @@
 | 文件与符号 | 原因与不变量 | 守护 |
 |---|---|---|
 | `services/workspace_search.py::WorkspaceSearchService`、`api/routes/workspace_search.py` | 跨公司全局搜索与侧栏项目索引发生在普通 GET 请求中，绝不能扫描源盘或构造 `MonitorState`（否则会为未同步目录凭空创建 `runtime/targets/<id>` 并拖慢甚至破坏只读契约）；仅通过 `generations.resolve(...).is_file()` 读取已建投影，并从 `项目归属.json.invoices` 的 `{project, updated_at}` 字典安全提取项目名。 | `test_workspace_search_and_files.py`、`frontend/tests/workspace-phase2.spec.ts` |
-| `services/workspace_files.py::WorkspaceFileService`、`api/routes/workspace_files.py::_read_bounded_stream` | 生产锁定运行时（macOS/Windows `requirements/*.lock`）不包含 `python-multipart`；文件上传复用 `request.stream()` 有界二进制流（单文件 50 MiB 上限）与 `O_EXCL` 无覆盖写入，无需新增任何第三方依赖，且批量上传中途失败时前端立即从待导入队列剔除已成功文件并刷新剩余预览，防止重试重复生成副本。跨设备或无硬链支持的文件系统回退移动直接走 `O_CREAT | O_EXCL | O_NOFOLLOW`，绝不回退到会覆盖目标的 `os.rename()`。目录列表先应用文件名/扩展名筛选再受 2000 条响应上限截断（另设 10 万扫描安全阀），保证大目录超前 2000 项文件仍可通过检索直达。单文件纯大小写重命名必须先以 `lstat` + `os.path.samestat` 核对目标不是链接且确为同一 inode 才允许 `os.rename`，防止大小写敏感盘上静默覆盖同名异大小写文件。跨目录移动与回收站计划均将解析后的源/目标目录路径哈希与 `(dev, ino)` 身份绑定进 `plan_hash` 并在锁内复核，执行期间逐文件追加 fsynced `.jsonl` 意图与观察日志、中断由只读 `GET` 回放恢复且不重做；跨目录移动已手改发票时必须先持久化目标 `manual_overrides.json`（目标状态目录尚未初始化时为此显式写操作创建并纳入排好序的双侧锁）再删除源条目，防止用户手改字段静默丢失。`DirectoryPanel.vue` 区分 `INVOICE_DIRS` 与 `REFRESHABLE_ROLES`，使 `general` 普通资料目录默认呈现 `WorkspaceFileBrowser` 而非空发票表，同时发票目录仍以 `DirectoryInvoices` 为默认视图且非监控发票目录继续在后端 `_assert_mutate_allowed` 与前端 `sourceActions` 双层守卫下保持只读。 | `test_workspace_search_and_files.py`、`frontend/tests/workspace-phase2.spec.ts`、`test_appstate_service_wiring.py` |
+| `services/workspace_files.py::WorkspaceFileService`、`api/routes/workspace_files.py::_read_bounded_stream` | 生产锁定运行时（macOS/Windows `requirements/*.lock`）不包含 `python-multipart`；文件上传复用 `request.stream()` 有界二进制流（单文件 50 MiB 上限）与 `O_EXCL` 无覆盖写入，无需新增任何第三方依赖，且批量上传中途失败时前端立即从待导入队列剔除已成功文件并刷新剩余预览，防止重试重复生成副本。跨设备或无硬链支持的文件系统回退移动直接走 `O_CREAT \| O_EXCL \| O_NOFOLLOW`，绝不回退到会覆盖目标的 `os.rename()`。目录列表先应用文件名/扩展名筛选再受 2000 条响应上限截断（另设 10 万扫描安全阀），保证大目录超前 2000 项文件仍可通过检索直达。单文件纯大小写重命名必须先以 `lstat` + `os.path.samestat` 核对目标不是链接且确为同一 inode 才允许 `os.rename`，防止大小写敏感盘上静默覆盖同名异大小写文件。跨目录移动与回收站计划均将解析后的源/目标目录路径哈希与 `(dev, ino)` 身份绑定进 `plan_hash` 并在锁内复核，执行期间逐文件追加 fsynced `.jsonl` 意图与观察日志、中断由只读 `GET` 回放恢复且不重做；跨目录移动已手改发票时必须先持久化目标 `manual_overrides.json`（目标状态目录尚未初始化时为此显式写操作创建并纳入排好序的双侧锁）再删除源条目，防止用户手改字段静默丢失。`DirectoryPanel.vue` 区分 `INVOICE_DIRS` 与 `REFRESHABLE_ROLES`，使 `general` 普通资料目录默认呈现 `WorkspaceFileBrowser` 而非空发票表，同时发票目录仍以 `DirectoryInvoices` 为默认视图且非监控发票目录继续在后端 `_assert_mutate_allowed` 与前端 `sourceActions` 双层守卫下保持只读。 | `test_workspace_search_and_files.py`、`frontend/tests/workspace-phase2.spec.ts`、`test_appstate_service_wiring.py` |
 | `monitoring/state.py::EDITABLE_FIELDS` / `MANUAL_OVERRIDE_FIELDS`、`services/invoice_list.py::update_manual_fields`、`frontend/src/components/InvoiceManualEditModal.vue` | `MONITORING.md` 明确将 Excel 自动同步（`sync_excel_manual_edits`）限制为 `销售方/开票金额/发票号码` 三字段，避免工作簿其它列差异被静默提升为权威手改；显式 API 手改编辑器使用独立的六字段常量 `MANUAL_OVERRIDE_FIELDS`，且前端弹窗同时提交展示行的 `source_path` 与 `target_id` 并在 `sync_write_lock` 内校验，防止后台同步增删行导致 `invoice_key` 偏移而误改其它发票。 | `test_workspace_search_and_files.py`、`frontend/tests/workspace-phase2.spec.ts` |
 | `services/company_registry.py::CompanyRegistryService.update_company` | 合并提交公司根目录硬盘改名与 `subdirs`/`taxpayer_periods` 更新时，必须先完整校验全部字段（含自定义目录冲突与重复纳税人月份）再执行 `rename_company_root_with_overrides`，并将后续全部写盘路径纳入回滚保护，避免校验报错绕过回滚导致硬盘改名后清单仍指向旧路径。 | `test_company_crud_and_search.py` |
 
@@ -253,7 +284,7 @@
 
 | 文件与符号 | 原因与不变量 | 守护 |
 |---|---|---|
-| `services/invoice_list.py::filter_invoice_items` / `sort_invoice_items` 与 `frontend/src/components/DirectoryInvoices.vue::queryFilters` | 经典 `/api/v1/invoices` 契约测试明确锁定 `search_scope=invoice|filename|all` 仅按单子串匹配公告字段（不搜 `buyer`、不跨字段分词），而工作区开具发票与深度查询必须支持搜购买方、项目、金额、税率及空格多词 AND；保留三项旧 scope 语义不变并新增 `workspace`/`party`/`buyer` 范围，在消除真实查询缺陷的同时零破坏经典契约。`DirectoryInvoices.vue` 排序为 `invoice_date` 时仅把 `date_sort` 放在末尾且省略冗余 `sort_by`，维持既有 `endsWith("date_sort=asc")` 前端契约并仅在按金额排序时发 `sort_by=amount`。 | `test_api_contract.py`、`test_company_crud_and_search.py`、`frontend/tests/directory-preview.spec.ts`、`frontend/tests/workspace-crud-search.spec.ts` |
+| `services/invoice_list.py::filter_invoice_items` / `sort_invoice_items` 与 `frontend/src/components/DirectoryInvoices.vue::queryFilters` | 经典 `/api/v1/invoices` 契约测试明确锁定 `search_scope=invoice\|filename\|all` 仅按单子串匹配公告字段（不搜 `buyer`、不跨字段分词），而工作区开具发票与深度查询必须支持搜购买方、项目、金额、税率及空格多词 AND；保留三项旧 scope 语义不变并新增 `workspace`/`party`/`buyer` 范围，在消除真实查询缺陷的同时零破坏经典契约。`DirectoryInvoices.vue` 排序为 `invoice_date` 时仅把 `date_sort` 放在末尾且省略冗余 `sort_by`，维持既有 `endsWith("date_sort=asc")` 前端契约并仅在按金额排序时发 `sort_by=amount`。 | `test_api_contract.py`、`test_company_crud_and_search.py`、`frontend/tests/directory-preview.spec.ts`、`frontend/tests/workspace-crud-search.spec.ts` |
 | `services/company_folders.py::_company_trash_plan` / `trash_company` / `rename_company_root_with_overrides` | 外部导入目录（`location="external"`）物理上不属于公司根目录树；公司级回收站删除必须显式列示并完全隔离外部目录，绝不能误删外部文件，且仅调用原生 `move_to_trash` 禁止永久删除降级。公司根目录硬盘重命名会导致所有公司内子目录路径及对应 `TargetProfile.id` 同步变化，必须一次性锁齐全部已有状态子目录并迁移每份 `manual_overrides.json`，登记写盘失败时完整回滚改名与覆盖，防止用户手改字段丢失。 | `test_company_crud_and_search.py`、`frontend/tests/workspace-crud-search.spec.ts` |
 | `services/company_detection.py::_inspect` / `register` 与 `frontend/src/components/DirectoryInvoices.vue`（`effectiveFolderRole` 与 `sourceActions` 门禁） | 登记已有公司资料夹顺带发现的 `extra_folders` 必须排除点目录、内部做账目录及链接并将其实时目录身份纳入 `plan_hash`，防止检测与确认之间被替换为软链接。工作区自定义进项/销项文件夹须通过 `effectiveFolderRole(subdir, dirKey)` 而非硬编码标准键启用购买方提示和项目列，且非监控目录严格通过 `sourceActions`（`!read_only`）屏蔽单行预览/打开原文件/在文件夹中显示，遵守 `BOOKKEEPING.md` 只读行边界。 | `test_company_crud_and_search.py`、`frontend/tests/workspace-crud-search.spec.ts`、`frontend/tests/directory-preview.spec.ts` |
 
@@ -581,7 +612,7 @@
 
 ## 2026-11-11 抵扣核对（WS-07 第 4 步）
 
-- `company_deduction.py::parse_deduction_workbook`：当期没有勾选时，电子税务局只导出一格“发票清单”，文件里没有所属期。按文件夹名（“5月”）推断会把用户随手起的名字当成事实，所以只报告为“空清单、所属期未知”。守护：`test_empty_and_unrecognised_files_are_reported_not_guessed`。
+- `company_deduction.py::parse_deduction_workbook`：部分清单的 dimension 只有 A1 或小于实际范围。先重置只读范围，避免截掉属期或合计行。守护：`test_deduction_uses_physical_rows_despite_short_dimension`。当期没有勾选时，电子税务局只导出一格“发票清单”，文件里没有所属期。按文件夹名（“5月”）推断会把用户随手起的名字当成事实，所以只报告为“空清单、所属期未知”。守护：`test_empty_and_unrecognised_files_are_reported_not_guessed`。
 - `_amount`：清单金额是 Excel 浮点数，必须经 `str()` 的最短表示再到 Decimal，直接 `Decimal(float)` 会带出二进制尾数，合计行核对会差几厘。守护：`test_parser_reads_period_rows_and_total`。
 - `read_deduction_lists` 按相对路径命名：每月导出都叫 `用途确认信息.xlsx`，只给文件名时用户分不清是哪个月。守护：同上空清单用例断言 `5月/用途确认信息.xlsx`。
 - `build_deduction_check` 的“目录有、清单无”只列专票，并给出所属期不早于开票月的已有清单：有这样的清单说明“该勾未勾”，没有则只是“还没有清单”，两者不能混为一谈；普票不能抵扣，只计数。守护：`test_lists_and_invoices_are_matched_by_number_and_period`。
@@ -705,6 +736,8 @@ Windows验包测试中的假凭据在运行时拼接：保持生成文件的扫�
 | 维护位置 | 原因与不变量 | 守护 |
 |---|---|---|
 | AGENTS.md / CLAUDE.md → 任务快速索引 → rules 专题 → 原有任务行 | 新任务没有前一段聊天上下文；全局规则必须完整可读，功能规则必须能从问题定位且不因迁移降级为可选。正文只在所属专题维护，避免两个 Agent 入口各自复制失效细则 | `test_agent_entries_and_scoped_rules_remain_navigable` 锁定入口 16 KiB / 4 KiB 预算、双向规则链接和唯一锚点；原有文档契约继续覆盖文件地图、正文约束、无本机路径、链接与围栏 |
+
+[收尾检查](AGENT_TASK_MAP.md#task-closeout)比较首次快照和当前文件。只看 Git 的修改标记会误用上一轮写过的日志，只看最后一次检查点又会漏掉本轮早期改动。单凭文件名不能判定行为是否发布或验收通过，检查工具只报告缺失和复核提示。`test_development_documentation.py` 用合成快照保护这一边界。
 
 ## 税务工作台拟议不变量（2026-09-11）
 
@@ -848,6 +881,8 @@ Windows验包测试中的假凭据在运行时拼接：保持生成文件的扫�
 | `BookkeepingService.bookkeeping_*`与 bookkeeping repository | 做账状态写入跨进程且必须绑定当前资源 revision | 只经严格仓储/写锁/CAS；坏 schema 保留原文件并 fail closed | 全部 bookkeeping 状态/API 测试 |
 | `AppState.__init__` 构造全部领域服务（`services/*.py`）的 provider 与回调参数 | 切换 watch_dir 会替换 AppState 的 TargetProfile 与 config；服务若在构造时捕获对象，后续做账会落到旧公司资料夹。服务若自建锁，做账写入就不再与目录切换和其它 AppState 写入串行 | 活动目标、config、公司资料夹与成本明细路径一律经回调实时读取；传入的是 AppState 同一把 RLock；单据另经回调读取出库目录与首页勾选校验，切换出库目录后预览/导出不得落到旧目录 | `test_bookkeeping_service_follows_watch_dir_switch`、`test_bookkeeping_writes_wait_for_the_app_state_lock`、`test_document_service_follows_watch_dir_and_outbound_switch`、`test_document_export_waits_for_the_app_state_lock`、`test_cost_service_follows_watch_dir_switch`、`test_cost_view_waits_for_the_app_state_lock`、`test_business_dossier_follows_watch_dir_switch`（资料夹不取锁，只守护目录跟随；做账经它取公司目录，做账那条测试同时覆盖）、`test_preview_print_service_follows_watch_dir_switch`、`test_preview_creation_waits_for_the_app_state_lock`、`test_selection_service_follows_watch_dir_switch_and_live_invoice_list`（另守护发票列表回调每次现取）、`test_selection_summary_waits_for_the_app_state_lock`；所有服务另由 `tests/test_appstate_service_wiring.py` 按服务参数化守护（锁、活动目标、config 为 AppState 同一对象），并检查 AppState 不再长出转发方法。跨服务回调必须是每次现查的 lambda：构造后在服务实例上打桩（如 `state.settings.outbound_invoice_dir_text`）才能传到其它服务，变异核对时提前绑定方法对象会使 `test_outbound_partial_preview_and_status_reuse` 失败 |
 
+<a id="invoice-guards"></a>
+
 ## 5. P0：票头、金额与同票纠偏
 
 | 文件与符号 | 应说明的原因 | 不能破坏的不变量 | 守护测试 |
@@ -861,6 +896,8 @@ Windows验包测试中的假凭据在运行时拼接：保持生成文件的扫�
 | `_ofd_text_objects/_ofd_custom_tag_refs/_record_from_ofd_structured` | `CustomTag` 只给对象引用，真实文本在 `Content.xml` | 结构化优先，缺失时才回退全文 | OFD 结构化票头测试 |
 | `apply_invoice_family_corrections` | XML/OFD/PDF 可靠性不同，但不能覆盖有效冲突或人工字段 | 购销方只补空/纠脏；分类只补空，非空冲突保留 | 同票购销方/分类补齐与冲突测试 |
 | `classification.py::classify_invoice` | 大类和业务样式是独立证据集合，未知标签不能默认成标准 | 公司/项目词不触发；`XT` 仅显式标签精确值 | 完整分类测试文件 |
+
+<a id="cost-guards"></a>
 
 ## 6. P0：成本坐标、评分与公式
 
@@ -884,6 +921,8 @@ Windows验包测试中的假凭据在运行时拼接：保持生成文件的扫�
 | `finishCostViewSwap` / `renderCostChrome` / `setText` | 切换 sheet 只渲染目标表；空表先保高度、渲染后先测量再释放；未变数据的自动刷新只更新状态文字 | 空表测得约 620px 的高度上限会让页面瞬间变短、滚动被拉回顶部；整页重绘与重复写 DOM 是“突兀”的来源 | 前端契约测试 `test_cost_page_keeps_required_controls` 与浏览器 A/B 验收 |
 | `CostProjectionService.save_reference_status::locked_part` | 已开金额代表保存当时的业务快照，新增明细只能增加未开 | 数量变化才按比例重锁；只改加价不重价已开部分 | 快照锁定/新增汇总/改加价测试 |
 | `_read_reference_status_from_workbook` | 旧目录可能只有工作簿状态，没有完整 JSON | 只作兼容兜底，恢复后写结构化 JSON | 工作簿恢复测试 |
+
+<a id="monitor-guards"></a>
 
 ## 7. P0：Monitor 与进程真值
 
@@ -1001,10 +1040,16 @@ Windows验包测试中的假凭据在运行时拼接：保持生成文件的扫�
 | `api/app.py::active_skin_link` | 服务端在 body 首次绘制前写入校验后的皮肤身份并加载 CSS，防止暗色换页闪白；backend/no_skin 必须跳过 | 皮肤页面注入、持久化与恢复 API 测试 |
 | `appearance.js::prepareStylesheet` 与切换处理 | CSS 必须先成功加载才写入 skin 状态，失败不能持久化坏外观；切换已加载 link 保留业务 DOM 与未保存草稿；保存响应未确认不自动重试 | frontend_interactions 的加载顺序、双击、失败恢复和草稿测试；真实默认/深色/恢复入口 |
 | `generate_desktop_icon.py` | 本地 OFL 字体和固定坐标避免主机字体造成图标漂移；纸白母版、Windows 多尺寸和 macOS 容器必须来自同一设计，tray 保持 8-bit RGBA | test_desktop_icon 的生成一致性、容器、透明度和小尺寸对比；Tauri IHDR 契约 |
+
+| 文件与符号 | 设计原因 | 保护条件 | 关联测试 |
+|---|---|---|---|
 | `web/static/css/app.css` 的设置移动端规则、做账和勾选合计基础规则 | 缺失媒体查询结束大括号不会删除选择器，却会让桌面端完全丢失基础布局并被皮肤通用规则覆盖 | 共享基础规则必须位于顶层；透明金额卡点击层、三列金额卡和弹窗网格不能只在窄屏生效 | 前端 CSS 大括号层级契约；Ink Pulse、无皮肤和真实桌面浏览器验收 |
 | `page-costs.js::positionCostFormulaTooltip` 与 `app.css::.cost-formula-tooltip` | 按钮移到切换栏左侧后，固定 `right:0` 的 460px 浮层越过视口左缘；皮肤 `:is()` 无法匹配 `::after`，深色下箭头保持白色 | 每次 hover/focus 实测并夹在视口 12px 内、避开 `.topbar`，上方不足翻到下方，仍不足则限高由 `__body` 滚动（不裁箭头、不用 `overscroll-behavior: contain`）；浮层内部滚动不触发重算以免 `scrollTop` 归零，`::before` 悬停桥覆盖按钮间隙，`max-width` 按 `clientWidth` 写入；箭头 `background: inherit` | 前端静态契约；无头 Chrome 多宽度/翻转/矮视口与默认、no_skin、Animal Island、website-dark 实测 |
 | `web/static/css/app.css::.detail-cost-body` | 有界 Grid 会把多个隐式 `auto` 行压到容器高度内；项目卡又用 `overflow:hidden` 收圆角，结果是汇总卡占满项目、规格表被静默裁掉且外层没有可滚动溢出 | 隐式项目行使用 `max-content` 并从顶部排布；单项目表格保留自身有界滚动，多项目高度交给外层 `overflow-y:auto`，纵向滚动链仍为 `auto` | 前端静态契约；Ink Pulse、Animal Island、`?no_skin=1` 多项目真实浏览器尺寸与滚动验收 |
 | `invoice_print.html::waitForImage/waitForPrintableFrame/requestBrowserPrint` | `load` 早于图片解码/首次绘制时会让首次打印预览抓到空票面；固定 A4 会覆盖 A5，打印态 `100vw/100vh` 又会随预览页框重算形成反馈，表现为持续加载/跳动或额外空白页；浏览器仍只暴露打印对话框近似生命周期 | 首印等待 `decode()` 与两次渲染帧；命名页只声明方向；票面使用页框百分比且只在后续票面前分页；文案不得把对话框打开写成打印成功 | 打印前端契约 + Chrome/Edge A4/A5 真实验收 |
+
+| 文件与符号 | 建议解释 | 关联测试 |
+|---|---|---|
 | `targets/paths.py::target_id_for` | casefold 的目录身份是 Windows 语义，16 位只作档案目录 | paths 测试 |
 | `targets/paths.py::serialize_config_path` | 项目内相对保存用于便携，包外绝对保存用于用户目录 | settings/documents 路径测试 |
 | `summary.py::summary_schema_needs_refresh` | CSV 与 XLSX 必须一起检查，旧表头会触发后台自愈 | summary schema 测试 |
@@ -1012,6 +1057,9 @@ Windows验包测试中的假凭据在运行时拼接：保持生成文件的扫�
 | `_sync_status` | 成本同步按同票来源组而非文件数统计 | same-invoice format count 测试 |
 | `InvoiceListService._summary_rows` | `mtime_ns+size` 只做进程内 CSV 读取缓存，不是源发票变化真值 | API 列表/后台同步测试 |
 | `platform/windows.py::run_native_dialog` | 子进程 cwd 必须是项目根，避免 config 目录破坏模块导入 | picker mock + Windows 真机 |
+
+| 文件与符号 | 设计原因 | 保护条件 | 关联测试 |
+|---|---|---|---|
 | `release/build_manifest.py::deterministic_build_id/load_build_manifest` | 构建身份必须覆盖实际共享输入，字段缺失不能伪装成兼容包 | 排除本机缓存；无效清单返回 manifest_present=false；capabilities 不丢失 | build manifest 测试 |
 | `release/package_manifest.py` 与 `runtime_manifest.py` | 仅 core build 相同不能证明平台包、Python 或依赖相同 | package ID/平台/架构/类型/source/lock/core 闭环；runtime tree SHA 与 import probe 对应 | identity/dependency/release/Mac/Windows contract |
 | 退休包的 embedded `source_commit` 与公开历史净化 | 重写公开 ref 会生成不同 commit SHA；若仍把退休包挂到新 Tag，会让 Release 表示的源码与包内身份不一致 | 退休包只留在私有备份；公开二进制必须从新版本重新构建，并在获授权的 all-ref 验证后发布 | 历史净化执行记录、release identity/provenance tests |
@@ -1087,6 +1135,8 @@ Windows验包测试中的假凭据在运行时拼接：保持生成文件的扫�
 4. 若代码行为已改变，先更新本页的原因和不变量，再写源码注释。
 5. 跑表中守护测试及任务导航要求的相邻回归。
 6. 在 CHANGELOG 说明补了哪个设计原因、验证了什么，而不是只写“增加注释”。
+
+<a id="review"></a>
 
 ## 14. 注释审查问题
 

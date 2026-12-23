@@ -1,5 +1,7 @@
 # 分支与集成状态
 
+2026-12-23 统一任务线收口与 TAX-06 实测验收：自 `codex/n2-unified-integration@d087860` 建立本地统一集成线 `codex/n3-unified-integration`，依次非快进合入 `codex/month-review-import@2b5a345`（`f9b4eef`）与 `codex/tax-06-prompts-and-integration@c2899be`（已含 `codex/fix-deduction-dimensions@68bc24e`、`codex/agent-preset-tasks@3d4069e` 与 `TAX-06`），完成真实 stdio、12366/统一库公网站点、三代 `SKILL.md` 升级与 WorkBuddy/Claude Code/Codex CLI 隔离实测，并修复 3 处实测缺陷（`search_tax_kb` `category` 源说明、9 项税务工具省略 `target_id` 绑定配对目标、公开法规附件名防误触 `REDACTION_BLOCKED`）；完整保留 `main@b44f1f2`、`codex/n2-unified-integration@d087860` 及各特性分支与独立工作树作回退点，未推送或合入 `main`。先看[开发顺序](PRODUCT_BACKLOG.md#next-delivery)决定接哪项，再按本页核对提交归属。能力与限制见[实现状态](../IMPLEMENTATION_STATUS.md#agent-status)，历次验证见[变更日志](../CHANGELOG.md)。
+
 2026-12-22 收尾。自 `codex/month-review-import@6c3c81c` 接续，AUTO-03B-5 至 8、AUTO-03C-1 至 6a 的本地开发及演练代码归档在 `17c3559`。后续文档提交同步状态。下方阶段记录保留当时的工作树情况。未推送、未合入 N2 或 `main`。
 
 当前稳定线仍为本地 `main@b44f1f2`。两条线均显示 1.0.0，发布时按已验收的稳定提交核对源码与前端资源，不从本开发目录取包。实际测试账套单张导入及独立读回仍待授权，不作为稳定线的新增验收要求。开发线如需撤销本批功能，可在核对后反向提交 `17c3559` 并同步更新文档，原公司资料和外部账套不随代码回退。
@@ -38,6 +40,14 @@
 
 2026-12-19 核对本地分支，GitHub `main` 与本地 `main` 均指向 `b44f1f2`。其他远端状态沿用上次记录。先看[开发顺序](PRODUCT_BACKLOG.md#next-delivery)决定接哪项，再按本页核对提交归属。能力与限制见[实现状态](../IMPLEMENTATION_STATUS.md)，历次验证见[变更日志](../CHANGELOG.md)。
 
+<details>
+<summary>2026-12-15 抵扣修复与三客户端初步复核记录</summary>
+
+- 在 `main@b44f1f2` 建立 `codex/fix-deduction-dimensions@68bc24e`（`company_deduction.py` `sheet.reset_dimensions()`），补齐抵扣表短范围自报导致漏读的修复与真实副本复核，见[抵扣清单与真实副本复核](MIGRATION_GAP_CHECKLIST.md#deduction-dimensions)。
+- macOS ARM64 三客户端初步证据（临时用户配置经适配器预演/安装/移除并直启 stdio 验证 23 工具与订阅）：WorkBuddy 5.3.14 在独立目录拉起适配器子进程（未取得调用/审批/重启订阅证据）；Codex CLI 0.177.4 app-server 发现 23 工具与 1 资源并经管理接口验证拒绝与单次放行；Claude Code 专用代理停用，仅验证适配器与直连 stdio 协议。上述证据仍不替代真实桌面人工审批、重启订阅与双平台成品验收。
+
+</details>
+
 ## 公开与本地基线
 
 | 范围 | Git 证据 | 结论 |
@@ -52,10 +62,12 @@
 | 税务三源与低门槛体验 | `codex/tax-kb-three-sources-and-ux`（基础本地提交为 `ca5cba5`，三源、皮肤与 TAX-02 收尾提交为 `46ab6a6`）起点 `codex/n2-unified-integration@15f5de6` | 2026-12-16 补齐总局法规库 `search5` 在线检索与 `.arc_cont` 正文提取、修复 36 省 9 位 `12366` 办税日历机关码与地市回退、新增 `scope=auto\|online\|local`、起始页顶部挂载月度办税日历并下调原欢迎区、侧栏新增直达按钮及降低知识库/AI 辅助解读与设置门槛，并登记预览复核待办 `TAX-03/04/05`。接续实现月历网格、六种排序、主源五栏目与 12366 两专项，补齐三源分页与动态正文。2026-12-17 接续 TAX-04，完成总局、江苏、上海应用内抽样，加入主题及指南目录、附件元数据、引文和缓存 v3。新增 HTTPS 连接复用、常用词管理和按原文地区复制。查询保留总局、江苏及 13 地直达，江苏网页明确提供北京参考。已在 `b9c0941` 合流 N2，未推送或合入 main |
 | 开票前端 | `codex/be-p4-05-frontend` 起点 `codex/n2-unified-integration@4b846c5` | 已通过独立复核、微修视觉 QA 与合成 Chrome 回归并合流至 `codex/n2-unified-integration`。未推送或合入 main |
 | 开票后端 | `codex/be-p4-05-part2@1ecd170` | 自 N0 本地提交 BE-P4-05 第 2 部分：本地核准档案、服务端计划、读回、暂存、确认回执、四态计划列表与同品目分批核销。未推送或合入 main |
-| 月度核对、银行与凭证流水线 | `codex/month-review-import`（起点 `codex/n2-unified-integration@d087860`，首批 6 个本地 DCO 提交至 `6c3c81c`，随后功能提交 `17c3559`） | 2026-12-18 至 2026-12-21 增量已于 2026-12-21 按依赖拆分完成本地 DCO 提交，随后已本地提交 AUTO-03B-5 至 8 和 AUTO-03C-1 至 6a 的开发及隔离演练，未推送或合入 N2/`main`。依次包含：[WS-16](PRODUCT_BACKLOG.md#ws-16) 两轮修改（原型、多选导入、文本 PDF/部分 OFD 拖选、月度资料核对与无发生确认、跨月收付款分摊、销项反查计划与选表追溯）、[BANK-01](PRODUCT_BACKLOG.md#bank-01)（网银文字 PDF 整月核对、通用回单与 `bank_layout_preview` L0 试算）、[AUTO-03A](PRODUCT_BACKLOG.md#auto-03-monthly-review)（修复 BUG-13～21 并按月贯通凭证草稿、逐项追溯与导出保护）、[AUTO-03B / AUTO-03B-1/2/3/4](PRODUCT_BACKLOG.md#auto-03b)（问题标记、历史分页、大表读写与冲突保护、坏表备份核查、撤销恢复、跨表差异对照、确认单张恢复与已导出更正登记），以及 2026-12-21 纯文档登记的 [TAX-06](PRODUCT_BACKLOG.md#tax-06) 设计与全局进度整理 |
-| Agent 预制任务与三端配置 | `codex/agent-preset-tasks`（独立 worktree，起点 N2 `27a14b1`，本地 DCO 提交 `042c563` → `4c274ef` → `3d4069e`） | 2026-12-21 就地完成 3 步本地 DCO 提交（预制任务与三客户端配置热更新、文档导航 `docs/README.md` 重构、`scripts/dev/check_doc_sync.py` 守卫与契约测试），工作树已清空，保留独立目录供开发服务运行，尚未合入 N2/`main`，未推送 |
-| 抵扣清单漏读修复 | `codex/fix-deduction-dimensions`（独立 worktree，起点 `main@b44f1f2`，本地 DCO 提交 `68bc24e`） | 2026-12-21 完成本地 DCO 提交（`company_deduction.py` `sheet.reset_dimensions()` 修复、单测与同步文档），工作树已清空，尚未合入 N2/`main`，未推送 |
-| 本地 N2 | `codex/n2-unified-integration@d087860`，集成提交 `b9c0941` 之后补充状态说明 | 由 `codex/n1-automation-agent-ui@6c929e5` 依次非快进合流 `codex/be-p4-05-part2@1ecd170`、`codex/cost-09-wave1-backend@d7a61f2`、`codex/cost-09-wave2-frontend@89fe8a8`、`codex/app-icon-and-hide-skins@e94671d`、`codex/be-p4-05-frontend@f204306`、`codex/be-p4-06-etax-readonly@c91abed` 及 `codex/v1.2-closure@b1fd893`（含 `codex/be-p4-06-etax-frontend@00b7693`），保留各特性分支作为回退点。2026-12-18 自 `15f5de6` 非快进合入 `codex/tax-kb-three-sources-and-ux@46ab6a6`，未推送或合入 main |
+| 本地 N3 统一集成线 | `codex/n3-unified-integration`（主工作区，起点 `codex/n2-unified-integration@d087860`） | 2026-12-23 依次非快进合入 `codex/month-review-import@2b5a345`（`f9b4eef`）与 `codex/tax-06-prompts-and-integration@c2899be`（含 `fix-deduction-dimensions@68bc24e`、`agent-preset-tasks@3d4069e` 与 `TAX-06`），汇合全部已提交开发线（29 项 MCP 工具 + 5 个只读 Prompts + WS-16/BANK-01/AUTO-03A/B/C），并完成 TAX-06 四阶段实站/协议/三客户端 CLI 验收与 3 处实测修复；保留各特性分支与 `N2@d087860` 作独立回退点，未推送或合入 `main` |
+| 月度核对、银行与凭证流水线 | `codex/month-review-import@2b5a345`（起点 `codex/n2-unified-integration@d087860`，含 `6c3c81c`、`17c3559` 与 `2b5a345`） | 包含 [WS-16](PRODUCT_BACKLOG.md#ws-16)、[BANK-01](PRODUCT_BACKLOG.md#bank-01)（含 `bank_layout_preview`）、[AUTO-03A](PRODUCT_BACKLOG.md#auto-03-monthly-review)、[AUTO-03B](PRODUCT_BACKLOG.md#auto-03b)（1～8）及 [AUTO-03C](PRODUCT_BACKLOG.md#auto-03c)（1～6a）本地开发与隔离演练；已非快进合流至 `codex/n3-unified-integration@f9b4eef`，原分支保留作回退点，未推送或合入 `main` |
+| 抵扣清单漏读修复 | `codex/fix-deduction-dimensions@68bc24e`（起点 `main@b44f1f2`） | `company_deduction.py` `sheet.reset_dimensions()` 实际单元格读取修复与单测，已随 `codex/tax-06-prompts-and-integration` 合流至 `codex/n3-unified-integration`，未推送或合入 `main` |
+| Agent 预制任务 | `codex/agent-preset-tasks@3d4069e`（独立 worktree，起点早期 N2 `27a14b1`） | 四项只读预制快捷任务、设置页回执与客户端配置热更新（`refresh`）、网关重启工具目录刷新及 `docs/README.md` / `check_doc_sync.py`，已随 `codex/tax-06-prompts-and-integration` 合流至 `codex/n3-unified-integration`；原 worktree 暂保留以免影响常驻 `18766` 实例，未推送或合入 `main` |
+| 财税 MCP 编排与集成 | `codex/tax-06-prompts-and-integration@c2899be`（独立 worktree，起点 `codex/n2-unified-integration@d087860`） | 依次合入抵扣修复与 Agent 预制任务并实现 `TAX-06`（MCP 只读 `prompts/list` & `prompts/get`、5 财税固定提示词、`invoicehub.get_tax_calendar`、三代兼容双路 `SKILL.md` 及前后端「试试这样用」）；已非快进合流至 `codex/n3-unified-integration`，原分支保留作回退点，未推送或合入 `main` |
+| 本地 N2 | `codex/n2-unified-integration@d087860`，集成提交 `b9c0941` 之后补充状态说明 | 由 `codex/n1-automation-agent-ui@6c929e5` 依次非快进合流 `codex/be-p4-05-part2@1ecd170`、`codex/cost-09-wave1-backend@d7a61f2`、`codex/cost-09-wave2-frontend@89fe8a8`、`codex/app-icon-and-hide-skins@e94671d`、`codex/be-p4-05-frontend@f204306`、`codex/be-p4-06-etax-readonly@c91abed`、`codex/v1.2-closure@b1fd893`（含 `codex/be-p4-06-etax-frontend@00b7693`）及 `codex/tax-kb-three-sources-and-ux@46ab6a6`，保留各特性分支作为回退点。未推送或合入 main |
 | 成本后端波次 1 | `codex/cost-09-wave1-backend@d7a61f2` | 已合入 `codex/n2-unified-integration@bda9d80`，父提交为 `3eb7b87` 和 `d7a61f2` |
 | 成本界面波次 2 | `codex/cost-09-wave2-frontend@89fe8a8` | 已合入 `codex/n2-unified-integration@d5c0139`，装饰皮肤样式权重与窄屏抽屉缺陷（`BUG-09`）已随 `codex/v1.2-closure` 合流 N2。未推送或合入 main |
 | 皮肤隐藏与双端图标 | `codex/app-icon-and-hide-skins` 起点 `d5c0139` | 已合流至 `codex/n2-unified-integration`；两款装饰皮肤的 BUG-09 隔离恢复已随 `codex/v1.2-closure` 合流 N2（工作区蒙版/立绘重设计记入 `WS-15`）。未推送或合入 main |
@@ -79,11 +91,11 @@
 git status --short --branch --ignored
 git worktree list
 git ls-remote origin refs/heads/main 'refs/tags/v1*'
-git rev-list --left-right --count main...codex/n0-unified-integration
+git rev-list --left-right --count HEAD...codex/n2-unified-integration
 git log --oneline --graph main..HEAD
 ```
 
-在各自工作区检查未跟踪文件与差异。N1 与开票后端共改变更日志、状态、待办、迁移清单、任务导航、接口、注释和文件地图，按条目整合并保留双方验证范围。未提交内容不能由分支合并带入。交接遵循[通用协议](AGENT_HANDOFF.md)。
+核对各自工作区的未跟踪文件和差异。预制任务实现包含新增的前端组件、工具定义、回执服务与专项测试。仅合并分支提交不会带入这些文件。合流时按条目保留两侧文档与验证范围，遵循[交接协议](AGENT_HANDOFF.md)。
 
 **macOS 隔离 HOME**　v1.0.0 DMG 通过离线验包。带 quarantine 的复制件被 Gatekeeper 终止，启动命令返回 0 仍未取得隔离 health。见[发行缺口](MIGRATION_GAP_CHECKLIST.md#发布缺口)。
 
