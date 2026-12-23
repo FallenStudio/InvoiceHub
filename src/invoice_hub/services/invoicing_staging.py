@@ -330,6 +330,47 @@ def _result(digest, row, receipt=None, *, changed=False):
             "stage_hash": row.get("stage_hash"), "receipt": receipt}
 
 
+def sales_candidates(row: dict, sales: list[dict]) -> list[dict]:
+    """Explain projected evidence only. A projection lacks buyer tax ID and cannot replace read-back."""
+    plan = row["plan"]
+    number = row.get("stage", {}).get("invoice_number")
+    tickets: dict[str, list] = {}
+    for line in sales:
+        key = str(line.get("发票号码") or "").strip()
+        if key and (not number or number == key):
+            tickets.setdefault(key, []).append(line)
+    result = []
+    for key, lines in tickets.items():
+        if not number and not any(line.get("购买方") == plan["buyer_name"] and
+                                  line.get("开票日期") == plan["pricing_date"] for line in lines):
+            continue
+        differences = []
+        if len(lines) != len(plan["lines"]):
+            differences.append("行数")
+        if any(line.get("购买方") != plan["buyer_name"] for line in lines):
+            differences.append("购方")
+        if any(line.get("开票日期") != plan["pricing_date"] for line in lines):
+            differences.append("日期")
+        for idx, (actual, expected) in enumerate(zip(lines, plan["lines"], strict=False), 1):
+            for column, field in (("内部项目名称", "item_name"), ("规格型号", "spec"), ("单位", "unit")):
+                if str(actual.get(column) or "") != expected[field]:
+                    differences.append(f"第{idx}行{column}")
+            for column, field in (("数量", "quantity"), ("税金", "tax_amount"), ("金额(除税)", "amount")):
+                try:
+                    value = Decimal(str(actual.get(column)))
+                    if column == "金额(除税)" and plan["price_mode"] == "tax_inclusive":
+                        value += Decimal(str(actual.get("税金")))
+                    if value.is_finite() and value == Decimal(expected[field]):
+                        continue
+                except ArithmeticError:
+                    pass
+                differences.append(f"第{idx}行{column}")
+        result.append({"number": key, "date": lines[0].get("开票日期"), "buyer": lines[0].get("购买方"),
+                       "differences": differences, "lines": [{k: str(line.get(k) or "") for k in
+                       ("内部项目名称", "规格型号", "单位", "数量", "税金", "金额(除税)")} for line in lines]})
+    return result
+
+
 class InvoiceDraftService:
     def __init__(self, stock):
         self.stock = stock
@@ -398,12 +439,38 @@ class InvoiceDraftService:
         state, receipts = self._records(cid)
         return state, state["records"].get(digest), receipts.get(digest)
 
-    def list_plans(self, cid, status=None):
+    def _current_sales(self, cid):
+        context = self.pricing._context(cid)
+        if context["binding_key"] or context["sources"]["output"]["freshness"]["state"] != "fresh":
+            raise _conflict("请先更新本地销项汇总，再核对实票。")
+        version = self.pricing._fingerprint(context)
+        sales = self.pricing._input_rows(context, "output")["detail_rows"]
+        after = self.pricing._context(cid)
+        if version != self.pricing._fingerprint(after) or after["sources"]["output"]["freshness"]["state"] != "fresh":
+            raise _conflict("来源已变化，请重读。")
+        return sales
+
+    def list_plans(self, cid, status=None, *, with_sales=False):
         if status is not None and status not in STEPS:
             raise ValueError("草稿状态须为 planned、verified、staged 或 confirmed。")
         with PRICING_LOCK:
             state, receipts = self._records(cid)
             plans = []
+            # Index once for the whole company. A missing projection must never
+            # hide the plans needed to recover an uncertain write.
+            by_party: dict[tuple, set[str]] = {}
+            numbers: set[str] = set()
+            unavailable = False
+            if with_sales and state["records"]:
+                try:
+                    for sale in self._current_sales(cid):
+                        number = str(sale.get("发票号码") or "").strip()
+                        if number:
+                            numbers.add(number)
+                            pair = (sale.get("购买方"), sale.get("开票日期"))
+                            by_party.setdefault(pair, set()).add(number)
+                except (CompanyRegistryError, OSError, ValueError):
+                    unavailable = True
             for digest, row in state["records"].items():
                 # Confirmation lives only in COST-08. Resolve it before filtering
                 # so a lost confirm response never resurfaces as a staged draft.
@@ -419,6 +486,11 @@ class InvoiceDraftService:
                     "invoice_number": result["stage"]["invoice_number"] if result["stage"] else None,
                     "confirmed": result["receipt"] is not None,
                 })
+                if with_sales:
+                    number = plans[-1]["invoice_number"]
+                    tickets = ({number} & numbers if number else
+                               by_party.get((plan["buyer_name"], plan["pricing_date"]), set()))
+                    plans[-1]["candidate_numbers"] = None if unavailable else sorted(tickets)
             plans.sort(key=lambda p: (p["pricing_date"], p["plan_hash"]), reverse=True)
             return {"ok": True, "company_id": cid, "plans": plans}
 
@@ -428,6 +500,14 @@ class InvoiceDraftService:
             if not row:
                 raise CompanyRegistryError("DRAFT_NOT_FOUND", "草稿计划不存在。", status_code=404)
             return _result(digest, row, receipt)
+
+    def candidates(self, cid, digest):
+        with PRICING_LOCK:
+            _, row, _ = self._lookup(cid, digest)
+            if not row:
+                raise CompanyRegistryError("DRAFT_NOT_FOUND", "草稿计划不存在。", status_code=404)
+            items = sales_candidates(row, self._current_sales(cid))
+            return {"company_id": cid, "plan_hash": digest, "items": items}
 
     def advance(self, cid, action, body):
         step = {"plan": 0, "verify": 1, "stage": 2, "confirm": 3}[action]

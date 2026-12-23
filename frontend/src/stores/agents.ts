@@ -145,6 +145,7 @@ export const AGENT_MODULE_OPTIONS: ReadonlyArray<{ value: string; label: string 
   { value: "costs", label: "成本分析（costs）" },
   { value: "documents", label: "出入库单据（documents）" },
   { value: "dossier", label: "企业档案（dossier）" },
+  { value: "bank", label: "银行版式试算（bank）" },
   { value: "bookkeeping", label: "做账与凭证（bookkeeping）" },
   { value: "monitor", label: "监控状态（monitor）" },
   { value: "events", label: "事件订阅（events）" },
@@ -240,12 +241,6 @@ export function formatAgentError(cause: unknown): string {
   return errorText(cause);
 }
 
-export function shortAgentId(id: string | undefined): string {
-  const raw = String(id || "").trim();
-  if (!raw || raw === "*") return "全部 Agent";
-  return raw.length > 10 ? `${raw.slice(0, 8)}…` : raw;
-}
-
 export const useAgentsStore = defineStore("agents", () => {
   const state = ref<AgentsStatePayload | null>(null);
   const stateLoading = ref(false);
@@ -280,6 +275,17 @@ export const useAgentsStore = defineStore("agents", () => {
       .map(([id, record]) => ({ id, ...record }))
       .sort((a, b) => Number(a.revoked) - Number(b.revoked) || b.created_at - a.created_at),
   );
+
+  // 同类客户端可重复配对。界面按配对时间区分，同秒再按稳定的顺序编号，授权仍使用原始 ID。
+  function pairingLabel(id: string) {
+    if (id === "*") return "全部 Agent";
+    const record = state.value?.agents?.[id];
+    if (!record) return "未识别的客户端";
+    const peers = activeAgents.value.filter(a => a.source === record.source && a.created_at === record.created_at)
+      .map(a => a.id).sort();
+    const when = new Date(record.created_at * 1000).toLocaleString("zh-CN", { hour12: false });
+    return agentSourceLabel(record.source) + " · " + when + " 配对" + (peers.length > 1 ? " · 第 " + (peers.indexOf(id)+1) + " 个" : "");
+  }
 
   const activePairedCount = computed(() => activeAgents.value.filter((item) => !item.revoked).length);
 
@@ -540,7 +546,7 @@ export const useAgentsStore = defineStore("agents", () => {
     activityLoading,
     activityError,
     activityOpen,
-    activeAgents,
+    activeAgents, pairingLabel,
     activePairedCount,
     pendingApprovals,
     pendingApprovalCount,

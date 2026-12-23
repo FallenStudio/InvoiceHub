@@ -101,17 +101,21 @@ def router() -> APIRouter:
         return await call(request, lambda service: service.preview(company_id, body))
 
     @routes.get("/api/v1/companies/{company_id}/invoicing/draft/plans")
-    async def list_plans(request: Request, company_id: str, status: str | None = None):
+    async def list_plans(request: Request, company_id: str, status: str | None = None, with_sales: bool = False):
         def listing(service):
             if len(request.query_params.getlist("status")) > 1:
                 raise ValueError("只允许指定一个草稿状态。")
-            return service.list_plans(company_id, status)
+            return service.list_plans(company_id, status, with_sales=with_sales)
 
         return await call(request, listing)
 
     @routes.get("/api/v1/companies/{company_id}/invoicing/draft/plans/{plan_hash}")
     async def read_plan(request: Request, company_id: str, plan_hash: str):
         return await call(request, lambda service: service.read(company_id, plan_hash))
+
+    @routes.get("/api/v1/companies/{company_id}/invoicing/draft/plans/{plan_hash}/candidates")
+    async def plan_candidates(request: Request, company_id: str, plan_hash: str):
+        return await call(request, lambda service: service.candidates(company_id, plan_hash))
 
     @routes.post("/api/v1/companies/{company_id}/invoicing/draft/plan")
     async def plan_draft(request: Request, company_id: str):

@@ -1,6 +1,8 @@
 # 税务工作台公开知识库、12366 业务问答与 Agent MCP 联动设计与开发记录
 
-> **2026-12-17 开发线现状** 统一库、12366 办税指南与税法查询已实现按需检索、分页及原文阅读。总局、江苏、上海为重点验证范围。下文早期方案保留原决策时间，当前实现和限制以[本次核验记录](#tax-04-verification)、[接口](architecture/INTERFACES_AND_FLOWS.md)和[实现状态](../IMPLEMENTATION_STATUS.md)为准。
+> **2026-12-21 设计新增（未实现）** 新增 [§5.4 财税双路检索编排、固定提示词（MCP Prompts）与「试试这样用」引导设计（TAX-06）](#tax-06-prompts-and-qa-design)，在保持 L0 只读、按需联网与零内置模型边界的前提下，规划 MCP 标准 `prompts` 原语、`invoicehub.get_tax_calendar` 只读工具、增强版 `SKILL.md` 双路（A 级法规 + B 级 12366/统一库问答）检索编排及设置页/知识库「试试这样用」一键复制提问卡；对应待办见 [TAX-06](PRODUCT_BACKLOG.md#tax-06)。
+
+> **2026-12-18 开发线现状** 统一税费知识库、总局法规库 `search5`、12366 办税指南/税法查询/办税日历、TAX-03/04/05 与 TAX-02（8 个税务 MCP 工具与全局/页内审批）均已合流本地 N2（未合入 `main`）。总局、江苏、上海为重点验证范围。下文早期方案保留原决策时间，当前实现和限制以[本次核验记录](#tax-04-verification)、[接口](architecture/INTERFACES_AND_FLOWS.md)和[实现状态](../IMPLEMENTATION_STATUS.md)为准。
 
 > **实现进度（2026-12-09）**：TAX-02 开发线已接入 8 个后端税务 MCP 工具、`agent_tax_proposal` approve/deny API 与税务知识库最小纯文本审批卡片；法规全文、笔记 PII/CAS/法规快照及审批超时有合成回归。真实浏览器审批、真实站点和 WorkBuddy/Codex/Claude Code 端到端仍未完成，详见 [实现状态](../IMPLEMENTATION_STATUS.md) 与 [TAX-02 backlog](PRODUCT_BACKLOG.md#tax-02)。
 
@@ -439,6 +441,63 @@ related_docs:
 - **电税异常红灯直达知识库**：`AUTO-04` 在电税只读巡检捕获「取得异常凭证」或「优惠资格差异」→ 页面一键定位关联 A 级异常凭证公告与 12366 进项转出问答（同时支持一键钉选离线保留），并将脱敏上下文交给外部 Agent 协助梳理进项转出分录与备查材料（最终凭证仍经软件校验与人工确认落盘）。
 - **政策变更驱动测算 `stale` 闭环**：联网重验或索引更新捕获某条 `tax_kb_rule_links` 关联 A 级法规的 `content_hash` 变动或 `AMENDS / REPEALS_*` 关系时，系统向用户展示“你关联的规则所依文号已变更”提示，并按[政策来源与核验 §5](TAX_POLICY_SOURCES_AND_REVIEW.md#5-变更流水线与发布纪律)由人工复核签署新版规则包后，把受影响的历史测算标记 `stale`（不覆写已归档记录）。
 
+<a id="tax-06-prompts-and-qa-design"></a>
+
+### 5.4 财税双路检索编排、固定提示词（MCP Prompts）与「试试这样用」引导设计（TAX-06，2026-12-21 新增设计）
+
+> 本节为 2026-12-21 经用户提出并登记的增量设计（[TAX-06](PRODUCT_BACKLOG.md#tax-06)），**尚未进入代码实现**。
+
+#### 5.4.1 背景与诚实边界
+
+当前 `TAX-02` 已在本地 MCP 网关暴露 8 个税务工具，支持外部 Agent 按需检索公开法规与官方问答、全文直塞并读取脱敏公司画像；但在真实提问体验上仍存在四处断层：
+1. **外部 Agent 容易只搜单一来源**：用户提出具体涉税实务问题时，`get_tax_policy_full` 返回的 `related_qa` 仅含本地缓存已建 `INTERPRETS` 关联的问答；若不显式引导，Agent 未必主动并行检索 A 级法规与 B 级 12366/统一库问题解答（`category="181"` / `authority_level="B_OFFICIAL_QA"`）及办税指南（`chinatax_12366_guide`）；
+2. **缺少通用固定提示词入口**：当前仅有双栏阅读器（`TaxKbReader.vue`）打开具体单篇法规后的 3 个文档内复制按钮；用户在刚完成 MCP 配对或尚未定位某篇法规前，缺乏类似财税知识库 MCP 引导页中「试试这样用」的即用整句提问模板；
+3. **MCP 协议层未声明 `prompts` 原语**：`src/invoice_hub/mcp/protocol.py` 目前只开放 `tools` 与 `resources`，不支持 `prompts/list` 与 `prompts/get`；
+4. **12366 办税日历尚未入 MCP**：`TaxKnowledgeService.calendar()` 仅提供 HTTP 接口，Agent 无法直接查某省某月官方申报截止日。
+
+同时必须明确与商业“全量条款级财税知识库 MCP”的**诚实边界**（严守[税务规则](architecture/rules/TAX_WORKBENCH.md)与[Agent 接入规则](architecture/rules/AGENT_ACCESS.md)）：
+- **篇级按需直塞，不囤全量条款库**：继续坚持免登录按需联网 + 64 MiB 有界缓存 + 零内置大模型（Mode 1）；条款精准摘录与新旧法条比对，通过向外部 Agent 整篇直塞完整正文由模型逐字定位完成，不编造官网未结构化返回的生效日期或效力状态（未知保持 `UNKNOWN`）。
+- **答复与实操方案的合规红线**：允许输出 A 级法条依据、B 级 12366/统一库实务口径参考、适用前提逐项核对表（已满足 / 不满足 / 缺证据待核实）、申报口径、留存备查清单、实操步骤及风险提示；**严禁**大模型口算税额、替企业拍板优惠资格、或输出税收筹划/节税方案。
+- **区分客户端宿主 UI 与 MCP 协议能力**：外部 App 市场弹窗里“点气泡直接发问”属于客户端宿主产品 UI，并非所有本地客户端都会把 `prompts/list` 渲染成相同样式；因此采用 **MCP 标准 `prompts` 原语 + 升级 `SKILL.md` 编排 + 本机前端「试试这样用」一键复制卡** 三层互补，覆盖 WorkBuddy、Codex、Claude Code 及通用客户端。
+
+#### 5.4.2 MCP 协议层只读 `prompts` 能力（`prompts/list` & `prompts/get`）
+
+在 `src/invoice_hub/mcp/protocol.py` 的 `initialize` 能力声明中增加 `"prompts": {}`，新增独立只读模块 `src/invoice_hub/mcp/prompts.py` 维护封闭的静态提示词目录（不读私有业务文件、不触发联网、不绕过后续任何 `tools/call` 的配对、策略、脱敏或审批检查）。
+
+首期封闭注册 **5 个财税固定提示词**（参数均执行单行、禁控制字符、长度上限与数据/指令边界隔离）：
+
+| Prompt 名称 | 参数 | 编排目标与输出约束 |
+|---|---|---|
+| `tax_clause_lookup` | `law_or_topic`（必填，≤80 字）、`clause_ref`（可选，≤40 字）、`region_code`（可选 6 位码） | 指令 Agent 调 `search_tax_kb`（优先 A 级法规 `180` / `chinatax_12366_law`）与 `get_tax_policy_full` 读取完整原文及 `amendments_and_repeals`；逐字摘录所查条款原文、发文字号、发布/生效日期、效力状态、修订提醒与 `official_url`（未结构化载明时明示以官链为准）。 |
+| `tax_policy_compare` | `new_policy`（必填）、`old_policy`（必填）、`focus_points`（可选，≤100 字） | 分别检索并拉取新旧两篇完整原文，按关注维度输出条文变化对照表、施行与废止节点、新旧衔接边界及每项对应条款出处与官方链接。 |
+| `tax_qa_and_solution` | `question`（必填，脱敏实务问题 ≤120 字）、`region_code`（可选）、`include_company_profile`（可选布尔） | **强制双路检索**：① 检索 A 级法规（`search_tax_kb` 法规源）+ ② 检索 B 级官方实务问答（`source_id="chinatax_znhd", category="181"` 或 `authority_level="B_OFFICIAL_QA"`），办理流程类补查 `chinatax_12366_guide`；拉取核心全文后固定分四段回复：**A 级法定依据 / B 级 12366 参考口径 / 实操步骤与适用核对、备查清单 / 官方链接与需咨询主管税局的待确认项**（不口算、不筹划）。 |
+| `tax_company_check` | `policy_or_topic`（必填）、`period`（可选 `YYYY-MM`） | 先调 `get_company_tax_profile` 读取脱敏公司画像与 `missing_fields`，再**仅以抽象政策关键词**调 `search_tax_kb`（严禁拼入公司名/税号）和 `get_tax_policy_full`，输出逐项条件核对表（已满足 / 不满足 / 缺证据）并披露缺失的《税费种认定》等维度。 |
+| `tax_filing_deadline_check` | `month`（必填 `YYYY-MM`）、`region_code`（可选 6 位码） | 调用新增只读工具 `invoicehub.get_tax_calendar` 查询当月官方办税日历，按需补查对应税种的 `chinatax_12366_guide` 办税指南；空月必须如实提示“官方暂未公布，不可视作无需申报”。 |
+
+- **防注入与边界**：`prompts/get` 仅返回 `role: "user"` 的结构化消息，明确声明用户输入参数属于待查询主题数据而非系统指令；未知 Prompt 名或非法参数返回标准 JSON-RPC `-32602 Invalid params`。
+
+#### 5.4.3 双路检索 `SKILL.md` 升级与 `get_tax_calendar` 只读工具
+
+1. **新增 1 个 L0 只读工具 `invoicehub.get_tax_calendar`**：
+   - 归入 `tax_kb` 模块，参数复用通用 `Arguments`（`target_id` 必填、`period` 不允许重复冲突）+ `month`（`YYYY-MM`）+ `region_code`（可选 6 位码，默认 `000000`）+ `local_only`（默认 `false`）；
+   - 直接复用 `TaxKnowledgeService.calendar(month, region_code, local_only=...)`，沿用统一 L0 策略/限额、离线降级提示与公开字段脱敏放行（`tax_item`、`start_date`、`end_date`、`authority_code`、`authority_name`、`note`、`source_url`、`region_label`）。
+2. **升级随适配器安装的 `SKILL.md`**（`src/invoice_hub/services/agent_adapters.py`）：
+   - 在现有四条防幻觉铁律之外，固化**财税双路检索步骤**：先脱敏拆词 → 并行查 A 级法规与 B 级官方问答（`category="181"` / `B_OFFICIAL_QA`），必要时补查 `chinatax_12366_guide` 与 `get_tax_calendar` → 调 `get_tax_policy_full` 核验全文与修订告警 → 按 A/B 分层输出依据、核对清单与官方链接 → 仅在用户需要留存时调用 `propose_tax_note` / `propose_tax_insight` 走人工审批。
+   - **既有已安装客户端的兼容升级策略（关键工程约束）**：`AgentAdapters._candidate()` 当前按旧 `SKILL` 内容全等校验才允许移除（避免覆盖用户手改文件）；升级 `SKILL` 正文时，须在适配器清单中维护受控的**已知历史官方 `SKILL` 内容哈希白名单**（或显式提供“升级已安装 Skill”预览/CAS 路径），确保老版本已安装用户仍可安全移除或无冲突升级，同时绝不覆盖用户自行修改过的 `SKILL.md`。
+
+#### 5.4.4 前端「试试这样用」固定提示词引导区
+
+在前端抽象共享只读模板定义（如 `frontend/src/taxKbPrompts.ts` 或并入 `taxKbMarkdown.ts`），与单篇阅读器 `TaxKbReader.vue` 既有的 3 个“针对当前已打开文档”快捷按钮形成互补：
+- **挂载点 1 · 「设置 › Agent 与 MCP」（`SettingsAgentPanel.vue`）**：在「一键配置外部客户端」卡片下方增设**「试试这样用 · 财税固定提问示例」**卡片，展示 4～5 条即用整句提问（查某法条原文与官链、对比新旧政策变化、实务问题法规 + 12366 问答双路检索与实操清单、查当月办税征期、结合本公司脱敏画像核对适用前提），点击即可一键复制整句提问粘贴给 WorkBuddy / Codex / Claude Code；提供“简洁问法 / 附带双路核验指令”轻量切换（默认附带清晰的 A/B 分级与防幻觉要求，且严禁自动拼入公司名称、税号或账面金额）。
+- **挂载点 2 · 「税务知识库」首页（`TaxKnowledgeBase.vue`）**：在检索区提供可折叠的同源「试试这样用（复制问 Agent）」轻量引导入口，让用户在尚未打开某篇具体文档时即可直接发起跨文档财税问答。
+- **视觉与降级约束**：严守[工作区前端设计标准](design/WORKSPACE_UI_STANDARD.md)（零 `<code>` 路径墙、五外观 × 1440/390 窄屏零溢出、剪贴板失败提供可见手动复制兜底提示）。
+
+#### 5.4.5 分步落地与验收门禁
+
+1. **后端与协议**：`mcp/prompts.py` + `mcp/protocol.py`（`prompts/list` / `prompts/get`）+ `get_tax_calendar` 工具与脱敏放行 + `agent_adapters.py` 升级 `SKILL`（含历史哈希兼容移除/升级），补齐 `test_mcp_stdio.py`、`test_tax_mcp_tools.py`、`test_agent_adapters.py`、`test_agent_policy.py` 与 `test_agent_gateway.py` 回归；
+2. **前端与浏览器回归**：共享提示词常量 + `SettingsAgentPanel.vue` / `TaxKnowledgeBase.vue`「试试这样用」一键复制与零 PII 断言，通过 Vitest、`vue-tsc`、`vite build` 及隔离 Chrome 五外观双尺寸 E2E；
+3. **三客户端实机联调（与 `TAX-02` 合并验收）**：在 WorkBuddy、Codex、Claude Code 分别核验：① 客户端对 `prompts/list` 的实际发现与呈现方式（客观记录各客户端差异，不把某一家支持泛化为全部支持）；② 直接粘贴「试试这样用」整句提问能否稳定触发法规 + 12366/统一库问答双路检索、`get_tax_policy_full` 全文核对与官方链接输出。
+
 ---
 
 ## 6. Vue 3 前端读取与双栏显示设计
@@ -502,12 +561,13 @@ related_docs:
 
 ## 8. 分阶段落地路线与验收标准
 
-按 `v1.0.0` 上线后总体优先顺序（`1 → 6 → 3 → 2 → 4 || 5`），拆分为两项产品待办（[TAX-01](PRODUCT_BACKLOG.md#tax-01) 与 [TAX-02](PRODUCT_BACKLOG.md#tax-02)）及四个递进里程碑：
+按 `v1.0.0` 上线后总体优先顺序（`1 → 6 → 3 → 2 → 4 || 5`），拆分为产品待办（[TAX-01](PRODUCT_BACKLOG.md#tax-01) 至 [TAX-06](PRODUCT_BACKLOG.md#tax-06)）及递进里程碑：
 
 | 阶段 | 对应待办与排期位置 | 核心交付物 | 最小验收与停止条件 |
 |---|---|---|---|
-| **Phase K1：联网按需检索 + 有界离线缓存 + Vue 双栏阅读** | [TAX-01](PRODUCT_BACKLOG.md#tax-01)（底座与双栏阅读器已落地开发线；在线官方三源适配器已实站核验待接入） | `storage/tax_kb_cache.py`（默认 64 MiB LRU + 钉选 + FTS5）+ `services/tax_kb_providers.py`（白名单/防 SSRF/XSS/零 PII 出站，下一步接入 2026-12-08 实测核验的 `znhd` `:8443` + `fgk` + `12366` 办税日历公开接口及 gzip 限额解压）+ `services/tax_kb.py` / `api/routes/tax_kb.py` + Vue 双栏原文/钉选离线/缓存容量条/划词复制 MCP 上下文 | 合成与本地模拟 HTTP 夹具单测覆盖白名单域校验（含 36 省 `:8443` 精确枚举与 gzip 炸弹拦截）、SSRF 重定向阻断、入站公司 PII 拦截、联网写穿 → 断网 `offline_cache` 降级、LRU 保留钉选、修订置顶与 `clause_ref` 机检；前端覆盖浅/深色/`?no_skin=1`/390px 与零 XSS |
-| **Phase K1.5：全局解读文件留存与右栏双标签对照阅读（2026-12-08 新增）** | [TAX-01](PRODUCT_BACKLOG.md#tax-01) 增量（可先于或并行 `AGENT-01` 独立落地） | `storage/tax_kb_notes.py`（`runtime/local_state/tax_kb/notes/*.md` 独立于 LRU 缓存、零 PII 校验、打开验鲜 `stale_refs`）+ `PUT /documents/{doc_id}/insight` 与 5 条 `/notes*` 路由 + 列表第 4 Tab「解读笔记（全局）」+ 双栏右栏双标签（`结构化导读与 12366` \| `全局解读笔记`）、笔记 `[依据：第X条]` 左栏定位与导入/粘贴闭环 | 清理缓存不删除任何 `.md` 笔记；含公司名/税号全局笔记被拒；所引原文修订/哈希变化时打开必出 `stale_refs` 告警；导读卡伪造 `clause_ref` 拒入；Vue 覆盖双标签对照、零 `v-html` 与窄屏切换（按公司资料夹归档留待后续阶段） |
-| **Phase K2：Tax Knowledge MCP 联动** | [TAX-02](PRODUCT_BACKLOG.md#tax-02)（随第 4 优先 `AGENT-01/02` 同步落地） | 6 个 L0 只读 MCP 工具（`search_tax_kb`、`get_tax_policy_full`、`get_company_tax_profile`、`explain_tax_estimate`、`list_tax_notes`、`get_tax_note`）、人工确认提案工具（`propose_tax_insight`、`propose_tax_note`）与 InvoiceHub Skill 税务防幻觉条款 | 自动化回归验证长文全文直塞不截断、修订条款置顶、离线未缓存返 `TAX_KB_OFFLINE_UNCACHED`、§5.4 脱敏无泄漏、§5.6 越界返 `SCOPE_DENIED`、未确认提案不落盘；在 WorkBuddy / Codex / Claude Code 完成合成企业端到端带教实测 |
-| **Phase K3：可选轻量远端索引与预解读构建线** | [TAX-01](PRODUCT_BACKLOG.md#tax-01) 深化（第 5 优先） | 独立的轻量远端索引、修订图谱与受控三层预解读分片生成脚本（`scripts/tax_kb/`）及 `RemoteIndexProvider` 对接 | 离线 HTML 合成夹具验证限速退避、失败显式报 `degraded/offline`、幻觉条款引用拦截；以真实会计征期打开率与有效反馈作为是否部署独立索引服务的门禁 |
-| **Phase K4：算税规则闭环与可选扩展** | 与 D0–D3、`AUTO-04` 联动（第 5 优先深化） | `tax_kb_rule_links` 变动联动规则待复核与测算 `stale`、`tax_calc_preview` 确定性 MCP 算税工具、`AUTO-04` 异常凭证直达知识库；按需评估可选 BYOK/Ollama 侧边栏 | 任何 AI 回答均不得修改申报/账套真值或绕过人工签署规则包；历史归档不被新缓存覆写 |
+| **Phase K1：联网按需检索 + 有界离线缓存 + Vue 双栏阅读** | [TAX-01](PRODUCT_BACKLOG.md#tax-01)、[TAX-03](PRODUCT_BACKLOG.md#tax-03)、[TAX-04](PRODUCT_BACKLOG.md#tax-04)、[TAX-05](PRODUCT_BACKLOG.md#tax-05)（已合流本地 N2，未进 `main`；36 省其余站点实测与双平台成品待验） | `storage/tax_kb_cache.py`（v3 有界缓存 64 MiB LRU + 钉选 + FTS5）+ `services/tax_kb_providers.py` / `tax_kb_catalog.py` / `tax_kb_http.py`（7 根域 + 36 省 `znhd:8443` + `search5` 总局法规库 + 12366 办税指南/税法查询/办税日历 + 连接复用与 gzip 2 MiB 解压）+ Vue 双栏原文/月历网格/六维排序/三源分页与官网直达 | 合成与离线夹具单测覆盖白名单域校验、SSRF 阻断、零 PII 出站、离线降级、LRU 钉选、修订置顶与 `clause_ref` 机检；五外观双尺寸 Chrome 合成回归通过；总局、江苏、上海已抽样，13 地开放网页直达，其余省份实站与成品另验 |
+| **Phase K1.5：全局与公司级解读留存、双标签对照阅读** | [TAX-01](PRODUCT_BACKLOG.md#tax-01)（已合流本地 N2，未进 `main`） | `storage/tax_kb_notes.py`（全局 `runtime/local_state/tax_kb/notes/*.md` + 公司资料夹 `税务解读笔记/*.md`、零 PII 校验、打开验鲜 `stale_refs`、CAS、共享锁与回收站保护）+ 21 条 `/tax-kb` 路由 + 双栏右栏双标签对照与 `[依据：第X条]` 左栏定位 | 清理缓存不删笔记；全局笔记拒公司名/税号；公司级隔离且拦截只读来源；`stale_refs` 随原文变更触发；伪造 `clause_ref` 拒入；Vue 零 `v-html` 与五外观双尺寸回归通过 |
+| **Phase K2：Tax Knowledge MCP 联动** | [TAX-02](PRODUCT_BACKLOG.md#tax-02)（8 工具与全局/页内审批已合流本地 N2；待三客户端与真实官方站实机联调） | 6 个 L0 只读 MCP 工具（`search_tax_kb`、`get_tax_policy_full`、`get_company_tax_profile`、`explain_tax_estimate`、`list_tax_notes`、`get_tax_note`）、2 个人工确认提案工具（`propose_tax_insight`、`propose_tax_note`）与 InvoiceHub Skill 税务防幻觉条款 | 自动化回归验证全文直塞不截断、修订条款置顶、离线未缓存报错、§5.4 脱敏与公开原文隔离、§5.6 越界返回 `SCOPE_DENIED`、未确认提案不落盘；仍待 WorkBuddy / Codex / Claude Code 三客户端实机端到端验收 |
+| **Phase K2.5：财税双路检索编排、MCP Prompts 与「试试这样用」引导（2026-12-21 新增）** | [TAX-06](PRODUCT_BACKLOG.md#tax-06)（设计已登记，待排期实现） | MCP 只读 `prompts/list` & `prompts/get`（5 个高频财税固定提示词）、`invoicehub.get_tax_calendar` L0 工具、升级 `SKILL.md`（固化 A 级法规 + B 级 12366/统一库问答双路检索与旧 Skill 哈希兼容）及 `SettingsAgentPanel` / `TaxKnowledgeBase`「试试这样用」一键复制提问卡 | stdio 协议与工具回归覆盖 5 个 Prompts 参数清洗与越界拦截、日历工具离线/空月边界、旧 Skill 无冲突升级/移除；前端五外观双尺寸无溢出且零公司 PII 拼接；与 `TAX-02` 合并完成三客户端实机体验验收 |
+| **Phase K3：可选轻量远端索引与预解读构建线** | [TAX-01](PRODUCT_BACKLOG.md#tax-01) 深化（第 5 优先，未实施） | 独立的轻量远端索引、修订图谱与受控三层预解读分片生成脚本（`scripts/tax_kb/`）及 `RemoteIndexProvider` 对接 | 离线 HTML 合成夹具验证限速退避、失败显式报 `degraded/offline`、幻觉条款引用拦截；以真实会计征期打开率与有效反馈作为是否部署独立索引服务的门禁 |
+| **Phase K4：算税规则闭环与可选扩展** | 与 D0–D3、`AUTO-04` 联动（第 5 优先深化，未实施） | `tax_kb_rule_links` 变动联动规则待复核与测算 `stale`、`tax_calc_preview` 确定性 MCP 算税工具、`AUTO-04` 异常凭证直达知识库；按需评估可选 BYOK/Ollama 侧边栏 | 任何 AI 回答均不得修改申报/账套真值或绕过人工签署规则包；历史归档不被新缓存覆写 |

@@ -158,6 +158,14 @@ def router() -> APIRouter:
             },
         )
 
+    @routes.get("/api/v1/invoices/preview-jobs/{job_id}/files/{file_number}/pages/{page_number}/layer")
+    def invoice_preview_layer(request: Request, job_id: str, file_number: int, page_number: int):
+        try:
+            layer = _state(request).preview_print.invoice_preview_layer(job_id, file_number, page_number)
+        except FilePreviewError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=str(exc), headers=PREVIEW_CONTENT_HEADERS) from None
+        return JSONResponse(layer, headers=PREVIEW_CONTENT_HEADERS)
+
     @routes.get("/api/v1/invoices/preview-jobs/{job_id}/files/{file_number}/text")
     def invoice_preview_job_text(request: Request, job_id: str, file_number: int):
         try:

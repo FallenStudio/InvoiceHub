@@ -288,7 +288,7 @@ describe("company custom folders & role dispatch", () => {
 
     // Expand company in sidebar and verify hidden expense_reimbursement_dir is not listed, while custom dirs show role tags
     expect(app.text()).toContain("已隐藏默认目录（1）");
-    expect(app.get("aside.ws-sidebar").text()).toContain("资料 5/5");
+    expect(app.get("aside.ws-sidebar").text()).toContain("目录已连接 5/5");
     await app.get(".ws-row--company .ws-toggle").trigger("click");
     await flushPromises();
     const expandedSidebarText = app.get("aside.ws-sidebar").text();

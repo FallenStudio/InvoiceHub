@@ -2,7 +2,7 @@
 import { companySourceKey, useCompaniesStore } from "../stores/companies";
 import { useWorkspaceStore } from "../stores/workspace";
 import { useSourcesStore } from "../stores/sources";
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { request } from "../api/client";
 import type { BridgeRebuildPayload, Company, CompanyDirectory, CompanySubdir, DirectoriesPayload } from "../api/types";
 import { FRESHNESS_LABELS, SUBDIR_STATUS_LABELS, errorText } from "../format";
@@ -48,6 +48,29 @@ const remote = computed(() => directory.value?.source_kind === "server_source");
 const isInvoiceDir = computed(() => INVOICE_DIRS.includes(effectiveRole.value));
 const isRefreshableDir = computed(() => REFRESHABLE_ROLES.includes(effectiveRole.value));
 const isCustomPayroll = computed(() => directory.value?.kind === "custom" && effectiveRole.value === "payroll_social_dir" && directory.value.status === "present");
+const bankLayouts = ref<InstanceType<typeof BankLayouts>>();
+const periodCheck = ref<InstanceType<typeof PeriodFolderCheck>>();
+function filesChanged() {
+  // Upload may finish while the bank recognizer is checking its first
+  // snapshot. Drop those stale results and inspect the new file set.
+  bankLayouts.value?.refreshFiles();
+  periodCheck.value?.refreshFiles();
+  void load();
+}
+const picker = ref<HTMLInputElement>();
+const browser = ref<InstanceType<typeof WorkspaceFileBrowser>>();
+async function addFiles(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const files = Array.from(input.files ?? []);
+  input.value = "";
+  if (!files.length || remote.value) return;
+  const target = companySourceKey(props.company, [props.dirKey]);
+  viewMode.value = "files";
+  await nextTick();
+  if (!remote.value && target === companySourceKey(props.company, [props.dirKey])) {
+    await browser.value?.stageFilesForImport(files);
+  }
+}
 const viewMode = ref<"invoices" | "files">("invoices");
 const refreshState = computed(() => companies.refreshStates[props.company.id]);
 const refreshing = computed(() => refreshState.value?.status === "running");
@@ -279,7 +302,7 @@ watch(() => serverSources.revisionTick, () => {
         <p class="muted path">{{ directory?.source_name || directory?.path }}</p>
       </div>
       <div class="dir-head-actions">
-        <span v-if="directory" class="status-chip" :class="{ 'status-chip--live': directory.active }"><i v-if="directory.active" class="ws-live" />{{ remote ? "服务器 · 只读" : directory.active ? "当前监控目录" : "未监控 · 只读 · 上次汇总" }}</span>
+        <span v-if="directory" class="status-chip" :class="{ 'status-chip--live': directory.active }"><i v-if="directory.active" class="ws-live" />{{ remote ? "服务器 · 只读" : directory.active ? "当前监控目录" : isInvoiceDir ? "未监控 · 可导入 · 已有原票只读" : "本地资料目录" }}</span>
         <button v-if="directory?.status === 'present' && !remote" type="button" class="ghost" @click="openDirectoryInExplorer">打开文件夹</button>
         <button v-if="directory && !remote" type="button" class="ghost" @click="editTarget = directory">重命名 / 指向</button>
         <button v-if="directory && !remote" type="button" class="ghost" @click="deleteTarget = directory">移除 / 删除</button>
@@ -297,15 +320,20 @@ watch(() => serverSources.revisionTick, () => {
       {{ directory.freshness.message }}
       <span v-if="directory.last_verified_at" class="muted">上次核验 {{ directory.last_verified_at }}</span>
     </p>
-    <p v-else-if="directory?.status === 'present' && !directory.active" class="overview-notice overview-notice--warn">
+    <p v-else-if="directory?.status === 'present' && !directory.active && isRefreshableDir" class="overview-notice overview-notice--warn">
       <span>{{ directory.freshness.state === 'never_built' ? '这个文件夹还没读取过数据，点“读取数据”即可直接查看，不需要切换监控目录。' : directory.freshness.parser_stale && !(directory.freshness.added || directory.freshness.updated || directory.freshness.deleted) ? '识别规则已更新，点“更新数据”即可重新汇总；如需实时监控和删除/打印原票再设为监控目录。' : '当前显示的是上次读取的数据；有新发票时可点“更新数据”，如需实时监控和删除/打印原票再设为监控目录。' }}</span>
       <button v-if="isRefreshableDir" type="button" class="primary" :disabled="refreshing" :aria-busy="refreshing" @click="readData">{{ refreshing ? "读取中…" : directory.freshness.state === "never_built" ? "读取数据" : "更新数据" }}</button>
       <button type="button" @click="switching = true">设为监控目录</button>
     </p>
     <div v-if="directory" class="toolbar directory-toolbar">
       <span>{{ SUBDIR_STATUS_LABELS[directory.status] }}</span>
-      <span :class="`fresh fresh--${directory.freshness.state}`" v-tooltip="directory.freshness.message">{{ FRESHNESS_LABELS[directory.freshness.state] }}</span>
-      <span class="muted">上次读取 {{ directory.projection.summary_updated_at || "—" }}</span>
+      <template v-if="directory.status === 'present' && !remote">
+        <input ref="picker" type="file" multiple hidden :accept="isInvoiceDir ? '.pdf,.ofd,.xml' : undefined" @change="addFiles">
+        <button type="button" class="primary" :disabled="rebuilding || browser?.uploading" @click="picker?.click()">{{ isInvoiceDir ? '批量添加发票…' : '批量添加文件…' }}</button>
+        <small v-if="isInvoiceDir">PDF、OFD、XML · 确认导入后更新汇总</small>
+      </template>
+      <span v-if="isRefreshableDir || remote" :class="`fresh fresh--${directory.freshness.state}`" v-tooltip="directory.freshness.message">{{ FRESHNESS_LABELS[directory.freshness.state] }}</span>
+      <span v-if="isRefreshableDir || remote" class="muted">上次读取 {{ directory.projection.summary_updated_at || "—" }}</span>
       <button v-if="directory.status === 'present' && isRefreshableDir" type="button" class="primary" v-tooltip="'只解析新增或变更的发票并增量同步汇总'" :disabled="rebuilding || refreshing" :aria-busy="rebuilding && rebuildMode === 'incremental'" @click="runDirectorySync('incremental')">{{ rebuilding && rebuildMode === "incremental" ? "更新中…" : "增量更新" }}</button>
       <button v-if="directory.status === 'present' && isRefreshableDir" type="button" v-tooltip="'清空缓存并全量重新解析本目录所有发票'" :disabled="rebuilding || refreshing" :aria-busy="rebuilding && rebuildMode === 'full'" @click="runDirectorySync('full')">{{ rebuilding && rebuildMode === "full" ? "汇总中…" : "重新汇总" }}</button>
       <button type="button" :disabled="rebuilding" @click="load">{{ remote ? "读取汇总" : "检查变动" }}</button>
@@ -316,8 +344,8 @@ watch(() => serverSources.revisionTick, () => {
     </div>
     <WatchSwitchConfirm v-if="switching && directory" :path="directory.path" @done="switched" @cancel="switching = false" />
     <!-- Folders kept by period (进项抵扣 / 银行流水 benchmark roles): content period vs. folder, confirmed moves (WS-05). -->
-    <PeriodFolderCheck v-if="directory?.status === 'present' && (effectiveRole === 'input_deduction_dir' || effectiveRole === 'bank_flow_dir')" :company="company" :dir-key="dirKey" />
-    <BankLayouts v-if="directory?.status === 'present' && effectiveRole === 'bank_flow_dir'" :company="company" :dir-key="dirKey" />
+    <PeriodFolderCheck ref="periodCheck" v-if="directory?.status === 'present' && (effectiveRole === 'input_deduction_dir' || effectiveRole === 'bank_flow_dir')" :company="company" :dir-key="dirKey" />
+    <BankLayouts ref="bankLayouts" v-if="directory?.status === 'present' && effectiveRole === 'bank_flow_dir'" :company="company" :dir-key="dirKey" />
     <section v-if="isCustomPayroll && payrollPreview" class="overview-section" aria-label="自定义工资社保目录预览">
       <header class="overview-section__head"><div><h3>工资社保文件（只读）</h3><p>仅展示本自定义文件夹中识别到的社保应缴明细，不自动改写公司主申报数据。</p></div></header>
       <p v-if="payrollPreview.loading" class="muted" role="status" aria-busy="true">正在读取社保文件…</p>
@@ -356,11 +384,11 @@ watch(() => serverSources.revisionTick, () => {
         :company="company" :dir-key="dirKey"
       />
       <WorkspaceFileBrowser
-        v-else
+        v-else ref="browser"
         :company="company"
         :dir-key="dirKey"
         :is-invoice-dir="isInvoiceDir"
-        @mutated="load"
+        @mutated="filesChanged"
       />
     </template>
     <p v-else-if="directory" class="muted">这个子目录{{ SUBDIR_STATUS_LABELS[directory.status] }}，没有可显示的内容。</p>

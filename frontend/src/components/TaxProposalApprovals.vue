@@ -73,7 +73,6 @@ onUnmounted(() => {
           <strong>{{ task.detail.proposal?.title || task.detail.proposal?.note_id || task.detail.proposal?.doc_no || "税务解读提案" }}</strong>
           <p class="muted">{{ task.detail.tool }} · {{ statusLabel(task.status) }}</p>
         </div>
-        <code>{{ task.task_id }}</code>
       </header>
       <p v-if="task.detail.proposal?.doc_no" class="muted">关联法规：{{ task.detail.proposal.doc_no }}</p>
       <details class="tax-proposal-card__preview">

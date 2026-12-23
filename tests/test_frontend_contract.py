@@ -522,8 +522,8 @@ def test_main_pages_keep_user_visible_controls() -> None:
     assert "app.css?v=20261201-sticky-hscroll-1" in index
     assert "settings-actions.css?v=20260907-desktop-integrated-2" in index
     assert "common.js?v=20261201-sticky-hscroll-1" in index
-    assert "page-index.js?v=20261208-wave4-tags-projects-1" in index
-    assert "selection-workflow.css?v=20261208-wave4-tags-projects-1" in index
+    assert "page-index.js?v=20261218-preview-text-1" in index
+    assert "selection-workflow.css?v=20261218-preview-text-1" in index
     assert 'id="tagFilter"' in index
     assert 'id="tagSelectedInvoicesBtn"' in index
     assert 'id="batchProjectInvoicesBtn"' in index
@@ -952,7 +952,7 @@ def test_selected_invoice_summary_frontend_contract() -> None:
     for template_name in ("backend.html", "base_head.html", "consistency.html", "costs.html", "detail.html", "documents.html", "index.html", "ocr.html", "settings.html", "skins.html"):
         template = (ROOT / "web" / "templates" / template_name).read_text(encoding="utf-8")
         assert "app.css?v=20261201-sticky-hscroll-1" in template
-    assert "page-index.js?v=20261208-wave4-tags-projects-1" in index
+    assert "page-index.js?v=20261218-preview-text-1" in index
 
 
 def test_consistency_page_is_user_facing_not_raw_json() -> None:
@@ -1120,7 +1120,7 @@ def test_bookkeeping_page_static_contract() -> None:
     assert "{{BASE_HEAD}}" in html
     assert "{{BOOTSTRAP_JSON}}" in html
     assert "app.css?v=20261201-sticky-hscroll-1" in base_head
-    assert "page-bookkeeping.js?v=20260711-w9-ledger-review-v3" in html
+    assert "page-bookkeeping.js?v=20261221-bookkeeping-labels-1" in html
     assert 'id="voucherBlockers"' in html
     assert "item.can_approve === true" in js
     assert "expected_store_revision" in js
@@ -1217,7 +1217,8 @@ def test_bookkeeping_page_static_contract() -> None:
     assert "source.onopen" in js
     assert "source.onerror" in js
     assert "openedOnce || sawError" in js
-    assert "Promise.all([loadSetup(), loadState(), loadAccounts(), loadAuxValues()])" in js
+    assert "Promise.all([loadSetup(), loadState()])\n    .then(() => Promise.all([loadAccounts(), loadAuxValues()]))" in js
+    assert js.count("catalogsReady() ? await app.api(") == 2
     assert "app.tableToTsv" in js
     assert "驳回凭证必须填写原因" in js
     assert "data-review-action=\"approve\"" in js
@@ -1238,8 +1239,8 @@ def test_bookkeeping_page_static_contract() -> None:
     assert "state.voucherMigrationPreview?.ok !== true" in js
     assert "state.mappingMigrationPreview?.ok !== true" in js
     assert "state.setup?.ready_for_state_migration !== true" in js
-    assert 'window.confirm("确认按当前 SHA 执行凭证状态迁移？")' in js
-    assert 'window.confirm("确认按当前 SHA 和账套档案执行科目映射迁移？")' in js
+    assert 'window.confirm("确认按已预览的版本迁移凭证状态？")' in js
+    assert 'window.confirm("确认按已预览的版本和账套档案迁移科目映射？")' in js
     assert "expected_profile_sha256" in js
     assert "expected_rules_version" in js
     assert "expected_account_table_sha256" in js
@@ -1328,7 +1329,7 @@ def test_settings_page_contract() -> None:
     assert "app.css?v=20261201-sticky-hscroll-1" in html
     assert "settings-actions.css?v=20260907-desktop-integrated-2" in html
     assert "common.js?v=20261201-sticky-hscroll-1" in html
-    assert "page-settings.js?v=20261201-settings-guard-1" in html
+    assert "page-settings.js?v=20261221-settings-labels-1" in html
     assert 'id="settingsAboutFeedbackLink"' in html
     assert '<details class="settings-edit-card" id="settingsAboutTechnicalDetails">' in html
     assert 'id="settingsAboutTechnicalList"' in html
@@ -1854,7 +1855,7 @@ def test_home_invoice_list_centers_content_and_uses_one_status_badge() -> None:
         assert "app.css?v=20260727-invoice-list-status-layout" not in html
         assert "app.css?v=20260726-invoice-taxonomy" not in html
     index = (templates_dir / "index.html").read_text(encoding="utf-8")
-    assert "page-index.js?v=20261208-wave4-tags-projects-1" in index
+    assert "page-index.js?v=20261218-preview-text-1" in index
 
 
 def test_ink_pulse_body_page_entry_never_creates_fixed_modal_containing_block() -> None:

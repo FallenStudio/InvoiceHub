@@ -141,8 +141,6 @@ const activeSource = computed(() => !!company.value?.monitored && (!subdir.value
 // Settings, Documents, Consistency, OCR and all Bookkeeping tabs are now native Vue (Wave 4).
 const isGlobalModule = computed(() => props.module === "settings" || props.module === "ocr");
 const book = computed(() => company.value ? modules.book[company.value.id] : undefined);
-const visibleDirs = computed(() => company.value?.subdirs.filter(item => !item.hidden) ?? []);
-const presentDirs = computed(() => visibleDirs.value.filter(item => item.status === "present").length);
 const switchPath = computed(() => subdir.value?.path ?? company.value?.subdirs.find(item => item.key === "cost_invoice_dir")?.path ?? "");
 </script>
 
@@ -181,7 +179,6 @@ const switchPath = computed(() => subdir.value?.path ?? company.value?.subdirs.f
           <MonthPicker v-model="book.month" label="做账所属期" :marked="book.months" :only="true" />
           <button v-if="book.month" type="button" class="ghost" @click="book.month = ''">全部月份</button>
         </template>
-        <button type="button" class="primary" :disabled="!book.exportable" :title="book.exportable ? '' : '没有审核通过的凭证，或有未保存的改动'" @click="book.exportTick += 1">导出凭证（{{ book.approved }}）</button>
       </div>
     </header>
     <div v-if="module === 'bookkeeping'" class="auto-workflow-bar" role="tablist" aria-label="自动化子栏目">
@@ -294,18 +291,12 @@ const switchPath = computed(() => subdir.value?.path ?? company.value?.subdirs.f
       </section>
     </div>
     <div v-if="module === 'bookkeeping' && automationWorkflow === 'bookkeeping' && company" class="module-company-content bookkeeping-workspace">
-      <!-- Only step 1 has a company-level fact here (subdir presence); later steps stay neutral
-           rather than guessing draft state that CompanyVouchers owns. -->
-      <div class="bookkeeping-flow" aria-label="做账流程">
-        <div :class="presentDirs === visibleDirs.length ? 'done' : 'warn'"><b><i>{{ presentDirs === visibleDirs.length ? "✓" : "!" }}</i>资料齐全</b><small>{{ presentDirs }}/{{ visibleDirs.length }} 个文件夹有资料</small></div>
-        <div v-for="(step, index) in ['生成草稿', '人工审核', '导出凭证', '导入记账软件 / 读回']" :key="step"><b><i>{{ index + 2 }}</i>{{ step }}</b><small>{{ ['生成后逐张核对', '由你确认', '只导出审核通过的', '在记账软件导入后读回核对'][index] }}</small></div>
-      </div>
       <div class="tabs" role="tablist" aria-label="做账内容"><button v-for="item in bookTabs" :key="item.id" type="button" role="tab" :aria-selected="section === item.id" @click="selectSection(item.id)">{{ item.label }}</button></div>
       <!-- Company-keyed caches prevent switching the sidebar from retaining another
            company's draft UI. Returning to a company restores its existing editors. -->
       <template v-for="item in companies.companies" :key="`${item.id}:${modules.refresh.bookkeeping ?? 0}`">
         <div v-if="visitedCompanies.has(item.id)" v-show="item.id === company.id">
-          <CompanyVouchers v-if="opened.has('voucher')" v-show="section === 'voucher'" :company="item" layout="split" />
+          <CompanyVouchers v-if="opened.has('voucher')" v-show="section === 'voucher'" :company="item" layout="split" :active="active && item.id === company.id && section === 'voucher'" />
           <CompanyCompare v-if="opened.has('stock')" v-show="section === 'stock'" :company="item" relation="inventory" compact-inventory :active="active && item.id === company.id && section === 'stock'" />
           <CompanyPayroll v-if="opened.has('salary')" v-show="section === 'salary'" :company="item" :month="modules.book[item.id]?.month" />
           <BookkeepingMapping v-if="opened.has('mapping')" v-show="section === 'mapping'" :company="item" :active="active && item.id === company.id && section === 'mapping'" @state-changed="emit('stateChanged')" />

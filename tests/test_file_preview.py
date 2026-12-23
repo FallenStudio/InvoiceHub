@@ -126,6 +126,10 @@ def test_preview_job_preserves_source_order_and_renders_pdf_ofd_xml(tmp_path: Pa
     assert str(watch) not in json.dumps(payload, ensure_ascii=False)
 
     pdf_page = client.get(payload["files"][0]["page_url_template"].replace("{page_number}", "2"))
+    layer = client.get(payload["files"][0]["page_url_template"].replace("{page_number}", "2") + "/layer")
+    assert layer.headers["cache-control"] == "private, no-store"
+    assert [w[4] for w in layer.json()["words"]] == ["preview", "page", "2"]
+    assert layer.json()["width"] == 595
     assert pdf_page.status_code == 200
     assert pdf_page.headers["content-type"] == "image/png"
     assert pdf_page.headers["cache-control"] == "private, no-store"
@@ -133,6 +137,9 @@ def test_preview_job_preserves_source_order_and_renders_pdf_ofd_xml(tmp_path: Pa
     assert pdf_page.headers["x-preview-orientation"] == "portrait"
     assert pdf_page.content.startswith(b"\x89PNG\r\n\x1a\n")
 
+    ofd_layer = client.get(payload["files"][1]["page_url_template"].replace("{page_number}", "2") + "/layer")
+    assert ofd_layer.json()["words"][0][4] == "预览测试 PAGE 2"
+    assert ofd_layer.json()["width"] == 100
     ofd_page = client.get(payload["files"][1]["page_url_template"].replace("{page_number}", "2"))
     assert ofd_page.status_code == 200
     assert ofd_page.content.startswith(b"\x89PNG\r\n\x1a\n")

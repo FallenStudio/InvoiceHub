@@ -1,5 +1,9 @@
 # 本机 Agent 接入规则
 
+## 2026-12-19 网银文字 PDF 与回单字段核对
+
+bank 模块只有 `invoicehub.bank_layout_preview`。必须指定含活动目录的公司、活动目标及公司银行版式页面签发的临时 file_ref，不接受路径、交易值、固定账号或写入动作。拒绝仅摘要模式及期间参数。脱敏只返回列特征和机器字段，完整模式也不返回原始交易。通过校验的映射仅可暂存于进程内预览缓存，试算计划不得保存，页面带入后重新解析并由用户明确确认。
+
 适用：BE-P4-01 / AGENT-01 的 MCP、CLI、配对、策略、脱敏与适配器。先完整读取 [AGENTS.md](../../../AGENTS.md)、[设计 §1–7、§9](../../AGENT_ACCESS_DESIGN.md)与[任务行](../AGENT_TASK_MAP.md#task-agent-access)。BE-P4-02 已接入事件订阅与活动审计。L1/L2 写工具继续暂缓。
 
 ## 通道与业务边界
@@ -7,7 +11,7 @@
 - `AgentGateway` 挂在 `app.state.agent_gateway`，由 FastAPI lifespan 启停；管理路由独立于业务 HTTP 路由，不给 `AppState` 加门面。MCP 和单次 CLI 共用本机通道、身份、策略与领域服务。
 - macOS/Unix 使用 `runtime/local_state/agent/gateway.sock`，目录 `0700`、socket `0600`，双方校验 peer UID。Windows 使用当前用户 SID 的 protected DACL Named Pipe，拒绝远程客户端并校验双方进程 SID。禁止 TCP 降级，也不放宽 `_require_same_origin_write`。
 - 启动只清理同属当前用户、私有权限、连接明确被拒且 inode 未变的 stale socket；活动或结果不明确的端点保留并拒绝第二实例。取得端点后，遗留 pending 授权标 `approval_interrupted`，不自动恢复调用或重提。
-- 基础业务工具目录封闭为 14 个 L0（与税务工具分组独立）：health、list_invoices、invoice_detail、selection_summary、cost_view、consistency_report、document_preview、business_dossier、bookkeeping_state、vouchers、accounts、mapping_rules_preview、bridge_status、get_task。禁止动态方法、SQL、路径执行及原生打开、选择器、回收站、shutdown、update、真实账套 apply。
+- 基础业务工具目录封闭为 15 个 L0（与税务工具分组独立）：health、list_invoices、invoice_detail、selection_summary、cost_view、consistency_report、document_preview、business_dossier、bookkeeping_state、vouchers、accounts、mapping_rules_preview、bridge_status、get_task、bank_layout_preview。禁止动态方法、SQL、路径执行及原生打开、选择器、回收站、shutdown、update、真实账套 apply。
 - 每次调用必须携带当前 `target_id`；公司只能指向包含活动目录的已登记公司。`period` 当前仅在发票列表支持，转换为同一服务的日期过滤；其他工具携带期间时拒绝，不能返回未过滤的全年数据。任务读取要求任务具有相同 `target_id`，授权任务还须属于当前 Agent。
 - 金额、数量、税率直接复用既有领域服务的 Decimal 结果，不另写公式或第二套投影读取；未知继续为空。只读允许既有服务更新可重建读取缓存，不允许改变业务文件。
 

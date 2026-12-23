@@ -5,6 +5,7 @@ import { errorText } from "../format";
 import { useCompaniesStore } from "../stores/companies";
 import { toast } from "../toast";
 import CompanyDeleteModal from "./CompanyDeleteModal.vue";
+import SourceCoverage from "./SourceCoverage.vue";
 import MonthPicker from "./MonthPicker.vue";
 
 const props = defineProps<{ company: Company }>();
@@ -233,6 +234,8 @@ watch(
 
     <fieldset class="field">
       <legend>资料目录映射</legend>
+      <SourceCoverage v-if="!company.bound_source_roles?.length && rootDir===company.root_path"
+        :key="company.id+company.root_path" :root="company.root_path" :current="company.subdirs" />
       <p class="muted">填写公司资料夹内的相对路径。保存只改变资料类型指向，不移动或重命名文件；缺少的目录可在“目录”里另行预览补建。</p>
       <label v-for="item in standardSubdirs" :key="item.key" class="field-row company-subdir-field">
         <span>{{ item.default_label || item.label }}</span><input v-model="subdirs[item.key]" :aria-label="`${item.default_label || item.label} 映射`" required autocomplete="off" :disabled="busy">

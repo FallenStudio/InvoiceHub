@@ -158,7 +158,7 @@ async function confirmArchive(): Promise<void> {
     if (mine !== generation) return;
     archive.value = null;
     archiveUnknown.value = "";
-    toast(`报价已归档（${pending.id}），可在“报价记录”查看和导出。`);
+    toast(`报价已归档，可在“报价记录”查看和导出。`);
     emit("changed");
   } catch (cause) {
     if (mine !== generation) return;
@@ -183,13 +183,13 @@ async function checkArchive(): Promise<void> {
   try {
     await request(`${base.value}/records/${id}`);
     if (mine !== generation) return;
-    toast(`记录 ${id} 已归档。`);
+    toast(`本次报价已归档。`);
     archiveUnknown.value = "";
     error.value = "";
     emit("changed");
   } catch (cause) {
     if (mine !== generation) return;
-    if (cause instanceof ApiError && cause.status === 404) { archiveUnknown.value = ""; error.value = `记录 ${id} 未归档，可重新试算后再归档。`; }
+    if (cause instanceof ApiError && cause.status === 404) { archiveUnknown.value = ""; error.value = `本次报价未归档，可重新试算后再归档。`; }
     else error.value = errorText(cause);
   } finally { if (mine === generation) archiving.value = false; }
 }
@@ -211,7 +211,7 @@ onBeforeUnmount(() => { generation += 1; });
   <section class="cost-quote" aria-label="定价助手">
     <p class="overview-notice">先选客户、计划开票日（上方）和数量，再给参考价。规则按 单行 &gt; 客户×品目 &gt; 客户 &gt; 品目 &gt; 公司默认 取用；每行列出命中规则与代入式。试算不写盘，归档须预览确认。</p>
     <p v-if="error" class="banner banner--error" role="alert">{{ error }}</p>
-    <p v-if="archiveUnknown" class="banner banner--error" role="alert">归档结果待核对（{{ archiveUnknown }}），请查询该记录；不会自动重发。 <button type="button" :disabled="archiving" :aria-busy="archiving" @click="checkArchive">查询归档结果</button></p>
+    <p v-if="archiveUnknown" class="banner banner--error" role="alert">归档结果待核对，请查询该记录。系统不会自动重发。 <button type="button" :disabled="archiving" :aria-busy="archiving" @click="checkArchive">查询归档结果</button></p>
     <div class="toolbar">
       <label class="field">客户<input v-model="customer" list="cost-quote-customers" aria-label="客户" placeholder="不选则按品目/公司默认规则" maxlength="200"></label>
       <datalist id="cost-quote-customers"><option v-for="name in snapshot?.customers ?? []" :key="name" :value="name" /></datalist>
@@ -296,7 +296,7 @@ onBeforeUnmount(() => { generation += 1; });
       </table></div>
     </template>
     <WsModal v-if="archive" title="归档报价" @close="!archiving && (archive = null)">
-      <p>记录标识 {{ archive.id }} · 计划开票日 {{ archive.preview.content.pricing_date }} · 客户 {{ archive.request.customer || "未指定" }} · {{ archive.request.lines.length }} 行</p>
+      <p>计划开票日 {{ archive.preview.content.pricing_date }} · 客户 {{ archive.request.customer || "未指定" }} · {{ archive.request.lines.length }} 行</p>
       <p class="muted">冻结本次输入、成本行、规则版本（{{ archive.preview.content.rules_revision }}）、来源与结果，写入公司根目录「成本报价记录.json」。归档后可导出 XLSX；同一记录不会被覆盖。</p>
       <div class="actions"><button type="button" class="primary" :disabled="archiving" :aria-busy="archiving" @click="confirmArchive">{{ archiving ? "归档中…" : "确认归档" }}</button><button type="button" :disabled="archiving" @click="archive = null">取消</button></div>
     </WsModal>

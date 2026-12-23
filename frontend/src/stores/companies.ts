@@ -46,8 +46,10 @@ export interface CompanyPatch {
 // A source identity, not an object identity: a metadata/status refresh keeps cached views,
 // while changing a directory path, role or mapping must invalidate the old results and selection.
 export function companySourceKey(company: Company, keys?: string[]): string {
-  return JSON.stringify([company.id, company.root_path, keys ?? null, (company.subdirs ?? []).filter((item) => !keys || keys.includes(item.key))
-    .map((item) => [item.key, item.relative_path, item.path, item.role ?? item.key]).sort((a, b) => a[0]!.localeCompare(b[0]!))]);
+  return JSON.stringify([company.id, company.root_path, company.root_status, keys ?? null,
+    (company.bound_source_roles ?? []).filter(role => !keys || keys.includes(role)).sort(),
+    (company.subdirs ?? []).filter((item) => !keys || keys.includes(item.key))
+    .map((item) => [item.key, item.relative_path, item.path, item.role ?? item.key, String(item.hidden ?? false), item.status]).sort((a, b) => a[0]!.localeCompare(b[0]!))]);
 }
 
 // Company registry (WS-07). Every write sends the registry revision this page last read; a

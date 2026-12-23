@@ -35,7 +35,9 @@ def check_statement(statement: BankStatement) -> list[CheckIssue]:
             CheckIssue("错误", "CLOSING_MISMATCH", f"末行余额 {running} 与对账期末余额 {statement.closing} 不符", sid)
         )
     for page in statement.pages:
-        page_rows = [r for r in statement.rows if r.page == page.page]
+        # Page 0 denotes a whole-document total. Keep the real page on every
+        # transaction so voucher evidence still opens the correct source page.
+        page_rows = statement.rows if page.page == 0 else [r for r in statement.rows if r.page == page.page]
         if page.debit_total is not None:
             debit = money(sum((r.outflow for r in page_rows), Decimal("0")))
             if debit != page.debit_total:
@@ -111,7 +113,7 @@ def find_duplicate_rows(rows: list[StatementRow]) -> list[CheckIssue]:
     seen: dict[tuple, str] = {}
     issues = []
     for row in rows:
-        key = (row.booking_date, row.flow_no, row.amount, row.balance, row.direction)
+        key = (row.own_account, row.booking_date, row.flow_no, row.amount, row.balance, row.direction)
         if key in seen:
             issues.append(CheckIssue("错误", "DUPLICATE_ROW", f"与 {seen[key]} 疑似重复", row.statement_id, row.row_id))
         else:

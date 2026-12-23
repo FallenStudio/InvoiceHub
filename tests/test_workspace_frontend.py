@@ -183,3 +183,16 @@ def test_frontend_dependencies_are_exactly_pinned_and_locked() -> None:
     lock = (FRONTEND / "pnpm-lock.yaml").read_text(encoding="utf-8")
     assert "tarball:" not in lock
     assert package["packageManager"].startswith("pnpm@")
+
+
+def test_workspace_internal_checks_are_not_business_labels():
+    # 业务模板可以据版本决定状态，不把校验值、随机批次和会话标识直接当作显示文本。
+    exposed = re.compile(
+        r"\{\{\s*[\w.]+\.(?:\w+_hash|\w*sha256|task_id|job_id|batch)"
+        r"(?:\.slice\([^)]*\))?\s*\}\}"
+    )
+    leaks = []
+    for path in (FRONTEND / "src").rglob("*.vue"):
+        for match in exposed.finditer(path.read_text(encoding="utf-8")):
+            leaks.append((path.name, match.group()))
+    assert not leaks

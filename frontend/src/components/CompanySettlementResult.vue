@@ -56,7 +56,7 @@ function toggle(name: string): void {
                 <thead><tr><th>发票号码</th><th>开票日期</th><th class="num">价税合计</th></tr></thead>
                 <tbody>
                   <tr v-for="item in party.unpaid" :key="item.invoice_number">
-                    <td>{{ item.invoice_number }}</td><td class="nowrap">{{ item.invoice_date }}</td><td class="num">{{ money(item.total) }}</td>
+                    <td>{{ item.invoice_number }}</td><td class="nowrap">{{ item.invoice_date }}</td><td class="num">{{ money(item.total) }}<small v-if="item.remaining"> · 余 {{ money(item.remaining) }}</small></td>
                   </tr>
                 </tbody>
               </table>
@@ -66,7 +66,7 @@ function toggle(name: string): void {
                 <thead><tr><th>日期</th><th>对账单户名</th><th>摘要</th><th class="num">金额</th></tr></thead>
                 <tbody>
                   <tr v-for="item in party.unallocated" :key="item.row_id">
-                    <td class="nowrap">{{ item.date }}</td><td>{{ item.counterparty }}</td><td>{{ item.details }}</td><td class="num">{{ money(item.amount) }}</td>
+                    <td class="nowrap">{{ item.date }}</td><td>{{ item.counterparty }}</td><td>{{ item.details }}</td><td class="num">{{ money(item.amount) }}<small v-if="item.remaining"> · 余 {{ money(item.remaining) }}</small></td>
                   </tr>
                 </tbody>
               </table>
@@ -86,6 +86,17 @@ function toggle(name: string): void {
       </tfoot>
     </table>
 
+    <section v-if="result.allocations?.length" class="panel">
+      <h3>人工分摊</h3>
+      <p class="muted">按流水交易日列示。分摊只说明对应关系，不重复计入往来余额。</p>
+      <table class="grid" aria-label="人工分摊">
+        <thead><tr><th>交易日</th><th>往来单位</th><th>开票日</th><th>票号</th><th>项目</th><th class="num">分摊金额</th><th>依据</th></tr></thead>
+        <tbody><tr v-for="part in result.allocations" :key="part.flow+part.invoice">
+          <td>{{ part.date }}</td><td>{{ part.party }}</td><td>{{ part.invoice_date }}</td><td>{{ part.number }}</td><td>{{ part.project || "未归属" }}</td><td class="num">{{ money(part.amount) }}</td>
+          <td><button class="link" @click="showSource({label:part.number,record_ids:part.record_ids,steps:[part.invoice_date+' · '+part.number+' · '+(part.project||'未归属'),part.date+' · 人工分摊 '+part.amount+' 元']})">来源</button></td>
+        </tr></tbody>
+      </table>
+    </section>
     <section v-if="result.matches?.length" class="panel" aria-label="逐笔对应">
       <h3>逐笔对应（{{ result.matches.length }} 笔流水）</h3>
       <table class="grid">

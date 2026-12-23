@@ -35,7 +35,7 @@ export function createDraft(id:string, onAfterWrite?:()=>Promise<void>|void) {
   async function list() {
     if (!alive) return;
     state.plans = [];
-    state.plans = await api.list(state.filter);
+    state.plans = await api.list(state.filter, !state.locked);
   }
   async function loadProfile() {
     try { state.profile = await api.profile(); }

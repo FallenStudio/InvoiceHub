@@ -90,6 +90,7 @@ onBeforeUnmount(stop);
         v-model="stageScale"
         img-class="temporary-preview__img"
         :src="image"
+        :layer-url="/\.(pdf|ofd)$/i.test(file.name) ? path(`/pages/${page}/layer`) : undefined"
         :alt="`${file.name} 第 ${page} 页`"
         :reset-key="`${file.id}-${page}`"
         @error="fail(new Error('票面图片加载失败，请重新读取。'))"

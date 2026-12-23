@@ -98,16 +98,54 @@ def create_fixture(root: Path) -> tuple[object, str]:
     return app, company_id
 
 
+def seed_month_review(root, app, cid):
+    from openpyxl import Workbook
+
+    from invoice_hub.bank.jierui import REVIEW_COLUMNS, REVIEW_SHEET
+
+    company = root / "Wave4 测试公司"
+    state = app.state.invoice_hub
+    profile = target_profile_for(state.config, company / "开具发票")
+    MonitorSynchronizer(MonitorState(profile, state.layout.db_path), repo=state.repo).run_sync(
+        "E2E", force=True, emit_events=False, notify=False)
+    (company / "费用报销").mkdir(exist_ok=True)
+    bank = company / "银行流水"
+    bank.mkdir()
+    (bank / "明细.csv").write_text("日期,收入,支出,余额,对方户名,摘要\n"
+                                "2026-07-01,,50,950,甲供材料有限公司,第一笔货款\n"
+                                "2026-07-02,300,,1250,丙客户有限公司,分期收款\n"
+                                "2026-07-03,,60,1190,乙供设备有限公司,第二笔货款\n", encoding="utf-8")
+    service = state.company_views.bank_layouts
+    token = service.index(cid, files=True)["files"][0]["file_ref"]
+    plan = service.preview(cid, {"file_ref": token, "account_fixed": "001234"})
+    service.save(cid, {"revision": plan["revision"], "mapping": plan["guessed_mapping"],
+                       "account_fixed": "001234", "layout_hash": plan["layout_hash"]})
+    drafts = company / "做账草稿"
+    drafts.mkdir()
+    workbook = Workbook()
+    table = workbook.active
+    table.title = REVIEW_SHEET
+    table.append(REVIEW_COLUMNS)
+    for key, code in (("借方金额", "1405"), ("贷方金额", "2202")):
+        values = {"月份": "2026-06", "凭证号": "001", "日期": "2026-06-30", "摘要": "六月合成材料",
+                  "科目编码": code, key: 113, "来源": "进项发票 25322000000044556601" if code == "1405" else ""}
+        table.append([values.get(k) for k in REVIEW_COLUMNS])
+    workbook.save(drafts / "凭证草稿_六月.xlsx")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, required=True)
     parser.add_argument("--root", type=Path)
+    parser.add_argument("--monthly", action="store_true")
     args = parser.parse_args()
     with TemporaryDirectory(prefix="invoicehub-wave4-") as temporary:
         root = args.root or Path(temporary)
         if any(root.iterdir()):
             parser.error("Fixture root must be an empty temporary directory")
         app, company_id = create_fixture(root)
+        if args.monthly:
+            seed_month_review(root, app, company_id)
         print(json.dumps({"company_id": company_id, "port": args.port}), flush=True)
         uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")
 

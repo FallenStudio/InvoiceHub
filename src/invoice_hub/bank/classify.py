@@ -33,12 +33,21 @@ TAX_ACCOUNTS = {
     "印花税": "应交税费—应交印花税",
     "企业所得税": "应交税费—应交企业所得税",
     "个人所得税": "应交税费—应交个人所得税",
+    "房产税": "应交税费—应交房产税",
+    "城镇土地使用税": "应交税费—应交城镇土地使用税",
+    "车船税": "应交税费—应交车船税",
+    "环境保护税": "应交税费—应交环境保护税",
 }
 
 BANK_ACCOUNT = "银行存款"
 LARGE_AMOUNT = Decimal("500000.00")
 
 _INDIVIDUAL = re.compile(r"^[一-龥·]{2,4}$")
+
+
+def is_social_insurance(name: str) -> bool:
+    """底稿、缴款摘要和草稿共用，避免将未识别的税费一律当成社保。"""
+    return bool(re.fullmatch(r"(?:企业职工|职工|企业|城乡居民)?(?:基本)?(?:养老|医疗|失业|工伤|生育|社会)保险费?", name.strip()))
 
 
 @dataclass
@@ -120,7 +129,7 @@ def suggest(row: StatementRow, receipt: BankReceipt | None, *, counterparty: str
             )
 
     # 2. 缴税：按回单税费明细逐行拆分，社保单独提示需工资表拆单位/个人部分。
-    if role == "tax_authority" or row.txn_type == "实时缴税":
+    if role == "tax_authority" or row.txn_type == "实时缴税" or (receipt and receipt.tax_lines):
         if receipt and receipt.tax_lines:
             lines: list[EntryLine] = []
             needs: list[str] = []
@@ -129,14 +138,14 @@ def suggest(row: StatementRow, receipt: BankReceipt | None, *, counterparty: str
             for tax in receipt.tax_lines:
                 if tax.tax_name in TAX_ACCOUNTS:
                     lines.append(EntryLine("借", TAX_ACCOUNTS[tax.tax_name], tax.amount))
-                elif "保险" in tax.tax_name:
+                elif is_social_insurance(tax.tax_name):
                     lines.append(EntryLine("借", f"应付职工薪酬—社会保险费（{tax.tax_name}）", tax.amount))
                     confidence = "中"
                     if "工资表/社保缴费明细（拆分单位与个人部分）" not in needs:
                         needs.append("工资表/社保缴费明细（拆分单位与个人部分）")
                         reasons.append("社保费含个人部分时，个人部分应冲减代扣款而非公司费用")
                 else:
-                    lines.append(EntryLine("借", f"应交税费—{tax.tax_name}", tax.amount))
+                    lines.append(EntryLine("借", "税费科目待确认", tax.amount))
                     confidence = "中"
                     reasons.append("出现未预置的税费种，需核对科目")
             total = money(sum((line.amount for line in lines), Decimal("0")))

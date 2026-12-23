@@ -521,3 +521,40 @@ def test_tax_proposal_rechecks_policy_and_registered_names(hub, monkeypatch):
     with pytest.raises(AgentError, match="TAX_NOTE_PII_REJECTED"):
         gateway.resolve(rid, "approve")
     assert not gateway.tax_notes.list()["items"]
+
+
+def test_bank_preview_requires_ui_file_and_cannot_save(hub, tmp_path):
+    from test_bank_pdf import monthly
+    from test_company_views import _company
+
+    gateway, http, state = hub
+    root = tmp_path / "合成公司"
+    folder = root / "银行流水"
+    folder.mkdir(parents=True)
+    (root / "成本发票").mkdir()
+    monthly(folder / "private.pdf", header="结存数")
+    cid = _company(http, root)
+    state.update_settings({"watch_dir": str(root / "成本发票")})
+    session, _, _ = pair(gateway)
+    rules(gateway, [{"module": "bank", "action": "allow", "detail_level": "full"}])
+    base = f"/api/v1/companies/{cid}/bank-layouts"
+    ref = http.get(base+"?files=1").json()["files"][0]["file_ref"]
+    options = dict(company_id=cid, file_ref=ref, detail_level="redacted")
+    name = "bank_layout_preview"
+    with pytest.raises(AgentError, match="SCOPE_DENIED"):
+        call(gateway, session, name, file_ref=ref)
+    with pytest.raises(AgentError, match="INVALID_ARGUMENTS"):
+        call(gateway, session, name, **options, path="private.pdf")
+    result = call(gateway, session, name, **options)
+    assert not result["ok"] and "balance" in result["fields"]
+    assert not any(word in json.dumps(result, ensure_ascii=False) for word in ("000123", "private", "合成", "结存数", "layout_hash"))
+    assert "结存数" in json.dumps(call(gateway, session, name, file_ref=ref, company_id=cid), ensure_ascii=False)
+    mapping = {**result["mapping"], "balance": 3}
+    assert call(gateway, session, name, **options, mapping=mapping)["verified"]
+    plan = next(key for key, p in state.company_views.bank_layouts.plans.items() if p["agent"])
+    assert http.post(base, json=dict(mapping=mapping, layout_hash=plan, revision=0)).status_code == 409
+    user = http.post(base+"/preview", json=dict(file_ref=ref, use_agent=True)).json()
+    assert user["guessed_mapping"] == mapping and user["baseline"]["verified"]
+    assert user["layout_hash"] != plan and not (root/"银行版式.json").exists()
+    assert http.post(base, json=dict(mapping=mapping, layout_hash=user["layout_hash"], revision=0)).status_code == 200
+    assert http.post(base+"/preview", json=dict(file_ref=ref, use_agent=True)).status_code == 422

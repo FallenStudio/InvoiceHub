@@ -1,10 +1,10 @@
 """Company bank flows (WS-07 step 3, bank part): statement balances by month, quarter or year.
 
-Source: the PDFs under the company's 银行流水 subfolder, read at request time through the
+Source: PDFs and explicitly mapped statements under the company's 银行流水 subfolder, read at request time through the
 ``bank/`` adapters. Only statements are parsed; receipts are recognised by their first page and
 counted. Nothing is written to the company folder (the CLI workpaper stays the only writer of
 ``银行流水整理/``) and nothing runs in the background. The parse result is cached in memory per
-folder and reused while every PDF keeps its timestamps, size and filesystem identity.
+folder and reused while each source keeps its identity, timestamps, size and layout mapping.
 
 Per account and month, the opening balance is the balance before the month's first row and the
 closing balance the one after its last row. A month that no statement covers is missing: it
@@ -38,7 +38,7 @@ BANK_CACHE_FOLDERS = 8
 ZERO = Decimal("0")
 
 
-def list_files(directory: Path, suffixes: tuple[str, ...]) -> tuple[dict[str, tuple[int, ...]], bool]:
+def list_files(directory: Path, suffixes: tuple[str, ...] | None) -> tuple[dict[str, tuple[int, ...]], bool]:
     """Files -> (mtime_ns, size, ctime_ns, dev, ino); bounded, no link following.
 
     Entries starting with "." (hidden, like ``discover``) or "~$" (Office lock files) are skipped.
@@ -58,12 +58,10 @@ def list_files(directory: Path, suffixes: tuple[str, ...]) -> tuple[dict[str, tu
                         continue
                     if entry.is_symlink() or (hasattr(entry, "is_junction") and entry.is_junction()):
                         continue
-                    if hasattr(entry, "is_junction") and entry.is_junction():
-                        continue
                     if entry.is_dir(follow_symlinks=False):
                         pending.append(Path(entry.path))
                         continue
-                    if not entry.is_file(follow_symlinks=False) or Path(entry.name).suffix.lower() not in suffixes:
+                    if not entry.is_file(follow_symlinks=False) or (suffixes is not None and Path(entry.name).suffix.lower() not in suffixes):
                         continue
                     if len(signatures) >= BANK_MAX_FILES:
                         return signatures, False
@@ -105,7 +103,8 @@ class CachedFolderReader(Generic[T]):
     its timestamps, size and filesystem identity and no file appears or disappears.
     """
 
-    def __init__(self, parse: Callable[[list[Path]], T], suffixes: tuple[str, ...], label: str) -> None:
+    def __init__(self, parse: Callable[[list[Path]], T], suffixes: tuple[str, ...], label: str, *, cache_context=None) -> None:
+        self._cache_context = cache_context or (lambda directory: "")
         self._parse = parse
         self._suffixes = suffixes
         self._label = label
@@ -150,9 +149,8 @@ class BankFlowReader(CachedFolderReader[WorkpaperInput]):
     """Statements only: the ledger needs the balance chain, and receipts are slow to parse."""
 
     def __init__(self, discover_files: Callable[..., WorkpaperInput] = discover, *, cache_context=None) -> None:
-        self._cache_context = cache_context or (lambda directory: "")
         suffixes = (".pdf", ".csv", ".xlsx") if cache_context else (".pdf",)
-        super().__init__(lambda paths: discover_files(paths, parse_receipts=False), suffixes, "银行流水")
+        super().__init__(lambda paths: discover_files(paths, parse_receipts=False), suffixes, "银行流水", cache_context=cache_context)
 
 
 def _month_key(day) -> str:
@@ -231,6 +229,10 @@ def build_bank_ledger(data: WorkpaperInput, *, granularity: str = "month", start
 
     issues = [{"level": item.level, "code": item.code, "message": item.message} for item in data.issues]
     for statement in data.statements:
+        if statement.baseline and not statement.baseline["verified"]:
+            missing = "、".join(statement.baseline["missing"])
+            issues.append({"level": "提示", "code": "MONTH_CONTROLS_INCOMPLETE",
+                           "message": f"{statement.source_file} 缺少{missing}，余额相符仅说明已提取的流水对得上。"})
         issues += [{"level": item.level, "code": item.code, "message": f"{statement.source_file}：{item.message}"}
                    for item in check_statement(statement)]
     issues += [{"level": item.level, "code": item.code, "message": item.message} for item in check_continuity(data.statements)]

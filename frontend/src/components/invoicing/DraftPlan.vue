@@ -7,7 +7,7 @@ import type { Mapping } from "../../api/costWorkbench";
 import { useDraft } from "./useDraft";
 import PlanTable from "./PlanTable.vue";
 
-const props = defineProps<{profile:Profile;stock:Stock}>();
+const props = defineProps<{profile:Profile;stock:Stock;transfer?:import("../../api/invoicingDrafts").CartTransfer}>();
 const {api,run,advance} = useDraft();
 const {pricing_date,source_revision,revision} = props.stock;
 const version = {pricing_date,source_revision,revision};
@@ -50,12 +50,53 @@ const quotaCurrent = computed(() => quota.value?.period === props.stock.pricing_
 // the quota is shown next to 可用额度 without delaying the selection table.
 watch(() => lines.value.length, (count) => { if (count > 0) void loadQuota(); });
 function reason(r:StockRow) {
+  if (r.state==="actual_only") return "已有销项，请先在成本分析核对已开数量";
   if (r.draft_confirmed) return "确认回执未核销，请先核对销项实票";
   if (r.batch_pending) return "待核销批次占位";
   if (r.highlight_danger || !["unissued","estimate_only","auto_reconciled"].includes(r.state))
     return r.mismatch_reason || r.state_label || "请先核对预估与销项";
   const available = r.state==="estimate_only" ? r.estimated_quantity : r.remaining_quantity;
   return !available || /^(-|0+(\.0+)?$)/.test(available) ? "无可开数量" : "";
+}
+function importTicket() {
+  const t = props.transfer;
+  if (!t) return;
+  void run(async()=>{
+    // A split ticket is an input suggestion only. Rebind quantities against
+    // current server stock before making any plan or reservation available.
+    if (t.company_id!==props.stock.company_id || t.source_revision!==source_revision ||
+        t.revision!==revision || t.pricing_date!==pricing_date)
+      throw Error("公司、日期或库存版本已变化，请返回清单重新预检。");
+    const inv = t.invoice;
+    const keys = new Set(inv.lines.map(l=>l.key));
+    if (!inv.lines.length || keys.size !== inv.lines.length) throw Error("同票重复品目请先在清单合并。");
+    for (const l of inv.lines) {
+      const r = props.stock.items.find(i=>i.key===l.key);
+      if (!r || r.unit!==l.unit) throw Error("品目或单位已变化，请核对库存。");
+      if (reason(r)) throw Error(r.name+" · "+reason(r));
+    }
+    if (props.profile.buyers[inv.buyer_tax_id] && props.profile.buyers[inv.buyer_tax_id]!==inv.buyer_name)
+      throw Error("购方与核准档案不符，请先核对。");
+    const bound = await api.select({...version,selections:inv.lines.map(({key,quantity})=>({key,quantity}))});
+    if (bound.company_id!==t.company_id || bound.stage!=="selection_preview" || bound.source_revision!==source_revision ||
+        bound.revision!==revision || bound.pricing_date!==pricing_date || bound.lines.length!==keys.size)
+      throw Error("选行版本已变化，请重新预检。");
+    const next = inv.lines.map(l=>{
+      const row = bound.lines.find(b=>b.source_key===l.key);
+      if (!row || row.unit!==l.unit) throw Error("选行品目与原清单不一致。");
+      const previous = props.profile.items[l.key] ?? {};
+      const mapping:Partial<Mapping> = {};
+      const proposed = {tax_code:l.tax_code, tax_rate:l.tax_rate, official_short_cat:t.categories[l.key]};
+      for (const k of Object.keys(proposed) as (keyof Mapping)[]) {
+        if (previous[k] && proposed[k] && previous[k]!==proposed[k]) throw Error("税收编码或税率与档案不一致，请人工复核。");
+        if (!previous[k] && proposed[k]) mapping[k] = proposed[k];
+      }
+      return {key:l.key,label:[row.item_name,row.spec,row.unit].join(" "),quantity:row.quantity,unit_price:l.unit_price,override:false,mapping};
+    });
+    tax.value=inv.buyer_tax_id; name.value=inv.buyer_name; invoiceType.value=inv.invoice_type;
+    mode.value=inv.price_mode; basis.value=inv.credit_basis; credit.value=inv.available_credit;
+    lines.value=next;
+  });
 }
 function select() {
   void run(async()=>{
@@ -90,6 +131,7 @@ function confirm() {
 <template>
   <div class="draft-block">
     <h3>1 · 选行与预演</h3>
+    <button v-if="transfer && !lines.length" class="primary" @click="importTicket">核对并带入 {{ transfer.invoice.buyer_name }} · {{ transfer.invoice.lines.length }} 行</button>
     <template v-if="!lines.length">
       <p v-if="!stock.items.length">该日期没有成本品目。</p>
       <div v-else class="overview-table-wrap">

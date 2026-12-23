@@ -92,4 +92,4 @@ def test_invoice_print_static_asset_versions_are_current() -> None:
         if "app.css?v=" in html:
             assert "app.css?v=20261201-sticky-hscroll-1" in html
     index = (ROOT / "web" / "templates" / "index.html").read_text(encoding="utf-8")
-    assert "page-index.js?v=20261208-wave4-tags-projects-1" in index
+    assert "page-index.js?v=20261218-preview-text-1" in index

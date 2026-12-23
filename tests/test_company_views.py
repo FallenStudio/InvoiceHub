@@ -76,7 +76,9 @@ def test_voucher_invoice_source_uses_complete_generation(app, client, tmp_path, 
     (root / '成本发票明细.csv').write_text('legacy stale copy', encoding="utf-8")
     (cost / '成本发票明细.csv').write_text('export copy not authoritative', encoding="utf-8")
     seen = []
-    def generate(folder, body, *, bank_dir=None, invoice_csv=None, reference_status=None):
+    def generate(folder, body, *, company_id, bank_dir=None, invoice_csv=None, reference_status=None, workspace=None):
+        assert company_id == cid
+        assert [(i.role, i.number) for i in workspace.invoices] == [("in", "10000000000000000001")]
         seen.append(invoice_csv)
         assert reference_status == cost / "成本开票状态.json"
         assert 'projection-generations' in invoice_csv.parts

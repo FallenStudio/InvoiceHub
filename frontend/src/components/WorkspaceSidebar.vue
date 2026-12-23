@@ -159,7 +159,7 @@ function companyNode(company: Company): SidebarNode {
   const present = visible.filter((item) => item.status === "present").length;
   return {
     id: `company:${company.id}`, kind: "company", company, label: company.name,
-    sub: `${company.current_taxpayer_label} · 资料 ${present}/${visible.length}`, path: company.root_path,
+    sub: `${company.current_taxpayer_label} · 目录已连接 ${present}/${visible.length}`, path: company.root_path,
   };
 }
 

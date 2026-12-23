@@ -99,6 +99,12 @@ def router(service: TemporaryRecognitionService, require_write, require_picker) 
     def preview_text(file_id: str, session_id: str | None = None):
         return run(lambda: service.preview(file_id, session_id, text=True))
 
+    @routes.get("/files/{file_id}/preview/pages/{page_number}/layer")
+    def preview_layer(file_id: str, page_number: int, session_id: str | None = None):
+        from fastapi.responses import JSONResponse
+        result = run(lambda: service.preview(file_id, session_id, page=page_number, layer=True))
+        return JSONResponse(result, headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
+
     @routes.get("/files/{file_id}/preview/pages/{page_number}")
     def preview_page(file_id: str, page_number: int, session_id: str | None = None):
         content = run(lambda: service.preview(file_id, session_id, page=page_number))

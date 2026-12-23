@@ -187,7 +187,7 @@ async function confirmDelete(): Promise<void> {
                 </span>
                 <span class="tag">{{ ref.cached ? "本机已缓存" : "尚未缓存" }}</span>
               </div>
-              <strong>{{ ref.current_title || ref.title || ref.doc_no || ref.doc_id }}</strong>
+              <strong>{{ ref.current_title || ref.title || ref.doc_no || "关联法规" }}</strong>
               <span v-if="ref.doc_no" class="muted">{{ ref.doc_no }}</span>
               <div class="actions">
                 <button

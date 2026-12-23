@@ -14,7 +14,6 @@ import {
   agentModuleLabel,
   agentSourceLabel,
   formatAgentError,
-  shortAgentId,
   useAgentsStore,
   type AgentAdapterPreview,
   type AgentDetailLevel,
@@ -264,7 +263,7 @@ async function confirmPairing(): Promise<void> {
 }
 
 // --- Revoke Flow ---
-async function openRevokeConfirm(agentId: string, source: AgentSource): Promise<void> {
+async function openRevokeConfirm(agentId: string): Promise<void> {
   if (busy.value) return;
   busy.value = true;
   revokeError.value = "";
@@ -272,7 +271,7 @@ async function openRevokeConfirm(agentId: string, source: AgentSource): Promise<
   try {
     const plan = await store.previewAction("revoke", { agent_id: agentId });
     revokeTargetId.value = agentId;
-    revokeTargetLabel.value = `${agentSourceLabel(source)}（${shortAgentId(agentId)}）`;
+    revokeTargetLabel.value = store.pairingLabel(agentId);
     revokePlan.value = plan;
     revokeModalOpen.value = true;
   } catch (cause) {
@@ -615,8 +614,7 @@ onBeforeUnmount(() => {
               <td>
                 <div class="agent-client-title">
                   <AgentClientIcon :source="agent.source" :size="20" />
-                  <strong>{{ agentSourceLabel(agent.source) }}</strong>
-                  <span class="muted">（{{ shortAgentId(agent.id) }}）</span>
+                  <strong>{{ store.pairingLabel(agent.id) }}</strong>
                 </div>
               </td>
               <td><span class="tag">{{ agent.level }} 只读</span></td>
@@ -632,7 +630,7 @@ onBeforeUnmount(() => {
                   type="button"
                   class="ghost"
                   :disabled="busy"
-                  @click="openRevokeConfirm(agent.id, agent.source)"
+                  @click="openRevokeConfirm(agent.id)"
                 >吊销</button>
                 <span v-else class="muted">已失效</span>
               </td>
@@ -731,8 +729,8 @@ onBeforeUnmount(() => {
           <tbody>
             <tr v-for="(rule, idx) in store.state.rules" :key="`${rule.agent_id}-${rule.module}-${idx}`">
               <td>
-                <div>{{ shortAgentId(rule.agent_id) }}</div>
-                <small class="muted">公司：{{ rule.company_id === "*" ? "全部" : rule.company_id }} · 期间：{{ rule.period }}</small>
+                <div>{{ store.pairingLabel(rule.agent_id) }}</div>
+                <small class="muted">公司：{{ rule.company_id === "*" ? "全部" : (companies.companies.find(c => c.id === rule.company_id)?.name || "公司名称待核对") }} · 期间：{{ rule.period }}</small>
               </td>
               <td>{{ agentModuleLabel(rule.module) }}</td>
               <td>{{ agentDetailLabel(rule.detail_level) }}</td>
@@ -773,7 +771,7 @@ onBeforeUnmount(() => {
           <select v-model="simAgentId" :disabled="!activeUnrevokedAgents.length || simLoading">
             <option v-if="!activeUnrevokedAgents.length" value="">暂无生效中的 Agent</option>
             <option v-for="agent in activeUnrevokedAgents" :key="agent.id" :value="agent.id">
-              {{ agentSourceLabel(agent.source) }}（{{ shortAgentId(agent.id) }}）
+              {{ store.pairingLabel(agent.id) }}
             </option>
           </select>
         </label>
@@ -833,8 +831,8 @@ onBeforeUnmount(() => {
         <dd>{{ gatewayStatus }}</dd>
         <dt>策略版本号</dt>
         <dd>{{ store.state?.revision ?? 0 }}</dd>
-        <dt>活动目标 ID</dt>
-        <dd>{{ effectiveTargetId || "未就绪" }}</dd>
+        <dt>活动目录</dt>
+        <dd>{{ effectiveTargetId ? "已就绪" : "未就绪" }}</dd>
         <dt>已配对记录数</dt>
         <dd>{{ store.activeAgents.length }}（生效 {{ store.activePairedCount }}）</dd>
       </dl>
@@ -949,7 +947,7 @@ onBeforeUnmount(() => {
             <select v-model="ruleDraft.agent_id">
               <option value="*">全部 Agent（*）</option>
               <option v-for="agent in activeUnrevokedAgents" :key="agent.id" :value="agent.id">
-                {{ agentSourceLabel(agent.source) }}（{{ shortAgentId(agent.id) }}）
+                {{ store.pairingLabel(agent.id) }}
               </option>
             </select>
           </label>

@@ -1,6 +1,42 @@
 # 分支与集成状态
 
-2026-12-18 核对本地分支，远端状态沿用上次记录。先看[开发顺序](PRODUCT_BACKLOG.md#next-delivery)决定接哪项，再按本页核对提交归属。能力与限制见[实现状态](../IMPLEMENTATION_STATUS.md)，历次验证见[变更日志](../CHANGELOG.md)。
+2026-12-22 收尾。自 `codex/month-review-import@6c3c81c` 接续，AUTO-03B-5 至 8、AUTO-03C-1 至 6a 的本地开发及演练代码归档在 `17c3559`。后续文档提交同步状态。下方阶段记录保留当时的工作树情况。未推送、未合入 N2 或 `main`。
+
+当前稳定线仍为本地 `main@b44f1f2`。两条线均显示 1.0.0，发布时按已验收的稳定提交核对源码与前端资源，不从本开发目录取包。实际测试账套单张导入及独立读回仍待授权，不作为稳定线的新增验收要求。开发线如需撤销本批功能，可在核对后反向提交 `17c3559` 并同步更新文档，原公司资料和外部账套不随代码回退。
+
+2026-12-22 AUTO-03C-6a 接续 `codex/month-review-import@6c3c81c`，本地 `main@b44f1f2`。保留已有 79 个修改、10 个未跟踪与 48 个忽略项。更新凭证编辑、离线核对、测试与构建产物。未提交或推送。
+
+2026-12-22 [AUTO-03C-6](PRODUCT_BACKLOG.md#auto-03c) 接续 `codex/month-review-import@6c3c81c`，本地 `main@b44f1f2`。保留开工前 79 个修改、8 个未跟踪文件和 48 个忽略项。新增离线核对脚本及合成演练测试，未更改产品导出、账套配置或外部执行能力。未暂存、提交、推送或合并。
+
+2026-12-22 [AUTO-03C-5](PRODUCT_BACKLOG.md#auto-03c) 接续 `codex/month-review-import@6c3c81c`，本地 `main@b44f1f2`。开工前 77 个已修改文件、6 个未跟踪文件和 48 个忽略项已保留。新增月末核查服务和共用清单组件，未暂存、提交、推送或合并。
+
+2026-12-22 [AUTO-03C-4](PRODUCT_BACKLOG.md#auto-03c) 延续 `codex/month-review-import@6c3c81c`，本地 `main@b44f1f2`。保留开工前 75 个已改文件和 5 个未跟踪文件。增加人工科目建议服务及对应页面和回归，未暂存、提交、推送或合并。
+
+2026-12-22 [AUTO-03C-3](PRODUCT_BACKLOG.md#auto-03c) 延续 `codex/month-review-import@6c3c81c`，本地 `main@b44f1f2`。保留开工前 73 个已改文件和 4 个未跟踪文件。新增银行凭证依据校验模块，未暂存、提交、推送或合并。
+
+2026-12-21 [AUTO-03C-1/2](PRODUCT_BACKLOG.md#auto-03c) 接续 `codex/month-review-import@6c3c81c`，本地 `main@b44f1f2`。沿用该功能分支上凭证流水线和复核历史的开发现场，开工时 63 个文件已修改、4 个未跟踪，未清理或另行暂存。未提交、推送或合并。
+
+2026-12-21 [AUTO-03B-8](PRODUCT_BACKLOG.md#auto-03b) 在 `codex/month-review-import@6c3c81c` 继续备份空间核查及业务界面内部编码整理。开工时已有 28 个修改文件和 2 个未跟踪文件，保留既有工作。未暂存、提交、推送或合并。
+
+2026-12-21 [AUTO-03B-7](PRODUCT_BACKLOG.md#auto-03b) 在 `codex/month-review-import@6c3c81c` 接续配套文件备份、差异预览和确认恢复。保留开工前已有的 24 个修改文件与 1 个未跟踪的发布模块，未暂存、提交、推送或合并。
+
+2026-12-21 [AUTO-03B-6](PRODUCT_BACKLOG.md#auto-03b) 沿用 `codex/month-review-import@6c3c81c` 上 AUTO-03B-5 的 22 项已有修改，补充中断核对、占用实测和大表基准。两阶段均在本地工作树，未提交、推送或合并。
+
+2026-12-21 [AUTO-03B-5](PRODUCT_BACKLOG.md#auto-03b) 在 `codex/month-review-import@6c3c81c` 继续开发历史分页复用、写入中断核对和跨平台回归。改动在本地工作树，未提交、推送或合并。
+
+2026-12-21 全量分支与 worktree 盘点并完成三处工作树的本地分步 DCO 提交（均未推送、未合并 `main` 或 N2）：主工作区 `codex/month-review-import` 自 `d087860` 按依赖拆分为 6 个本地提交（`b8b5bc8` 预览选字、`0cdcf65` 开票反查、`a4f2a57` 网银 PDF 与 L0 试算、`44546da` 月度核对/分摊/凭证流水线与大表保护、`79ec42b` Vue 前端构建与 E2E、本提交文档同步）；独立 worktree `codex/fix-deduction-dimensions` 完成 1 个提交（`68bc24e`）；独立 worktree `codex/agent-preset-tasks` 完成 3 个提交（`042c563` → `4c274ef` → `3d4069e`）。
+
+2026-12-21 [AUTO-03B-4](PRODUCT_BACKLOG.md#auto-03b) 沿用 `codex/month-review-import@d087860` 上已有的凭证开发。新增大表基准与读写保护，已随上述分步提交落盘本地分支，未推送或合并。
+
+2026-12-21 [AUTO-03B-3](PRODUCT_BACKLOG.md#auto-03b) 继续在 `codex/month-review-import@d087860` 开发。已在本地工作树接入分页与同名备份只读核查，保留原有变动，未暂存、提交或推送。
+
+2026-12-21 在 `codex/month-review-import@d087860` 已有本地工作树上补充 [TAX-06](PRODUCT_BACKLOG.md#tax-06) 财税 MCP 固定提示词与双路检索设计，并整理同步待办、实现状态与分支进度（纯文档，完整保留既有跨表差异、历史恢复、月度核对、银行与凭证流水线未提交改动，未推送或合并）。
+
+2026-12-21 跨表差异与历史恢复继续在 `codex/month-review-import@d087860` 的本地工作树开发，保留原修改，未推送或合并。
+
+2026-12-20 凭证流水线、来源复核、异常处理和导出更正登记接续本地 `codex/month-review-import@d087860` 的已有未提交修改，仍在工作树，未推送或合并。
+
+2026-12-19 核对本地分支，GitHub `main` 与本地 `main` 均指向 `b44f1f2`。其他远端状态沿用上次记录。先看[开发顺序](PRODUCT_BACKLOG.md#next-delivery)决定接哪项，再按本页核对提交归属。能力与限制见[实现状态](../IMPLEMENTATION_STATUS.md)，历次验证见[变更日志](../CHANGELOG.md)。
 
 ## 公开与本地基线
 
@@ -16,7 +52,10 @@
 | 税务三源与低门槛体验 | `codex/tax-kb-three-sources-and-ux`（基础本地提交为 `ca5cba5`，三源、皮肤与 TAX-02 收尾提交为 `46ab6a6`）起点 `codex/n2-unified-integration@15f5de6` | 2026-12-16 补齐总局法规库 `search5` 在线检索与 `.arc_cont` 正文提取、修复 36 省 9 位 `12366` 办税日历机关码与地市回退、新增 `scope=auto\|online\|local`、起始页顶部挂载月度办税日历并下调原欢迎区、侧栏新增直达按钮及降低知识库/AI 辅助解读与设置门槛，并登记预览复核待办 `TAX-03/04/05`。接续实现月历网格、六种排序、主源五栏目与 12366 两专项，补齐三源分页与动态正文。2026-12-17 接续 TAX-04，完成总局、江苏、上海应用内抽样，加入主题及指南目录、附件元数据、引文和缓存 v3。新增 HTTPS 连接复用、常用词管理和按原文地区复制。查询保留总局、江苏及 13 地直达，江苏网页明确提供北京参考。已在 `b9c0941` 合流 N2，未推送或合入 main |
 | 开票前端 | `codex/be-p4-05-frontend` 起点 `codex/n2-unified-integration@4b846c5` | 已通过独立复核、微修视觉 QA 与合成 Chrome 回归并合流至 `codex/n2-unified-integration`。未推送或合入 main |
 | 开票后端 | `codex/be-p4-05-part2@1ecd170` | 自 N0 本地提交 BE-P4-05 第 2 部分：本地核准档案、服务端计划、读回、暂存、确认回执、四态计划列表与同品目分批核销。未推送或合入 main |
-| 本地 N2 | 本地集成提交 `codex/n2-unified-integration@b9c0941` | 由 `codex/n1-automation-agent-ui@6c929e5` 依次非快进合流 `codex/be-p4-05-part2@1ecd170`、`codex/cost-09-wave1-backend@d7a61f2`、`codex/cost-09-wave2-frontend@89fe8a8`、`codex/app-icon-and-hide-skins@e94671d`、`codex/be-p4-05-frontend@f204306`、`codex/be-p4-06-etax-readonly@c91abed` 及 `codex/v1.2-closure@b1fd893`（含 `codex/be-p4-06-etax-frontend@00b7693`），保留各特性分支作为回退点。2026-12-18 自 `15f5de6` 非快进合入 `codex/tax-kb-three-sources-and-ux@46ab6a6`，未推送或合入 main |
+| 月度核对、银行与凭证流水线 | `codex/month-review-import`（起点 `codex/n2-unified-integration@d087860`，首批 6 个本地 DCO 提交至 `6c3c81c`，随后功能提交 `17c3559`） | 2026-12-18 至 2026-12-21 增量已于 2026-12-21 按依赖拆分完成本地 DCO 提交，随后已本地提交 AUTO-03B-5 至 8 和 AUTO-03C-1 至 6a 的开发及隔离演练，未推送或合入 N2/`main`。依次包含：[WS-16](PRODUCT_BACKLOG.md#ws-16) 两轮修改（原型、多选导入、文本 PDF/部分 OFD 拖选、月度资料核对与无发生确认、跨月收付款分摊、销项反查计划与选表追溯）、[BANK-01](PRODUCT_BACKLOG.md#bank-01)（网银文字 PDF 整月核对、通用回单与 `bank_layout_preview` L0 试算）、[AUTO-03A](PRODUCT_BACKLOG.md#auto-03-monthly-review)（修复 BUG-13～21 并按月贯通凭证草稿、逐项追溯与导出保护）、[AUTO-03B / AUTO-03B-1/2/3/4](PRODUCT_BACKLOG.md#auto-03b)（问题标记、历史分页、大表读写与冲突保护、坏表备份核查、撤销恢复、跨表差异对照、确认单张恢复与已导出更正登记），以及 2026-12-21 纯文档登记的 [TAX-06](PRODUCT_BACKLOG.md#tax-06) 设计与全局进度整理 |
+| Agent 预制任务与三端配置 | `codex/agent-preset-tasks`（独立 worktree，起点 N2 `27a14b1`，本地 DCO 提交 `042c563` → `4c274ef` → `3d4069e`） | 2026-12-21 就地完成 3 步本地 DCO 提交（预制任务与三客户端配置热更新、文档导航 `docs/README.md` 重构、`scripts/dev/check_doc_sync.py` 守卫与契约测试），工作树已清空，保留独立目录供开发服务运行，尚未合入 N2/`main`，未推送 |
+| 抵扣清单漏读修复 | `codex/fix-deduction-dimensions`（独立 worktree，起点 `main@b44f1f2`，本地 DCO 提交 `68bc24e`） | 2026-12-21 完成本地 DCO 提交（`company_deduction.py` `sheet.reset_dimensions()` 修复、单测与同步文档），工作树已清空，尚未合入 N2/`main`，未推送 |
+| 本地 N2 | `codex/n2-unified-integration@d087860`，集成提交 `b9c0941` 之后补充状态说明 | 由 `codex/n1-automation-agent-ui@6c929e5` 依次非快进合流 `codex/be-p4-05-part2@1ecd170`、`codex/cost-09-wave1-backend@d7a61f2`、`codex/cost-09-wave2-frontend@89fe8a8`、`codex/app-icon-and-hide-skins@e94671d`、`codex/be-p4-05-frontend@f204306`、`codex/be-p4-06-etax-readonly@c91abed` 及 `codex/v1.2-closure@b1fd893`（含 `codex/be-p4-06-etax-frontend@00b7693`），保留各特性分支作为回退点。2026-12-18 自 `15f5de6` 非快进合入 `codex/tax-kb-three-sources-and-ux@46ab6a6`，未推送或合入 main |
 | 成本后端波次 1 | `codex/cost-09-wave1-backend@d7a61f2` | 已合入 `codex/n2-unified-integration@bda9d80`，父提交为 `3eb7b87` 和 `d7a61f2` |
 | 成本界面波次 2 | `codex/cost-09-wave2-frontend@89fe8a8` | 已合入 `codex/n2-unified-integration@d5c0139`，装饰皮肤样式权重与窄屏抽屉缺陷（`BUG-09`）已随 `codex/v1.2-closure` 合流 N2。未推送或合入 main |
 | 皮肤隐藏与双端图标 | `codex/app-icon-and-hide-skins` 起点 `d5c0139` | 已合流至 `codex/n2-unified-integration`；两款装饰皮肤的 BUG-09 隔离恢复已随 `codex/v1.2-closure` 合流 N2（工作区蒙版/立绘重设计记入 `WS-15`）。未推送或合入 main |

@@ -1084,6 +1084,11 @@ html[data-active-skin='animal-island'] .ws-row:focus-within { background:#f3e4b8
 .tag.pill-danger { border-color:color-mix(in srgb,var(--red) 35%,var(--line)); background:color-mix(in srgb,var(--red) 10%,var(--surface)); color:var(--red); }
 
 @media (max-width:960px) {
-  .auto-workflow-bar { padding:8px 12px 0; }
+  .auto-workflow-bar { padding:4px 12px 0; flex-wrap:nowrap; overflow-x:auto; flex-shrink:0; }
+  .auto-workflow-bar__tab { flex:none; white-space:nowrap; padding:5px 8px; }
   .agent-ask-foot, .agent-activity-toolbar, .agent-activity-foot { flex-direction:column; align-items:stretch; }
 }
+
+/* Links to the original accounting evidence remain distinct from approval status. */
+:root { --ws-source-link: #185ca8; }
+html[data-active-skin="website-dark"] { --ws-source-link: #8ac6ff; }

@@ -442,7 +442,7 @@ describe("BE-P4-06 / AUTO-04 local e-tax readonly frontend workbench", () => {
 
     await wrapper.findAll("button").find((b) => b.text() === "零写预演回写计划")!.trigger("click");
     await flushPromises();
-    expect(wrapper.text()).toContain(PREVIEW_HASH);
+    expect(wrapper.text()).not.toContain(PREVIEW_HASH);
     expect(wrapper.text()).toContain("税费记录 · 2026-06 · 增值税 · 已申报税额");
 
     // Open confirm modal -> checkbox gates confirm button.
@@ -480,7 +480,7 @@ describe("BE-P4-06 / AUTO-04 local e-tax readonly frontend workbench", () => {
     await dlg2.findAll("button").find((b) => b.text() === "确认回写本地记录")!.trigger("click");
     await flushPromises();
     expect(confirmCalls).toBe(2);
-    expect(wrapper.text()).toContain("本地已应用回执中未查到预览哈希");
+    expect(wrapper.text()).toContain("本地已应用回执中未查到本次回写记录");
     await wrapper.findAll("button").find((b) => b.text() === "已核对，解除写入锁定")!.trigger("click");
     await flushPromises();
 

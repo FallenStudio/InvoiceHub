@@ -45,7 +45,7 @@ def test_protocol_handshake_catalogue_unknown_methods_and_closed_tools():
     assert result[0]["result"]["protocolVersion"] == "2025-11-25"
     assert result[0]["result"]["serverInfo"]["version"] == PRODUCT_VERSION
     tools = result[1]["result"]["tools"]
-    assert tools == catalogue() and len(tools) == 23
+    assert tools == catalogue() and len(tools) == 24
     assert all(item["annotations"]["readOnlyHint"] for item in tools if not item["name"].endswith(("propose_tax_insight", "propose_tax_note")))
     assert all(not item["annotations"]["readOnlyHint"] for item in tools if item["name"].endswith(("propose_tax_insight", "propose_tax_note")))
     assert result[2]["result"]["isError"]

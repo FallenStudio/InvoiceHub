@@ -51,10 +51,10 @@ def get_export_job(root: Path, name: str, token: str) -> dict:
         raise VoucherDraftError("VOUCHER_EXPORT_JOB_CORRUPT", "执行记录无法读取，请人工核对，禁止重放。", status_code=409) from None
 
 
-def run_export_job(root: Path, name: str, body: dict) -> dict:
+def run_export_job(root: Path, name: str, body: dict, *, context=None) -> dict:
     # Legacy CLI/API callers keep their contract; the workspace always supplies a token.
     if body.get("dry_run") is True or not body.get("request_id"):
-        return export_draft(root, name, body)
+        return export_draft(root, name, body, **({"context": context} if context else {}))
     if body.get("confirm") is not True:
         raise VoucherDraftError("VOUCHER_DRAFT_INVALID", "导出需要确认。")
     _draft_path(root, name)
@@ -73,7 +73,7 @@ def run_export_job(root: Path, name: str, body: dict) -> dict:
     # during export leaves an unknown receipt, including partially written multi-month output.
     _sync(path)
     try:
-        result = export_draft(root, name, body)
+        result = export_draft(root, name, body, **({"context": context} if context else {}))
     except VoucherDraftError as exc:
         # A definite pre-write refusal is recorded so the page can release the token; the
         # same token still never replays. Anything else keeps the unknown receipt.

@@ -158,7 +158,9 @@ it("resumes partial stock, checks each supplement, handles 422 and confirms stag
   expect(calls.find(c=>c.path==="draft/stage")?.body.issued.actual).toEqual(actual);
   expect(w.text()).toContain("尚未写入成本台账");
   await click("核对回写数量");
-  expect(w.get('[role="dialog"]').text()).toContain("stamp");
+  expect(w.get('[role="dialog"]').text()).not.toContain("stamp");
+  expect(w.get('[role="dialog"]').text()).toContain("票号");
+  expect(w.text()).not.toContain("digest");
   expect(calls.some(c=>c.path==="draft/confirm")).toBe(false);
   await click("确认回写成本");
   expect(calls.find(c=>c.path==="draft/confirm")?.body).toEqual({draft_revision:3,plan_hash:"digest",stage_hash:"stamp",confirm:true});

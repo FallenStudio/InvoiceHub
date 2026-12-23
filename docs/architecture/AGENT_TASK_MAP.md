@@ -1,6 +1,82 @@
 # InvoiceHub Agent 工程任务导航
 
-2026-12-15 收口（`codex/v1.2-closure`，未合流 N2）：成本参考状态/空白分组见 `test_summary_and_costs`；公司三字段与公司级解读笔记（该次收口为 20 条路由，当前开发线含目录共 21 条，含只读来源拦截、共享写锁、回收站禁永久删除与前端显式作用域/弹窗快照）见 `api/routes/tax_kb.py`；单票 `storage` fail-closed 容量与原子预检历史卷在 `services/invoicing_staging.py`；三类辅助模板（防公式注入与 `all_text` 读回）在 `invoicing/templates.py`；装饰皮肤 `:where` 隔离与五外观 Chrome 回归见 `scripts/dev/cost_v2_e2e.mjs` / `wave4_native_skins_e2e.mjs` / `classic_home_e2e.mjs`。最低跑相关 pytest、全量 Vitest、`vue-tsc`、`vite build`、`ruff check src tests scripts` 与 `mypy`（含 `check_untyped_defs = true`）。
+<a id="task-auto-03c"></a>
+
+## 2026-12-22 完整票号与供应商明细核对
+
+[AUTO-03C-6a](../PRODUCT_BACKLOG.md#auto-03c) 读[做账](rules/BOOKKEEPING.md)与[页面](rules/WEB_UI.md)。从 CompanyVouchers 的 appendNumber 到既有保存和读回，独立明细见 [核对脚本](INTERFACES_AND_FLOWS.md#voucher-import-check)。短测 test_voucher_import_check、test_voucher_pipeline 的读回路径、workspace-p3.spec.ts、类型、构建、voucher_pipeline_e2e.mjs。检查同税额、前导零、放弃修改及供应商匹配歧义。
+
+## 2026-12-22 捷锐导出与序时账隔离核对
+
+[AUTO-03C-6](../PRODUCT_BACKLOG.md#auto-03c) 读[做账](rules/BOOKKEEPING.md)。从 `company_vouchers.export_draft`、`jierui.export`、`review_record.snapshot` 到 [离线核对](INTERFACES_AND_FLOWS.md#voucher-import-check)，再看 `vouchers.load_booked` 和 `already_booked`。运行 `tests/test_voucher_import_check.py`、`test_voucher_pipeline.py`、`test_company_voucher_generate.py`、`test_company_vouchers.py`、`test_export_profiles.py` 和下方 10.2、10.3 的做账与银行回归。核对空账、接号、换序、辅助证据缺失、分录错位、部分或重复批次、整月读回及同税额保护。隔离演练不操作外部系统。
+
+## 2026-12-22 月末结账前核查
+
+[AUTO-03C-5](../PRODUCT_BACKLOG.md#auto-03c) 读[做账](rules/BOOKKEEPING.md)、[页面](rules/WEB_UI.md)、[成本](rules/COST_ANALYSIS.md)和[监控](rules/MONITORING.md)。从 `MonthClose.vue`、`MonthReview.vue`、`CompanyVouchers.vue` 到 `companies.py`、`company_month_close.py`、`company_voucher_sources.py` 和 `company_voucher_versions.py`。沿用下方凭证流水线及月度核对回归。加测 `test_voucher_pipeline.py -k month_close`、`test_company_month_review.py`、`test_source_bindings.py`、`month-review.spec.ts`、`workspace-p3.spec.ts`。核对无表、多表、空月份、资料缺口、失效分摊、跨表更正、换表冲突、过期响应及未保存保护。用 `voucher_pipeline_e2e.mjs` 与 `month_review_e2e.mjs` 从两处入口走查反查和重新核验。
+
+## 2026-12-22 人工科目建议与分歧复核
+
+[AUTO-03C-4](../PRODUCT_BACKLOG.md#auto-03c) 读[做账](rules/BOOKKEEPING.md)和[页面](rules/WEB_UI.md)。从 `company_voucher_review`、`company_voucher_habits`、`jierui.export` 到 `company_vouchers` 和 `CompanyVouchers.vue`。沿用下方凭证回归。加测仅人工修改且成功导出才记录、预览与重试、跨月更正、缺表及路径越界、同一往来多科目、科目停用、不同供应商、采购映射和还原。运行 `workspace-p3.spec.ts` 与 `voucher_pipeline_e2e.mjs` 核对宽窄屏填入、清空供应商提示和放弃改动。
+
+## 2026-12-22 多账户、多税种与跨期冲销凭证
+
+[AUTO-03C-3](../PRODUCT_BACKLOG.md#auto-03c) 读[做账](rules/BOOKKEEPING.md)和[页面](rules/WEB_UI.md)。由 `bank.checks`、`bank.matching`、`bank.classify` 到 `bank.voucher_checks`、`bank.vouchers`，由 `company_voucher_sources` 到 `jierui.export`。沿用下节回归范围。加测多户同额、内部转账、缺单、旧手续费、混合税费、跨期勾选、红蓝票全额和部分冲销、原始成本与导出前置关系。
+
+## 2026-12-21 凭证审核体验与生成准确性
+
+[AUTO-03C-1/2](../PRODUCT_BACKLOG.md#auto-03c) 读[做账](rules/BOOKKEEPING.md)和[页面](rules/WEB_UI.md)。从 `CompanyVouchers`、`company_vouchers`、`company_voucher_sources`、`bank.vouchers`、`bank.ledger`、`bank.classify`、`jierui.export_matches` 进入。最低回归凭证流水线、公司草稿生成与审核、月度核对、银行底稿和导出格式、工作区、API 与前端契约、前端类型、全量单元测试和构建。用 `voucher_pipeline_e2e.mjs`、`month_review_e2e.mjs` 和 `workspace_p3_e2e.mjs` 检查筛选、连续审核、来源与更正、分月预览和移动端交互。
+
+## 2026-12-21 凭证备份空间与历史核查
+
+[AUTO-03B-8](../PRODUCT_BACKLOG.md#auto-03b) 读[做账](rules/BOOKKEEPING.md)与[页面](rules/WEB_UI.md)。从 `CompanyVouchers`、`VoucherArchive`、公司路由到 `company_voucher_archive.inventory`。最低覆盖 `tests/test_voucher_pipeline.py`、`tests/test_source_bindings.py`、公司草稿、API、静态页面契约、工作区前端（含 `tests/test_workspace_frontend.py::test_workspace_internal_checks_are_not_business_labels`）、类型检查、构建与 `scripts/dev/voucher_pipeline_e2e.mjs`，检查公司切换、无表中断、部分统计、千批翻页、同名核查与恢复边界。调整其他页面文案还须回归对应确认请求及浏览器场景。
+
+## 2026-12-21 配套文件备份与人工确认恢复
+
+[AUTO-03B-7](../PRODUCT_BACKLOG.md#auto-03b) 读[做账](rules/BOOKKEEPING.md)和[页面](rules/WEB_UI.md)规则。由 `CompanyVouchers`、`VoucherRecovery` 经 `companies`、`company_views` 到 `company_vouchers.recover_metadata`、`company_voucher_publication.Recovery`。沿用下节凭证、工作区、月度核对回归，增加 `tests/test_company_views.py`、`tests/test_source_bindings.py`、`tests/test_voucher_pipeline.py` 的恢复、重连及写满场景、`frontend/tests/workspace-p3.spec.ts` 的首次中断和切换公司。运行 `scripts/dev/voucher_pipeline_e2e.mjs`，检查 1440/390 像素、旧记录、确认前无写入、确认后仅参数改变。
+
+## 2026-12-21 凭证发布中断与重连核查
+
+[AUTO-03B-6](../PRODUCT_BACKLOG.md#auto-03b) 读[做账](rules/BOOKKEEPING.md)和[页面](rules/WEB_UI.md)规则。审核表、生成参数和改期中断从 `company_voucher_publication`、`company_vouchers.generate_draft/check_publication`、`company_month_review.attach_vouchers` 和 `CompanyVouchers.vue` 进入。沿用下节回归范围，增加 `tests/test_company_month_review.py`、`test_reconnect_checks_whole_publication`、`test_generation_parameters_interrupted_and_invalid_marker`、首次生成中断与记录写满。无头 Chrome 检查版本不一致时历史备份可查、审批入口收起。Windows 句柄专项在临时公司测试保存、重生成、改期和参数文件占用，禁止以其他平台跳过为通过。
+
+大表回归使用 `python -B scripts/dev/voucher_workbook_benchmark.py --invoices 1500 --events 6 --first-events 100`。实际网络盘须使用专门授权的隔离临时目录，逐项核对替换前后断连、重连与外部另存。故障注入与挂载盘实测分开记录。
+
+## 2026-12-21 凭证连续翻页与写入中断核对
+
+[AUTO-03B-5](../PRODUCT_BACKLOG.md#auto-03b) 先读[做账](rules/BOOKKEEPING.md)和[页面](rules/WEB_UI.md)规则。定位 `company_views.voucher_history`、`company_voucher_versions.HistoryCache`、`company_vouchers.draft_history/_published` 与 `CompanyVouchers.vue`。最低运行 `tests/test_voucher_pipeline.py`、公司草稿读写和生成、银行凭证、`frontend/tests/workspace-p3.spec.ts`、类型检查、构建、凭证流水线及月度核对浏览器走查。重点检查命中时换表、跨公司与备份隔离、同版本并发、占用、写满、回执丢失和只查不重放。
+
+安装项目测试依赖后，使用 `python -B scripts/dev/voucher_workbook_benchmark.py --pages-only --invoices 200 --events 100` 测连续五页。可选 `--libreoffice`。Windows 单独运行 `python -m pytest tests/test_voucher_pipeline.py -k windows_open_handle`，在其他平台会跳过。真实网络盘需独立隔离目录，不在真实公司目录试断写。
+
+## 2026-12-21 大型凭证工作簿稳定性
+
+[AUTO-03B-4](../PRODUCT_BACKLOG.md#auto-03b) 先读[做账规则](rules/BOOKKEEPING.md)，定位 `jierui.read_review_xlsx/write_review_xlsx`、`review_record`、`company_vouchers`、`company_voucher_rows`、`company_voucher_versions` 与 `company_month_review`。最低回归凭证流水线、公司草稿生成和读写、月度核对、银行凭证与底稿、凭证浏览器走查和月度核对走查。重点核对写入末段冲突、记录缺段、异常备份、手改与撤销。
+
+安装项目测试依赖后在 macOS 或 Linux 运行 `PYTHONPATH=src python -B scripts/dev/voucher_workbook_benchmark.py`。有 `soffice` 时加 `--libreoffice`，多凭证样本加 `--invoices 1500 --events 6 --escapes`。每个操作单独启动进程，耗时从接口调用前计，峰值为整个子进程最大常驻内存。用合成凭证逐项比对，耗时只作观察，不能用单次计时设硬门槛。Excel 与 WPS 桌面版需分别用隔离副本手动复测。
+
+## 2026-12-21 复核记录分页与损坏审核表核查
+
+[AUTO-03B-3](../PRODUCT_BACKLOG.md#auto-03b) 先读[做账](rules/BOOKKEEPING.md)与[页面](rules/WEB_UI.md)规则。`VoucherHistory`、`VoucherBackups` → 公司路由 → `draft_history`、`company_voucher_versions`、`read_review_xlsx`。最低回归 `tests/test_voucher_pipeline.py`（加 `-s -k many_long` 查看读取峰值与响应体积）、公司草稿、银行凭证、`frontend/tests/companies.spec.ts`、`frontend/tests/workspace-p3.spec.ts`、类型检查、构建与 `scripts/dev/voucher_pipeline_e2e.mjs`。检查文件冲突、备份只读、长历史翻页、窄屏借贷与 Esc 返回。
+
+## 2026-12-21 跨表差异与单张凭证恢复
+
+[AUTO-03B-1/2](../PRODUCT_BACKLOG.md#auto-03b) 读[做账](rules/BOOKKEEPING.md)与[页面](rules/WEB_UI.md)。从 `VoucherVersions`、`CompanyVouchers` 经公司路由到 `company_voucher_versions` 及审核表读写。最低运行 `tests/test_voucher_pipeline.py`、公司草稿与银行凭证测试、`frontend/tests/workspace-p3.spec.ts`、类型检查、构建与 `scripts/dev/voucher_pipeline_e2e.mjs`。检查跨期、过期、标记、备份失败、长历史和导出边界。
+
+## 2026-12-20 凭证异常处理、复核历史与导出更正
+
+[AUTO-03B](../PRODUCT_BACKLOG.md#auto-03b) 先读[做账规则](rules/BOOKKEEPING.md)和[页面规则](rules/WEB_UI.md)。从 `CompanyVouchers`、`VoucherReview` 到 `company_vouchers`、`company_voucher_review`、`review_record`、`jierui`。最低覆盖 `tests/test_voucher_pipeline.py`、公司凭证生成与读写、银行导出、`frontend/tests/workspace-p3.spec.ts` 和 `scripts/dev/voucher_pipeline_e2e.mjs`。跨月跳转与弹窗另回归 `month_review_e2e.mjs` 和 `workspace_p3_e2e.mjs`。
+
+## 2026-12-20 自动化凭证与当期来源核对
+
+[AUTO-03A](../PRODUCT_BACKLOG.md#auto-03-monthly-review) 先读[做账](rules/BOOKKEEPING.md)和[页面](rules/WEB_UI.md)规则。从 company_voucher_sources、company_vouchers、bank.vouchers、bank.jierui 和 CompanyVouchers 进入。最低覆盖 test_voucher_pipeline、test_company_views、test_company_vouchers、test_bank_vouchers、test_company_month_review、test_workspace_p3、前端类型与测试、构建和 voucher_pipeline_e2e.mjs。检查原票、回单、借贷金额、返回上下文和实际写出的月份。
+
+## 2026-12-19 月度核对、收付款分摊与凭证追溯
+
+[WS-16](../PRODUCT_BACKLOG.md#ws-16) 从 `MonthReview`、`PaymentAllocation`、`SalePlanLookup` 和 `companies.py` 进入。联动 `company_month_review`、`company_views`、`company_settlement`、`company_receipts`、`company_deduction` 与 `source_move`。先读[做账](rules/BOOKKEEPING.md)、[页面](rules/WEB_UI.md)、[成本](rules/COST_ANALYSIS.md)及[监控](rules/MONITORING.md)规则。最低运行 `test_company_month_review`、`test_company_settlement`、`test_company_views`、`test_source_move`、`test_workspace_p3`、`test_invoicing_workflow`、`month-review.spec.ts` 和下列月度回归。在隔离公司检查刷新后分摊、撤回、归期、按项目反查及五种外观双尺寸，核对原件与审核表未变化。`invoicing_drafts_e2e.mjs` 在回执生成后导入一张同票号异数量的合成销项票，核对历史计划入口及只读差异。
+
+## 2026-12-18 月度资料核对与开票衔接
+
+从 MonthReview、SourceCoverage、CompanyPayroll、DirectoryPanel、InvoicePreviewZoomStage 和 CostCart → DraftDesk 进入。联动公司检测、属期与银行版式、预览任务、单票只读候选。遵守页面、做账、成本与监控规则。最低回归 test_company_setup、test_company_payroll、test_file_preview、test_workspace_search_and_files、test_invoicing_workflow、文档与前端契约、全量 Vitest、类型检查和构建。用 scripts/dev 下 month_review_e2e、workspace_p3_e2e、cost_v2_e2e、invoicing_drafts_e2e、classic_home_e2e、wave4_native_skins_e2e 核对隔离公司与各外观。
+
+2026-12-15/16 收口（`codex/v1.2-closure`，已合流本地 N2）：成本参考状态/空白分组见 `test_summary_and_costs`；公司三字段与公司级解读笔记（该次收口为 20 条路由，当前开发线含目录共 21 条，含只读来源拦截、共享写锁、回收站禁永久删除与前端显式作用域/弹窗快照）见 `api/routes/tax_kb.py`；单票 `storage` fail-closed 容量与原子预检历史卷在 `services/invoicing_staging.py`；三类辅助模板（防公式注入与 `all_text` 读回）在 `invoicing/templates.py`；装饰皮肤 `:where` 隔离与五外观 Chrome 回归见 `scripts/dev/cost_v2_e2e.mjs` / `wave4_native_skins_e2e.mjs` / `classic_home_e2e.mjs`。最低跑相关 pytest、全量 Vitest、`vue-tsc`、`vite build`、`ruff check src tests scripts` 与 `mypy`（含 `check_untyped_defs = true`）。
 
 2026-12-14 [统一成本工作台](INTERFACES_AND_FLOWS.md#cost-wave2)先读[页面](rules/WEB_UI.md)、[成本](rules/COST_ANALYSIS.md)及[设计标准](../design/WORKSPACE_UI_STANDARD.md)。从 `CompanyCostsV2` 定位 `CostLedgers/CostEvidence/CostEdit/CostCart/CostRules`。核对版本、公司隔离、只读来源、双模板与未知写入回读。最低执行前端类型检查、全量 Vitest、构建、`test_workspace_frontend.py`、`test_frontend_contract.py`、`test_browser_e2e.py`、文档契约及 `scripts/dev/cost_v2_e2e.mjs` 五外观双尺寸。
 
@@ -40,6 +116,7 @@
 | 大列表卡顿、索引停止、入库/出库、批量队列 | [页面/单据/预览/皮肤](rules/WEB_UI.md)、[成本](rules/COST_ANALYSIS.md) | [10. 入库单与出库单](#task-documents) |
 | 勾选合计、搜索税率、来源追溯、超过100份预览、OFD 缺字、打印空白/漏页 | [页面/单据/预览/皮肤](rules/WEB_UI.md) | [10.1 发票预览与批量打印](#task-preview) |
 | 凭证、科目映射、审批、迁移、导出、批次、捷锐 | [做账](rules/BOOKKEEPING.md) | [10.2 业务资料夹与做账 W8/W9](#task-bookkeeping) |
+| 网银文字 PDF、整月核对、回单字段、Agent 映射 | [做账](rules/BOOKKEEPING.md)、[页面](rules/WEB_UI.md)、[Agent](rules/AGENT_ACCESS.md)、[发行](rules/RELEASE.md) | [银行版式](#task-bank)、[只读网关](#task-agent-access) |
 | 银行对账单、电子回单、余额勾稽、回单匹配、建议分录、脱敏底稿、参考凭证草稿、捷锐导入文件、做账习惯 | [做账](rules/BOOKKEEPING.md) | [10.3 银行流水底稿与凭证草稿](#task-bank) |
 | 公司清单、原生公司目录选择 / 新建向导 / 映射（WS-02）、多公司工作区后端（WS-07）、标准子目录检测与补建、纳税人身份生效期 | [做账（公司清单）](rules/BOOKKEEPING.md#company-registry)、[监控与关闭](rules/MONITORING.md)、[页面/API](rules/WEB_UI.md) | [10.4 公司清单（WS-07）](#task-companies) |
 | 明暗切换、no_skin、皮肤 ZIP 与字体资源 | [页面/单据/预览/皮肤](rules/WEB_UI.md) | [11. 皮肤系统](#task-skins) |
@@ -86,7 +163,7 @@ TAX-03/04/05 接续先读[待办](../PRODUCT_BACKLOG.md#tax-03)、[TAX-04 后续
 
 2026-12-18 联动验收增加 `test_agent_policy.py` 的公开原文与私有同名字段隔离、`test_agent_gateway.py` 的本地翻页、临时授权、批准时规则与标签复查、来源和钉选，以及 `n1_automation_agent_e2e.mjs` 中已打开全局笔记列表的自动刷新。
 
-入口为 `mcp/tools.py`、`services/agent_gateway.py`、`storage/tax_kb_notes.py`、`storage/tax_kb_cache.py` 与 `api/routes/agents.py`。法规正文不得静默截断；公司数据始终受 Agent L0 policy/redaction；提案在批准前不写入，审批时复核策略 revision、TargetProfile、PII、法规哈希/效力/修订关系与笔记 revision CAS。最低验收 `test_tax_mcp_tools.py`、`test_agent_gateway.py`、`test_mcp_stdio.py`、`test_tax_kb.py`、`test_tax_kb_notes.py` 及 Ruff/compileall。税务知识库内嵌审批卡片与全局 `AgentApprovalModal.vue` 及设置 `#agent` 管理页均已通过合成 Chrome E2E；真实官方站、三客户端实机端到端与发行验收仍未完成。
+入口为 `mcp/tools.py`、`services/agent_gateway.py`、`storage/tax_kb_notes.py`、`storage/tax_kb_cache.py` 与 `api/routes/agents.py`。法规正文不得静默截断；公司数据始终受 Agent L0 policy/redaction；提案在批准前不写入，审批时复核策略 revision、TargetProfile、PII、法规哈希/效力/修订关系与笔记 revision CAS。最低验收 `test_tax_mcp_tools.py`、`test_agent_gateway.py`、`test_mcp_stdio.py`、`test_tax_kb.py`、`test_tax_kb_notes.py` 及 Ruff/compileall。税务知识库内嵌审批卡片与全局 `AgentApprovalModal.vue` 及设置 `#agent` 管理页均已通过合成 Chrome E2E；真实官方站、三客户端实机端到端与发行验收仍未完成。后续财税 MCP 只读 `prompts`、双路检索 `SKILL` 升级、`get_tax_calendar` 工具与前端「试试这样用」引导见[设计 §5.4](../TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md#tax-06-prompts-and-qa-design)与[待办 TAX-06](../PRODUCT_BACKLOG.md#tax-06)（尚未实现代码）。
 
 <a id="task-invoicing"></a>
 
@@ -316,7 +393,7 @@ flowchart TD
 
 ## 9.2 Vue 工作区前端
 
-当前工作区所有业务模块均已原生 Vue 化（统一成本分析波次 2 已移除 `costs` 经典过渡 iframe），`Ink Pulse` / `Animal Island` 在 `codex/v1.2-closure`（未合流 N2）中通过 `skin.css` 的零特异度 `:where(body:not([data-page="workspace"]))` 经典规则隔离、`html[data-active-skin=...]` 令牌与 `frontend/src/prototype.css` 工作区变量协调布局，`WORKSPACE_ISOLATED_SKINS` 与 `HIDDEN_BUILTIN_SKINS` 均已置空（降级与 `?no_skin=1` 恢复入口保留）。对应 HTTP / Vitest / Node 回归与五外观（默认浅色 / `website-dark` / `ink-pulse` / `animal-island` / `?no_skin=1`）浏览器实跑（`scripts/dev/cost_v2_e2e.mjs`、`wave4_native_skins_e2e.mjs`、`classic_home_e2e.mjs`）必须同时通过。
+当前工作区所有业务模块均已原生 Vue 化（统一成本分析波次 2 已移除 `costs` 经典过渡 iframe），`Ink Pulse` / `Animal Island` 已在 `codex/v1.2-closure`（已合流本地 N2）中通过 `skin.css` 的零特异度 `:where(body:not([data-page="workspace"]))` 经典规则隔离、`html[data-active-skin=...]` 令牌与 `frontend/src/prototype.css` 工作区变量协调布局，`WORKSPACE_ISOLATED_SKINS` 与 `HIDDEN_BUILTIN_SKINS` 均已置空（降级与 `?no_skin=1` 恢复入口保留）。对应 HTTP / Vitest / Node 回归与五外观（默认浅色 / `website-dark` / `ink-pulse` / `animal-island` / `?no_skin=1`）浏览器实跑（`scripts/dev/cost_v2_e2e.mjs`、`wave4_native_skins_e2e.mjs`、`classic_home_e2e.mjs`）必须同时通过。
 
 必读功能规则：[页面/单据/预览/皮肤](rules/WEB_UI.md) 的“Vue 工作区前端”。
 
@@ -390,6 +467,8 @@ OFD 专用入口为 `services/ofd_rendering.py`（含共享 `verify_ofd_componen
 
 ## 10.3 银行流水底稿与凭证草稿
 
+网银版式从 `bank/pdf_layout.py`、`layouts.py`、`company_bank_layouts.py`、`BankLayouts.vue` 进入，联动识别缓存、底稿、回单匹配、月度核对、凭证引用与 L0 bank 工具。额外运行 `test_bank_pdf`、`test_workspace_p2`、`test_workspace_p3`、`test_company_bank`、`test_company_receipts`、`test_company_month_review`、网关专项、全量前端与 `workspace_p3_e2e.mjs`。核对多页方向、独立余额与笔数冲突、非整月、回单双向唯一、试算禁存、同版式复用与窄屏。
+
 必读功能规则：[做账](rules/BOOKKEEPING.md)（“银行流水底稿规则”一节）。
 
 | 导航项 | 内容 |
@@ -430,7 +509,7 @@ WS-01—07 核对先看[当前实现与开发余项](../../IMPLEMENTATION_STATUS
 
 [WS-15](../PRODUCT_BACKLOG.md#ws-15) 在两款 `skin.css` 的工作区分区维护。同步 `skin.json`、`BUILTIN_SKINS` 与 API 和静态契约。运行 `wave4_native_skins_e2e.mjs` 核对起始页、切换、恢复及 CSS 字节，运行 `cost_v2_e2e.mjs` 核对可见标题、提示、指标、控件及弹窗，运行 `classic_home_e2e.mjs` 核对经典页。三组均须覆盖五种外观和桌面、390px。
 
-2026-12-15 在 `codex/v1.2-closure`（未合流 N2；N2 仍保持临时隐藏）按 [BUG-09](../PRODUCT_BACKLOG.md#bug-09) 完成两款装饰皮肤修复并清空 `HIDDEN_BUILTIN_SKINS`：两份 `skin.css` 经典裸元素与 `.shell` 统一改为 `:where(body:not([data-page="workspace"]))` 零特异度隔离并移除高特异度按钮覆写，`animal-island` 的 `--ws-accent-ink` 与 `--ws-primary-ink` 均设为 `#10111a`（≥4.5:1），经典首页 `.watch-dir-history__label` 调为 `#5a3b24`。五外观（默认浅色、`website-dark`、`ink-pulse`、`animal-island`、`?no_skin=1`）须跑通 `cost_v2_e2e.mjs`、`wave4_native_skins_e2e.mjs` 与 `classic_home_e2e.mjs` 并经视觉 QA 复核。图标另读[宿主规则](rules/TAURI_HOST.md)，联动 `AppIconState`、通知 store、SSE 和工作区首屏，增加 `test_notifications_and_badge.py`、Rust 回滚与缩放、双标签页未读换图回归。
+2026-12-15/16 在 `codex/v1.2-closure`（已合流本地 N2，后续 `WS-15` 工作区蒙版与立绘氛围重设计亦已合流 N2）按 [BUG-09](../PRODUCT_BACKLOG.md#bug-09) 完成两款装饰皮肤修复并清空 `HIDDEN_BUILTIN_SKINS`：两份 `skin.css` 经典裸元素与 `.shell` 统一改为 `:where(body:not([data-page="workspace"]))` 零特异度隔离并移除高特异度按钮覆写，`animal-island` 的 `--ws-accent-ink` 与 `--ws-primary-ink` 均设为 `#10111a`（≥4.5:1），经典首页 `.watch-dir-history__label` 调为 `#5a3b24`。五外观（默认浅色、`website-dark`、`ink-pulse`、`animal-island`、`?no_skin=1`）须跑通 `cost_v2_e2e.mjs`、`wave4_native_skins_e2e.mjs` 与 `classic_home_e2e.mjs` 并经视觉 QA 复核。图标另读[宿主规则](rules/TAURI_HOST.md)，联动 `AppIconState`、通知 store、SSE 和工作区首屏，增加 `test_notifications_and_badge.py`、Rust 回滚与缩放、双标签页未读换图回归。
 
 必读功能规则：[页面/单据/预览/皮肤](rules/WEB_UI.md)。
 

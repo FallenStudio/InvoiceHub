@@ -183,7 +183,7 @@ async function previewMapping(): Promise<void> {
     impact.value = res;
     const affected = res.affected_posting_keys?.length || 0;
     const locked = res.locked_posting_keys?.length || 0;
-    impactMessage.value = `影响草稿 ${affected} 张 · 锁定冲突 ${locked} 张 · impact ${res.impact_hash}`;
+    impactMessage.value = `影响草稿 ${affected} 张 · 锁定冲突 ${locked} 张`;
   } catch (cause) {
     impact.value = null;
     impactMessage.value = `预览失败：${errorText(cause)}`;
@@ -264,7 +264,7 @@ onMounted(() => {
       <div class="panel__head">
         <div>
           <h3>映射规则</h3>
-          <p class="muted">mapping revision: {{ mappings?.mapping_revision ?? 0 }} · rules version: {{ mappings?.rules_version || "--" }}</p>
+          <p class="muted">映射版本 {{ mappings?.mapping_revision ?? 0 }} · 规则版本 {{ mappings?.rules_version || "--" }}</p>
         </div>
         <div class="ws-row-actions">
           <button type="button" :disabled="Boolean(busy)" :aria-busy="busy === 'preview'" @click="previewMapping">
@@ -338,7 +338,7 @@ onMounted(() => {
                 :value="auxDimensions[dimension]"
               >{{ auxDimensions[dimension] }}（当前档案不可用）</option>
               <option v-for="val in auxOptionsFor(dimension)" :key="val.value_id" :value="val.value_id">
-                {{ val.code || val.value_id }} {{ val.name }}
+                {{ val.code || "" }} {{ val.name }}
               </option>
             </select>
           </label>

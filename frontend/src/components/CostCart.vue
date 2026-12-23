@@ -9,6 +9,7 @@ import { errorText, money, ratePercent } from "../format";
 import { toast } from "../toast";
 import CostEdit from "./CostEdit.vue";
 import CostInvoicingModal from "./CostInvoicingModal.vue";
+import DraftDesk from "./invoicing/DraftDesk.vue";
 import WsModal from "./WsModal.vue";
 
 const props = defineProps<{ open:boolean; company: Company; ledger: Ledger; snapshot: CostSnapshot | null }>();
@@ -51,6 +52,7 @@ const template = ref<File>();
 const channel = ref("batch");
 const locked = computed(() => writing.value || exporting.value || !!confirm.value || !!archive.value);
 const acrossUnits = computed(() => lines.value.some(l => l.unit !== l.row.unit));
+const transfer = ref<BatchPackage["invoices"][number]>();
 const ready = computed(() => !!result.value && !result.value.pack.blocked);
 let epoch = 0;
 let run = 0;
@@ -108,6 +110,7 @@ const evidence = computed(() => {
   return prices;
 });
 function invalidate() {
+  transfer.value = undefined;
   run++; clearTimeout(timer); channel.value = "batch"; template.value = undefined;
   result.value = undefined; signals.value = undefined; confirm.value = undefined; loading.value = false;
   emit("count", null);
@@ -155,6 +158,7 @@ async function codes(key: string) {
   } catch (e) { if (mine === epoch) error.value = errorText(e); }
 }
 watch(() => props.open, async open => {
+  transfer.value = undefined;
   const mine = ++epoch;
   archive.value = undefined; legacy.value = false; template.value = undefined; channel.value = "batch";
   confirm.value = undefined; error.value = "";
@@ -242,7 +246,7 @@ async function download() {
 }
 </script>
 <template>
-  <WsModal v-if="open" drawer title="待开票清单" :subtitle="company.name + ' · ' + ledger.pricing_date" :closable="!locked" @close="emit('close')">
+  <WsModal v-if="open && !transfer" drawer title="待开票清单" :subtitle="company.name + ' · ' + ledger.pricing_date" :closable="!locked" @close="emit('close')">
     <p class="overview-notice overview-notice--warn">{{ safety }}</p>
     <p v-if="message" class="banner banner--note" role="status">{{ message }}</p>
     <p v-if="error" class="banner banner--error" role="alert">{{ error }}</p>
@@ -305,6 +309,8 @@ async function download() {
         <p v-for="b in result.pack.blocks" :key="b" class="cost-danger">{{ b }}</p>
         <p v-for="w in result.pack.warnings" :key="w" class="cost-warn">{{ w }}</p>
         <article v-for="inv in result.pack.invoices" :key="inv.serial">
+          <p v-if="ready && inv.lines.some(l=>lines.some(x=>x.row.key===l.key && x.row.state==='actual_only'))" class="cost-warn">已有销项，请先在成本分析核对已开数量，再带入单票草稿。</p>
+          <button v-else-if="ready" type="button" :disabled="locked || uncertain" @click="transfer=inv">带入单票草稿</button>
           <h4>{{ inv.serial }} · {{ inv.buyer_name }} · {{ inv.invoice_type === 'special' ? '专票' : '普票' }}</h4>
           <p v-for="(f,i) in [...inv.gate.findings, ...inv.batch_findings]" :key="i" :class="f.severity === 'block' ? 'cost-danger' : 'cost-warn'">{{ f.code }} · {{ f.message }}</p>
           <p class="cost-cart__scroll-hint">表格共 6 列，窄屏可左右滑动查看完整税率、金额与税额。</p>
@@ -337,6 +343,11 @@ async function download() {
       <p v-for="(line,key) in b.items" :key="key">{{ label(key) }} · {{ line.buyers.join("、") }} · 已核销 {{ line.reconciled_quantity ?? "待核对" }} · 待核销 {{ line.pending_quantity ?? "待核对" }} · 已撤销 {{ line.cancelled_quantity ?? "—" }}</p>
       <button v-if="['pending','partial'].includes(b.status)" :disabled="locked || uncertain" @click="confirm = b">撤销占位</button>
     </article>
+  </WsModal>
+  <WsModal v-if="open && transfer && result && !ledger.remote" wide title="从待开票清单创建草稿"
+    :subtitle="company.name+' · '+transfer.serial" @close="transfer=undefined">
+    <DraftDesk :id="company.id" :transfer="{...stockVersion(ledger), company_id:company.id, invoice:transfer,
+      categories:Object.fromEntries(lines.map(l=>[l.row.key,l.official_short_cat]))}" @costs="transfer=undefined; emit('refresh')" />
   </WsModal>
   <WsModal v-if="open && confirm" :title="confirm === 'reserve' ? '确认同步预填' : '确认撤销占位'" :closable="!writing" @close="confirm = undefined">
     <p v-if="confirm === 'reserve'">将本批未核销增量写入 {{ company.name }} 的人工预填，已开实票不变。{{ safety }}</p>

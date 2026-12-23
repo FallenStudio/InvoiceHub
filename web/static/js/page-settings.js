@@ -203,7 +203,7 @@ function renderOverview(data) {
   settingsRefs.overviewMonitorMeta.textContent = bridge?.running
     ? "PID " + (bridge.pid || "--") + " · " + (bridge.ready === false ? "等待就绪" : bridge.observer_active === false ? "周期兜底" : "文件事件已就绪")
     : app.text(bridge?.reason);
-  settingsRefs.overviewTarget.textContent = app.text(settings?.active_target_id || health?.target_id);
+  settingsRefs.overviewTarget.textContent = (settings?.active_target_id || health?.target_id) ? "已加载" : "未加载";
   settingsRefs.overviewMode.textContent = settings?.mode?.label || "重构版 localhost";
   settingsRefs.overviewLocalhost.textContent = localhost;
   settingsRefs.overviewHealth.innerHTML = health?.ok ? statusValue(`健康：${health.status || "ready"}`, "success") : statusValue("健康状态未读取", "warning");
@@ -2166,10 +2166,20 @@ app.connectEvents(settingsRefs.eventState, () => loadSettings("event"), { refres
         { label: "最新版本", value: update.latest_version || "--" },
         { label: "发布时间", value: update.published_at || "--" },
         { label: "安装包大小", value: formatBytes(artifact?.size_bytes) },
-        { label: "SHA-256", html: `<code class="about-hash">${app.escapeHtml(artifact?.sha256 || "--")}</code>` },
+        ...(artifact?.sha256 ? [{ label: "安装包校验", html: '<button type="button" class="btn btn--ghost" data-copy-checksum>复制安装包校验值</button>' }] : []),
       ] : [];
       refs.details.hidden = rows.length === 0;
-      if (rows.length) renderRows(refs.details, rows);
+      if (rows.length) {
+        renderRows(refs.details, rows);
+        refs.details.querySelector("[data-copy-checksum]")?.addEventListener("click", async () => {
+          try {
+            await navigator.clipboard.writeText(artifact.sha256);
+            app.setBanner(settingsRefs.banner, "success", "已复制安装包校验值。");
+          } catch {
+            app.setBanner(settingsRefs.banner, "danger", "无法写入剪贴板，请检查权限。");
+          }
+        });
+      }
     }
 
     const platform = String(packageInfo?.platform || "");

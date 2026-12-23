@@ -1,5 +1,137 @@
 # InvoiceHub 接口与运行流程
 
+<a id="voucher-import-check"></a>
+
+## 2026-12-22 捷锐导出与序时账隔离核对
+
+AUTO-03C-6a 在“编辑分录”提供“各行摘要追加票号”。单一进销项来源与原票一致、票号为 8 至 20 位数字且无未决标记、导出或更正时可用。核对后手动保存，默认短摘要不变。
+
+九列导入后序时账可搭配 `--suppliers 隔离副本/供应商.tsv`。另从独立辅助账按供应商核实本批分录，整理为 UTF-8 制表符文本，首行按顺序为“日期、科目编码、凭证号、摘要、借方、贷方、供应商”。使用实际科目编码和独立核实的供应商名，不含小计、期初或余额。该文件是核对用格式，不能直接使用未整理的第三方表。无独立依据时保留待核对。
+
+运行 `python -B -m pytest -q tests/test_voucher_import_check.py` 可在临时公司复现单张接号、两张连续导出、异常对照和重新生成。仅合成数据，无需登录。
+
+安装项目开发依赖后，以下命令只读显式指定的隔离副本。示例文件名为占位，导出文件须保留原名，与对应的 `已导出凭证.json` 同目录。张数、最大号来自独立基线，不能从待验文件推定。
+
+```sh
+PYTHONPATH=src python -B -m scripts.dev.voucher_import_check --month 2026-07 \
+  --export 隔离副本/捷锐导入_2026-07_示例.xlsx \
+  --before 隔离副本/导入前.txt --before-count 1 --before-max 1 \
+  --after 隔离副本/导入后.txt --after-count 2
+```
+
+- 序时账要求 UTF-8、单月整月、制表符分隔，依次为日期、凭证号、摘要、科目编码、科目名称、数量、外币、借方、贷方。支持无表头九列。日期如 `2026-07-31`，凭证号如 `记-002`，数量可带空格和单位，外币须空。零张基线显式提供空文件及两个零。
+- 另有独立供应商证据时，可在隔离副本中按以上九个准确列名加第十列“供应商”，必须带表头。此扩展只用于本脚本，不作为捷锐原生格式或工作区生成输入。导入前后非空基线须同口径。
+- 省去两个导入后参数仅得 `precheck_only`。文件一致为 `files_match`，两者退出码 0。需人工核对为 `review`，退出码 1。副本无效为 `invalid`，退出码 2。脚本只输出 JSON，不写业务状态，不触发导入。
+
+## 2026-12-22 月末结账前核查
+
+- `GET /api/v1/companies/{company_id}/month-review/closing` 仅读本地公司。传必填月份 `month=YYYY-MM` 和可选现行审核表名 `draft`。仅一份表覆盖该月时可自动定位，多份时列出选择提示。无表仍核对原始资料。非法月份或文件名返回 422，远程绑定、核对期间公司或记录变化返回 409。
+- 响应含 `company_id/month/draft/drafts/revision`、本月凭证张数 `voucher_count`、已记录更正结果张数 `closed_corrections`、分组计数 `counts` 和逐项 `items`。每项有 `group/code/title/detail`。按 `kind/keyword` 查资料，按所选表的 `month/number/revision` 重读凭证，按 `related` 切换到有未办结更正的其他现行表。损坏或缺失时展示未核对范围。
+- 月度核对可只读查看分录，凭证页跳到对应凭证。原操作页处理后点击“重新核验”重读服务端。检查无保存、导出或账套操作。
+
+## 2026-12-22 人工科目建议与分歧复核
+
+公司凭证审核表详情可在 `vouchers[].lines[].advice` 返回建议。字段包括状态 `suggested` 或 `conflict`、往来单位 `party`、原因 `reason` 和候选 `options`。每个候选列明科目编码、名称、使用次数、最近导出的期间和凭证号、修改前编码、修改说明及是否需要供应商。原表不全时可只返回原因。建议不参与生成或来源校验。
+
+用户选择填入后，只修改页面待保存字段。保存、审核和导出仍各自核验。工作区绑定来源的审核表在正式写出后用 `learned` 返回本次记录的人工选择条数。预览、重复跳过和被拦截月份不新增样本。
+
+## 2026-12-22 多账户、多税种与跨期冲销凭证
+
+<a id="voucher-account-credit"></a>
+
+公司凭证页首次生成创建 `做账草稿/申报数据.json` 模板。在原文件顶层补充下列两个可选对象，保留原有工资、社保、申报等字段。以下为合成片段，编码以本公司启用的银行存款末级为准。
+
+```json
+{
+  "银行科目": {"000001": "100201", "000002": "100202"},
+  "红字原票": {"90000000000000000002": "90000000000000000001"}
+}
+```
+
+多户填完整账号到科目编码，红字填红票号到原蓝票号。重新生成时包含蓝票和退货月份。已读回月份的冲销须单独人工核对。跨期勾选可选含完整票号及待认证借方的前期序时账，或一起生成购入月。首次生成不依据银行回单推断已申报。旧版来源为「缴税回单」的月份需核实金额、状态并更新来源后再生成。
+
+原有 `evidence[]` 增加缴款明细、序时账及相关蓝票。多户流水显示尾号。预览和写出通过 `months[].blocked_reason` 与 `errors` 分别说明关联或缺单问题。工作区依据重新生成的凭证关系检查同批可写或此前导出的内容，命令行不提供红票冲销导出。
+
+## 2026-12-21 凭证审核体验与生成准确性
+
+公司审核表读取和保存响应增加 `excluded_invoices[]`。本期开票但序时账已核对或人工改至表外时，返回开票月份 `month`、票号 `number`、类别 `kind`、含税金额 `amount` 和 `reason`。记录由本次核对重建，旧表和来源失效时不推测。银行月份问题随逐张 `errors` 返回，保留只读核对表。
+
+导出预览 `months[]` 增加待审核 `pending`、明确不导入 `excluded` 和已导出跳过 `duplicates`。每月实际写出看 `plan`。审核表版本在来源复查后再次核实，预览和确认均复用已检查的分录。搜索与队列筛选不改变导出月份。无可写计划时不能确认，结果不明时只查原公司回执。
+
+## 2026-12-21 凭证备份空间与历史核查
+
+本机公司 `GET /api/v1/companies/{company_id}/voucher-archive` 接受 `kind=metadata|workbooks` 和从 1 开始的 `page`，默认配套文件首页。返回两类 `count/bytes`、当前分类的 `page/pages/more`、`structure_issues`、`items`，以及 `active/partial/warnings`。每项含审核表、修改时间、字节数、关联状态与异常原因。无目录可为空，扫描部分失败须提示。来源已绑定服务器返回 409，参数错误 422，公司草稿根无法核查或关联变化 503。只读查询不触发恢复。
+
+凭证页按需打开，切换公司、文件或离开时关闭。可从历史审核表转至已有同名备份只读页，不改变选中的审核表。恢复预览保留内部 `batch/plan_hash` 用于查询与确认，页面显示具体动作和业务值。月度核对、开票、报价、电税、设置和经典做账页同样以业务信息显示，内部确认参数不变。经典做账先获取账套设置，缺少绑定资料时不发起目录查询。
+
+## 2026-12-21 配套文件备份与人工确认恢复
+
+本地公司 `GET /api/v1/companies/{company_id}/voucher-recovery` 只读返回 `none`（无记录）、`blocked`（无法核实）、`consistent`（整组一致）或 `ready`（可预览恢复）。可带 `batch` 查询原批次，不能由历史批次发起恢复。仅 `ready` 返回 `plan_hash`、方向与两份文件的现状、目标和动作。已绑定远程来源时读写均拒绝。
+
+同路径同源 POST 只收 `confirm: true` 和 `plan_hash`。在草稿写锁内重建计划，格式错误 422、版本冲突 409、读取异常或恢复结果不明 503。逐份变更后整组重验，清除核对记录，返回 `restored`、批次、表名及是否原本无表。回执丢失时先查询原批次，核对三份现行文件。只剩部分差异时必须重新确认，不能重放。首次生成未留下工作簿也能从凭证页进入。
+
+## 2026-12-21 凭证发布中断与重连核查
+
+工作区重生成与改记入期在更新共享参数前，先将写入前后版本摘要存入 `做账草稿/.凭证发布核对.json`。替换后复核文件组，只有确认写入完成或明确未替换且已成功撤回配套改动才能移除记录。替换结果未知或回滚失败保留记录，返回 `VOUCHER_DRAFT_WRITE_UNKNOWN`（503）。
+
+重连后读审核表和月度关联、写入或导出前均核对残留记录。混合版本或记录损坏时返回 `VOUCHER_DRAFT_UNREADABLE`（503），列出能确定的版本差异。已有表的列表通过 `index_errors` 披露，首次生成中断且列表为空时直接报告异常。历史备份仍可只读核查。完整旧版或新版允许读取，GET 不清理、不补写、不重放。后续显式保存或生成时才清理已核实的残留记录。
+
+## 2026-12-21 凭证连续翻页与写入中断核对
+
+复核事件接口仍每页 20 条，现行表和历史备份按各自修订读取。首查完整校验，翻页命中仍需核对原件。修订变化返回 409，已移走的备份返回 404。备份目录及备份分录筛选不使用事件缓存。
+
+草稿 PUT、重新生成及改记入期在替换报错时核对当前文件。与本次候选一致且不同于旧版，可按已写入处理。原版未变按失败处理。无法区分、保存后无法读回或配套参数回滚失败返回 `VOUCHER_DRAFT_WRITE_UNKNOWN`（503）。页面遇到失联、超时或服务端结果不明后禁用重复提交，点「查询审核表」只读回目标，生成和改期先刷新文件列表并匹配目标文件名。读取失败仍锁定，重新读到仅供人工确认。
+
+## 2026-12-21 大型凭证工作簿稳定性
+
+草稿详情与月度核对使用同一只读工作簿读取凭证和核对页。普通保存和单张恢复在候选写完后再次核对原文件，重新生成在发布参数前及替换原表前分别核对。当前表内容变化、移走或变为链接时拒绝替换，返回 `VOUCHER_DRAFT_CONFLICT`（409）。重生成末段冲突回滚本次参数及记入期调整。复核列重复、断段或发现无对应表头的记录时拒绝读取、保存和重生成。请求体和响应结构不变。
+
+## 2026-12-21 复核记录分页与损坏审核表核查
+
+`GET` 和 `PUT /api/v1/companies/{company_id}/voucher-drafts/{name}` 可选 `compact=true`。工作区使用该模式，返回 `review.event_count` 与空 `events`，保留问题、对照和更正信息。不带参数兼容原完整响应。
+
+- `GET /api/v1/companies/{company_id}/voucher-drafts/{name}/events` 传 `revision/month/number` 和从 1 开始的 `page`。最近记录在前，每页 20 条。查看备份时另传 `backup`，版本取所选备份的修订值。
+- `GET /api/v1/companies/{company_id}/voucher-drafts/{name}/backups` 按修改时间倒序列出同名备份，每页 8 份。再传 `backup/revision`，返回该文件内每页 8 张凭证的历史分录和复核状态，可用 `keyword` 匹配月份、凭证号或来源。两类分页均返回 `items/page/more/total`，列表另有 `warnings`。
+- 读前读后核对所选文件。候选消失或凭证不存在返回 404，版本变化返回 409，无法解析返回 422。查看备份不要求当前表能被解析，未提供从本入口写入、审批和导出的方法。
+
+## 2026-12-21 跨表差异与单张凭证恢复
+
+公司草稿列表在多表时随每份文件返回 `version_revision` 和 `version_issues`。页面仅使用与当前审核表相同版本的摘要。`GET /api/v1/companies/{company_id}/voucher-drafts/{name}/versions` 接受 `revision/month/number`，可传 `history=true` 和从 1 起的 `page`。返回文件总数、是否还有下一页、当前页唯一匹配的凭证、限制原因及无法核对的警告。历史备份与现行草稿分开查询。
+
+原草稿 PUT 的 `vouchers` 只能提交一张 `action=restore`，需说明 `note`、当前表修订及 `version` 中的 `file/revision/history/confirm=true`。服务端重新列举、读取和复核两份文件，先生成临时候选，再校验备份，最终替换当前表。返回 `restore_backup` 文件名。当前表冲突返回 409，候选失效或无法安全写入拒绝操作，未知结果只读回。
+
+## 2026-12-20 凭证异常处理、复核历史与导出更正
+
+草稿 GET 返回每张的 `review`，包括未解除问题、说明、时间线、上次修改前与自动值的差异、原导出摘要和更正状态。PUT 沿用 `revision` 与 `vouchers`，常规编辑可附 `note`。复核动作按月和凭证号单独提交 `action`，不能与改行、审核合并。`flag` 要求 `category`，`flag/resolve/note/correct/finish` 必须说明，`undo/reset` 说明可选，最多 500 字。版本过期拒绝重放，校验失败不落盘。
+
+已导出凭证先 `correct` 再修订，`finish` 记下人工结果并标为不导入。改记入期接口写公司调整前核对已导出的业务。原导出文件和日志均不由更正动作重写。异常入口将发票号和开票月带到月度核对，返回后仍以草稿记入期为准。
+
+## 2026-12-20 自动化凭证与当期来源核对
+
+沿用公司 voucher-drafts 接口。生成收集两个角色的本机投影和银行目录。GET 及点击来源时只读重建，返回 source_error、逐张 source_errors 与 evidence。PUT 通过、预览和实际导出重验。失配时停用静态核对表。改记入期携带 draft_revision 及调整版本，在锁内先生成候选表，发布失败还原参数与调整。导出请求 month 限定 after 的键，dry_run 返回 plan 的月份、张数、借方合计、起止号和原草稿号。预览样例按 plan 草稿号与实际分录顺序回查。银行对账只关联本次凭证或补记行，不以同号指向账套已入账行。结果不明仍按 request_id 查询。
+
+## 2026-12-19 网银文字 PDF 与回单字段核对
+
+- 公司银行目录先取 `GET .../bank-layouts?files=1`。识别结果可带 `baseline`。对未确认文件调用 `POST .../bank-layouts/preview`，凭 `file_ref` 读取同一份有界原件。返回 `kind`、原始列与表外标签、样例页码、词典建议、当前选择、断点、阻断原因及账期核对。回单沿用 `balance_chain.ok` 表示字段校验，方向为 null，界面单列回单提示。
+- 仅含活动目录的公司可获得 `agent_target`。调用 `invoicehub.bank_layout_preview` 传 target_id、company_id、file_ref，首次可省略 mapping，随后提交完整字段到零基列号的映射试算。脱敏结果含列特征、允许字段、映射、断点行号和是否相符，完整级别可读表头，均不返回样例、路径或保存哈希。
+- 点击带入建议以 `use_agent=true` 重新预览，沿用当前公司、文件引用、字节哈希及修订。文件引用 10 分钟，试算缓存与保存计划各 5 分钟。用户确认后才以独立计划提交 `POST .../bank-layouts`，服务端复核来源与映射。后续账簿、勾稽、草稿及显式指定公司的 CLI 复用同一解析器。回单不增加收支。
+
+## 2026-12-19 月度核对、收付款分摊与凭证追溯
+
+- `GET /api/v1/companies/{company_id}/month-review` 只读本地公司的七类来源、已识别月份、统计表、草稿文件名和核对记录，返回 `revision`、`scope`、`today`、`sources`、`empty`、`drafts`。进入总览不触发写入。存在服务器来源绑定时不开放本地核对写入或选表。
+- `PUT /api/v1/companies/{company_id}/month-review` 限同源。必须带本轮读取的 `revision`、`scope` 和 `confirm=true`。`action=empty` 传资料类别 `kind`、`month`、`enabled`，确认时还需目录 `identity`。`action=allocate` 传 `side`、`flow`、发票键到金额字符串的 `lines` 及比较结果的 `token`，显式空对象只用于解除同方向已有分摊。成功后返回公司 ID、新修订号与 `ok`，各视图重读。响应丢失只查询，不重发。
+- `compare` 的往来结果增加 `allocations`、`stale_allocations` 和行级 `allocation`。只有本机来源已就绪且自检通过的全期间结果可返回 `allocation_token`。选填 `draft` 必须是本公司草稿文件名。原始记录按凭证、回单、票款关联 ID 返回 `steps`，保留未关联或冲突说明。`MONTH_REVIEW_INVALID` 为 422，超限为 413。`COMPANY_STATE_CONFLICT`、`MONTH_REVIEW_CHANGED`、`MONTH_REVIEW_UNREADABLE`、`MONTH_REVIEW_UNAVAILABLE` 和 `MONTH_DRAFT_UNAVAILABLE` 为 409。
+- 目录归期使用公司版式和文件内容。生成移动计划重新解析，确认前再核对版式、监控范围、目录与文件签名。只读检查不会搬动文件。销项“查计划”经 `with_sales=true` 查历史，继而只读所选计划与候选明细。
+
+## 2026-12-18 月度资料核对与开票衔接
+
+- `POST /api/v1/companies/source-coverage` 接受 root_dir、key、candidate，只读当前检测列出的一个流水或抵扣目录。返回主体、月份笔数、候选文件数及余额问题或空表与 PDF 数。不会注册、改映射或切监控。
+- 公司总览全部期间复用 ledger。展开后读取 detect、compare 及带 local_only=true 的 payroll，跳过 OCR。切换月份保留跨月匹配，切公司或更新来源时废弃旧请求。
+- 目录按钮调用原生多选文件控件，发票目录优先 PDF/OFD/XML，确认前沿用 import-preview，之后逐文件 upload。结果未知不重发。活动目录触发重汇总，其他本地票夹交给公司刷新。银行版式与属期列表在无待确认编辑时刷新。
+- `GET /api/v1/invoices/preview-jobs/{job_id}/files/{file_number}/pages/{page_number}/layer` 和 `GET /api/v1/temporary-recognition/files/{file_id}/preview/pages/{page_number}/layer` 沿用各自的源身份与页码校验，返回不缓存的文字坐标。经典和 Vue 票面可独立于文字层渲染。
+- `GET /api/v1/companies/{company_id}/invoicing/draft/plans?with_sales=true` 在计划列表附加 `candidate_numbers`。已回填的按票号查询，其余按购方与日期匹配。销项不可用时返回 null，仍保留计划供回查。
+- 已通过预检的拆票逐张进入 DraftDesk，按公司、来源、库存版本与日期重读选行。查看计划时 `GET /api/v1/companies/{company_id}/invoicing/draft/plans/{plan_hash}/candidates` 仅对本地新鲜销项提供差异提示。写入结果未知时仅查询原计划。
+
 ## 2026-12-18 税务检索与提案回执
 
 `search_tax_kb` 将 `scope/page/limit/source_id/category/topic_id/browse/sort_by` 转交同一知识库服务。单源官网翻页须指定 online 和来源，排序范围见 `sort_scope`。税种标签仅接受 local，错误组合返回 `TAX_KB_FILTER_INVALID`。来源状态按所选地区与单源或综合节点读取。全文支持 `local_only`。导读省略版本时用 `external-v1`。提案返回 `pending_approval` 和 `request_id`，人工批准或查询同号已保存回执后触发 `workspace:tax-kb-updated`，仅重读当前全局笔记页，保留筛选、页码与公司草稿。
@@ -1019,7 +1151,7 @@ python -m invoice_hub.bank.voucher_cli export --company <公司资料夹> [--dra
 | `GET/POST /api/v1/companies/{company_id}/voucher-drafts` | `state.company_views.voucher_drafts` / `generate_voucher_draft` | GET：列出公司资料夹 `做账草稿/` 下的 `凭证草稿_*.xlsx`（`name/size/modified_ns`），并带 `formats[]`（`key/label/status=verified|experimental|custom/note/file_suffix`，自定义模板另有 `usable/mapping/unmatched/missing`）与 `template_folder`，以及 `inputs`（`做账草稿/账套读回/` 下可选的 `booked` 序时账与 `ledgers` 科目表快照、`tax_file` 是否已有 申报数据.json、`current_month`）。POST（WS-05 第二阶段）`{from, to, month_end?, booked?, ledger?, confirm: true}`：与 `voucher_cli draft` 同一入口生成 `凭证草稿_<起>_<止>.xlsx`，已有同期表先备份到 `做账草稿/历史/` 并沿用审核；返回 `name/tax_file_created/vouchers/low_confidence/missing_accounts/backup/carried{kept, review_again, new, gone, summaries_kept}` | GET 只读；POST 同源写，未确认、月份格式 / 起晚于止 / 未来月份、读回文件不在列出范围 422 `VOUCHER_DRAFT_INVALID`；缺对账单 / 科目表 / 发票明细等生成失败 422 `VOUCHER_DRAFT_GENERATE_FAILED`；现有表无法读取 422 `VOUCHER_DRAFT_UNREADABLE`（不覆盖）；不写 `凭证/`、不连接账套 |
 | `GET/PUT /api/v1/companies/{company_id}/voucher-drafts/{name}` | `voucher_draft` / `save_voucher_draft` | GET 读“凭证审核”表，按凭证返回 `month/number/date/approval/debit_total/credit_total/errors/warnings/lines[]`（`row` 为表内行号；摘要、科目编码、科目名称、借贷、供应商、数量、待处理、置信度、依据），并带 `revision`（文件 SHA-256）、`books_error`、`books_source`、`approved`、`blocked`；校验复用导出的 `jierui.validate`，只读该草稿生成时用的科目表（`草稿生成参数.json` 记的 `做账草稿/账套读回/科目表_*.json` 快照或 `凭证/科目表.json`；命令行生成的表按最新快照，`books_source` 为其相对路径；记录的快照不在时全部不可审核）与 `辅助核算档案.json`；保存与导出用同一份。GET 另返回每张凭证的 `source_documents[]`（发票：种类、号码、开票日期、记入期、`cross` 跨期、`override` 人工调整、`movable`；银行流水：不可调整）、`periods_revision/periods_error/cross_period_hint`、草稿的只读核对表 `sheets[]`（`name/columns/rows/truncated`，每表最多 2000 行）与 `current_month`。PUT `{revision, vouchers: [{month, number, approval?, move_month?, date?, lines?: [{row, summary?, code?, debit?, credit?, supplier?}]}]}` 只改已有行的这几列（改编码时同步科目名称）、审核列，以及所属期 / 记账日期（移月时重编号），返回重读结果与 `saved_rows/saved_approvals/moved[]`（`from/to` 的月份与凭证号）；所属期为未来月份或格式不对 422 `VOUCHER_DRAFT_INVALID` | 同源写；只接受 `做账草稿/` 内非链接的 `凭证草稿_*.xlsx`，否则 422 `VOUCHER_DRAFT_INVALID` / 404 `VOUCHER_DRAFT_NOT_FOUND`；表不可读 422 `VOUCHER_DRAFT_UNREADABLE`；版本不符 409 `VOUCHER_DRAFT_CONFLICT`；要审核通过的凭证校验不过时 422 `VOUCHER_DRAFT_NOT_APPROVABLE`（`error.details[]` 逐张列原因），整批不写；改过且本次未重新审核的已通过凭证清空审核；不写 `凭证/`、不连接账套，导出仍由 `voucher_cli export` 读同一工作簿 |
 | `POST /api/v1/companies/{company_id}/voucher-drafts/{name}/rebook` | `rebook_voucher_invoice` | 改记入期（WS-05 第二阶段）：`{revision, number, month, reason}`，`month` 为空或等于开票月即撤销调整；写 `做账草稿/记入期调整.json` 后按该表上次生成参数重新生成（沿用审核）；返回 `periods_revision`、`generation_remembered`、`out_of_range`、`generated`（同生成结果） | 同源写；发票不在 成本发票明细.csv、月份格式错或晚于本月 422 `VOUCHER_DRAFT_INVALID`；revision 不符 409 `VOUCHER_PERIODS_CONFLICT`；调整文件损坏 409 `VOUCHER_PERIODS_UNREADABLE`；不移动任何源文件 |
-| `POST /api/v1/companies/{company_id}/voucher-drafts/{name}/export` | `export_voucher_draft` | 页面导出（WS-05 第二阶段 / BK-01）：请求 `{revision, preparer, after?: {YYYY-MM: 账套已用到的号}, format?: jierui|ningmeng|yonyou_t3|template:<文件名>, confirm: true}`，调用 `jierui.export`（format 决定写出格式，默认捷锐）（与 `voucher_cli export` 同一输入：科目表、辅助核算档案、`凭证/导入/模板原件.xlsx`，输出 `做账草稿/捷锐导入_<月>_<时间>.xlsx`、`已导出凭证.json`、`做账习惯.json`）；返回 `files[]`（只含文件名）、`exported/skipped`、`errors[]`、`blocked_months[]`、`warnings[]`、`duplicates[]`、`learned` | 同源写；未确认、缺制单人（1—20 字）、`after` 不是 0—999 整数、未知格式或模板缺必需列 422 `VOUCHER_DRAFT_INVALID`；缺科目表 409 `VOUCHER_DRAFT_BOOKS_UNAVAILABLE`；revision 不符（在导出锁内复核）409 `VOUCHER_DRAFT_CONFLICT`；只导出“通过”的凭证，某月有不合格凭证整月不写，已导出过的跳过；不写 `凭证/`、不连接账套 |
+| `POST /api/v1/companies/{company_id}/voucher-drafts/{name}/export` | `export_voucher_draft` | 页面导出（WS-05 第二阶段 / BK-01）：请求 `{revision, preparer, after?: {YYYY-MM: 账套已用到的号}, format?: jierui|ningmeng|yonyou_t3|template:<文件名>, confirm: true}`，调用 `jierui.export`（format 决定写出格式，默认捷锐）（与 `voucher_cli export` 同一输入：科目表、辅助核算档案、`凭证/导入/模板原件.xlsx`，输出 `做账草稿/捷锐导入_<月>_<时间>.xlsx`、`已导出凭证.json`，仅未绑定来源的旧表继续更新 `做账习惯.json`）；返回 `files[]`（只含文件名）、`exported/skipped`、`errors[]`、`blocked_months[]`、`warnings[]`、`duplicates[]`、`learned` | 同源写；未确认、缺制单人（1—20 字）、`after` 不是 0—999 整数、未知格式或模板缺必需列 422 `VOUCHER_DRAFT_INVALID`；缺科目表 409 `VOUCHER_DRAFT_BOOKS_UNAVAILABLE`；revision 不符（在导出锁内复核）409 `VOUCHER_DRAFT_CONFLICT`；只导出“通过”的凭证，某月有不合格凭证整月不写，已导出过的跳过；不写 `凭证/`、不连接账套 |
 | `GET /api/v1/companies/{company_id}/directories/{key}/invoices` | `directory_invoices` | 与 `GET /api/v1/invoices` 相同的筛选与分页参数和行结构（目录页的开票时间表头消费已有 `date_sort=asc/desc`，全选沿用同一参数，排序在分页之前），另有可选 `tag`（按标签筛选，先筛后分页）；每行附 `tags`（标签 id），返回 `tags_error`（标记文件读不出时说明原因，列表照常）；非活动目录读上次汇总，`read_only=true`、行内 `detail_url=""`；活动目录交给 `state.invoices`，`read_only=false` | 未知子目录 404 `COMPANY_DIRECTORY_NOT_FOUND`；只读行不能用于预览、打印、改名、删除（这些接口仍校验活动 `target_id`） |
 
 失败统一为 `{ok:false, detail, error:{code, message, field?}}`：422 `COMPANY_INVALID`（`field` 指向 `name/root_dir/subdirs.<key>/taxpayer_periods[...]/revision`）、409 `COMPANY_REVISION_CONFLICT`。

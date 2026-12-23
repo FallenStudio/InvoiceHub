@@ -358,6 +358,7 @@ def read_payroll(
                          for item in entry["险种明细"] if isinstance(item, dict)]
                 if saved:
                     months[month] = _months(saved, str(entry.get("来源") or "手工录入"))[month]
+                    months[month]["saved_only"] = True
     else:
         # Custom payroll directory previews stay strictly folder-only and never merge
         # company-wide confirmed months from 申报数据.json.

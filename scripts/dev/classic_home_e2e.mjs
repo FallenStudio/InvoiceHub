@@ -176,9 +176,26 @@ await runBrowserScenario({ name: 'classic-home', fixture: 'classic_home_fixture.
       const src = document.querySelector('script[src*="page-index.js"]').src;
       return { src, js: await (await fetch(src)).text() };
     });
-    assert.match(served.src, /\?v=20261208-wave4-tags-projects-1$/);
+    assert.match(served.src, /\?v=20261218-preview-text-1$/);
     const sourceHash = createHash('sha256').update(await readFile(resolve(repo, 'web/static/js/page-index.js'))).digest('hex');
     assert.equal(createHash('sha256').update(served.js).digest('hex'), sourceHash);
+    for (const area of ["bookkeeping","settings"]) {
+      const script = "page-" + area + ".js";
+      const local = await readFile(resolve(repo, "web/static/js", script), "utf8");
+      for (const skin of ["ink-pulse", "animal-island", "no-skin"]) {
+        if (skin !== "no-skin") {
+          assert(await page.evaluate(async s => (await fetch("/api/v1/skins/" + s + "/enable", {method:"POST"})).ok, skin));
+        }
+        await page.goto(base + "/" + area + (skin === "no-skin" ? "?no_skin=1" : ""));
+        const url = await page.locator('script[src*="' + script + '"]').getAttribute("src");
+        assert.match(url, /[?]v=20261221-.*-labels-1$/);
+        assert.equal(await page.evaluate(async u => (await fetch(u)).text(), url),local);
+        for (const width of [1440,390]) {
+          await page.setViewportSize({width,height:900});
+          assert(!/[a-f0-9]{32}/.test(await page.locator("body").innerText()));
+        }
+      }
+    }
     assert.equal(expectedFailures.length, 1);
     assert.deepEqual(issues, []);
     const result = { status: 'passed', records: 104, invoices: 103, sourceHash, screenshots, expectedFailures: 1, consoleErrors: issues };

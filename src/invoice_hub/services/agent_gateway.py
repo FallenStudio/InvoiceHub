@@ -669,6 +669,18 @@ class AgentGateway:
         name = tool.removeprefix("invoicehub.")
         if name == "health":
             return state.health()
+        if name == "bank_layout_preview":
+            if not args["company_id"] or args["detail_level"] == "summary_only":
+                raise AgentError("SCOPE_DENIED")
+            from invoice_hub.bank.layouts import FIELDS, pdf_layout
+            mapping = args["mapping"]
+            if mapping is not None and any(k not in (FIELDS | pdf_layout.META | pdf_layout.RECEIPT)
+                                           or not 0 <= v < 60 for k, v in mapping.items()):
+                raise AgentError("INVALID_ARGUMENTS", status_code=422)
+            result = state.company_views.bank_layouts.agent_preview(
+                args["company_id"], args["file_ref"], mapping, full=args["detail_level"] == "full")
+            self._check_company(args)
+            return result
         if name == "list_invoices":
             filters = {k: args[k] for k in ("page", "page_size", "keyword", "search_scope")}
             if args["period"]:

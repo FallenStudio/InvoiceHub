@@ -71,6 +71,39 @@ class DeductionInput:
     unrecognized: list[dict]
 
 
+def statistics_period(root: Path, path: Path) -> str | None:
+    """Only an explicit single tax month in a deduction statistics PDF is evidence."""
+    import fitz
+
+    from invoice_hub.services.company_files import read_relative
+
+    try:
+        raw = read_relative(root, path.relative_to(root).as_posix())
+        with fitz.open(stream=raw, filetype="pdf") as doc:
+            if not 1 <= doc.page_count <= 100 or doc.needs_pass:
+                return None
+            text = "\n".join(page.get_text() for page in doc)
+    except (OSError, ValueError, RuntimeError):
+        return None
+    text = re.sub(r"\s+", "", text)
+    if not re.search(r"(?:抵扣|勾选|用途确认)[\u4e00-\u9fff]{0,12}统计(?:表|确认单)?", text):
+        return None
+    periods = set()
+    for label in re.finditer(r"(?:税款|税收)所属期(?:间)?[：:]?", text):
+        # A date range or a malformed second label must not collapse to its first month.
+        value = text[label.end():]
+        match = re.match(r"(20[0-9]{2})[-年./]?(0?[1-9]|1[0-2])月?(?![0-9月./\-至到~～—、])", value)
+        if not match:
+            return None
+        periods.add(f"{match[1]}-{int(match[2]):02d}")
+    return periods.pop() if len(periods) == 1 else None
+
+
+def statistics_pdfs(root: Path, paths: list[Path]) -> list[dict]:
+    return [{"file": path.relative_to(root).as_posix(), "period": statistics_period(root, path)}
+            for path in paths if path.suffix.lower() == ".pdf"]
+
+
 def _text(value: object) -> str:
     return "" if value is None else str(value).strip()
 

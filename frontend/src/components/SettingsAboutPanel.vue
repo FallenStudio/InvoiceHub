@@ -13,7 +13,7 @@ import type {
   SupportPackagePayload,
 } from "../api/types";
 import { errorText } from "../format";
-import { formatBytes, macBridge } from "../settingsHelpers";
+import { copyTextToClipboard, formatBytes, macBridge } from "../settingsHelpers";
 import { useSystemStore } from "../stores/system";
 import { toast } from "../toast";
 import WorkspaceIcon from "./WorkspaceIcon.vue";
@@ -82,6 +82,12 @@ const update = computed<AboutUpdatePayload>(() => {
   if (checking.value) return { status: "checking", message: STATUS_LABELS.checking };
   return localUpdateOverride.value ?? props.about?.update ?? { status: "idle" };
 });
+async function copyChecksum() {
+  const value = update.value.artifact?.sha256;
+  if (!value) return;
+  try { await copyTextToClipboard(value); toast("已复制安装包校验值"); }
+  catch { toast("无法写入剪贴板，请检查权限"); }
+}
 const updateAvailable = computed(() => update.value.status === "available");
 const hasSafeReleasePage = computed(() => String(update.value.release_notes_url || "").trim().startsWith("https://"));
 const canInstallMac = computed(() => updateAvailable.value && pkg.value.platform === "macos");
@@ -300,7 +306,7 @@ async function openOfflineModal(kind: "notes" | "privacy" | "ack"): Promise<void
         <span>最新版本：<strong>{{ update.latest_version || "--" }}</strong></span>
         <span>发布时间：{{ update.published_at || "--" }}</span>
         <span>安装包大小：{{ formatBytes(update.artifact?.size_bytes) }}</span>
-        <span class="settings-path">SHA-256：{{ update.artifact?.sha256 || "--" }}</span>
+        <button v-if="update.artifact?.sha256" type="button" class="ghost" @click="copyChecksum">复制安装包校验值</button>
       </div>
 
       <div class="settings-inline-pref">
