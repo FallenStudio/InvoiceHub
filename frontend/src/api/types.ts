@@ -687,14 +687,20 @@ export interface InvoiceRow {
   file_format: string;
   invoice_type: string;
   business_type?: string;
+  classification_status?: string;
   classification_issue?: string;
   invoice_number: string;
   invoice_date: string;
   seller: string;
   buyer: string;
   amount: string;
+  pretax_amount?: string;
+  tax_amount?: string;
   tax_rate: string;
   status: string;
+  has_manual_override?: boolean;
+  review_reasons?: string[];
+  ledger_warnings?: string[];
 }
 
 export interface InvoiceListStats { total: number; recognized: number; needs_review: number; duplicates: number; total_amount: string | number | null; total_amount_valid_count?: number; total_amount_missing_count?: number; total_amount_conflict_count?: number }
@@ -937,7 +943,14 @@ export interface InvoicePreviewRef {
 export interface ReceiptPreviewRef {
   kind: "receipt"; company_id: string; receipt_id: string; token: string; page: number;
 }
-export type PreviewRef = InvoicePreviewRef | ReceiptPreviewRef;
+export interface DirectoryPreviewRef {
+  kind: "directory";
+  company_id: string;
+  dir_key: string;
+  target_id: string;
+  items: { invoice_key: string; source_path: string }[];
+}
+export type PreviewRef = InvoicePreviewRef | ReceiptPreviewRef | DirectoryPreviewRef;
 
 export interface CompareRecord {
   flow_match?: "matched" | "partial" | "unmatched" | null;
@@ -1447,22 +1460,35 @@ export interface DocumentBatchSelectionPayload {
 
 export interface ConsistencyItem {
   invoice_key?: string;
+  source_path?: string;
   file_type?: string;
   file_name?: string;
   detail_url?: string;
   invoice_number?: string;
+  invoice_date?: string;
   invoice_type?: string;
   business_type?: string;
   classification_status?: string;
   classification_issue?: string;
   amount?: string;
+  pretax_amount?: string;
+  tax_amount?: string;
+  tax_rate?: string;
   seller?: string;
   buyer?: string;
+  status?: string;
+  review_reasons?: string[];
+  has_manual_override?: boolean;
 }
 
 export interface ConsistencyGroup {
   invoice_number?: string;
   pair_key?: string;
+  dir_key?: string;
+  dir_label?: string;
+  target_id?: string;
+  remote?: boolean;
+  editable?: boolean;
   formats?: string[];
   file_count?: number;
   consistent?: boolean;
@@ -1474,6 +1500,123 @@ export interface ConsistencyReportPayload {
   ok?: boolean;
   stats?: { total_groups?: number; consistent_groups?: number; inconsistent_groups?: number };
   groups?: ConsistencyGroup[];
+}
+
+export interface CompanyPendingInvoice {
+  dir_key: string;
+  dir_label: string;
+  target_id: string;
+  remote: boolean;
+  editable: boolean;
+  severity: "error" | "warning";
+  invoice_key: string;
+  source_file: string;
+  source_path: string;
+  file_type: string;
+  invoice_number: string;
+  invoice_date: string;
+  seller: string;
+  buyer: string;
+  amount: string;
+  pretax_amount: string;
+  tax_amount: string;
+  tax_rate: string;
+  invoice_type: string;
+  business_type: string;
+  classification_status: string;
+  classification_issue: string;
+  status: string;
+  has_manual_override: boolean;
+  review_reasons: string[];
+  ledger_warnings: string[];
+  detail_url: string;
+}
+
+export interface CompanyBankConsistencyIssue {
+  level: string;
+  code: string;
+  category: string;
+  message: string;
+  dir_key: string;
+  file_name: string;
+}
+
+export interface CompanyBankConsistency {
+  dir_key: string;
+  dir_label: string;
+  remote: boolean;
+  state: string;
+  message: string;
+  checks_ok: boolean;
+  checks: { code: string; ok: boolean; message: string }[];
+  accounts: NonNullable<BankLedger["accounts"]>;
+  sources: NonNullable<BankLedger["sources"]>;
+  file_count: number;
+  recognition_complete: boolean;
+  layout_error: string;
+  unrecognized_files: { name: string; file_ref: string; message: string }[];
+  unavailable_files: { name: string; file_ref: string; message: string }[];
+  broken_chain_files: { name: string; file_ref: string; break_count: number; message: string }[];
+  issues: CompanyBankConsistencyIssue[];
+  stats: {
+    issue_count: number;
+    error_count: number;
+    warning_count: number;
+    notice_count: number;
+    unrecognized_count: number;
+    account_count: number;
+  };
+}
+
+export interface CompanyConsistencyDirectoryHealth {
+  dir_key: string;
+  dir_label: string;
+  role: string;
+  remote: boolean;
+  status: string;
+  freshness: { state?: string; message?: string; added?: number; updated?: number; deleted?: number };
+  summary_exists: boolean;
+  total: number;
+  needs_review: number;
+  duplicates: number;
+}
+
+export interface CompanyConsistencyPeriodCheck {
+  dir_key: string;
+  dir_label: string;
+  mismatched: number;
+  outside: number;
+  items: { file: string; name: string; folder: string; folder_period: string; content_period: string; status: string; target: string }[];
+  error: string;
+}
+
+export interface CompanyConsistencyPayload {
+  ok: boolean;
+  company_id: string;
+  company_name: string;
+  only_issues: boolean;
+  summary: {
+    pending_invoice_count: number;
+    needs_review_invoice_count: number;
+    ledger_incomplete_count: number;
+    format_group_total: number;
+    format_consistent_count: number;
+    format_mismatch_count: number;
+    bank_state: string;
+    bank_checks_ok: boolean;
+    bank_issue_count: number;
+    bank_error_count: number;
+    bank_warning_count: number;
+    bank_unrecognized_count: number;
+    misfiled_period_count: number;
+    stale_directory_count: number;
+    total_attention_count: number;
+  };
+  pending_invoices: CompanyPendingInvoice[];
+  format_groups: ConsistencyGroup[];
+  directory_health: CompanyConsistencyDirectoryHealth[];
+  bank_consistency: CompanyBankConsistency;
+  period_checks: CompanyConsistencyPeriodCheck[];
 }
 
 export interface OcrFileItem {

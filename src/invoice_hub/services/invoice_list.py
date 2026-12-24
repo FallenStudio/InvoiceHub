@@ -16,6 +16,8 @@ import hashlib
 import json
 import os
 import re
+import shutil
+import tempfile
 import threading
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
@@ -23,7 +25,12 @@ from pathlib import Path
 from typing import Callable
 
 from invoice_hub.domain.models import TargetProfile, utc_now_text
-from invoice_hub.extraction import BUSINESS_TYPES, INVOICE_TYPES, is_valid_money
+from invoice_hub.extraction import (
+    BUSINESS_TYPES,
+    INVOICE_TYPES,
+    extract_invoice_record,
+    is_valid_money,
+)
 from invoice_hub.extraction.classification import (
     CLASSIFICATION_STATUS_CONFLICT,
     CLASSIFICATION_STATUS_NEEDS_REVIEW,
@@ -31,7 +38,9 @@ from invoice_hub.extraction.classification import (
 )
 from invoice_hub.monitoring.state import (
     MANUAL_OVERRIDE_FIELDS,
+    ORIGINAL_SNAPSHOT_FIELDS,
     MonitorState,
+    apply_manual_override_fields,
     canonical_path,
     is_pid_alive,
 )
@@ -123,19 +132,39 @@ class InvoiceListService:
         return items if isinstance(items, dict) else {}
 
     def _identity_for_row(self, row: dict[str, str], index: int) -> str:
-        return (row.get("文件路径") or "").strip() or str(index)
+        raw = (row.get("文件路径") or "").strip()
+        return canonical_path(raw) if raw else str(index)
+
+    @staticmethod
+    def _lookup_override(overrides: dict, row: dict[str, str], index: int) -> dict | None:
+        raw = (row.get("文件路径") or "").strip()
+        if raw:
+            canon = canonical_path(raw)
+            entry = overrides.get(canon)
+            if isinstance(entry, dict):
+                return entry
+            entry = overrides.get(raw)
+            if isinstance(entry, dict):
+                return entry
+            for item in overrides.values():
+                if not isinstance(item, dict):
+                    continue
+                src = str(item.get("source_path") or "").strip()
+                if src and canonical_path(src) == canon:
+                    return item
+            return None
+        entry = overrides.get(str(index))
+        return entry if isinstance(entry, dict) else None
 
     def _apply_manual_overrides(self, rows: list[dict[str, str]]) -> list[dict[str, str]]:
         overrides = self._manual_override_items()
         if not overrides:
             return rows
         for index, row in enumerate(rows):
-            override = overrides.get(self._identity_for_row(row, index)) or {}
+            override = self._lookup_override(overrides, row, index) or {}
             fields = override.get("fields") if isinstance(override, dict) else {}
-            if isinstance(fields, dict):
-                for key in MANUAL_OVERRIDE_FIELDS:
-                    if key in fields:
-                        row[key] = str(fields.get(key) or "")
+            if isinstance(fields, dict) and fields:
+                apply_manual_override_fields(row, fields)
                 row["手改状态"] = "已手改"
         return rows
 
@@ -146,6 +175,32 @@ class InvoiceListService:
             return "待核对"
         required = (row.get("销售方"), row.get("发票号码"))
         return "已识别" if all(str(value or "").strip() for value in required) and is_valid_money(str(row.get("开票金额") or "")) else "待核对"
+
+    @staticmethod
+    def _review_reasons(row: dict[str, str], duplicate: bool) -> tuple[list[str], list[str]]:
+        """Explain why an invoice is pending review or excluded from ledger totals (WS-17)."""
+        reasons: list[str] = []
+        classification_status = str(row.get("类型识别状态") or "").strip()
+        classification_issue = str(row.get("类型识别说明") or "").strip()
+        if classification_status != CLASSIFICATION_STATUS_OK:
+            if classification_status == CLASSIFICATION_STATUS_CONFLICT:
+                reasons.append(f"同票多格式分类冲突：{classification_issue}" if classification_issue else "同票多格式分类冲突，请核对发票类型与业务类型")
+            elif classification_issue:
+                reasons.append(classification_issue)
+            else:
+                reasons.append("缺少发票大类或特定业务类型")
+        if not str(row.get("销售方") or "").strip():
+            reasons.append("缺少销售方")
+        if not str(row.get("发票号码") or "").strip():
+            reasons.append("缺少发票号码")
+        if not is_valid_money(str(row.get("开票金额") or "")):
+            reasons.append("开票金额缺失或格式无效")
+        ledger_warnings: list[str] = []
+        if not is_valid_money(str(row.get("除税价") or "")) or not is_valid_money(str(row.get("税金") or "")):
+            ledger_warnings.append("缺少除税价或税金（公司总览与账簿暂不计入）")
+        if duplicate and not reasons:
+            return [], ledger_warnings
+        return reasons, ledger_warnings
 
     @staticmethod
     def _normalize_date_ymd(value: object) -> str:
@@ -487,6 +542,7 @@ class InvoiceListService:
                         {
                             "invoice_key": item.get("invoice_key", ""),
                             "detail_url": item.get("detail_url", ""),
+                            "source_path": item.get("source_path", ""),
                             "file_name": item.get("file_name") or item.get("source_file") or "",
                             "file_type": item.get("file_type", ""),
                             "invoice_type": item.get("invoice_type", ""),
@@ -496,9 +552,13 @@ class InvoiceListService:
                             "seller": item.get("seller", ""),
                             "buyer": item.get("buyer", ""),
                             "amount": item.get("amount", ""),
+                            "pretax_amount": item.get("pretax_amount", ""),
+                            "tax_amount": item.get("tax_amount", ""),
                             "tax_rate": item.get("tax_rate", ""),
                             "invoice_date": item.get("invoice_date", ""),
                             "invoice_number": item.get("invoice_number", ""),
+                            "status": item.get("status", ""),
+                            "review_reasons": list(item.get("review_reasons") or []),
                             "has_manual_override": item.get("has_manual_override", False),
                         }
                         for item in sorted(group_items, key=lambda value: (str(value.get("file_type") or ""), str(value.get("file_name") or "")))
@@ -578,6 +638,7 @@ class InvoiceListService:
             duplicate = bool(number and seen_numbers.get(number, 0) > 0)
             seen_numbers[number] = seen_numbers.get(number, 0) + 1
             status = self._invoice_status(row, duplicate)
+            review_reasons, ledger_warnings = self._review_reasons(row, duplicate)
             source_file = row.get("文件名", "")
             source_path = row.get("文件路径", "")
             file_format = file_format_from_source(source_file, source_path)
@@ -618,6 +679,8 @@ class InvoiceListService:
                 "duplicate": duplicate,
                 "duplicate_label": "重复发票" if duplicate else "",
                 "status": status,
+                "review_reasons": review_reasons,
+                "ledger_warnings": ledger_warnings,
                 "detail_url": f"/invoices/{index}",
                 "has_manual_override": row.get("手改状态") == "已手改",
             }
@@ -656,13 +719,27 @@ class InvoiceListService:
             source_exists = False
             source_size = 0
             source_modified = None
+        overrides = self._manual_override_items()
+        override_entry = self._lookup_override(overrides, {"文件路径": item.get("file_path", "")}, int(invoice_key)) or {}
+        original_fields = override_entry.get("original_fields") if isinstance(override_entry.get("original_fields"), dict) else {}
+        field_map = (
+            ("销售方", "seller"),
+            ("购买方", "buyer"),
+            ("开票金额", "amount"),
+            ("除税价", "pretax_amount"),
+            ("税金", "tax_amount"),
+            ("发票号码", "invoice_number"),
+            ("开票时间", "invoice_date"),
+            ("税率", "tax_rate"),
+            ("发票类型", "invoice_type"),
+            ("特定业务类型", "business_type"),
+        )
         editable = {
-            "销售方": {"source_value": item.get("seller", ""), "manual_value": item.get("seller", "")},
-            "购买方": {"source_value": item.get("buyer", ""), "manual_value": item.get("buyer", "")},
-            "开票金额": {"source_value": item.get("amount", ""), "manual_value": item.get("amount", "")},
-            "发票号码": {"source_value": item.get("invoice_number", ""), "manual_value": item.get("invoice_number", "")},
-            "开票时间": {"source_value": item.get("invoice_date", ""), "manual_value": item.get("invoice_date", "")},
-            "税率": {"source_value": item.get("tax_rate", ""), "manual_value": item.get("tax_rate", "")},
+            label: {
+                "source_value": str(original_fields.get(label)) if label in original_fields else str(item.get(prop) or ""),
+                "manual_value": str(item.get(prop) or ""),
+            }
+            for label, prop in field_map
         }
         item.update(
             {
@@ -682,6 +759,8 @@ class InvoiceListService:
             "item": item,
             "invoice": item,
             "editable_fields": editable,
+            "available_invoice_types": list(INVOICE_TYPES),
+            "available_business_types": list(BUSINESS_TYPES),
             "consistency": self._find_consistency_group(items, pair_key),
             "cost_breakdown": cost_breakdown,
             "snapshot": self.list_invoices()["snapshot"],
@@ -703,22 +782,66 @@ class InvoiceListService:
         if rows:
             self._write_summary_rows(rows)
 
-    def update_manual_fields(self, invoice_key: str, payload: dict | None) -> dict:
+    @staticmethod
+    def _validate_manual_fields(row: dict[str, str], cleaned: dict[str, str]) -> dict[str, str]:
+        """Validate 10 manual header fields and money conservation (WS-17)."""
+        if "发票类型" in cleaned and cleaned["发票类型"] and cleaned["发票类型"] not in INVOICE_TYPES:
+            raise ValueError(f"发票类型仅支持：{' / '.join(INVOICE_TYPES)}。")
+        if "特定业务类型" in cleaned and cleaned["特定业务类型"] and cleaned["特定业务类型"] not in BUSINESS_TYPES:
+            raise ValueError("特定业务类型不在已登记业务样式列表中。")
+        for money_field in ("开票金额", "除税价", "税金"):
+            if money_field in cleaned and cleaned[money_field] and not is_valid_money(cleaned[money_field]):
+                raise ValueError(f"{money_field} 必须是有效金额（如 1234.56）。")
+        candidate = dict(row)
+        apply_manual_override_fields(candidate, cleaned)
+        # Enforce 3-way money conservation whenever pretax or tax is explicitly submitted
+        # (preserving legacy 3/6-field API compatibility when only 开票金额 is patched).
+        if "除税价" in cleaned or "税金" in cleaned:
+            total_raw = str(candidate.get("开票金额") or "").strip()
+            pretax_raw = str(candidate.get("除税价") or "").strip()
+            tax_raw = str(candidate.get("税金") or "").strip()
+            if total_raw and pretax_raw and tax_raw and all(is_valid_money(v) for v in (total_raw, pretax_raw, tax_raw)):
+                try:
+                    diff = abs(Decimal(pretax_raw) + Decimal(tax_raw) - Decimal(total_raw))
+                except InvalidOperation as exc:
+                    raise ValueError("金额格式无效，请检查除税价、税金与开票金额。") from exc
+                if diff > Decimal("0.01"):
+                    raise ValueError(
+                        f"除税价（{pretax_raw}）+ 税金（{tax_raw}）与开票金额（{total_raw}）差额超过 0.01 元，请对照原票核对。"
+                    )
+        return candidate
+
+    def update_manual_fields(
+        self,
+        invoice_key: str,
+        payload: dict | None,
+        *,
+        profile_override: TargetProfile | None = None,
+        cost_service_override: CostProjectionService | None = None,
+    ) -> dict:
         body = payload if isinstance(payload, dict) else {}
         expected_target_id = str(body.get("target_id") or "").strip()
         expected_source_path = str(body.get("source_path") or "").strip()
+        reset_override = bool(body.get("reset"))
         with self._lock:
-            profile = self.active_profile.model_copy(deep=True)
+            active_profile = self.active_profile
+            active_identity = _profile_identity(active_profile)
+            profile = (profile_override or active_profile).model_copy(deep=True)
             profile_identity = _profile_identity(profile)
+            is_active = profile_identity == active_identity
         if expected_target_id and expected_target_id != profile.id:
-            raise StaleInvoiceSelectionError("当前监控目录已切换，请刷新列表后再保存手改字段。")
+            raise StaleInvoiceSelectionError("当前目录已切换，请刷新列表后再保存手改字段。")
+        cost_svc = cost_service_override or (self.cost_service() if is_active else None)
         monitor_state = MonitorState(profile, self._db_path, sync_interval_seconds=60)
+        export_warnings: list[str] = []
+        cost_synced = False
         with monitor_state.sync_write_lock():
-            if expected_target_id:
+            if expected_target_id and is_active:
                 with self._lock:
                     if _profile_identity(self.active_profile) != profile_identity:
                         raise StaleInvoiceSelectionError("当前监控目录已切换，请刷新列表后再保存手改字段。")
-            rows = read_csv_rows(generations.resolve(Path(profile.workspace_dir), Path(profile.watch_dir), "发票汇总.csv"))
+            summary_csv_path = generations.resolve(Path(profile.workspace_dir), Path(profile.watch_dir), "发票汇总.csv")
+            rows = read_csv_rows(summary_csv_path)
             try:
                 index = int(invoice_key)
                 if index < 0:
@@ -730,8 +853,8 @@ class InvoiceListService:
                 raise KeyError(invoice_key) from None
             # Validate displayed source identity under the write lock so background sync row
             # insertions/deletions can never silently apply edits to a shifted replacement row.
+            live_source_path = str(row.get("文件路径") or "").strip()
             if expected_source_path:
-                live_source_path = str(row.get("文件路径") or "").strip()
                 same_source = False
                 if live_source_path:
                     live_canon = canonical_path(live_source_path)
@@ -745,38 +868,136 @@ class InvoiceListService:
                             same_source = False
                 if not same_source:
                     raise StaleInvoiceSelectionError("该发票行在列表刷新后已变化，为防止误改其它发票已取消保存，请刷新列表后重试。")
-            fields = dict(body.get("fields") or body)
-            allowed = set(MANUAL_OVERRIDE_FIELDS)
-            cleaned = {key: str(value or "").strip() for key, value in fields.items() if key in allowed}
-            if not cleaned:
-                return {"ok": True, "updated": False, "invoice_key": invoice_key}
-            for key, value in cleaned.items():
-                row[key] = value
-            row["手改状态"] = "已手改"
+
             identity = self._identity_for_row(row, index)
             overrides = read_json_object(monitor_state.manual_overrides_file, {"items": {}})
-            items = overrides.setdefault("items", {})
-            existing_entry = items.get(identity)
-            merged_fields = dict(existing_entry.get("fields") or {}) if isinstance(existing_entry, dict) else {}
-            merged_fields.update(cleaned)
-            items[identity] = {
-                "invoice_key": invoice_key,
-                "source_path": row.get("文件路径", ""),
-                "fields": merged_fields,
-                "updated_at": utc_now_text(),
-            }
-            atomic_write_json(monitor_state.manual_overrides_file, overrides)
-            write_csv_rows(monitor_state.summary_csv, SUMMARY_HEADERS, rows)
-            write_summary_xlsx(monitor_state.summary_xlsx, rows)
-            generations.publish_exports(Path(profile.workspace_dir), Path(profile.watch_dir), generations.SUMMARY)
+            items_map = overrides.setdefault("items", {})
+            existing_entry = self._lookup_override(items_map, row, index)
+            cleaned: dict[str, str] = {}
+
+            if reset_override:
+                if existing_entry is None and row.get("手改状态") != "已手改":
+                    return {"ok": True, "updated": False, "reset": False, "invoice_key": invoice_key}
+                original = existing_entry.get("original_fields") if isinstance(existing_entry, dict) and isinstance(existing_entry.get("original_fields"), dict) else None
+                if original:
+                    for field in ORIGINAL_SNAPSHOT_FIELDS:
+                        if field in original:
+                            row[field] = str(original.get(field) or "")
+                elif live_source_path and Path(live_source_path).is_file():
+                    extracted = extract_invoice_record(Path(live_source_path))
+                    row["发票类型"] = extracted.invoice_type
+                    row["特定业务类型"] = extracted.business_type
+                    row["类型识别状态"] = extracted.classification_status
+                    row["类型识别说明"] = extracted.classification_issue
+                    row["发票号码"] = extracted.invoice_number
+                    row["开票时间"] = extracted.invoice_date
+                    row["销售方"] = extracted.seller
+                    row["购买方"] = extracted.buyer
+                    row["开票金额"] = extracted.amount
+                    row["税率"] = extracted.tax_rate
+                    row["除税价"] = extracted.pretax_amount
+                    row["税金"] = extracted.tax_amount
+                row["手改状态"] = ""
+                for stale_key in list(items_map.keys()):
+                    entry = items_map.get(stale_key)
+                    entry_src = str(entry.get("source_path") or stale_key).strip() if isinstance(entry, dict) else stale_key
+                    if stale_key == identity or stale_key == live_source_path or (live_source_path and canonical_path(entry_src) == identity):
+                        items_map.pop(stale_key, None)
+                atomic_write_json(monitor_state.manual_overrides_file, overrides)
+            else:
+                fields_raw = body["fields"] if isinstance(body.get("fields"), dict) else body
+                allowed = set(MANUAL_OVERRIDE_FIELDS)
+                cleaned = {key: str(value or "").strip() for key, value in fields_raw.items() if key in allowed}
+                if not cleaned:
+                    return {"ok": True, "updated": False, "reset": False, "invoice_key": invoice_key}
+                candidate_row = self._validate_manual_fields(row, cleaned)
+                if isinstance(existing_entry, dict) and isinstance(existing_entry.get("original_fields"), dict):
+                    original_snapshot = dict(existing_entry["original_fields"])
+                else:
+                    original_snapshot = {field: str(row.get(field) or "") for field in ORIGINAL_SNAPSHOT_FIELDS}
+                row.update(candidate_row)
+                row["手改状态"] = "已手改"
+                merged_fields = dict(existing_entry.get("fields") or {}) if isinstance(existing_entry, dict) else {}
+                merged_fields.update(cleaned)
+                for stale_key in list(items_map.keys()):
+                    if stale_key != identity:
+                        entry = items_map.get(stale_key)
+                        entry_src = str(entry.get("source_path") or stale_key).strip() if isinstance(entry, dict) else stale_key
+                        if live_source_path and canonical_path(entry_src) == identity:
+                            items_map.pop(stale_key, None)
+                items_map[identity] = {
+                    "invoice_key": invoice_key,
+                    "source_path": live_source_path or identity,
+                    "fields": merged_fields,
+                    "original_fields": original_snapshot,
+                    "updated_at": utc_now_text(),
+                }
+                atomic_write_json(monitor_state.manual_overrides_file, overrides)
+
+            workspace = Path(profile.workspace_dir)
+            source = Path(profile.watch_dir)
+            previous = generations.current(workspace, source)
+            should_export_source = bool(previous.get("source_exported", is_active)) if previous else is_active
+            with tempfile.TemporaryDirectory(prefix=".manual-edit-", dir=str(workspace)) as tmp_str:
+                tmp_dir = Path(tmp_str)
+                staged_csv = tmp_dir / "发票汇总.csv"
+                staged_xlsx = tmp_dir / "发票汇总.xlsx"
+                write_csv_rows(staged_csv, SUMMARY_HEADERS, rows)
+                write_summary_xlsx(staged_xlsx, rows)
+                stage_overrides: dict[str, Path] = {
+                    "发票汇总.csv": staged_csv,
+                    "发票汇总.xlsx": staged_xlsx,
+                }
+                if cost_svc is not None:
+                    cost_staged = cost_svc.sync_invoice_header_override(rows, tmp_dir)
+                    if cost_staged:
+                        stage_overrides.update(cost_staged)
+                        cost_synced = True
+                if previous:
+                    published = generations.publish_exports(
+                        workspace,
+                        source,
+                        changed=(),
+                        stage_overrides=stage_overrides,
+                        export_to_source=should_export_source,
+                    )
+                    export_warnings = list(published.get("export_warnings") or [])
+                else:
+                    shutil.copyfile(staged_csv, monitor_state.summary_csv)
+                    shutil.copyfile(staged_xlsx, monitor_state.summary_xlsx)
+                    if cost_synced and should_export_source and cost_svc is not None:
+                        for name, dest in (
+                            ("成本发票明细.csv", cost_svc.detail_csv),
+                            ("成本发票汇总.xlsx", cost_svc.summary_xlsx),
+                        ):
+                            src_staged = stage_overrides.get(name)
+                            if src_staged and src_staged.exists():
+                                try:
+                                    shutil.copyfile(src_staged, dest)
+                                except OSError:
+                                    export_warnings.append(name)
+
         with self._lock:
-            if profile_identity == _profile_identity(self.active_profile):
+            if is_active and profile_identity == _profile_identity(self.active_profile):
                 self.clear_invoice_cache()
                 self.append_event(
-                    "invoice.manual_fields_updated",
-                    {"invoice_key": invoice_key, "fields": sorted(cleaned), "target_id": profile.id},
+                    "invoice.manual_fields_reset" if reset_override else "invoice.manual_fields_updated",
+                    {"invoice_key": invoice_key, "fields": sorted(cleaned), "target_id": profile.id, "cost_synced": cost_synced},
                 )
-        return {"ok": True, "updated": True, "invoice_key": invoice_key, "fields": cleaned}
+        updated_status = self._invoice_status(row, False)
+        updated_reasons, updated_ledger_warnings = self._review_reasons(row, False)
+        return {
+            "ok": True,
+            "updated": True,
+            "reset": reset_override,
+            "invoice_key": invoice_key,
+            "fields": cleaned,
+            "status": updated_status,
+            "review_reasons": updated_reasons,
+            "ledger_warnings": updated_ledger_warnings,
+            "cost_synced": cost_synced,
+            "export_warnings": export_warnings,
+        }
 
     def open_invoice_file(self, invoice_key: str) -> dict:
         item = self.invoice_detail(invoice_key)["item"]

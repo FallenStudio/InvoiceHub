@@ -2,6 +2,23 @@
 
 ## 未发布
 
+### 2026-12-24 落地发票 10 字段待核对核对闭环与公司级一致性中心（WS-17）
+
+- **登记待办与 10 字段发票核对后端闭环（[WS-17](docs/PRODUCT_BACKLOG.md#ws-17)）**：
+  - 在 `docs/PRODUCT_BACKLOG.md` 正式登记 `WS-17`（全本地目录 10 字段发票核对补录 + 激活公司级「一致性」中心与银行流水一致性核查）。
+  - 在 `src/invoice_hub/monitoring/state.py` 将 `MANUAL_OVERRIDE_FIELDS` 扩至 10 个票头字段（`销售方`、`购买方`、`开票金额`、`发票号码`、`开票时间`、`税率`、`发票类型`、`特定业务类型`、`除税价`、`税金`），同时严守 `EDITABLE_FIELDS`（Excel 自动同步保护边界）维持 3 字段不变；人工补全 `发票类型` / `特定业务类型` 后同步收口 `类型识别状态` 为 `ok` 并清除待核对说明，并留存 `original_fields` 原始识别快照支持一键恢复。
+  - 在 `src/invoice_hub/storage/generations.py` 升级 `publish_exports()` 支持透传 `source_exported` 与原子暂存文件，确保对非监控本地目录的修订仅更新本机工作区投影、绝不向未监控源目录写出汇总文件；在 `src/invoice_hub/projections/costs.py` 新增 `CostProjectionService.sync_invoice_header_override()`，保存手改后在同把 `sync_write_lock()` 内轻量同步既有 `成本发票明细.csv` 票头并重算 `发票校验` 与 `开票参考`（不重扫原始发票、不改 `成本开票状态.json`）。
+  - 在 `src/invoice_hub/services/invoice_list.py` 统一使用 `canonical_path()` 归一化手改路径键（兼容历史原键），补充 `review_reasons` 与 `ledger_warnings`，增加合法票种/金额格式与 `|除税价 + 税金 − 开票金额| <= 0.01`（提交除税价或税金时）的 `422` 校验（兼顾历史仅改金额调用）以及 `reset: true` 一键恢复原始识别；在 `src/invoice_hub/services/company_views.py` 与 `src/invoice_hub/api/routes/companies.py` 开放面向全部本地公司发票目录的详情、10 字段手改与只读原票预览/打开接口（远端只读来源继续拒绝写入与本地预览）。
+- **激活公司级「一致性」与银行流水核查中心**：
+  - 新建 `src/invoice_hub/services/company_consistency.py` 并注册 `GET /api/v1/companies/{company_id}/consistency`，面向任意已登记公司只读聚合四类核查：全目录待核对发票与缺除税价/税金清单、银行流水一致性（复用 `company_bank`、`bank/checks.py` 与 `BankLayoutService.index(..., files=True)` 暴露逐笔余额断链、期末不符、页脚合计、跨月断档/重叠/期初衔接、重复行、整月证据不全及未识别/断链文件，并支持一键跳转银行流水目录）、跨目录同票多格式差异，以及目录刷新状态与 `bank_flow_dir` / `input_deduction_dir` 属期放错检查；旧版 `/api/v1/consistency-report`、经典 `/consistency` 与 MCP `consistency_report` 保持兼容。
+- **前端左右分栏核对弹窗、目录入口、公司级一致性页与经典详情页**：
+  - 将 `frontend/src/components/InvoiceManualEditModal.vue` 升级为宽屏左右分栏核对弹窗（左侧复用 `InvoicePreviewZoomStage` 支持 PDF/OFD 缩放划词与 XML 原文，右侧 10 字段表单支持任意两项金额实时推算第三项、法定税率一键采纳、三项守恒状态条、原始识别值对照、「保存并核对下一张」及「恢复原始识别」，`<= 860px` 自动切为分标签页）。
+  - 在 `frontend/src/components/DirectoryInvoices.vue` 将顶部「待核对」统计卡与行内 `待核对` 标签改为可点击入口（悬停展示逐项 `review_reasons`），增加 `已手改` 标记与紧凑「核对 / 编辑」按钮，并对所有本地目录解锁核对与只读原票预览（保留原「只读 · 上次汇总」提示与重命名/删除仅限监控目录的边界）。
+  - 在 `frontend/src/components/WorkspaceModule.vue` 对任意选中公司解锁 `WorkspaceConsistency.vue`，实现四张可点击 KPI 统计卡与四页签（待核对发票 / 银行流水一致性 / 同票多格式 / 属期与目录）及页内直接核对；同步将经典详情页 `web/templates/detail.html` 与 `web/static/js/page-detail.js?v=20261224-ws17-manual-1` 升级至 10 字段与「恢复原始识别」，重建提交 `web/static/app/`（`app.css?v=393462bd57cc`、`app.js?v=55c579ccacd7`），并同步 `FILE_MAP.md`、`INTERFACES_AND_FLOWS.md`、`MONITORING.md` 与 `WEB_UI.md`。
+- **验证范围与未覆盖项**：
+  - **已验证**：`vue-tsc --noEmit`、36 文件 308 项 Vitest、`vite build`、`ruff check src tests scripts`、`compileall`、`mypy`（5 项类型检查模块）、41 项 Node 交互测试、`git diff --check`；12 组 Python `pytest`（含新增 `tests/test_invoice_review_and_consistency.py` 3 项集成测试、工作区/契约/银行/成本/预览/网关/文档契约回归）；4 套既有隔离无头 Chrome E2E（`wave0_ux_e2e`、`wave4_native_skins_e2e`、`classic_home_e2e`、`month_review_e2e`）；新增隔离实时后端真 Chrome E2E（验证非监控本地公司的「一致性」中心、银行未识别 CSV 检出、分栏 XML 对照 + 自动推算 `除税价=1000.00` + `13%` 税率采纳、保存清零且非监控源目录零写入、`已手改` 与 `恢复原始识别` 往返及 `390×844` 零横向溢出，零控制台与 HTTP 错误）；并在本机 `http://127.0.0.1:18766` 实时核验新版前端资源、`ink-pulse` 与 `?no_skin=1` 下的四张 KPI 卡对齐、行内 `待核对`/`核对` 按钮、分栏弹窗 XML 对照及经典 `/invoices/0` 10 字段表单（附真实截图审阅）。
+  - **未覆盖**：本机外部 `18766` 联调进程尚未重启（重启 `~/.invoicehub/dev/启动 InvoiceHub 联调.command` 后新后端路由将在 `18766` 生效）、真实默认配置（`8766`）、真实企业发票与银行流水样本、正式 Windows BAT、浏览器前台拉起、系统原生选择器弹窗、双平台打包成品与远端 CI；未推送远端、未合入 `main`。
+
 ### 2026-12-24 完善系统切换器图标同步并联动工作区左上角图标块
 
 - **桌面端系统切换器图标同步加固（macOS `⌘+Tab` / Dock 与 Windows `Alt+Tab` / 任务栏）**：

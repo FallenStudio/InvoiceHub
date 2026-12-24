@@ -10,6 +10,7 @@ import { useTagsStore } from "../stores/tags";
 import { useWorkspaceStore, type InvoiceColumnKey } from "../stores/workspace";
 import { showUndoSnackbar } from "../snackbar";
 import { toast } from "../toast";
+import { vTooltip } from "../tooltip";
 import SalePlanLookup from "./invoicing/SalePlanLookup.vue";
 import SourcePreview from "./SourcePreview.vue";
 import DirectorySelectionBar, { type SelectedInvoice, type TrashJob } from "./DirectorySelectionBar.vue";
@@ -136,6 +137,7 @@ const selectingAll = ref(false);
 const remoteSource = computed(() => invoices.value?.directory.source_kind === "server_source");
 const selectable = computed(() => !!invoices.value && !invoices.value.snapshot?.provisional
   && !remoteSource.value);
+const localReviewable = computed(() => selectable.value && !remoteSource.value);
 const sourceActions = computed(() => selectable.value && !invoices.value?.read_only);
 const currentSubdir = computed(() => props.company.subdirs?.find((item) => item.key === props.dirKey) ?? invoices.value?.directory ?? null);
 const effectiveRole = computed(() => effectiveFolderRole(currentSubdir.value, props.dirKey));
@@ -297,8 +299,18 @@ function previewSelected(): void {
 }
 
 function previewSingle(item: SelectedInvoice): void {
-  if (!sourceActions.value || invoicesLoading.value) return;
-  previewing.value = { target_id: invoices.value!.directory.target_id, items: [{ ...item }] };
+  if (!localReviewable.value || invoicesLoading.value) return;
+  if (sourceActions.value) {
+    previewing.value = { target_id: invoices.value!.directory.target_id, items: [{ ...item }] };
+  } else {
+    previewing.value = {
+      kind: "directory",
+      company_id: props.company.id,
+      dir_key: props.dirKey,
+      target_id: invoices.value!.directory.target_id,
+      items: [{ ...item }],
+    };
+  }
 }
 
 const queryFilters = () => [
@@ -351,9 +363,44 @@ function relativePathForRow(row: { source_path?: string; source_file?: string })
 }
 
 function openManualEdit(row: InvoiceRow): void {
-  if (!sourceActions.value) return;
+  if (!localReviewable.value || !row.source_path) return;
   closeTagMenu();
   manualEditRow.value = row;
+}
+
+const pendingRowsOnPage = computed(() =>
+  (invoices.value?.items ?? []).filter((item) => item.status === "待核对" && item.source_path),
+);
+
+const hasNextPending = computed(() => {
+  if (!manualEditRow.value) return false;
+  return pendingRowsOnPage.value.some((item) => item.invoice_key !== manualEditRow.value?.invoice_key);
+});
+
+async function onManualSaved(detail?: { next?: boolean; reset?: boolean }): Promise<void> {
+  const prevKey = manualEditRow.value?.invoice_key ?? "";
+  await loadInvoices(invoicesPage.value);
+  if (detail?.next) {
+    const nextRow = pendingRowsOnPage.value.find((item) => item.invoice_key !== prevKey) ?? pendingRowsOnPage.value[0] ?? null;
+    if (nextRow) {
+      manualEditRow.value = nextRow;
+      return;
+    }
+    toast("本页待核对发票已全部核对完成。");
+  }
+  manualEditRow.value = null;
+}
+
+function toggleNeedsReviewFilter(): void {
+  statusFilter.value = statusFilter.value === "待核对" ? "" : "待核对";
+  void loadInvoices(1);
+}
+
+function reviewTooltip(row: InvoiceRow): string {
+  const reasons = [...(row.review_reasons ?? []), ...(row.ledger_warnings ?? [])];
+  if (reasons.length) return `${reasons.join("；")}（点击核对补录）`;
+  if (row.classification_issue) return `${row.classification_issue}（点击核对补录）`;
+  return row.status === "待核对" ? "点击核对并补录缺失字段" : "点击对照原票编辑字段";
 }
 
 function openFileRename(row: InvoiceRow): void {
@@ -826,7 +873,17 @@ onBeforeUnmount(() => {
       <!-- Tag filtering, same-invoice deduplication and decimal totals all come from the server. -->
       <div v-if="invoices.stats?.all" class="dir-stats">
         <div class="overview-kpi"><span>全部记录</span><strong>{{ invoices.stats.all.total }}</strong><small>已识别 {{ invoices.stats.all.recognized }} 张</small></div>
-        <div class="overview-kpi"><span>待核对</span><strong>{{ invoices.stats.all.needs_review }}</strong><small>金额或字段未识别</small></div>
+        <button
+          type="button"
+          class="overview-kpi overview-kpi--action"
+          :class="{ 'is-active': statusFilter === '待核对' }"
+          :aria-pressed="statusFilter === '待核对'"
+          @click="toggleNeedsReviewFilter"
+        >
+          <span>待核对</span>
+          <strong>{{ invoices.stats.all.needs_review }}</strong>
+          <small>{{ statusFilter === "待核对" ? "已筛选待核对 · 点击查看全部" : "金额或字段未识别 · 点击筛选" }}</small>
+        </button>
         <div class="overview-kpi"><span>同票其他格式</span><strong>{{ invoices.stats.all.duplicates }}</strong><small>合计时只计一次</small></div>
         <div class="overview-kpi"><span>当前筛选合计</span><strong>{{ invoices.stats.filtered?.total_amount == null ? "—" : money(String(invoices.stats.filtered.total_amount)) }}</strong><small>价税合计 · 同票只算一次 · 计入 {{ invoices.stats.filtered?.total_amount_valid_count ?? "—" }} 张<template v-if="invoices.stats.filtered?.total_amount_missing_count"> · 缺金额 {{ invoices.stats.filtered.total_amount_missing_count }} 张未计</template><template v-if="invoices.stats.filtered?.total_amount_conflict_count"> · 多格式金额不一 {{ invoices.stats.filtered.total_amount_conflict_count }} 张未计</template></small></div>
       </div>
@@ -838,8 +895,8 @@ onBeforeUnmount(() => {
             <WsInfoTip
               v-if="!remoteSource"
               :text="invoices.read_only
-                ? '未设为监控的目录可以直接查看、勾选并批量打标签；右键一行（或按 Shift+F10）可打标签。如需预览原票、打印或删除文件，请先设为监控目录。'
-                : `${selectable ? '勾选后底部会出现合计详情和批量操作；' : ''}右键一行（或按 Shift+F10）可以打标签${selectable ? '，在已勾选的行上右键可批量打标签' : ''}。`"
+                ? '非监控本地目录可直接点击“待核对”或“核对 / 编辑”对照原票补录字段（仅更新本机汇总，不写源目录），也可勾选批量打标签。如需打印、重命名、移动或删除原文件，请先设为监控目录。'
+                : `${selectable ? '勾选后底部会出现合计详情和批量操作；' : ''}点击“待核对”或“核对 / 编辑”可对照原票修订字段；右键一行（或按 Shift+F10）可打标签或操作原文件。`"
               label="发票列表操作说明"
             />
           </h3>
@@ -1063,7 +1120,29 @@ onBeforeUnmount(() => {
               <td v-if="isColumnVisible('tax_rate')" class="nowrap">{{ ratePercent(row.tax_rate) }}</td>
               <td v-if="isColumnVisible('amount')" class="num">{{ money(row.amount) }}</td>
               <td v-if="isColumnVisible('invoice_date')" class="nowrap">{{ row.invoice_date }}</td>
-              <td v-if="isColumnVisible('status')" class="nowrap"><span class="tag" :class="row.status === '已识别' ? 'pill-ok' : row.status ? 'pill-warn' : ''">{{ row.status || "—" }}</span></td>
+              <td v-if="isColumnVisible('status')" class="nowrap status-cell">
+                <button
+                  v-if="row.status === '待核对' && localReviewable && row.source_path"
+                  type="button"
+                  class="tag pill-warn status-review-btn"
+                  v-tooltip="reviewTooltip(row)"
+                  @click="openManualEdit(row)"
+                >待核对</button>
+                <span
+                  v-else
+                  class="tag"
+                  :class="row.status === '已识别' ? 'pill-ok' : row.status ? 'pill-warn' : ''"
+                  v-tooltip="(row.review_reasons?.length || row.ledger_warnings?.length) ? reviewTooltip(row) : undefined"
+                >{{ row.status || "—" }}</span>
+                <span v-if="row.has_manual_override" class="tag status-manual-badge">已手改</span>
+                <button
+                  v-if="localReviewable && row.source_path"
+                  type="button"
+                  class="link status-action-btn"
+                  :aria-label="`${row.status === '待核对' ? '核对' : '编辑'} ${row.invoice_number || row.source_file}`"
+                  @click="openManualEdit(row)"
+                >{{ row.status === "待核对" ? "核对" : "编辑" }}</button>
+              </td>
               <td v-if="selectable" class="select-cell">
                 <input
                   type="checkbox"
@@ -1125,7 +1204,7 @@ onBeforeUnmount(() => {
           role="menuitem"
           @click="openProjectAssign(tagMenu.batch ? undefined : [tagMenu.row])"
         >{{ tagMenu.batch ? "批量调整项目归属…" : "调整项目归属…" }}</button>
-        <template v-if="sourceActions && !tagMenu.batch && tagMenu.row.source_path">
+        <template v-if="localReviewable && !tagMenu.batch && tagMenu.row.source_path">
           <button
             type="button"
             role="menuitem"
@@ -1136,6 +1215,8 @@ onBeforeUnmount(() => {
             role="menuitem"
             @click="openManualEdit(tagMenu.row)"
           >编辑手改字段…</button>
+        </template>
+        <template v-if="sourceActions && !tagMenu.batch && tagMenu.row.source_path">
           <button
             type="button"
             role="menuitem"
@@ -1201,14 +1282,17 @@ onBeforeUnmount(() => {
         <button type="button" :disabled="selectingAll || invoicesLoading" @click="selectAll">全选筛选结果</button>
         <button type="button" aria-label="清除勾选" @click="clearSelection">×</button>
       </div>
-      <SourcePreview v-if="previewing && sourceActions" label="已勾选发票" :preview="previewing" @close="previewing = null" />
+      <SourcePreview v-if="previewing && localReviewable" label="已选发票" :preview="previewing" @close="previewing = null" />
       <InvoiceManualEditModal
-        v-if="manualEditRow && sourceActions"
+        v-if="manualEditRow && localReviewable"
         :row="manualEditRow"
         :company-id="company.id"
+        :dir-key="dirKey"
         :target-id="invoices?.directory.target_id || ''"
+        :active-monitored="sourceActions"
+        :has-next="hasNextPending"
         @close="manualEditRow = null"
-        @saved="manualEditRow = null; loadInvoices(invoicesPage)"
+        @saved="onManualSaved"
       />
       <WsModal
         v-if="fileRenameModal && sourceActions"
@@ -1286,4 +1370,54 @@ onBeforeUnmount(() => {
 .filter-keyword { flex: 1 1 220px; }
 .filter-actions { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px; }
 .filters--advanced { margin-top: 8px; padding: 10px 12px; background: var(--surface-2); border-color: var(--line); }
+.overview-kpi--action {
+  display: block;
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+  min-height: 0;
+  padding: 2px 12px;
+  border: 0;
+  border-left: 2px solid var(--line);
+  border-radius: 4px;
+  background: transparent;
+  transition: border-color 140ms ease, background 140ms ease;
+}
+.overview-kpi--action:hover,
+.overview-kpi--action:focus-visible {
+  background: var(--ws-hover, var(--surface-2));
+  border-left-color: var(--ws-active-line, var(--accent));
+}
+.overview-kpi--action.is-active {
+  background: var(--ws-selected);
+  border-left-color: var(--ws-active-line, var(--accent));
+}
+.status-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+button.status-review-btn {
+  min-height: 0;
+  height: auto;
+  padding: 2px 8px;
+  line-height: 1.3;
+  cursor: pointer;
+}
+button.status-review-btn:hover,
+button.status-review-btn:focus-visible {
+  filter: brightness(1.06);
+}
+.status-manual-badge {
+  font-size: 11px;
+  opacity: 0.88;
+}
+button.status-action-btn {
+  min-height: 0;
+  height: auto;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  font-size: 12px;
+}
 </style>

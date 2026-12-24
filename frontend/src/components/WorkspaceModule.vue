@@ -341,8 +341,8 @@ const switchPath = computed(() => subdir.value?.path ?? company.value?.subdirs.f
     <div v-if="module === 'documents' && company && activeSource" class="module-company-content">
       <WorkspaceDocuments :active="active" @state-changed="emit('stateChanged')" />
     </div>
-    <div v-if="module === 'consistency' && company && activeSource" class="module-company-content">
-      <WorkspaceConsistency :active="active" :recovery="recovery" />
+    <div v-if="module === 'consistency' && company" class="module-company-content">
+      <WorkspaceConsistency :company="company" :active="active" :recovery="recovery" @navigate="emit('navigate', $event)" />
     </div>
     <div v-if="module === 'costs' && company" class="module-company-content cost-workspace">
       <template v-for="item in companies.companies" :key="`${item.id}:${modules.refresh.costs ?? 0}`">
@@ -354,7 +354,7 @@ const switchPath = computed(() => subdir.value?.path ?? company.value?.subdirs.f
         />
       </template>
     </div>
-    <div v-if="company && !isGlobalModule && module !== 'bookkeeping' && !activeSource && module !== 'costs'" class="module-empty">
+    <div v-if="company && !isGlobalModule && module !== 'bookkeeping' && module !== 'consistency' && !activeSource && module !== 'costs'" class="module-empty">
       <WorkspaceIcon name="folder" /><h2>{{ company.name }} · {{ label }}</h2><p>当前模块仍读取监控目录。所选公司或目录尚未接入此模块，不能展示其它目录的结果。</p>
       <button v-if="switchPath" type="button" @click="switching = true">设为监控目录后使用</button>
       <WatchSwitchConfirm v-if="switching" :path="switchPath" @done="switching = false" @cancel="switching = false" />

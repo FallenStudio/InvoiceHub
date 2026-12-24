@@ -151,6 +151,7 @@ class AppState:
             active_profile=lambda: self.active_profile,
             registry=self.companies,
             active_invoices=lambda: self.invoices,
+            preview_service=self._file_preview_service,
         )
         self.bookkeeping = BookkeepingService(
             lock=self._lock,

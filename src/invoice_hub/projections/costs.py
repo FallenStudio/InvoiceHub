@@ -10,6 +10,7 @@ from typing import Any, Callable
 
 from invoice_hub.domain import CostAnalysisSnapshot, CostSyncStatus
 from invoice_hub.domain.models import utc_now_text
+from invoice_hub.extraction.classification import CLASSIFICATION_STATUS_OK
 from invoice_hub.projections.cost_analysis import (
     CHECK_HEADERS,
     COST_DETAIL_CSV_NAME,
@@ -22,12 +23,18 @@ from invoice_hub.projections.cost_analysis import (
     STATUS_PRESERVED_KEYS,
     TAXPAYER_LABELS,
     ReferenceTaxProfile,
+    _clean_text,
+    _cost_validation,
     _invoice_status,
+    _merge_issue_text,
+    _number,
     _reference_key_values,
     _row_markup_meta,
+    _sum_decimal,
     _tax_rate_from_percent,
     _truthy,
     _valid_invoice_number,
+    _write_csv,
     _write_workbook,
     average_unit_price,
     average_unit_price_with_tax,
@@ -627,6 +634,122 @@ class CostProjectionService:
         )
         if self.output_dir == self.watch_dir:
             generations.publish_exports(self.workspace_dir, self.watch_dir)
+
+    def sync_invoice_header_override(self, summary_rows: list[dict[str, str]], stage_dir: Path) -> dict[str, Path]:
+        """Lightweight cost-projection sync after manual invoice-header edits (WS-17).
+
+        Upstream: ``InvoiceListService.update_manual_fields`` under ``MonitorState.sync_write_lock()``.
+        Downstream: staged into the same atomic generation as the updated summary CSV/XLSX.
+        Updates only invoice-header metadata on existing ``成本发票明细.csv`` rows and recomputes
+        ``发票校验`` + ``开票参考`` without rescanning raw invoice files or fabricating line items.
+        Never mutates ``成本开票状态.json`` or locked issued-quantity snapshots.
+        """
+        manifest = generations.current(self.workspace_dir, self.watch_dir) if self.output_dir == self.watch_dir else {}
+        detail_path = generations.resolve(self.workspace_dir, self.watch_dir, COST_DETAIL_CSV_NAME, manifest)
+        summary_path = generations.resolve(self.workspace_dir, self.watch_dir, COST_SUMMARY_XLSX_NAME, manifest)
+        if not detail_path.exists():
+            return {}
+        detail_rows = read_csv_rows(detail_path)
+        checks = self._read_workbook_sheet("发票校验", CHECK_HEADERS, path=summary_path) if summary_path.exists() else []
+        def _canon(raw: str) -> str:
+            try:
+                return str(Path(raw).resolve())
+            except OSError:
+                return raw
+
+        summary_by_key: dict[str, dict[str, str]] = {}
+        for srow in summary_rows:
+            raw_path = str(srow.get("文件路径") or "").strip()
+            if not raw_path:
+                continue
+            summary_by_key[_canon(raw_path)] = srow
+            summary_by_key.setdefault(raw_path, srow)
+
+        details_by_source: dict[str, list[dict]] = {}
+        updated_details: list[dict] = []
+        for drow in detail_rows:
+            row_copy = dict(drow)
+            src = str(row_copy.get("源文件") or "").strip()
+            ckey = _canon(src) if src else ""
+            srow = summary_by_key.get(ckey) or summary_by_key.get(src)
+            if srow is not None:
+                row_copy["销售方"] = str(srow.get("销售方") or "")
+                row_copy["购买方"] = str(srow.get("购买方") or "")
+                row_copy["发票号码"] = str(srow.get("发票号码") or "")
+                row_copy["开票日期"] = str(srow.get("开票时间") or "")
+            updated_details.append(row_copy)
+            details_by_source.setdefault(ckey or src, []).append(row_copy)
+
+        updated_checks: list[dict] = []
+        for crow in checks:
+            check_copy = dict(crow)
+            src = str(check_copy.get("源文件") or "").strip()
+            ckey = _canon(src) if src else ""
+            srow = summary_by_key.get(ckey) or summary_by_key.get(src)
+            if srow is not None:
+                invoice_meta = {
+                    "发票大类": str(srow.get("发票类型") or ""),
+                    "特定业务类型": str(srow.get("特定业务类型") or ""),
+                    "类型识别状态": str(srow.get("类型识别状态") or ""),
+                    "类型识别说明": str(srow.get("类型识别说明") or ""),
+                    "销售方": str(srow.get("销售方") or ""),
+                    "发票号码": str(srow.get("发票号码") or ""),
+                    "开票日期": str(srow.get("开票时间") or ""),
+                    "除税价": str(srow.get("除税价") or ""),
+                    "税金": str(srow.get("税金") or ""),
+                }
+                src_details = details_by_source.get(ckey or src, [])
+                validation = _cost_validation(src_details, invoice_meta)
+                parsed_amount = validation["parsed_amount"]
+                parsed_tax = validation["parsed_tax"]
+                parsed_total = _sum_decimal(src_details, "价税合计")
+                invoice_amount = validation["invoice_amount"]
+                invoice_tax = validation["invoice_tax"]
+                diff_amount = parsed_amount - invoice_amount if invoice_amount is not None else None
+                diff_tax = parsed_tax - invoice_tax if invoice_tax is not None else None
+                classification_ok = _clean_text(invoice_meta.get("类型识别状态")) == CLASSIFICATION_STATUS_OK
+                ok = validation["amount_ok"] and validation["tax_ok"] and classification_ok
+                classification_issue = _clean_text(invoice_meta.get("类型识别说明"))
+                if not classification_ok and not classification_issue:
+                    classification_issue = "发票类型识别待核对"
+                check_copy = {
+                    "源文件": src,
+                    "发票大类": invoice_meta["发票大类"],
+                    "特定业务类型": invoice_meta["特定业务类型"],
+                    "类型识别状态": invoice_meta["类型识别状态"],
+                    "类型识别说明": invoice_meta["类型识别说明"],
+                    "销售方": invoice_meta["销售方"],
+                    "发票号码": invoice_meta["发票号码"],
+                    "开票日期": invoice_meta["开票日期"],
+                    "明细行数": len(src_details),
+                    "发票金额(除税)": _number(invoice_amount),
+                    "解析金额(除税)": _number(parsed_amount),
+                    "差异(除税)": _number(diff_amount),
+                    "发票税金": _number(invoice_tax),
+                    "解析税金": _number(parsed_tax),
+                    "差异(税金)": _number(diff_tax),
+                    "价税合计": _number(parsed_total),
+                    "校验状态": "通过" if ok else "待核对",
+                    "说明": _merge_issue_text(validation["issue"], classification_issue),
+                }
+            updated_checks.append(check_copy)
+
+        stage_dir.mkdir(parents=True, exist_ok=True)
+        staged_detail = stage_dir / COST_DETAIL_CSV_NAME
+        staged_summary = stage_dir / COST_SUMMARY_XLSX_NAME
+        _write_csv(staged_detail, updated_details)
+        _write_workbook(
+            staged_summary,
+            updated_details,
+            updated_checks,
+            status_items=_read_reference_status(self.status_json),
+            reference_markup_rate=self._markup_meta()["rate"],
+            tax_profile=self._tax_profile(),
+            outbound_items=self._outbound_items(),
+            item_catalog=self._item_catalog(),
+            exclusions=self._exclusions(),
+        )
+        return {COST_DETAIL_CSV_NAME: staged_detail, COST_SUMMARY_XLSX_NAME: staged_summary}
 
     def _read_csv_headers(self) -> list[str]:
         if not self.detail_csv.exists():

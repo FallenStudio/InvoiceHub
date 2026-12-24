@@ -30,6 +30,7 @@ from invoice_hub.domain.models import TargetProfile
 from invoice_hub.extraction.parsers import SUPPORTED_EXTS
 from invoice_hub.monitoring.state import PROCESSED_FILE_NAME
 from invoice_hub.monitoring.state import canonical_path as monitor_path_key
+from invoice_hub.platform import open_local_path
 from invoice_hub.projections.cost_analysis import COST_DETAIL_CSV_NAME
 from invoice_hub.projections.costs import CostProjectionService
 from invoice_hub.projections.incremental import current_parser_versions
@@ -81,10 +82,17 @@ from invoice_hub.services.company_settlement import (
 from invoice_hub.services.company_tax import CompanyTaxService
 from invoice_hub.services.file_preview import (
     MAX_PREVIEW_SELECTION_RECORDS,
+    PREVIEW_JOB_TTL_SECONDS,
     FilePreviewError,
+    FilePreviewService,
+    FilePreviewSource,
 )
 from invoice_hub.services.invoice_list import InvoiceListService
-from invoice_hub.services.invoice_selection import selection_family_key
+from invoice_hub.services.invoice_selection import (
+    StaleInvoiceSelectionError,
+    selection_family_key,
+    selection_source_identity,
+)
 from invoice_hub.services.invoice_tags import TAG_DEFINITIONS_NAME, InvoiceTagStore
 from invoice_hub.services.source_binding import (
     ReadOnlyProjectionSnapshot,
@@ -96,6 +104,7 @@ from invoice_hub.services.workspace_search import WorkspaceSearchService
 from invoice_hub.storage import SQLiteRepository, generations
 from invoice_hub.targets import AppConfig, target_profile_for
 from invoice_hub.targets.companies import company_outbound_for, company_taxpayer_for
+from invoice_hub.targets.paths import path_is_under_root
 
 # Folder pair -> comparison algorithm. Only pairs with a reconciliation relation are listed.
 COMPARE_RELATIONS = {
@@ -236,6 +245,7 @@ class CompanyViewService:
         active_invoices: Callable[[], InvoiceListService],
         bank_reader: BankFlowReader | None = None,
         deduction_reader: DeductionListReader | None = None,
+        preview_service: FilePreviewService | None = None,
     ) -> None:
         self._lock = lock
         self.repo = repo
@@ -245,6 +255,7 @@ class CompanyViewService:
         self._registry = registry
         self._voucher_history = company_voucher_versions.HistoryCache()
         self._active_invoices = active_invoices
+        self._preview_service = preview_service or FilePreviewService()
         self.source_bindings: Callable[[str], dict[str, ReadOnlyProjectionSnapshot]] = lambda _company_id: {}
         self.bound_source_roles: Callable[[str], set[str]] = lambda _company_id: set()
         self.source_binding_write_lock = nullcontext
@@ -481,6 +492,202 @@ class CompanyViewService:
             item["read_only"] = True
         payload["snapshot"]["source_label"] = "上次汇总（非监控目录，只读）"
         return payload, True
+
+    def _invoice_reader_for(self, profile: TargetProfile) -> InvoiceListService:
+        if profile.id == self.active_profile.id:
+            return self._active_invoices()
+        return InvoiceListService(
+            lock=threading.RLock(),
+            repo=self.repo,
+            db_path=self._db_path,
+            active_profile=lambda: profile,
+            cost_service=lambda: self._cost_service(profile),
+        )
+
+    def directory_invoice_detail(self, company_id: str, key: str, invoice_key: str) -> dict:
+        """Read single invoice detail + 10 editable fields for any company invoice directory (WS-17)."""
+        from invoice_hub.extraction import BUSINESS_TYPES, INVOICE_TYPES
+
+        company = self._registry.get_company(company_id)["company"]
+        view, profile, snapshot = self._invoice_source(
+            company, key, self.active_profile.id, self.source_bindings(company_id), check_freshness=False,
+        )
+        if snapshot is not None:
+            try:
+                index = int(invoice_key)
+                if index < 0:
+                    raise IndexError(index)
+                item = dict(snapshot.items[index])
+            except (ValueError, IndexError, TypeError):
+                raise CompanyRegistryError("INVOICE_NOT_FOUND", "未找到该发票记录。", status_code=404) from None
+            item.setdefault("invoice_key", str(index))
+            item["read_only"] = True
+            return {
+                "ok": True,
+                "company_id": company_id,
+                "directory_key": key,
+                "directory": view,
+                "target_id": "",
+                "editable": False,
+                "remote": True,
+                "item": item,
+                "invoice": item,
+                "editable_fields": {},
+                "available_invoice_types": list(INVOICE_TYPES),
+                "available_business_types": list(BUSINESS_TYPES),
+            }
+        if view.get("status") != "present" or profile is None:
+            raise CompanyRegistryError("DIRECTORY_UNAVAILABLE", "目标目录不存在或暂不可用。", status_code=404)
+        reader = self._invoice_reader_for(profile)
+        try:
+            detail = reader.invoice_detail(invoice_key)
+        except KeyError:
+            raise CompanyRegistryError("INVOICE_NOT_FOUND", "未找到该发票记录。", status_code=404) from None
+        return {
+            **detail,
+            "company_id": company_id,
+            "directory_key": key,
+            "directory": view,
+            "target_id": profile.id,
+            "editable": True,
+            "remote": False,
+        }
+
+    def update_directory_manual_fields(self, company_id: str, key: str, invoice_key: str, payload: dict | None) -> dict:
+        """Save or reset protected 10-field overrides for any local company invoice directory (WS-17).
+
+        Non-monitored local folders write only inside their workspace/state dirs (zero source-dir
+        writes) and never switch watch_dir; remote server sources are rejected via require_local_source.
+        """
+        self.require_local_source(company_id, key)
+        company = self._registry.get_company(company_id)["company"]
+        subdir, profile = self._directory(company, key)
+        if subdir.get("status") != "present":
+            raise CompanyRegistryError("DIRECTORY_UNAVAILABLE", "目标目录不存在或暂不可用。", status_code=404)
+        try:
+            result = self._active_invoices().update_manual_fields(
+                invoice_key,
+                payload,
+                profile_override=profile,
+                cost_service_override=self._cost_service(profile),
+            )
+        except ValueError as exc:
+            raise CompanyRegistryError("MANUAL_FIELDS_INVALID", str(exc), status_code=422) from exc
+        except StaleInvoiceSelectionError as exc:
+            raise CompanyRegistryError("INVOICE_SELECTION_STALE", str(exc), status_code=409) from exc
+        except KeyError:
+            raise CompanyRegistryError("INVOICE_NOT_FOUND", "未找到该发票记录。", status_code=404) from None
+        return {**result, "company_id": company_id, "directory_key": key, "target_id": profile.id}
+
+    def prepare_directory_preview(self, company_id: str, key: str, payload: dict | None) -> dict:
+        """Create a bounded read-only original-file preview job for any local company directory (WS-17).
+
+        Every requested record is revalidated against this directory's current projection and
+        confined inside the resolved directory root (no arbitrary client paths, no watch_dir switch).
+        """
+        self.require_local_source(company_id, key)
+        company = self._registry.get_company(company_id)["company"]
+        subdir, profile = self._directory(company, key)
+        if subdir.get("status") != "present":
+            raise CompanyRegistryError("DIRECTORY_UNAVAILABLE", "目标目录不存在或暂不可用。", status_code=404)
+        body = payload if isinstance(payload, dict) else {}
+        expected_target = str(body.get("target_id") or "").strip()
+        if expected_target and expected_target != profile.id:
+            raise FilePreviewError("目录投影标识已变化，请刷新列表后再预览。", code="source_changed", status_code=409)
+        raw_items = body.get("items")
+        if not isinstance(raw_items, list) or not raw_items:
+            raise FilePreviewError("请先选择要预览的发票。", code="empty_selection", status_code=422)
+        if len(raw_items) > MAX_PREVIEW_SELECTION_RECORDS:
+            raise FilePreviewError(f"单次预览最多支持 {MAX_PREVIEW_SELECTION_RECORDS} 份文件。", code="too_many_items", status_code=422)
+
+        list_payload, _ = self._list_payload(profile, {})
+        items_by_key = {str(item.get("invoice_key") or ""): item for item in list_payload.get("items") or []}
+        root = Path(profile.watch_dir).resolve()
+        sources: list[FilePreviewSource] = []
+        for entry in raw_items:
+            if not isinstance(entry, dict):
+                raise FilePreviewError("预览请求条目无效。", code="invalid_selection", status_code=422)
+            ikey = str(entry.get("invoice_key") or "").strip()
+            expected_path = str(entry.get("source_path") or "").strip()
+            matched = items_by_key.get(ikey)
+            if matched is None:
+                raise FilePreviewError("所选发票记录已变化，请刷新列表后重试。", code="source_changed", status_code=409)
+            live_path = str(matched.get("source_path") or matched.get("file_path") or "").strip()
+            if expected_path and selection_source_identity(expected_path) != selection_source_identity(live_path):
+                raise FilePreviewError("所选发票文件已变化，请刷新列表后重试。", code="source_changed", status_code=409)
+            source = Path(live_path).expanduser()
+            if not source.is_absolute():
+                source = root / source
+            try:
+                resolved = source.resolve()
+            except (OSError, RuntimeError) as exc:
+                raise FilePreviewError("源文件路径已失效，请刷新列表后重试。", code="source_changed", status_code=409) from exc
+            if not path_is_under_root(resolved, root) or not resolved.is_file():
+                raise FilePreviewError("源文件已移动、删除或不在目标目录内。", code="source_changed", status_code=409)
+            sources.append(FilePreviewSource(path=resolved, display_name=resolved.relative_to(root).as_posix()))
+
+        job = self._preview_service.create_job(sources)
+        files = []
+        for item in job.files:
+            base_url = f"/api/v1/invoices/preview-jobs/{job.job_id}/files/{item.file_number}"
+            dir_open_base = f"/api/v1/companies/{company_id}/directories/{key}/preview-jobs/{job.job_id}/files/{item.file_number}"
+            files.append(
+                {
+                    "file_number": item.file_number,
+                    "name": item.display_name,
+                    "file_name": item.file_name,
+                    "extension": item.extension,
+                    "size_bytes": item.size,
+                    "modified_at": item.modified_at,
+                    "preview_type": item.preview_type,
+                    "page_count": item.page_count,
+                    "reason": item.reason,
+                    "error_code": item.error_code,
+                    "text_truncated": item.text_truncated,
+                    "page_url_template": f"{base_url}/pages/{{page_number}}" if item.preview_type == "pages" else "",
+                    "text_url": f"{base_url}/text" if item.preview_type == "text" else "",
+                    "open_file_url": f"{dir_open_base}/open-file",
+                    "open_location_url": f"{dir_open_base}/open-location",
+                }
+            )
+        return {
+            "ok": True,
+            "job_id": job.job_id,
+            "company_id": company_id,
+            "directory_key": key,
+            "record_count": job.record_count,
+            "file_count": len(job.files),
+            "renderable_page_count": job.renderable_page_count,
+            "created_at": job.created_at,
+            "expires_at": job.expires_at,
+            "idle_timeout_seconds": PREVIEW_JOB_TTL_SECONDS,
+            "keep_alive_url": f"/api/v1/invoices/preview-jobs/{job.job_id}/keep-alive",
+            "files": files,
+        }
+
+    def open_directory_preview_file(
+        self, company_id: str, key: str, job_id: str, file_number: int, *, reveal_folder: bool = False,
+    ) -> dict:
+        self.require_local_source(company_id, key)
+        company = self._registry.get_company(company_id)["company"]
+        subdir, profile = self._directory(company, key)
+        if subdir.get("status") != "present":
+            raise FilePreviewError("目标目录不存在或暂不可用。", code="source_changed", status_code=409)
+        entry = self._preview_service.get_file(job_id, file_number)
+        root = Path(profile.watch_dir).resolve()
+        if not path_is_under_root(entry.path, root) or not entry.path.is_file():
+            raise FilePreviewError("源文件已不在目标目录内，请重新打开预览。", code="source_changed", status_code=409)
+        try:
+            open_local_path(entry.path.parent if reveal_folder else entry.path)
+        except (OSError, RuntimeError) as exc:
+            raise FilePreviewError("系统无法打开该文件。", code="open_failed") from exc
+        return {
+            "ok": True,
+            "opened": True,
+            "job_id": job_id,
+            "file_number": file_number,
+            "file_name": entry.path.name,
+        }
 
     def company_ledger(
         self, company_id: str, *, granularity: str = "month", start: str = "", end: str = "", check_freshness: bool = True,

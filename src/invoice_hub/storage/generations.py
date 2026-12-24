@@ -407,15 +407,33 @@ def generation_usage(workspace: Path) -> dict:
     }
 
 
-def publish_exports(workspace: Path, source: Path, changed: tuple = COST + OPTIONAL) -> dict:
-    """Called under the profile lock after a deliberate manual edit of derived outputs."""
+def publish_exports(
+    workspace: Path,
+    source: Path,
+    changed: tuple = COST + OPTIONAL,
+    *,
+    stage_overrides: dict[str, Path] | None = None,
+    export_to_source: bool | None = None,
+) -> dict:
+    """Called under the profile lock after a deliberate manual edit of derived outputs.
+
+    Preserves ``previous["source_exported"]`` unless explicitly overridden so manual edits on
+    non-monitored local company folders publish a new workspace generation without writing
+    CSV/XLSX back into the unmonitored source directory.
+    """
     previous = current(workspace, source)
     if not previous:
         return {}
+    should_export = bool(previous.get("source_exported", True)) if export_to_source is None else bool(export_to_source)
+    overrides = stage_overrides or {}
     with candidate(workspace) as stage:
         for name in FILES:
-            path = ((Path(workspace) if name in SUMMARY + OPTIONAL else Path(source)) / name
-                    if name in changed else resolve(workspace, source, name, previous))
+            if name in overrides:
+                path = Path(overrides[name])
+            elif name in changed:
+                path = (Path(workspace) if name in SUMMARY + OPTIONAL else Path(source)) / name
+            else:
+                path = resolve(workspace, source, name, previous)
             if path.exists():
                 shutil.copyfile(path, stage / name)
         return publish(
@@ -424,5 +442,6 @@ def publish_exports(workspace: Path, source: Path, changed: tuple = COST + OPTIO
             stage,
             expected=previous["generation"],
             coverage=previous["coverage"],
+            export_to_source=should_export,
             parser_versions=previous.get("parser_versions") if isinstance(previous.get("parser_versions"), dict) else None,
         )

@@ -23,7 +23,11 @@ from invoice_hub.api.common import (
     _state,
 )
 from invoice_hub.bank.stock_mapping import unique_object
-from invoice_hub.services import company_month_close, company_month_review
+from invoice_hub.services import (
+    company_consistency,
+    company_month_close,
+    company_month_review,
+)
 from invoice_hub.services.company_files import STATE_LIMIT_BYTES
 from invoice_hub.services.company_registry import CompanyRegistryError
 from invoice_hub.services.file_preview import FilePreviewError
@@ -207,6 +211,80 @@ def router() -> APIRouter:
             "sort_dir": sort_dir,
         }
         return await _call(lambda: _state(request).company_views.directory_invoices(company_id, key, filters))
+
+    @routes.get("/api/v1/companies/{company_id}/directories/{key}/invoices/{invoice_key}")
+    async def company_directory_invoice_detail(request: Request, company_id: str, key: str, invoice_key: str):
+        return await _call(
+            lambda: _state(request).company_views.directory_invoice_detail(company_id, key, invoice_key)
+        )
+
+    @routes.patch("/api/v1/companies/{company_id}/directories/{key}/invoices/{invoice_key}/manual-fields")
+    async def company_directory_manual_fields(request: Request, company_id: str, key: str, invoice_key: str):
+        _require_same_origin_write(request)
+        payload = await _json_body(request)
+        return await _call(
+            lambda: _state(request).company_views.update_directory_manual_fields(company_id, key, invoice_key, payload)
+        )
+
+    @routes.post("/api/v1/companies/{company_id}/directories/{key}/preview-jobs")
+    async def company_directory_preview(request: Request, company_id: str, key: str):
+        _require_same_origin_write(request)
+        payload = await _json_body(request)
+        try:
+            result = await run_in_threadpool(_state(request).company_views.prepare_directory_preview, company_id, key, payload)
+            return JSONResponse(result, headers=PREVIEW_CONTENT_HEADERS)
+        except FilePreviewError as exc:
+            raise HTTPException(exc.status_code, detail=str(exc), headers=PREVIEW_CONTENT_HEADERS) from None
+        except CompanyRegistryError as exc:
+            return _error_response(exc)
+
+    @routes.post("/api/v1/companies/{company_id}/directories/{key}/preview-jobs/{job_id}/files/{file_number}/open-file")
+    async def company_directory_preview_open_file(request: Request, company_id: str, key: str, job_id: str, file_number: int):
+        _require_same_origin_write(request)
+        try:
+            result = await run_in_threadpool(
+                _state(request).company_views.open_directory_preview_file,
+                company_id,
+                key,
+                job_id,
+                file_number,
+                reveal_folder=False,
+            )
+            return JSONResponse(result, headers=PREVIEW_CONTENT_HEADERS)
+        except FilePreviewError as exc:
+            raise HTTPException(exc.status_code, detail=str(exc), headers=PREVIEW_CONTENT_HEADERS) from None
+        except CompanyRegistryError as exc:
+            return _error_response(exc)
+
+    @routes.post("/api/v1/companies/{company_id}/directories/{key}/preview-jobs/{job_id}/files/{file_number}/open-location")
+    async def company_directory_preview_open_location(request: Request, company_id: str, key: str, job_id: str, file_number: int):
+        _require_same_origin_write(request)
+        try:
+            result = await run_in_threadpool(
+                _state(request).company_views.open_directory_preview_file,
+                company_id,
+                key,
+                job_id,
+                file_number,
+                reveal_folder=True,
+            )
+            return JSONResponse(result, headers=PREVIEW_CONTENT_HEADERS)
+        except FilePreviewError as exc:
+            raise HTTPException(exc.status_code, detail=str(exc), headers=PREVIEW_CONTENT_HEADERS) from None
+        except CompanyRegistryError as exc:
+            return _error_response(exc)
+
+    @routes.get("/api/v1/companies/{company_id}/consistency")
+    async def company_consistency_report(
+        request: Request,
+        company_id: str,
+        only_issues: bool = Query(False),
+    ):
+        return await _call(
+            lambda: company_consistency.build_company_consistency(
+                _state(request).company_views, company_id, only_issues=only_issues
+            )
+        )
 
     @routes.get("/api/v1/companies/{company_id}/cost-tax-profile")
     async def company_cost_tax_profile(request: Request, company_id: str,

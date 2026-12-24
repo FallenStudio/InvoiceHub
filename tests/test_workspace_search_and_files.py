@@ -667,9 +667,20 @@ def test_manual_edit_source_identity_guard_excel_3field_boundary_and_move_journa
     listed = client.get("/api/v1/invoices").json()["items"]
     assert listed[0]["seller"] == "原卖方A"
 
-    # Matching source_path + target_id succeeds for all 6 API manual override fields
+    # Matching source_path + target_id succeeds for all 10 API manual override fields (WS-17)
     assert EDITABLE_FIELDS == ("销售方", "开票金额", "发票号码")
-    assert set(MANUAL_OVERRIDE_FIELDS) == {"销售方", "购买方", "开票金额", "发票号码", "开票时间", "税率"}
+    assert set(MANUAL_OVERRIDE_FIELDS) == {
+        "销售方",
+        "购买方",
+        "开票金额",
+        "发票号码",
+        "开票时间",
+        "税率",
+        "发票类型",
+        "特定业务类型",
+        "除税价",
+        "税金",
+    }
     ok_edit = client.patch(
         "/api/v1/invoices/0/manual-fields",
         json={

@@ -728,7 +728,10 @@ def test_main_pages_keep_user_visible_controls() -> None:
     assert 'id="openSourceLocationBtn" class="btn btn--secondary" type="button">打开文件所在位置</button>' in detail
     assert detail.index("<h3>核心字段</h3>") < detail.index("openSourceBtn") < detail.index("openSourceLocationBtn") < detail.index('id="detailSummary"')
     assert detail.index("<h3>手工修订</h3>") < detail.index('<h3 id="detailCostTitle">本票成本明细</h3>')
-    assert "page-detail.js?v=20261009-selection-6" in detail
+    assert "page-detail.js?v=20261224-ws17-manual-1" in detail
+    assert 'id="manualInvoiceType"' in detail
+    assert 'id="manualPretax"' in detail
+    assert 'id="resetManualBtn"' in detail
     assert "发票大类" in page_detail
     assert "特定业务类型" in page_detail
     assert "类型识别状态" in page_detail

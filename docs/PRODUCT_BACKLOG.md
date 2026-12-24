@@ -204,6 +204,7 @@
 | [WS-14](#ws-14) | 「关于与更新」分组信息架构升级、离线更新日志/隐私/致谢弹窗与诊断支持包真实脱敏（参照 Vibe Island） | P2 | 进行中（2026-12-03 已在 `codex/ws-14-about-and-redaction` 完成支持包真实脱敏、4 卡片与离线弹窗前后端及浏览器验收，待双平台正式打包成品验收） | v1.1.0 |
 | [WS-15](#ws-15) | 装饰皮肤（`Ink Pulse` / `Animal Island`）新版工作区蒙版、纹理与立绘氛围层重新设计（保留全部原素材） | P2 | 已合流本地 N2，合成回归通过，待用户视觉确认 | v1.2+ |
 | [WS-16](#ws-16) | 月底核对与开票衔接 | P1 | 两轮已在 `codex/month-review-import` 工作树实现（合成通过），待提交与实机验收 | v1.2+ |
+| [WS-17](#ws-17) | 发票「待核对」10 字段人工核对闭环与「一致性」中心（汇集待核对发票 + 同票多格式差异 + 银行流水一致性） | P1 | 进行中（2026-12-24 登记并于 `codex/n3-unified-integration` 实施） | v1.2+ |
 | [BANK-02](#bank-02) | PaddleOCR 保留银行原件版式并复用同一字段核对 | P2 | 未来设计，未接入 | 待定 |
 | [BANK-01](#bank-01) | 通用银行对账单版式引擎（无模型，余额链自校验） | P1 | `v1.0.0` 已发布（首批表格映射）；开发线接入网银文字 PDF、标签回单和 L0 字段试算，复杂版式待验 | v1.0.0 / v1.2+ |
 | [BK-01](#bk-01) | 凭证导出改为通用格式，记账软件按导入模板适配 | P1 | `v1.0.0` 已发布（通用凭证默认导出）；非捷锐模板实测与辅助核算排入第 5 优先 | v1.0.0 / v1.2+ |
@@ -1321,3 +1322,20 @@ MCP 的 `source_id`、栏目和排序参数归入 [TAX-02](#tax-02)，维持现�
   - 原素材来源许可记录（`asset-sources.json`）保持完整，无远程外链；
   - `cost_v2_e2e.mjs`、`wave4_native_skins_e2e.mjs`、`classic_home_e2e.mjs` 五外观双尺寸回归全通，并经人工视觉预览确认签收。
 - 影响范围：`web/static/skins/{ink-pulse,animal-island}/skin.css`、`frontend/src/{styles,prototype,costWorkbench}.css`、`web/static/app/`、`scripts/dev/{cost_v2,wave4_native_skins,classic_home}_e2e.mjs`、[页面规则](architecture/rules/WEB_UI.md)。
+
+<a id="ws-17"></a>
+
+### WS-17 发票「待核对」10 字段人工核对闭环与「一致性」中心（待核对发票 + 同票多格式差异 + 银行流水一致性）
+
+- 优先级 / 状态 / 目标版本：P1 / 进行中（2026-12-24 登记并于 `codex/n3-unified-integration` 实施） / v1.2+。
+- 问题与证据：
+  1. **发票列表「待核对」无法闭环核对（2026-12-09 复核定稿）**：`DirectoryInvoices.vue` 的 `待核对` 仅为不可点击的静态标签且不提示缺失原因；手改弹窗藏在行右键菜单且仅限全局单一活动监控目录（非监控本地目录如开具发票、费用报销完全只读）；`MANUAL_OVERRIDE_FIELDS` 仅开放 6 字段，缺少 `发票类型`、`特定业务类型`（不补分类永远卡在 `待核对`）及 `除税价`、`税金`（不补则账簿/总览排除）；弹窗缺左侧原票对照、自动金额推算、一键恢复原始识别与保存后轻量同步成本校验表；经典详情页 `detail.html` 仍停留在 3 字段；`invoice_list.py` 路径键未统一 `canonical_path()`，`generations.py::publish_exports()` 未透传 `source_exported`。
+  2. **左侧「一致性」模块长期空闲、未汇集待核对与银行流水一致性（2026-12-24 反馈）**：`WorkspaceModule.vue` 仅对活动监控目录开放 `WorkspaceConsistency.vue`，且 `WorkspaceConsistency.vue` 只读取单目录 `/api/v1/consistency-report` 的多格式同票差异，无多格式文件时仅展示「暂无多格式同票组」空态；既未汇集本公司全部发票目录的「待核对」发票，也未汇集银行流水余额链断链、期初/期末不符、页脚合计不符、跨月断档/重叠、重复行、整月表外证据不全、未识别银行文件及属期放错等一致性校验异常。
+- 方案：
+  1. **10 字段发票核对与保护**：保持 `MONITORING.md` Excel 自动同步 `EDITABLE_FIELDS` 仅 3 字段不变；将显式 API / 界面 `MANUAL_OVERRIDE_FIELDS` 扩至全部 10 个票头字段（销售方、购买方、开票金额、发票号码、开票时间、税率、发票类型、特定业务类型、除税价、税金），补齐 `类型识别状态` 人工确认与 `original_fields` 快照支持一键「恢复原始识别」；后端校验枚举与三项金额守恒（`|除税价 + 税金 − 开票金额| <= 0.01`，超差返回 `422`）；统一 `canonical_path()` 路径键并保留旧键兼容；保存时在同一写锁内轻量回填已有成本明细票头并重算 `发票校验` 与 `开票参考`（不重扫原票、不改商品行与已开快照），按 `export_to_source = previous.get("source_exported", active)` 原子发布代际（本地非监控目录零写入公司源目录）。
+  2. **所有本地目录统一核对入口与左右分栏核对弹窗**：新增公司目录级详情、手改与只读原票预览接口（严禁远程服务器来源写操作、不切换活动监控、文件改名/移动/删除仍限活动监控目录）；列表顶部 `待核对` 卡片可一键筛选，状态列 `待核对` 胶囊可直接点击并悬停显示精确 `review_reasons`，旁置紧凑「核对 / 编辑」按钮与「已手改」标记；升级 `InvoiceManualEditModal.vue` 为左侧原票对照（复用 `InvoicePreviewZoomStage` 缩放与选字复制）+ 右侧 10 字段表单 + 任意两项金额自动算第三项/按税率推算/法定税率采纳提示 + 「保存 / 保存并核对下一张 / 恢复原始识别」；经典详情页 `detail.html` / `page-detail.js` 同步扩至 10 字段与恢复原始识别。
+  3. **升级「一致性」模块为公司级一致与待核对中心**：新增独立服务 `services/company_consistency.py` 与 `GET /api/v1/companies/{company_id}/consistency`（保留原 `/api/v1/consistency-report` 与 MCP 兼容），对任意选定公司开放 `WorkspaceConsistency.vue`，一站式汇集并可直达处理：① **待核对发票**（跨公司全部发票目录，支持弹窗直接核对补录）；② **同票多格式差异**（跨公司发票目录，支持直接核对修正）；③ **银行流水一致性与余额核查**（复用 `company_bank.py`、`bank/checks.py`、`BankLayoutService` 与 `period_folder_check`，按错误/警告/提示展示断链、期初期末/页脚/跨月断档/重叠/重复行/表外证据不全/未识别银行文件及账户月度守恒，支持一键跳转银行目录核对版式或属期）；④ **属期放错与目录新鲜度速览**。
+- 验收标准：
+  - 后端单测覆盖 10 字段手改/校验（422 金额超差与非法分类）/恢复原始识别、`canonical_path` 兼容、非监控本地目录零写源目录 + 轻量同步成本校验表、远程服务器来源拒绝写入，以及公司级一致性接口（跨目录待核对、同票多格式差异、银行断链/断档/重叠/重复/未识别及属期放错）；
+  - 前端 Vitest、经典静态契约测试与隔离无头 Chrome 回归覆盖列表入口、左右分栏核对弹窗（含自动金额推算、原票对照、保存并核对下一张、恢复原始识别）及公司级一致性中心（全部五外观与 390px 窄屏零溢出），且本机 `18766` 实时核验通过。
+- 影响范围：`monitoring/state.py`、`storage/generations.py`、`projections/costs.py`、`services/invoice_list.py`、`services/company_views.py`、`services/company_consistency.py`、`api/routes/{invoices,companies}.py`、`web/{templates/detail.html,static/js/page-detail.js}`、`frontend/src/components/{DirectoryInvoices,InvoiceManualEditModal,WorkspaceConsistency,WorkspaceModule}.vue`、`web/static/app/`、[监控规则](architecture/rules/MONITORING.md)、[页面规则](architecture/rules/WEB_UI.md)、[成本规则](architecture/rules/COST_ANALYSIS.md) 与架构地图。

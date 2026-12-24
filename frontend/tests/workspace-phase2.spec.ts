@@ -964,15 +964,65 @@ describe("Phase 2 WS-12 generic file browser and active invoice file actions", (
     });
     activeWrap.unmount();
 
-    // Non-monitored read-only directory must NOT expose manual edit / rename / move
+    // Non-monitored LOCAL directory exposes 10-field manual review & preview (zero source writes)
+    // via company-directory endpoints while keeping rename / move / delete strictly monitored-only.
     readOnlyMode = true;
     const roWrap = mount(DirectoryInvoices, { props: { company: { ...COMPANY_A, monitored: false, monitored_subdir_key: null }, dirKey: "cost_invoice_dir" }, attachTo: document.body });
     await flushPromises();
     await roWrap.get("tbody tr").trigger("contextmenu");
     await flushPromises();
-    expect(roWrap.text()).not.toContain("编辑手改字段…");
+    expect(roWrap.text()).toContain("编辑手改字段…");
+    expect(roWrap.text()).toContain("预览原票");
     expect(roWrap.text()).not.toContain("重命名原文件…");
     expect(roWrap.text()).not.toContain("移动到其他目录…");
+
+    // Clicking manual review on non-monitored local dir uses auto-math and posts to company dir endpoint
+    await roWrap.findAll('[role="menuitem"]').find((b) => b.text() === "编辑手改字段…")!.trigger("click");
+    await flushPromises();
+    const roDialog = new DOMWrapper(document.body.querySelector('[role="dialog"]')!);
+    await roDialog.get('input[aria-label="手改开票金额"]').setValue("1130.00");
+    await roDialog.get('input[aria-label="手改税金"]').setValue("130.00");
+    await flushPromises();
+    expect((roDialog.get('input[aria-label="手改除税价"]').element as HTMLInputElement).value).toBe("1000.00");
+    await roDialog.get('select[aria-label="手改发票类型"]').setValue("增值税专用发票");
+    await roDialog.get("form").trigger("submit");
+    await flushPromises();
+    const roPatch = calls.find((c) => c.url.endsWith("/api/v1/companies/co_a/directories/cost_invoice_dir/invoices/0/manual-fields") && c.method === "PATCH");
+    expect(roPatch?.body).toMatchObject({
+      fields: {
+        发票类型: "增值税专用发票",
+        开票金额: "1130.00",
+        除税价: "1000.00",
+        税金: "130.00",
+      },
+      source_path: "/合成/甲/成本发票/sample.xml",
+      target_id: "t_a_0",
+    });
     roWrap.unmount();
+
+    // Remote server-bound directory must remain strictly read-only (no manual review / preview / rename / move)
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url === "/api/v1/invoice-tags") return new Response(JSON.stringify({ ok: true, revision: 1, tags: [] }), { status: 200 });
+        if (url.includes("/directories/cost_invoice_dir/invoices")) {
+          return new Response(JSON.stringify({
+            ok: true,
+            count: 1,
+            page: 1,
+            page_size: 100,
+            read_only: true,
+            directory: { ...DIRS_A[0], active: false, read_only: true, source_kind: "server_source" },
+            items: [{ ...invoiceRow, status: "待核对" }],
+          }), { status: 200 });
+        }
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }),
+    );
+    const remoteWrap = mount(DirectoryInvoices, { props: { company: { ...COMPANY_A, monitored: false, monitored_subdir_key: null }, dirKey: "cost_invoice_dir" }, attachTo: document.body });
+    await flushPromises();
+    expect(remoteWrap.find("button.status-review-btn").exists()).toBe(false);
+    expect(remoteWrap.find("button.status-action-btn").exists()).toBe(false);
+    remoteWrap.unmount();
   });
 });

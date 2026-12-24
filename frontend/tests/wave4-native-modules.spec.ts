@@ -134,6 +134,154 @@ describe("Wave 4 native Vue modules", () => {
     expect(document.body.textContent).toContain("发票详情 · inv.pdf");
   });
 
+  it("renders company-wide WorkspaceConsistency with pending invoice review and bank consistency checks", async () => {
+    const company = {
+      id: "co_1",
+      name: "一致性测试公司",
+      root_dir: "/synthetic/co_1",
+      root_path: "/synthetic/co_1",
+      root_status: "present" as const,
+      subdirs: [],
+      missing_subdir_count: 0,
+      taxpayer_periods: [],
+      current_taxpayer_type: "general" as const,
+      current_taxpayer_label: "一般纳税人",
+      monitored: false,
+      monitored_subdir_key: null,
+    };
+    const calls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        calls.push(`${init?.method ?? "GET"} ${url}`);
+        if (url.startsWith("/api/v1/companies/co_1/consistency")) {
+          return jsonResponse({
+            ok: true,
+            company_id: "co_1",
+            company_name: "一致性测试公司",
+            only_issues: false,
+            summary: {
+              pending_invoice_count: 1,
+              needs_review_invoice_count: 1,
+              ledger_incomplete_count: 1,
+              format_group_total: 1,
+              format_consistent_count: 0,
+              format_mismatch_count: 1,
+              bank_state: "ok",
+              bank_checks_ok: false,
+              bank_issue_count: 2,
+              bank_error_count: 1,
+              bank_warning_count: 1,
+              bank_unrecognized_count: 1,
+              misfiled_period_count: 0,
+              stale_directory_count: 0,
+              total_attention_count: 4,
+            },
+            pending_invoices: [
+              {
+                dir_key: "issued_invoice_dir",
+                dir_label: "开具发票",
+                target_id: "t_out",
+                remote: false,
+                editable: true,
+                severity: "error",
+                invoice_key: "0",
+                source_file: "out.xml",
+                source_path: "/synthetic/co_1/开具发票/out.xml",
+                file_type: "xml",
+                invoice_number: "253220000000077700002",
+                invoice_date: "2026-11-15",
+                seller: "一致性测试公司",
+                buyer: "客户B",
+                amount: "1130.00",
+                pretax_amount: "",
+                tax_amount: "",
+                tax_rate: "13%",
+                invoice_type: "",
+                business_type: "",
+                classification_status: "needs_review",
+                classification_issue: "未识别发票大类",
+                status: "待核对",
+                has_manual_override: false,
+                review_reasons: ["未识别发票大类"],
+                ledger_warnings: ["缺少除税价或税金（公司总览与账簿暂不计入）"],
+                detail_url: "",
+              },
+            ],
+            format_groups: [],
+            directory_health: [],
+            bank_consistency: {
+              dir_key: "bank_flow_dir",
+              dir_label: "银行流水",
+              remote: false,
+              state: "ok",
+              message: "",
+              checks_ok: false,
+              checks: [{ code: "continuity", ok: false, message: "2026-10 缺少对账单" }],
+              accounts: [
+                {
+                  account_no: "622200001234",
+                  account_name: "一致性测试公司",
+                  bank_name: "测试银行",
+                  label: "测试银行 尾号1234",
+                  first_month: "2026-09",
+                  last_month: "2026-11",
+                  periods: [
+                    { period: "2026-10", opening: null, inflow: "0.00", outflow: "0.00", closing: null, rows: 0, missing_months: ["2026-10"], ok: false },
+                  ],
+                  totals: { opening: "1000.00", inflow: "500.00", outflow: "0.00", closing: "1500.00", rows: 1, missing_months: ["2026-10"], ok: false },
+                },
+              ],
+              sources: { statements: 2, receipts: 0, unrecognized: [{ file: "未知.csv", reason: "未识别版式" }] },
+              file_count: 3,
+              recognition_complete: true,
+              layout_error: "",
+              unrecognized_files: [{ name: "未知.csv", file_ref: "ref1", message: "未识别版式" }],
+              unavailable_files: [],
+              broken_chain_files: [],
+              issues: [
+                { level: "错误", code: "ROW_BALANCE_MISMATCH", category: "balance", message: "第 1 行余额不符", dir_key: "bank_flow_dir", file_name: "2026-09.pdf" },
+                { level: "警告", code: "UNRECOGNIZED_FILE", category: "unrecognized", message: "未知.csv：未识别银行版式", dir_key: "bank_flow_dir", file_name: "未知.csv" },
+              ],
+              stats: { issue_count: 2, error_count: 1, warning_count: 1, notice_count: 0, unrecognized_count: 1, account_count: 1 },
+            },
+            period_checks: [],
+          });
+        }
+        return jsonResponse({ ok: true });
+      }),
+    );
+
+    const wrapper = mount(WorkspaceConsistency, {
+      props: { active: true, recovery: false, company },
+      attachTo: document.body,
+    });
+    cleanups.push(() => wrapper.unmount());
+    await flushPromises();
+
+    // Default tab lands on pending invoices and shows exact missing reason
+    expect(wrapper.text()).toContain("253220000000077700002");
+    expect(wrapper.text()).toContain("未识别发票大类");
+
+    // Clicking "核对" opens the split-pane InvoiceManualEditModal
+    await wrapper.get("button.consistency-act-btn").trigger("click");
+    await flushPromises();
+    expect(document.body.textContent).toContain("发票核对与手工修订");
+    const closeBtn = document.body.querySelector<HTMLButtonElement>('[role="dialog"] button.ws-modal__x');
+    closeBtn?.click();
+    await flushPromises();
+
+    // Switching to "银行流水一致性" shows categorized issues & monthly conservation gap
+    const bankTab = wrapper.findAll('[role="tab"]').find((b) => b.text().includes("银行流水一致性"))!;
+    await bankTab.trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("余额断链");
+    expect(wrapper.text()).toContain("第 1 行余额不符");
+    expect(wrapper.text()).toContain("缺 2026-10 对账单");
+    expect(wrapper.text()).toContain("未知.csv");
+    expect(calls.some((c) => c.startsWith("GET /api/v1/companies/co_1/consistency"))).toBe(true);
+  });
+
   it("renders WorkspaceDocuments batch handoff, existing-file modal, and outbound provisional guard", async () => {
     const calls: string[] = [];
     sessionStorage.setItem(

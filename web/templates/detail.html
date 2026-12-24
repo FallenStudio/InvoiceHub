@@ -36,12 +36,22 @@
       </div>
       <div class="detail-side-column">
         <article class="panel detail-manual-panel">
-          <div class="panel__head"><h3>手工修订</h3><div class="panel__meta">销售方、开票金额、发票号码</div></div>
+          <div class="panel__head"><h3>手工修订</h3><div class="panel__meta">10 项票头字段 · 仅写受保护手改与投影，不改原票</div></div>
           <form id="manualForm" class="filters">
+            <label class="field"><span class="field__label">发票大类</span><select id="manualInvoiceType" class="input"><option value="">（未识别 / 留空）</option><option value="增值税专用发票">增值税专用发票</option><option value="增值税普通发票">增值税普通发票</option></select></label>
+            <label class="field"><span class="field__label">特定业务类型</span><select id="manualBusinessType" class="input"><option value="">（未识别 / 留空）</option><option value="标准电子发票">标准电子发票</option><option value="稀土">稀土</option><option value="成品油">成品油</option><option value="建筑服务">建筑服务</option><option value="旅客运输">旅客运输</option><option value="货物运输">货物运输</option><option value="不动产销售">不动产销售</option><option value="不动产经营租赁">不动产经营租赁</option><option value="农产品收购">农产品收购</option><option value="光伏收购">光伏收购</option><option value="代收车船税">代收车船税</option><option value="自产农产品销售">自产农产品销售</option><option value="差额征税差额开票">差额征税差额开票</option><option value="差额征税全额开票">差额征税全额开票</option></select></label>
             <label class="field"><span class="field__label">销售方</span><input id="manualSeller" class="input" type="text"></label>
-            <label class="field"><span class="field__label">开票金额</span><input id="manualAmount" class="input" type="text"></label>
+            <label class="field"><span class="field__label">购买方</span><input id="manualBuyer" class="input" type="text"></label>
             <label class="field"><span class="field__label">发票号码</span><input id="manualNumber" class="input" type="text"></label>
-            <button id="saveManualBtn" class="btn btn--primary" type="submit">保存修订</button>
+            <label class="field"><span class="field__label">开票时间</span><input id="manualDate" class="input" type="text" placeholder="YYYY-MM-DD"></label>
+            <label class="field"><span class="field__label">税率</span><input id="manualTaxRate" class="input" type="text" placeholder="如 13% 或 免税"></label>
+            <label class="field"><span class="field__label">开票金额</span><input id="manualAmount" class="input" type="text" inputmode="decimal"></label>
+            <label class="field"><span class="field__label">除税价</span><input id="manualPretax" class="input" type="text" inputmode="decimal"></label>
+            <label class="field"><span class="field__label">税金</span><input id="manualTax" class="input" type="text" inputmode="decimal"></label>
+            <div class="toolbar">
+              <button id="saveManualBtn" class="btn btn--primary" type="submit">保存修订</button>
+              <button id="resetManualBtn" class="btn btn--secondary" type="button" hidden>恢复原始识别</button>
+            </div>
           </form>
         </article>
         <article class="panel detail-cost-panel" aria-labelledby="detailCostTitle">
@@ -57,6 +67,6 @@
   {{system_controls}}
   <script src="/static/js/common.js?v=20261201-sticky-hscroll-1"></script>
   <script src="/static/js/system-controls.js?v=20260907-desktop-integrated-2"></script>
-  <script src="/static/js/page-detail.js?v=20261009-selection-6"></script>
+  <script src="/static/js/page-detail.js?v=20261224-ws17-manual-1"></script>
 </body>
 </html>
