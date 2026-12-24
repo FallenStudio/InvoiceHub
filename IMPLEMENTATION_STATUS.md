@@ -1,5 +1,7 @@
 # InvoiceHub 实现状态
 
+**2026-12-24 发版准备**　[独立计划](docs/release/RELEASE_READINESS.md)覆盖版本派生检查、离线说明、隐私与升级验收。版本源仍为 1.0.0。临时副本已演练升版，真实组包输入扫描已通过，官网窄屏横滚已修正。独立分支未改变下载版、联网默认值、签名方式或更新通道。
+
 [文档导航](docs/README.md) · [开发顺序](docs/PRODUCT_BACKLOG.md#next-delivery) · [分支与提交](docs/BRANCH_STATUS.md) · [验收缺口](docs/MIGRATION_GAP_CHECKLIST.md) · [变更日志](CHANGELOG.md)
 
 **截至 2026-12-23，公开版本为 v1.0.0。** [版本源](src/invoice_hub/version.py)仍为 `1.0.0 / stable`。下表按代码所在位置区分进度。目标版本见[开发顺序](docs/PRODUCT_BACKLOG.md#next-delivery)，提交与工作区见[分支记录](docs/BRANCH_STATUS.md)，历次验证见[变更日志](CHANGELOG.md)。

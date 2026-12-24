@@ -150,6 +150,18 @@ await runBrowserScenario({
     assert.equal(await page.locator('link[data-active-skin]').count(), 0);
     await assertNoOverflow('no-skin');
 
+    // An absolutely positioned screen-reader label used to widen the entire
+    // page even though the invoice table itself had a local scroll container.
+    await page.goto(`${base}/website/`);
+    await page.locator('#invoice-rows tr').first().waitFor();
+    await assertNoOverflow('website-desktop');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await assertNoOverflow('website-mobile');
+    const table = page.locator('.table-scroll').first();
+    assert(await table.evaluate(el => el.scrollWidth > el.clientWidth));
+    await table.getByRole('columnheader', { name: '详情' }).waitFor();
+    await page.screenshot({ path: resolve(output, 'website-mobile.png'), fullPage: true });
+
     assert.deepEqual(issues, []);
     await writeFile(resolve(output, 'result.json'), JSON.stringify({ status: 'passed', consoleErrors: issues }, null, 2));
     console.log(JSON.stringify({ status: 'passed', output }));

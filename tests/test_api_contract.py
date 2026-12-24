@@ -30,7 +30,7 @@ from invoice_hub.services.background_sync import BackgroundSyncService
 from invoice_hub.services.skins import MAX_SKIN_FILE_BYTES, MAX_SKIN_FILES
 from invoice_hub.storage.files import write_csv_rows
 from invoice_hub.targets import target_profile_for
-from invoice_hub.version import CHANGELOG_URL, PUBLIC_SOURCE_URL
+from invoice_hub.version import CHANGELOG_URL, PRODUCT_VERSION, PUBLIC_SOURCE_URL
 from invoice_hub.website import WEBSITE_ASSETS, copy_website
 
 
@@ -577,7 +577,7 @@ def test_about_api_is_local_only_and_update_check_payload_is_strict(tmp_path: Pa
     about = client.get("/api/v1/about")
     assert about.status_code == 200
     payload = about.json()
-    assert payload["product"]["version"] == "1.0.0"
+    assert payload["product"]["version"] == PRODUCT_VERSION
     assert payload["package"]["manifest_status"] == "missing"
     assert payload["update"]["status"] == "idle"
     assert payload["links"]["website"] == "/website/"

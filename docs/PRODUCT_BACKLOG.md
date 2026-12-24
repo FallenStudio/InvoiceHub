@@ -37,6 +37,8 @@
 
 ## 近期交付与开发顺序（2026-12-23 统一任务线整理）
 
+**2026-12-24 并行发版准备**　[REL-01 至 REL-04](release/RELEASE_READINESS.md) 独立于 N3。优先核对版本派生、隐私和许可、旧版升级和双平台成品，再按实际范围更新文案和脱敏截图。v1.2.0 为建议号。冻结前仍须复核默认联网提示是否足够醒目，按实际验收决定放行范围。
+
 公开版本仍为 **v1.0.0**（本地与远端 `main@b44f1f2`）。开发范围以[实现状态](../IMPLEMENTATION_STATUS.md)与[分支状态](BRANCH_STATUS.md)为准：
 1. **统一集成线 `codex/n3-unified-integration`（未推送、未合入 `main`）**：自 `codex/n2-unified-integration@d087860` 依次非快进合流 `codex/month-review-import@2b5a345`（`WS-16`、`BANK-01`、`AUTO-03A/B/C`）与 `codex/tax-06-prompts-and-integration@c2899be`（`fix-deduction-dimensions`、`agent-preset-tasks` 与 `TAX-06`），保留 `N2@d087860` 与各特性分支作独立回退点。
 

@@ -944,6 +944,7 @@
 | `docs/release/HISTORY_SANITIZATION_EXECUTION.md` | 公开历史净化、私有备份、候选内容审计、全 ref 验证和托管面复核的执行记录。 | 公开 Git 图、发布资产、仓库可见性或 Tauri 开发线变化前必须更新。 |
 | `docs/release/TAURI2_EXECUTION_PLAN.md` | 公开 Tauri 2 分阶段计划、实验决策记录、重打边界和当前阻断项。 | 改动 Tauri host、依赖锁、生命周期、更新或平台验收时先更新实验记录。 |
 | `docs/release/L11_A_INTERNAL_ALPHA_PLAN.md` | internal-alpha macOS arm64 App/DMG 的受限实验、构建身份与隔离启动烟测记录。 | 只记录内部评审证据；artifact、verifier、启动边界或保留/清理决策变化时同步，不能作为公开 Release、Feed、签名或公证依据。 |
+| `docs/release/RELEASE_READINESS.md` | 新版发版计划、验收矩阵与证据模板。 | 与发行规则、分支归属及验收缺口同步，准备工作不授予发布资格。 |
 | `docs/release/UPDATE_SYSTEM.md` | About、Feed、cache、Sparkle、Windows 旁路升级的完整开发说明。 | 更新协议或 UI/安装流程变化时同步。 |
 | `docs/release/WINDOWS_REPACKAGE_CONFIG.json` | Windows 构建链的机器可读参数。 | 每个新 RC 都必须从 `version.py`、锁和 clean source commit 重新校验，不能复用退休发布身份。 |
 | `docs/jierui/view-voucher-page.selectors.md` | 公开树的外部页面自动化边界说明。 | 不保存真实选择器、地址、坐标或账套事实；W10 操作员必须在获授权的私有环境重新采集。 |
@@ -964,7 +965,7 @@
 | `scripts/dev/verify_release_source.ps1` | Windows 源码、身份、测试和文档预门禁。 | CI 与真机手册共用；要求 clean source commit，并在选择解释器前拒绝非精确 Python 3.14.6 patch。 |
 | `scripts/dev/run_docker_tests.sh` | Docker pytest 快捷入口。 | 调用 `docker compose run --rm test`；只用于开发/Mac 验证。 |
 | `scripts/dev/run_tests.ps1` | Windows 开发测试门禁。 | 可显式绑定隔离测试 Python，执行 pytest、`compileall src tests` 和全部前端 JS 语法检查。 |
-| `scripts/dev/tauri_version_sync.py` | 从 `version.py` 同步或校验 npm、Cargo 与 Tauri 配置的产品身份。 | `--check` fail closed；`--write` 是唯一允许写派生版本的入口。 |
+| `scripts/dev/tauri_version_sync.py` | 从 `version.py` 同步或校验 npm、Cargo、Tauri、平台配置和脚本、验包器、工作流及第三方声明的产品版本。 | `--check` fail closed；`--write` 是唯一允许写派生版本的入口。 |
 | `scripts/dev/tauri_doctor.py` | 不安装任何系统工具的 Tauri 环境、锁、固定 origin 与平台 SDK 诊断。 | `--require-ready` 在 Rust/Cargo/Cargo.lock 缺失时非零退出；不生成 lock。 |
 | `scripts/dev/tauri_bootstrap.py` | 先校验版本再运行 doctor 的显式 bootstrap。 | 默认只诊断；仅 `--install-js` 可安装已锁定 JavaScript 依赖，绝不安装 Rust/证书/Xcode/Visual Studio。 |
 | `scripts/dev/tauri-doctor.sh` | macOS/POSIX doctor 包装。 | 只转发到 Python doctor。 |

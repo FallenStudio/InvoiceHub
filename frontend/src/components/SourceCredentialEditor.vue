@@ -242,7 +242,7 @@ async function revokeCredential(): Promise<void> {
         autocomplete="off"
         spellcheck="false"
         :disabled="locked || unknownOutcome"
-        placeholder="粘贴 -----BEGIN OPENSSH PRIVATE KEY----- 至 -----END OPENSSH PRIVATE KEY-----"
+        placeholder="粘贴完整私钥，包括首尾两行"
       />
     </label>
 

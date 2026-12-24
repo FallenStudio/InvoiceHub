@@ -1,5 +1,7 @@
 # 迁移与公开缺口清单
 
+2026-12-24 [新版验收矩阵与回退步骤](release/RELEASE_READINESS.md)分别记录全新安装、从 v1.0.0 升级和旧状态复读。临时副本模拟升版只验证工程文件，不能勾选真实资料、默认配置或成品。
+
 [文档导航](README.md) · [版本范围](../IMPLEMENTATION_STATUS.md) · [Agent 补验](#agent-gaps) · [工作区真实验收](#ws-real-acceptance) · [发布缺口](#发布缺口)
 
 <a id="agent-gaps"></a>

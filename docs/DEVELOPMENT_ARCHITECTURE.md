@@ -4,7 +4,7 @@
 
 > **当前状态总览**（按日期的历史阶段演进已统一收拢至 [CHANGELOG.md](../CHANGELOG.md)，本页只描述当前架构与有效边界）
 >
-> - **版本与基线**　[版本源](../src/invoice_hub/version.py)为 `1.0.0 / stable`。公开 main 源自脱敏根提交。本地开发主集成线为 `codex/n2-unified-integration`（含 N0/N1/BE-P4-05/COST-09/BE-P4-06 前后端及 v1.2 收口），税务三源、TAX-02 联动及 TAX-03/04/05 已于 2026-12-18 本地合流，当前分支已合流抵扣维度修复与 Agent 预制任务。精确提交与未提交范围见[分支状态](BRANCH_STATUS.md)。
+> - **版本与基线**　[版本源](../src/invoice_hub/version.py)为 `1.0.0 / stable`。公开 main 源自脱敏根提交。本地开发主集成线为 `codex/n3-unified-integration`，由 N2 继续集成月度核对、银行凭证和税务 MCP。独立[发版准备](release/RELEASE_READINESS.md)只使用已提交快照。N2 为此前集成线（含 N0/N1/BE-P4-05/COST-09/BE-P4-06 前后端及 v1.2 收口），税务三源、TAX-02 联动及 TAX-03/04/05 已于 2026-12-18 本地合流，当前分支已合流抵扣维度修复与 Agent 预制任务。精确提交与未提交范围见[分支状态](BRANCH_STATUS.md)。
 > - **共享业务核心**：Python/FastAPI `/api/v1` + 独立 monitor daemon + Vue 3 工作区（`frontend/` → `web/static/app/`，桌面默认进入 `/workspace/`，与经典 `/` 互切）+ 经典页面（单据、成本 v1、做账、OCR、一致性、设置）+ 独立产品官网（`/website/`）。
 > - **已落地核心能力**：
 >   - **发票与提取底座**：PDF/OFD/XML 提取与成品油/电费等特定业务分类、同票家族纠偏、解析器版本感知自动重算、OFD 专用 Java 21 / OFDRW 渲染预览（[OFD 预览说明](OFD_PREVIEW.md)）、渐进分页读取（`storage/read_views.py`）、临时识别弹窗与勾选批量操作/原生回收站（[勾选工作流](architecture/AGENT_TASK_MAP.md#task-selection-workflow)）。

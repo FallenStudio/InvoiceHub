@@ -76,7 +76,7 @@ const pkg = computed(() => props.about?.package ?? {});
 const build = computed(() => props.about?.build ?? {});
 const developerName = computed(() => props.about?.developer?.name || "手冻僵的Fallen");
 const autoCheckUpdates = computed(() => props.preferences?.auto_check_updates ?? true);
-const versionLabel = computed(() => product.value.version ? `v${String(product.value.version).replace(/^v/, "")}` : "v1.0.0");
+const versionLabel = computed(() => product.value.version ? `v${String(product.value.version).replace(/^v/, "")}` : "版本待获取");
 
 const update = computed<AboutUpdatePayload>(() => {
   if (checking.value) return { status: "checking", message: STATUS_LABELS.checking };

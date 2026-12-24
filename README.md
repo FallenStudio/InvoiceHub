@@ -164,5 +164,5 @@ py -3 -m venv .venv
 
 - **税务政策引擎（D0—D5）。** 当前工作区已支持公司税费记录与显式假设的手工测算；完整法规与多税种申报口径将在后续版本逐步复核接入。
 - **只读服务器来源。** v1.0.0 支持 SMB 与 SFTP（SSH Agent 试验版）。开发版的系统凭据库与公司绑定进度见[实现状态](IMPLEMENTATION_STATUS.md)。
-- **外部 Agent / MCP。** 开发版已接入本机只读网关、授权与活动面板。v1.0.0 安装包不含此功能。[查看支持范围](IMPLEMENTATION_STATUS.md#agent-status) · [配对和自检](docs/AGENT_ACCESS_DESIGN.md#connect)
+- **外部 Agent / MCP。** 开发版已接入本机只读网关、授权与活动面板。办税日历默认允许联网，配对客户端可能转发查询结果，详见[开发版隐私与关闭方法](PRIVACY.md)。v1.0.0 安装包不含此功能。[查看支持范围](IMPLEMENTATION_STATUS.md#agent-status) · [配对和自检](docs/AGENT_ACCESS_DESIGN.md#connect)
 - **更多账套模板。** 按真实样本补充记账软件官方导入模板，保留脱敏与人工确认。
