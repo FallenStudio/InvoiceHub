@@ -26,7 +26,8 @@
 
 ## 更新与 Feed 放行
 
-- Windows 更新不得覆盖运行中的旧目录；使用“新 ZIP 解压到新目录 + 白名单导入设置 + 保留旧目录回滚”。迁移不得复制日志、PID、SQLite、cache、皮肤、源发票或成本产物。
+- Windows ZIP 解压到新目录并保留旧目录。Tauri EXE 和 macOS App 使用各自平台的用户状态，保留旧程序不足以回退。升级前停止写入，另留同一时点的用户状态与业务资料副本，回退前先保存升级后的增量。
+- 只有包内配置的 Windows core 在不同根目录间白名单导入设置。两个配置及待导入偏好预读成功后才可替换，拒绝共享运行目录。第二次替换失败须恢复首份或明确报告恢复失败。断电后先查目标和备份，不直接重放。迁移不得复制日志、PID、SQLite、cache、皮肤、源发票或成本产物。
 - `v0.3` 发布 Feed 是最后切换点。适用平台真机、对应源码、SBOM、签名/公证、updater 实际升级、重下载复验和人工许可检查任一缺失时，不得让公开 Feed 指向候选。
 - 安装包只放 GitHub Releases；从 `v0.3` 起同仓库 GitHub Pages 提供更新 Feed。不使用 GitHub Packages 或 App Store。Rust/Cargo/pnpm/Tauri 依赖必须锁定，Windows/macOS `doctor` 与 `bootstrap` 只能诊断环境，不得自动安装证书、Xcode 或 Visual Studio。
 

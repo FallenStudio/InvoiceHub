@@ -122,7 +122,7 @@ public-preview 的成品 smoke 与 L10-E 保持隔离：它不复用 development
 - `watch_dir`：源发票及成本三件套。
 - `workspace`：普通汇总和业务监控日志。
 - `state_dir`：lock、processed、manual overrides、monitor status。
-- `runtime`：localhost PID、SQLite、服务日志、偏好和皮肤。
+- `runtime`：localhost PID、SQLite、服务日志、偏好和皮肤。桌面包按用户定位，独立 Windows core 由包内配置定位。[升级与回退](release/RELEASE_READINESS.md)须区分两类入口。
 - 每个活动目录通过 SHA1 派生的 `target_id` 获得独立档案。
 
 <a id="overview"></a>

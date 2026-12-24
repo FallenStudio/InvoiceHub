@@ -910,6 +910,8 @@
 | 文件 | 职责 | 联动与验收 |
 |---|---|---|
 | `scripts/dev/agent_handoff.py` | Agent 无关的线程引用映射、短摘要、按需详情、现场指纹、CAS、增量事件和中断恢复。 | 私有 JSON/Markdown 只写仓库外；交接协议、入口、合成回归。 |
+| `scripts/dev/rehearse_upgrade.py` | 公开 v1.0.0 与当前核心的独立进程升级、重启和回退。 | 仅读取固定 Git 对象，临时合成状态，见[发版清单](../release/RELEASE_READINESS.md)。 |
+| `scripts/dev/release_workspace_fixture.py` | 调用测试构造器生成双公司合成验收 ZIP。 | 仅创建仓库外新文件，含预期结果与哈希。 |
 | `scripts/dev/build_agent_handoff.py` | 从明确公开源码与固定运行时或可信旧包的 runtime 生成便携包及逐文件清单。 | 拒绝归档越界、私有成员与篡改；双平台运行限制分别记录。 |
 | `docs/AGENT_HANDOFF.md` | 通用协议、命令、字段、恢复步骤及跨 Agent 接手入口；也是便携包说明。 | AGENTS/CLAUDE 共用，独立于厂商会话。 |
 | `tests/test_agent_handoff.py` | 普通文件接力、并发 CAS、坏状态/断尾恢复、未知操作与私有目录边界。 | 不使用真实业务资料或模型 API。 |
@@ -1294,7 +1296,8 @@
 | `tests/test_release_provenance.py` | 真实包/收据/源码/Tag 的 finalizer、Sparkle ZIP 路径和重复条目边界。 | release/provenance。 |
 | `tests/test_update_metadata.py` | latest/appcast schema、三产物/core/source/EdDSA parity。 | release/update_metadata。 |
 | `tests/test_update_service.py` | 白名单、重定向、超时/大小、ETag/cache、版本与契约状态。 | services/update_service。 |
-| `tests/test_settings_migration.py` | 配置/偏好白名单、备份、Windows browser 归一和业务排除。 | release/settings_migration。 |
+| `tests/test_settings_migration.py` | 配置与偏好白名单、目录隔离、路径解析、坏数据保护和第二次替换失败恢复。 | release/settings_migration。 |
+| `tests/test_release_workspace.py` | 验收包逐件核验、同号、跨页金额与标签、银行、抵扣和工资社保。 | 只在临时目录运行。 |
 | `tests/test_polling_observer.py` | macOS polling observer 的事件/停止契约。 | monitoring/polling_observer、daemon。 |
 | `tests/test_windows_release_contract.py` | Windows BAT/PS1/module/manifest/browser/stale 静态契约，以及 fresh PowerShell 初始化器、浅源归档和确定性磁盘阈值动态契约。 | scripts/windows、scripts/dev Windows 发行链；初始化器成功路径不得依赖宿主临时卷余量，低于配置阈值必须失败且不写 receipt。 |
 | `tests/test_macos_release_contract.py` | Mac runtime/build/verify/Sparkle/签名脚本静态契约。 | macOS 正式发行文件。 |

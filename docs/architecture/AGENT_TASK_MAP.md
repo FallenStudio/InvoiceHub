@@ -569,6 +569,8 @@ Windows Tauri 双启动任务定位 `main.rs`、`backend.rs::spawn_backend_liven
 
 必读功能规则：[Tauri 宿主](rules/TAURI_HOST.md)、[构建与发行](rules/RELEASE.md)。
 
+升级与回退先看[三轮待验项](../release/RELEASE_READINESS.md#open-22)。运行 `python -B scripts/dev/rehearse_upgrade.py`、`tests/test_settings_migration.py` 和 `tests/test_release_workspace.py`，分别核对同用户桌面状态复用与独立 core 白名单导入。真实平台另验。
+
 新版发版从[准备清单](../release/RELEASE_READINESS.md)进入。升版先在副本运行 `tauri_version_sync.py --check` 与 `tests/test_tauri_foundation.py`，再核对平台契约、锁、前端重建与第三方声明。运行 `tests/test_release.py::test_current_core_inputs_pass_release_scan` 检查当次前端与真实组包输入。隐私说明同时核对离线 API、`tests/test_ws14_about_and_redaction.py` 与官网。
 
 Windows portable 目录发布重试需覆盖短暂 5/32/33 成功、持续失败达到上限和无关错误立即失败；不得把目录拒绝当作验包通过，测试入口为 test_stage_publish_retries_only_bounded_windows_sharing_errors。

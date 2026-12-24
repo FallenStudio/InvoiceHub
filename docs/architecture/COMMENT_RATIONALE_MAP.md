@@ -1001,7 +1001,7 @@ Windows验包测试中的假凭据在运行时拼接：保持生成文件的扫�
 | `scripts/dev/generate_synthetic_release_fixture.py::main` | Windows CI 捕获 stdout 时子进程可能使用不能编码中文路径的本地代码页 | 机器可读 JSON stdout 必须保持 ASCII-safe；解析后还原 Unicode，磁盘上的 XML/OFD/README/manifest 仍为 UTF-8 | 强制 `PYTHONIOENCODING=ascii` 的中文路径发布回归 |
 | `release/content_scan.py::scan_release_text/scan_release_tree` | 第三方 wheel 和 Framework 可能保留上游 runner 构建路径，按自有源码策略扫描会稳定误报；完全跳过又会放过高置信凭据 | 自有源码/core 拒绝凭据赋值与具体用户路径；仅哈希锁定依赖前缀允许 provenance 路径，GitHub token/私钥仍阻断 | release、source snapshot、Mac/Windows 发布契约与成品验包 |
 | `_packaged_default_config` | 发布包必须可重建空目录且不能泄露本机业务路径 | 相对 `./发票文件`、`./运行状态`，recent 为空，OCR 禁用 | release 测试、真实包验收 |
-| `settings_migration.import_settings` | 覆盖安装会混淆旧进程/缓存与新代码，整目录复制可能带入业务数据；迁移时重写有效显式启动方式会违背偏好可恢复性 | 新目录安装；只导入配置/偏好白名单；备份目标；保留有效导入的 `desktop` 或 `browser`，Windows portable 对新 desktop 选择的拒绝由运行时策略处理 | settings migration 单测与双合成包演练 |
+| `settings_migration.import_settings` | 覆盖安装会混淆旧进程/缓存与新代码，整目录复制可能带入业务数据；迁移时重写有效显式启动方式会违背偏好可恢复性 | 新目录安装；只导入配置/偏好白名单；备份目标；保留有效导入的 `desktop` 或 `browser`，Windows portable 对新 desktop 选择的拒绝由运行时策略处理 | 偏好损坏曾导致配置先被替换。两份预检后暂存，第二次替换失败回滚；见 `tests/test_settings_migration.py` 和 `scripts/dev/rehearse_upgrade.py` |
 
 ## 9.1 P0：macOS 进程、桥接与构建握手
 

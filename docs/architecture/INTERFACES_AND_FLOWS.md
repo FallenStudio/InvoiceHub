@@ -1580,6 +1580,8 @@ sequenceDiagram
 
 ### 6.11 Windows 自包含包构建
 
+独立 core 升级时，`import_previous_settings.ps1` 将新旧根传给 `release.settings_migration`。先解析两个运行目录、检查配置和偏好，再按白名单合并。逐文件在目标同目录暂存、备份，依次替换配置和偏好。替换失败尝试撤回前一步，恢复受阻须查备份。相对目录由新配置所属根解释。Tauri EXE 走宿主用户状态路径，另见[回退演练](../release/RELEASE_READINESS.md)。
+
 本流程适用于新的 Windows RC 构建。每个公开候选必须以其自身的包 SHA、依赖锁、source commit、core build ID 和环境建立证据；文档或治理设置不能替代这些证据，也不授权复用退休预公开包。
 
 ```mermaid
@@ -1663,7 +1665,7 @@ sequenceDiagram
     API->>API: 白名单、schema、版本、契约、受影响平台 package ID/core build 校验
     API-->>UI: up_to_date / available / offline / invalid / unsupported
     alt Windows
-        UI->>Platform: 用户打开 Release，下载 ZIP、新目录解压、白名单导入设置
+        UI->>Platform: 用户下载并校验 ZIP，另解压，桌面沿用用户状态，独立 core 可导入设置
     else Tauri host
         API->>Platform: `update_check` 取得 host 验证候选（只回传版本）
         API->>API: 仅版本完全一致时授予内存 approval
