@@ -180,7 +180,8 @@ button.link { border: 0; background: none; padding: 0 2px; color: inherit; curso
 .ws-live { flex: 0 0 auto; width: 8px; height: 8px; border-radius: 50%; background: var(--green); display: inline-block; }
 .ws-live--off { background: var(--line); }
 .ws-more, .ws-compare { border: 0; padding: 2px 6px; font-size: 13px; opacity: 0; flex: 0 0 auto; }
-#app .ws-compare { font-size: 12px; background: var(--accent); color: var(--ws-accent-ink); opacity: 1; margin-right: 2px; }
+#app .ws-compare { font-size: 11.5px; background: var(--ws-selected); color: var(--text); border: 1px solid color-mix(in srgb, var(--ws-active-line, var(--line)) 78%, var(--line)); opacity: 1; margin-right: 6px; }
+#app .ws-compare:hover:not(:disabled), #app .ws-compare:focus-visible { background: var(--accent); border-color: var(--ws-lime-deep, var(--accent)); color: var(--ws-accent-ink); }
 .ws-row:hover .ws-more, .ws-row:focus-within .ws-more { opacity: 1; }
 .ws-status { margin: 0; padding: 6px 8px; font-size: 12px; color: var(--muted); display: flex; gap: 6px; align-items: center; border-top: 1px solid var(--line); min-width: 0; }
 .ws-status__text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }

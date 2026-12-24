@@ -2,6 +2,13 @@
 
 ## 未发布
 
+### 2026-12-24 优化侧栏目录比较按钮与提示卡样式
+
+- **修复侧栏「⇄ 比较」按钮撑破行高与视觉突兀问题**：
+  - 修复 `frontend/src/prototype.css` 全局 `button { min-height: 36px }` 外溢到侧栏 `.ws-compare` 与 `.ws-compare-hint button.link` 导致的 36px 按钮溢出 34px 行高、多行纵向粘连及提示卡「取消」行距拉大问题；
+  - 将 `frontend/src/styles.css` 与 `frontend/src/prototype.css` 中的 `#app .ws-compare` 调整为 `22px` 高、与右侧 `.ws-kind` 齐平且右缘对齐的紧凑描边微章按钮，默认采用各皮肤的 `--ws-selected` 柔和底色与 `--ws-active-line` 边框，仅在悬停或键盘聚焦时高亮主题强调色 `--accent`；同步收紧 `.ws-compare-hint` 侧栏边距/边框并柔和化 `.ws-row--base` 虚线框；重建提交 `web/static/app/` 产物，并在 `scripts/dev/wave0_ux_e2e.mjs` 增加 `.ws-compare` 高度（`<= 24px`）、相邻间距（`>= 8px`）与提示卡「取消」按钮高度守护断言。
+- **验证范围与未覆盖项**：通过 `vue-tsc --noEmit`、36 文件 306 项 Vitest、`vite build`、`pytest`（`test_workspace_frontend`、`test_browser_e2e`、`test_development_documentation`）、`git diff --check`，以及隔离无头 Chrome `wave0_ux_e2e` 与 `wave4_native_skins_e2e`；实时核验本机 `http://127.0.0.1:18766/workspace/` 当前皮肤（`ink-pulse`）与 `?no_skin=1` 恢复入口均已载入新版 `app.css?v=078c52324535` 并人工审阅实时截图。**未覆盖**：真实默认配置（`8766`）、正式 Windows BAT、浏览器前台拉起、系统原生选择器、双平台打包成品与远端 CI；未推送远端、未合入 `main`。
+
 ### 2026-12-24 预览反馈 UI 统一优化、PDF/OFD 预览文字层补齐与 MCP 协议 `hi.` 图标
 
 - **提示图标全站统一（圆圈 `?` 线条风格）**：

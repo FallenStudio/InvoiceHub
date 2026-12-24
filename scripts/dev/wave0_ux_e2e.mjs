@@ -82,6 +82,30 @@ await runBrowserScenario({
       return !el || getComputedStyle(el).display === 'none';
     });
 
+    // 3b. Sidebar compare mode: compact .ws-compare chips stay well inside 34px rows with clear spacing.
+    await page.getByRole('button', { name: /成本发票（当前监控目录）/ }).click({ button: 'right' });
+    await page.locator('.ws-menu').getByRole('menuitem', { name: '选择以进行比较', exact: true }).click();
+    const compareHint = page.locator('.ws-compare-hint');
+    await compareHint.waitFor({ state: 'visible' });
+    const compareMetrics = await page.evaluate(() => {
+      const buttons = Array.from(document.querySelectorAll('.ws-sidebar .ws-compare')).map((el) => {
+        const rect = el.getBoundingClientRect();
+        return { top: rect.top, bottom: rect.bottom, height: rect.height };
+      });
+      const cancelRect = document.querySelector('.ws-compare-hint button.link')?.getBoundingClientRect();
+      let minGap = Infinity;
+      for (let i = 1; i < buttons.length; i += 1) {
+        minGap = Math.min(minGap, buttons[i].top - buttons[i - 1].bottom);
+      }
+      return { count: buttons.length, maxHeight: Math.max(...buttons.map((b) => b.height)), minGap, cancelHeight: cancelRect?.height ?? 0 };
+    });
+    assert(compareMetrics.count >= 2, `Expected multiple .ws-compare chips: ${JSON.stringify(compareMetrics)}`);
+    assert(compareMetrics.maxHeight <= 24, `.ws-compare chip too tall: ${JSON.stringify(compareMetrics)}`);
+    assert(compareMetrics.minGap >= 8, `Adjacent .ws-compare chips too close: ${JSON.stringify(compareMetrics)}`);
+    assert(compareMetrics.cancelHeight > 0 && compareMetrics.cancelHeight <= 24, `Compare hint cancel button stretched: ${JSON.stringify(compareMetrics)}`);
+    await compareHint.getByRole('button', { name: '取消', exact: true }).click();
+    await compareHint.waitFor({ state: 'hidden' });
+
     // 4. Delete workspace file -> bottom undo snackbar -> click 撤销 -> file restored + top 2s toast.
     await page.getByRole('button', { name: '工资社保', exact: true }).click();
     const fileRow = page.locator('.ws-files__table tbody tr', { hasText: '待测试文件.txt' });

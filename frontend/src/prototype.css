@@ -51,6 +51,8 @@ input, select, textarea { border-color:var(--line-strong); border-radius:4px; pa
 .ws-add { justify-content:flex-start; gap:10px; margin:2px 8px 6px; padding:8px 10px; min-height:37px; border:0; background:transparent; font-size:14px; font-weight:600; }
 .ws-add--active { background:var(--ws-selected); color:var(--text); }
 .ws-add .hub-icon { width:20px; height:20px; }
+.ws-compare-hint { margin:4px 10px 6px; padding:8px 10px; font-size:12px; line-height:1.5; border:1px solid color-mix(in srgb,var(--ws-active-line) 70%,var(--line)); border-radius:6px; background:var(--ws-selected); color:var(--text); }
+.ws-compare-hint button.link { display:inline; min-height:0; padding:0 2px; margin-left:2px; font-weight:600; vertical-align:baseline; }
 .ws-tree { padding:0 8px 12px; }
 .ws-section { padding:12px 10px 4px; margin:0; font-size:12px; font-weight:400; }
 .ws-row { border-radius:4px; min-height:34px; }
@@ -61,6 +63,7 @@ html[data-active-skin='website-dark'] .ws-row:hover, html[data-active-skin='webs
 .ws-row--pin > .ws-node { padding-left:32px; }
 .ws-empty-pin { margin:0; padding:4px 10px 6px; color:var(--muted); font-size:12px; }
 .ws-row:has(.ws-node[aria-current='page']) { background:var(--ws-selected); box-shadow:inset 0 0 0 1px var(--ws-active-line); }
+.ws-row--base { background:var(--ws-selected); outline:1.5px dashed color-mix(in srgb,var(--ws-active-line) 85%,var(--ink)); outline-offset:-1.5px; }
 .ws-node { gap:7px; min-height:34px; padding:4px 6px; border-radius:4px; background:transparent; }
 .ws-node[aria-current='page'] { box-shadow:none; background:transparent; }
 .ws-node .hub-icon { width:17px; height:17px; color:var(--muted); }
@@ -72,6 +75,11 @@ html[data-active-skin='website-dark'] .ws-row:hover, html[data-active-skin='webs
 .ws-toggle[aria-expanded='true'] .hub-icon { transform:rotate(90deg); }
 .ws-children { padding-left:0!important; }
 .ws-children .ws-row > .ws-node { padding-left:50px; }
+/* Keep sidebar compare chip compact inside 34px rows so consecutive targets never touch
+   or overpower the tree; promote to the skin accent only on hover/focus. */
+#app .ws-compare { display:inline-flex; align-items:center; justify-content:center; gap:3px; height:22px; min-height:22px; padding:0 7px; margin-right:6px; border:1px solid color-mix(in srgb,var(--ws-active-line) 78%,var(--line-strong)); border-radius:4px; background:var(--ws-selected); color:var(--text); font-size:11.5px; font-weight:500; line-height:1; white-space:nowrap; opacity:1; transition:background-color .14s ease, border-color .14s ease, color .14s ease; }
+.ws-row:hover > .ws-compare, .ws-row:focus-within > .ws-compare { margin-right:2px; border-color:var(--ws-active-line); }
+#app .ws-compare:hover:not(:disabled), #app .ws-compare:focus-visible { background:var(--accent); border-color:var(--ws-lime-deep); color:var(--ws-accent-ink); }
 /* Like the prototype, the row menu takes no space until hover/focus; the role tag yields to it. */
 .ws-more { display:none; place-items:center; min-height:24px; padding:0; width:24px; margin-right:4px; background:transparent; opacity:1; }
 .ws-row:hover > .ws-more, .ws-row:focus-within > .ws-more { display:grid; }
