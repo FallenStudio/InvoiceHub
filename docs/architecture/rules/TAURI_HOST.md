@@ -36,8 +36,8 @@
 
 - 临时识别原生拖入按固定 origin 与经典首页、`/workspace/temporary`（含尾斜线）校验，允许返回 / 皮肤查询参数；其它工作区模块、详情页和其它来源拒绝。路径扩展只复用原服务，不向网页提供 Host RPC token。启动 OpenAPI 门禁保持分页成本与删除计划 / 查询 / 确认方法。
 
-## 运行图标与未读角标（2026-12-14）
+## 运行图标与未读角标（2026-12-14 / 2026-12-24 更新）
 
-- 窗口、任务栏、托盘、macOS Dock 和工作区浏览器标签即时同步，重启从已保存选择恢复。已签名的安装包和应用文件保留默认 `hi.`。原生外观须在对应平台成品验收。
-- `set_app_icon` 与 `set_notification_badge` 共用私有 Host RPC 授权。仅 setup 读取选择文件。主线程取 `AppIconState` 锁，按当前选择和未读数一次合成（零隐藏、1–99 原数、超出显示 99+），原位更新单一托盘。等待上限 5 秒，过期命令不提交，失败尝试恢复上一帧，Python 仅在成功后保存。
-- macOS 菜单栏使用 44×44 非模板图，Dock 使用 NSImage 并重绘。Windows 依系统大小更新窗口与类图标，隐藏重显和打印弹窗复用现有句柄。只释放自建 HICON，回滚失败时保留可能被借用的句柄直至恢复或最终退出。
+- 窗口、任务栏、软件切换（macOS `⌘+Tab` / Windows `Alt+Tab`）、托盘、macOS Dock、工作区左上角图标块和浏览器标签即时同步，重启从已保存选择恢复。已签名的安装包、应用文件及 Windows 固定到任务栏的快捷方式保留默认 `hi.`。原生外观与软件切换器表现须在对应平台成品验收。
+- `set_app_icon` 与 `set_notification_badge` 共用私有 Host RPC 授权。仅 setup 读取选择文件；`main.rs` 须在 `RunEvent::Ready`（且 setup 成功时）再次执行 `app_icon::apply(..., Change::Restore)` 以覆盖框架启动钩子并刷新系统切换器缓存。主线程取 `AppIconState` 锁，按当前选择和未读数一次合成（零隐藏、1–99 原数、超出显示 99+），原位更新单一托盘。等待上限 5 秒，过期命令不提交，失败尝试恢复上一帧，Python 仅在成功后保存。
+- macOS 菜单栏使用 44×44 非模板图，Dock 与 `⌘+Tab` 使用 `NSApplication.setApplicationIconImage` 并重绘，`restore_window` 在 macOS 上亦须同步刷新 `set_dock_icon`。Windows 大图标下限 `64px`（上限 `256px`）、小图标保持 `SM_CXSMICON`，更新窗口与类图标后调用 `SetWindowPos(..., SWP_FRAMECHANGED)` 并将 `WM_SETICON` 镜像至独立 `GA_ROOTOWNER`（不改写外部类模板），隐藏重显和打印弹窗复用现有句柄。只释放自建 HICON，回滚失败时保留可能被借用的句柄直至恢复或最终退出。

@@ -36,7 +36,11 @@ def test_workspace_shell_serves_every_client_route_uncached(tmp_path: Path, monk
     shell = (BUILD / "index.html").read_text(encoding="utf-8")
 
     href = AppIconService.favicon_url(DEFAULT_APP_ICON_ID)
-    link = f'  <link id="appIconLink" rel="icon" type="image/png" href="{href}">\n'
+    preview = AppIconService.preview_url(DEFAULT_APP_ICON_ID)
+    link = (
+        f'  <link id="appIconLink" rel="icon" type="image/png" href="{href}" '
+        f'data-app-icon="{DEFAULT_APP_ICON_ID}" data-app-icon-preview="{preview}">\n'
+    )
     expected = workspace_appearance_policy(shell).replace("</head>", link + "</head>")
 
     for url in ("/workspace", "/workspace/", "/workspace/directory", "/workspace/a/b", "/workspace/temporary", "/workspace/costs", "/workspace/settings"):

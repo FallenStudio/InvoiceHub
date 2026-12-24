@@ -249,21 +249,33 @@ def create_app(
 
     def app_icon_favicon_link(request: Request) -> str:
         # App icons are independent from skins, so backend and ?no_skin pages keep it.
+        # Include icon id + preview_url data attributes so the workspace top-left brand
+        # paints the selected icon on first load without waiting for SSE/API hydration.
+        selected_id = DEFAULT_APP_ICON_ID
         favicon_url = AppIconService.favicon_url(DEFAULT_APP_ICON_ID)
+        preview_url = AppIconService.preview_url(DEFAULT_APP_ICON_ID)
         try:
             payload = _state(request).appearance.app_icon()
             current_icon = str(payload.get("icon") or "").strip()
             for item in payload.get("icons") or []:
                 if isinstance(item, dict) and str(item.get("id") or "") == current_icon:
+                    selected_id = current_icon
                     candidate = str(item.get("favicon_url") or "").strip()
                     if candidate:
                         favicon_url = candidate
+                    preview_candidate = str(item.get("preview_url") or "").strip()
+                    if preview_candidate:
+                        preview_url = preview_candidate
                     break
         except Exception:
+            selected_id = DEFAULT_APP_ICON_ID
             favicon_url = AppIconService.favicon_url(DEFAULT_APP_ICON_ID)
+            preview_url = AppIconService.preview_url(DEFAULT_APP_ICON_ID)
         return (
             '<link id="appIconLink" rel="icon" type="image/png" '
-            f'href="{html.escape(favicon_url, quote=True)}">'
+            f'href="{html.escape(favicon_url, quote=True)}" '
+            f'data-app-icon="{html.escape(selected_id, quote=True)}" '
+            f'data-app-icon-preview="{html.escape(preview_url, quote=True)}">'
         )
 
     def render_page(request: Request, name: str, bootstrap: dict[str, object], skin: bool = True) -> str:

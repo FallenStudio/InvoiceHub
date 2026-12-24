@@ -455,7 +455,19 @@ pub fn apply(app: &AppHandle<Wry>, change: Change) -> Result<(), AppIconError> {
 pub fn restore_window(window: &tauri::WebviewWindow<Wry>) -> Result<(), AppIconError> {
     let target = window.clone();
     on_main(window.app_handle(), move |state, deadline| {
-        state.update(Change::Restore, deadline, |frame| frame.window(&target))
+        state.update(Change::Restore, deadline, |frame| {
+            let result = frame.window(&target);
+            #[cfg(target_os = "macos")]
+            {
+                // tao's macOS window.set_icon is a no-op; re-apply the application icon so
+                // Dock and the Cmd+Tab switcher stay aligned when restoring from hidden/tray.
+                result.and(set_dock_icon(&frame.image))
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                result
+            }
+        })
     })
 }
 
@@ -545,7 +557,14 @@ mod win {
         if w <= 0 || h <= 0 {
             return Err(AppIconError::ImageUnavailable);
         }
-        Ok(resize(image, w as u32, h as u32))
+        // Alt+Tab and modern Windows Taskbar display icons larger than 100%-DPI SM_CXICON (32px).
+        // Floor large HICON at 64px (capped at 256px) while keeping small icons at exact SM_CXSMICON.
+        let (target_w, target_h) = if large {
+            ((w as u32).clamp(64, 256), (h as u32).clamp(64, 256))
+        } else {
+            (w as u32, h as u32)
+        };
+        Ok(resize(image, target_w, target_h))
     }
 
     // Own only our private (non-LR_SHARED) handles, never the previous
@@ -614,6 +633,34 @@ mod win {
                     {
                         return Err(AppIconError::ApplyFailed);
                     }
+                }
+            }
+            unsafe {
+                // Force DWM/Shell (Taskbar and Alt+Tab switcher) to refresh cached icons.
+                SetWindowPos(
+                    hwnd,
+                    std::ptr::null_mut(),
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+                );
+                // If the window has a separate root owner, mirror WM_SETICON onto it without
+                // mutating foreign class longs so Alt+Tab never falls back to a stale owner icon.
+                let root_owner = GetAncestor(hwnd, GA_ROOTOWNER);
+                if !root_owner.is_null() && root_owner != hwnd {
+                    SendMessageW(root_owner, WM_SETICON, ICON_BIG as usize, self.big.0);
+                    SendMessageW(root_owner, WM_SETICON, ICON_SMALL as usize, self.small.0);
+                    SetWindowPos(
+                        root_owner,
+                        std::ptr::null_mut(),
+                        0,
+                        0,
+                        0,
+                        0,
+                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+                    );
                 }
             }
             Ok(())

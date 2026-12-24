@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory } from "vue-router";
 import App from "../src/App.vue";
 import { createAppRouter } from "../src/router";
+import { useNotificationsStore } from "../src/stores/notifications";
 import { useSystemStore } from "../src/stores/system";
 import { CONTENT_MIN, SIDEBAR_MAX, SIDEBAR_MIN, clampSidebar } from "../src/stores/workspace";
 
@@ -376,6 +377,51 @@ describe("workspace home", () => {
     await wrapper.get(".rail-link--update").trigger("click");
     await flushPromises();
     expect(wrapper.get("#ws-settings-tab-about").attributes("aria-selected")).toBe("true");
+  });
+
+  it("syncs only the workspace top-left rail brand icon with selected desktop app icons", async () => {
+    document.getElementById("appIconLink")?.remove();
+    stubBackend();
+    const previousFetch = fetch;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, options?: RequestInit) => {
+      if (url === "/api/v1/app-icon") {
+        return new Response(JSON.stringify({
+          ok: true,
+          icon: "orange",
+          default_icon: "website",
+          icons: [
+            { id: "website", name: "hi.（默认）", description: "", preview_url: "/static/app-icon/website/icon_256.png", favicon_url: "/static/app-icon/website/icon_32.png" },
+            { id: "orange", name: "暖橙", description: "", preview_url: "/static/app-icon/orange/icon_256.png", favicon_url: "/static/app-icon/orange/icon_32.png" },
+          ],
+        }));
+      }
+      return previousFetch(url, options);
+    }));
+    try {
+      const { wrapper } = await mountApp();
+      await flushPromises();
+      const railBrand = wrapper.get(".rail .brand");
+      expect(railBrand.classes()).toContain("brand--custom-icon");
+      expect(railBrand.get("img.brand__img").attributes("src")).toBe("/static/app-icon/orange/icon_256.png");
+      // Close the initial company tab to reveal the Home welcome card, which keeps plain text "hi.".
+      await wrapper.get(".ws-tab__close").trigger("click");
+      await flushPromises();
+      const startBrand = wrapper.get(".start-brand");
+      expect(startBrand.find("img").exists()).toBe(false);
+      expect(startBrand.text()).toBe("hi.");
+
+      useNotificationsStore().applyAppIcon({
+        id: "website",
+        preview_url: "/static/app-icon/website/icon_256.png",
+        favicon_url: "/static/app-icon/website/icon_32.png",
+      });
+      await flushPromises();
+      expect(railBrand.classes()).not.toContain("brand--custom-icon");
+      expect(railBrand.find("img.brand__img").exists()).toBe(false);
+      expect(railBrand.text()).toBe("hi.");
+    } finally {
+      document.getElementById("appIconLink")?.remove();
+    }
   });
 });
 

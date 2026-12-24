@@ -35,6 +35,8 @@ body[data-page="workspace"] { margin: 0; overflow-x: clip; }
 .shell { display: grid; grid-template-columns: 72px 1fr; min-height: 100vh; }
 .rail { display: flex; flex-direction: column; align-items: stretch; gap: 2px; padding: 12px 6px; border-right: 1px solid var(--line); position: sticky; top: 0; height: 100vh; min-width: 0; background: var(--surface); }
 .brand { font-weight: 800; font-size: 22px; padding: 4px 0 14px; text-align: center; cursor: default; user-select: none; }
+.brand--custom-icon { padding: 0; background: transparent; }
+.brand__img { width: 100%; height: 100%; display: block; object-fit: contain; pointer-events: none; user-select: none; }
 .rail-link { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 7px 2px; border-radius: 8px; color: inherit; text-decoration: none; font-size: 12px; text-align: center; }
 .rail-icon { font-size: 17px; line-height: 1; }
 .rail-link:hover { background: var(--line); }

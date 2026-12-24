@@ -255,13 +255,16 @@ def test_tauri_app_icon_is_selected_from_bundled_assets_and_applied_by_the_priva
     assert "backend.webview_data_directory()," in main
     assert "backend.allow_print_popups()," in main
     assert "AppIconState::new(app_icon_id)" in main
+    assert "if let RunEvent::Ready = event" in main
+    assert main.count("app_icon::apply(") >= 2
     assert main.count("app_icon::restore_window(&window)") == 2
     assert "load_selected" not in host_rpc
     assert ".set_icon(Some(self.tray.clone()))" in app_icon
     assert "state.release_handles()" in main
     assert "self.window(&window)" in app_icon and ".set_icon(self.image.clone())" in app_icon
     for operation in ("run_on_main_thread", "setApplicationIconImage", "dockTile().display()",
-                      "WM_SETICON", "SetClassLongPtrW", "DestroyIcon", "GCLP_HICONSM"):
+                      "WM_SETICON", "SetClassLongPtrW", "SetWindowPos", "SWP_FRAMECHANGED",
+                      "GetAncestor", "GA_ROOTOWNER", "DestroyIcon", "GCLP_HICONSM"):
         assert operation in app_icon
     assert "HostRpcCommand::SetAppIcon" in host_rpc
     assert '"set_app_icon"' in host_rpc

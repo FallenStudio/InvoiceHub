@@ -79,9 +79,8 @@ async function selectAppIcon(iconId: string): Promise<void> {
       body: { icon: iconId },
     });
     const applied = payload.icons?.find((item) => item.id === payload.icon) ?? null;
-    if (applied?.favicon_url) {
-      notifications.selectedIcon = applied.id;
-      notifications.setBaseFavicon(applied.favicon_url);
+    if (applied) {
+      notifications.applyAppIcon(applied);
     }
     toast(`应用图标已切换为：${applied?.name || payload.icon}`);
     emit("reload");
@@ -222,7 +221,7 @@ onBeforeUnmount(() => {
       <div class="settings-card__head">
         <div>
           <h4>应用图标</h4>
-          <p>窗口、任务栏、托盘、macOS Dock 和浏览器标签会即时同步，重启后保留选择。已签名的安装包和应用文件仍使用默认图标 hi.。</p>
+          <p>窗口、任务栏、软件切换（⌘+Tab / Alt+Tab）、托盘、macOS Dock、工作区左上角与浏览器标签会即时同步，重启后保留选择。已签名的安装包和应用文件仍使用默认图标 hi.。</p>
         </div>
       </div>
       <p class="muted" role="status" aria-live="polite">{{ iconStatusText }}</p>

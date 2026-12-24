@@ -2,6 +2,16 @@
 
 ## 未发布
 
+### 2026-12-24 完善系统切换器图标同步并联动工作区左上角图标块
+
+- **桌面端系统切换器图标同步加固（macOS `⌘+Tab` / Dock 与 Windows `Alt+Tab` / 任务栏）**：
+  - 在 `src-tauri/src/main.rs` 的 `RunEvent::Ready` 阶段补充 `app_icon::apply(app_handle, app_icon::Change::Restore)`（仅在 `setup` 成功时执行），确保应用图标在 OS 事件循环启动完成及 Tauri 自身 macOS `Ready` 钩子之后重新应用，避免启动或开发态下 Dock 与 `⌘+Tab` 切换器被回写回默认图标；
+  - 在 `src-tauri/src/app_icon.rs` 的 `restore_window()` 中对 macOS 同步刷新 `set_dock_icon`，补齐 `tao` 在 macOS 上 `window.set_icon` 为空实现导致的隐藏/托盘重开未刷新问题；对 Windows 将大图标 `ICON_BIG` 尺寸下限提升至 `64px`（上限 `256px`，小图标保持精确 `SM_CXSMICON`），并在写入 `WM_SETICON` / `SetClassLongPtrW` 后调用 `SetWindowPos(..., SWP_FRAMECHANGED)` 及将 `WM_SETICON` 同步到独立根属主窗口（`GetAncestor(..., GA_ROOTOWNER)`），提升 `Alt+Tab` 与任务栏刷新稳定性。
+- **仅工作区左上角 `hi.` 图标块随应用图标联动（其它页面保持文字 `hi.`）**：
+  - 在 `src/invoice_hub/api/app.py::app_icon_favicon_link()` 为 `#appIconLink` 注入 `data-app-icon` 与 `data-app-icon-preview`，使工作区首屏即可零闪烁同步已选图标；
+  - 在 `frontend/src/stores/notifications.ts`、`frontend/src/components/SettingsAppearancePanel.vue`、`frontend/src/App.vue`、`frontend/src/prototype.css` 与 `frontend/src/styles.css` 中，仅将工作区左侧栏顶部 `.rail .brand` 接入当前应用图标联动（切换为 `orange`/`teal`/`violet` 时即时展示对应 44×44 PNG 图标，切回 `website` 恢复默认 `hi.` 块），起始页欢迎卡、关于页与全部经典页顶栏保持文字 `hi.`；同步更新外观说明文案、重建提交 `web/static/app/` 产物，并补齐 Rust/Python/前端测试。
+- **验证范围与未覆盖项**：通过 Rust 1.85.0 `cargo test`（115 项）与 `cargo clippy --all-targets -- -D warnings`、`vue-tsc --noEmit`、36 文件 307 项 Vitest、`vite build`、88 项 Python 契约/图标测试、`ruff check`、`git diff --check`，以及隔离无头 Chrome `wave0_ux_e2e` 与 `wave4_native_skins_e2e`；并在本机 `http://127.0.0.1:18766` 实时核验当前皮肤与 `?no_skin=1` 下的图标切换、还原及边界隔离。**未覆盖**：macOS 真实打包 `.app` 内 `⌘+Tab` / Dock 实机目视验收、Windows 实机 `Alt+Tab` / 任务栏（及固定快捷方式边界）验收、真实默认配置（`8766`）、正式 Windows BAT、原生选择器与远端 CI；未推送远端、未合入 `main`。
+
 ### 2026-12-24 优化侧栏目录比较按钮与提示卡样式
 
 - **修复侧栏「⇄ 比较」按钮撑破行高与视觉突兀问题**：

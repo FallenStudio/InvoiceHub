@@ -55,6 +55,13 @@ const route = useRoute();
 const router = useRouter();
 const recovery = computed(() => skinBypassRequested(route.query.no_skin));
 const classicHref = (href: string) => recovery.value ? `${href}?no_skin=1` : href;
+// Only the workspace rail top-left brand emblem mirrors non-default desktop app icons
+// (orange/teal/violet); website default, Home welcome, About, and classic pages stay "hi.".
+const railBrandIconUrl = computed(() => {
+  const iconId = notifications.selectedIcon;
+  if (!iconId || iconId === "website") return "";
+  return notifications.selectedIconPreviewUrl;
+});
 // /temporary stays a real route (desktop drag-in targets it), but like the prototype it is a
 // dialog over the view that was open before; closing returns to that view's address.
 const underlay = ref<{ name: string; path: string }>({ name: "home", path: "/" });
@@ -343,6 +350,7 @@ function onGlobalKeydown(event: KeyboardEvent): void {
 onMounted(() => {
   void system.refresh();
   void notifications.load();
+  void notifications.refreshAppIcon();
   void agents.loadApprovals(true);
   window.addEventListener("workspace:navigate", handoff);
   window.addEventListener("keydown", onGlobalKeydown);
@@ -440,7 +448,13 @@ function showShutdown(): void { shutdownOpen.value = true; }
 <template>
   <div class="shell" :class="{ 'shell--module': classic, 'shell--sidebar-open': sidebarOpen }" :style="{ '--ws-sidebar': `${workspace.sidebarWidth}px` }">
     <nav class="rail" aria-label="模块">
-      <span class="brand" v-tooltip="'双击：只刷新本页'" @dblclick="refreshPage">hi.</span>
+      <span
+        class="brand"
+        :class="{ 'brand--custom-icon': Boolean(railBrandIconUrl) }"
+        :data-app-icon="notifications.selectedIcon || 'website'"
+        v-tooltip="'双击：只刷新本页'"
+        @dblclick="refreshPage"
+      ><img v-if="railBrandIconUrl" class="brand__img" :src="railBrandIconUrl" alt="InvoiceHub" draggable="false"><template v-else>hi.</template></span>
       <RouterLink :to="{ path: '/', query: recovery ? { no_skin: '1' } : {} }" class="rail-link"><WorkspaceIcon name="home" />首页</RouterLink>
       <RouterLink :to="{ name: 'temporary', query: recovery ? { no_skin: '1' } : {} }" class="rail-link rail-link--tool" v-tooltip="'识别零散发票，不写入任何公司档案'" aria-haspopup="dialog"><WorkspaceIcon name="temp" />临时识别</RouterLink>
       <template v-for="item in MODULES" :key="item.id">

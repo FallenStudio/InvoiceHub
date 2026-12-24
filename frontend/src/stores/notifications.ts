@@ -18,7 +18,11 @@ export const useNotificationsStore = defineStore("notifications", () => {
   let baseFaviconHref = "";
   let faviconGeneration = 0;
   let iconRequest = 0;
-  const selectedIcon = ref("");
+  const initialIconLink = typeof document !== "undefined" ? document.getElementById("appIconLink") : null;
+  const initialIconId = initialIconLink?.getAttribute("data-app-icon")?.trim() || "";
+  const initialPreviewUrl = initialIconLink?.getAttribute("data-app-icon-preview")?.trim() || "";
+  const selectedIcon = ref(initialIconId);
+  const selectedIconPreviewUrl = ref(initialPreviewUrl);
 
   function setBaseFavicon(href: string): void {
     if (!href || typeof document === "undefined") return;
@@ -31,10 +35,31 @@ export const useNotificationsStore = defineStore("notifications", () => {
     link.rel = "icon";
     link.type = "image/png";
     link.href = href;
+    if (selectedIcon.value) link.dataset.appIcon = selectedIcon.value;
+    if (selectedIconPreviewUrl.value) link.dataset.appIconPreview = selectedIconPreviewUrl.value;
     const old = document.getElementById(link.id);
     if (old) old.replaceWith(link);
     else document.head.appendChild(link);
     drawFaviconWithBadge(unreadCount.value);
+  }
+
+  function applyAppIcon(icon: { id?: string; favicon_url?: string; preview_url?: string } | null | undefined): void {
+    if (!icon) return;
+    const id = String(icon.id || "").trim();
+    const preview = String(icon.preview_url || "").trim();
+    const favicon = String(icon.favicon_url || "").trim();
+    if (id) selectedIcon.value = id;
+    if (preview) selectedIconPreviewUrl.value = preview;
+    if (favicon) {
+      if (baseFaviconHref !== favicon) setBaseFavicon(favicon);
+      else if (typeof document !== "undefined") {
+        const link = document.getElementById("appIconLink");
+        if (link) {
+          if (selectedIcon.value) link.dataset.appIcon = selectedIcon.value;
+          if (selectedIconPreviewUrl.value) link.dataset.appIconPreview = selectedIconPreviewUrl.value;
+        }
+      }
+    }
   }
 
   async function refreshAppIcon(): Promise<void> {
@@ -43,8 +68,7 @@ export const useNotificationsStore = defineStore("notifications", () => {
       const data = await request<AppIconsPayload>("/api/v1/app-icon");
       const applied = data.icons?.find((item) => item.id === data.icon);
       if (turn !== iconRequest || !applied?.favicon_url) return;
-      selectedIcon.value = applied.id;
-      if (baseFaviconHref !== applied.favicon_url) setBaseFavicon(applied.favicon_url);
+      applyAppIcon(applied);
     } catch {
       // Keep the last confirmed icon until the next event or reconnect.
     }
@@ -209,6 +233,8 @@ export const useNotificationsStore = defineStore("notifications", () => {
     clearAll,
     setUnread,
     selectedIcon,
+    selectedIconPreviewUrl,
+    applyAppIcon,
     setBaseFavicon,
     refreshAppIcon,
   };

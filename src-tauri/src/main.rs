@@ -335,7 +335,17 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let exit_code = app.run_return(|app_handle, event| {
+    let run_setup_failed = Arc::clone(&setup_failed);
+    let exit_code = app.run_return(move |app_handle, event| {
+        if let RunEvent::Ready = event {
+            // Re-apply after the OS event loop finishes launching (and after Tauri's own macOS
+            // Ready hook) so Dock / Cmd+Tab and Windows Alt+Tab / Taskbar receive the saved icon.
+            if !run_setup_failed.load(Ordering::Acquire) {
+                if let Err(error) = app_icon::apply(app_handle, app_icon::Change::Restore) {
+                    eprintln!("InvoiceHub could not refresh the desktop icon after launch: {error}");
+                }
+            }
+        }
         #[cfg(windows)]
         if let RunEvent::Exit = event {
             if let Some(state) = app_handle.try_state::<app_icon::AppIconState>() {

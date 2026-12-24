@@ -136,6 +136,7 @@ def test_all_page_heads_keep_the_selected_app_icon_when_skin_is_bypassed(
     client = TestClient(_app(tmp_path, monkeypatch))
     assert client.put("/api/v1/app-icon", json={"icon": "violet"}).status_code == 200
     favicon = f'/static/app-icon/violet/icon_32.png?v={APP_ICON_ASSET_VERSION}'
+    preview = f'/static/app-icon/violet/icon_256.png?v={APP_ICON_ASSET_VERSION}'
 
     for path in (
         "/workspace",
@@ -155,6 +156,8 @@ def test_all_page_heads_keep_the_selected_app_icon_when_skin_is_bypassed(
         assert page.status_code == 200, path
         assert 'id="appIconLink"' in page.text
         assert favicon in page.text
+        assert 'data-app-icon="violet"' in page.text
+        assert f'data-app-icon-preview="{preview}"' in page.text
 
     print_page = _template(
         "invoice_print.html",
