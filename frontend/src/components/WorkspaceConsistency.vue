@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { request } from "../api/client";
+import { ApiError, request } from "../api/client";
 import type {
   Company,
   CompanyConsistencyPayload,
@@ -274,7 +274,13 @@ async function load(): Promise<void> {
     };
     legacyGroups.value = Array.isArray(payload.groups) ? payload.groups : [];
   } catch (cause) {
-    if (mine === loadGeneration) error.value = errorText(cause) || "加载一致性报告失败";
+    if (mine === loadGeneration) {
+      if (props.company && cause instanceof ApiError && cause.status === 404) {
+        error.value = "当前运行中的后端尚未载入公司级一致性接口（HTTP 404）。请先重启本机 InvoiceHub 服务，再刷新本页。";
+      } else {
+        error.value = errorText(cause) || "加载一致性报告失败";
+      }
+    }
   } finally {
     if (mine === loadGeneration) loading.value = false;
   }

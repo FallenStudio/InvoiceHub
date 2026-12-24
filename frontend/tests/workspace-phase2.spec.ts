@@ -977,6 +977,7 @@ describe("Phase 2 WS-12 generic file browser and active invoice file actions", (
     expect(roWrap.text()).not.toContain("移动到其他目录…");
 
     // Clicking manual review on non-monitored local dir uses auto-math and posts to company dir endpoint
+    expect(roWrap.find("button.status-action-btn").text()).toBe("编辑");
     await roWrap.findAll('[role="menuitem"]').find((b) => b.text() === "编辑手改字段…")!.trigger("click");
     await flushPromises();
     const roDialog = new DOMWrapper(document.body.querySelector('[role="dialog"]')!);
@@ -999,6 +1000,31 @@ describe("Phase 2 WS-12 generic file browser and active invoice file actions", (
       target_id: "t_a_0",
     });
     roWrap.unmount();
+
+    // Pending-review local row uses the clickable 待核对 pill directly without a redundant 核对 text button beside it
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url === "/api/v1/invoice-tags") return new Response(JSON.stringify({ ok: true, revision: 1, tags: [] }), { status: 200 });
+        if (url.includes("/directories/cost_invoice_dir/invoices")) {
+          return new Response(JSON.stringify({
+            ok: true,
+            count: 1,
+            page: 1,
+            page_size: 100,
+            read_only: false,
+            directory: { ...DIRS_A[0], active: true, read_only: false },
+            items: [{ ...invoiceRow, status: "待核对", review_reasons: ["未识别发票大类"] }],
+          }), { status: 200 });
+        }
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }),
+    );
+    const pendingWrap = mount(DirectoryInvoices, { props: { company: COMPANY_A, dirKey: "cost_invoice_dir" }, attachTo: document.body });
+    await flushPromises();
+    expect(pendingWrap.find("button.status-review-btn").text()).toBe("待核对");
+    expect(pendingWrap.find("button.status-action-btn").exists()).toBe(false);
+    pendingWrap.unmount();
 
     // Remote server-bound directory must remain strictly read-only (no manual review / preview / rename / move)
     vi.stubGlobal(

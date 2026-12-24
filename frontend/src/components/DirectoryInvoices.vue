@@ -1125,6 +1125,7 @@ onBeforeUnmount(() => {
                   v-if="row.status === '待核对' && localReviewable && row.source_path"
                   type="button"
                   class="tag pill-warn status-review-btn"
+                  :aria-label="`核对 ${row.invoice_number || row.source_file}`"
                   v-tooltip="reviewTooltip(row)"
                   @click="openManualEdit(row)"
                 >待核对</button>
@@ -1136,12 +1137,12 @@ onBeforeUnmount(() => {
                 >{{ row.status || "—" }}</span>
                 <span v-if="row.has_manual_override" class="tag status-manual-badge">已手改</span>
                 <button
-                  v-if="localReviewable && row.source_path"
+                  v-if="localReviewable && row.source_path && row.status !== '待核对'"
                   type="button"
                   class="link status-action-btn"
-                  :aria-label="`${row.status === '待核对' ? '核对' : '编辑'} ${row.invoice_number || row.source_file}`"
+                  :aria-label="`编辑 ${row.invoice_number || row.source_file}`"
                   @click="openManualEdit(row)"
-                >{{ row.status === "待核对" ? "核对" : "编辑" }}</button>
+                >编辑</button>
               </td>
               <td v-if="selectable" class="select-cell">
                 <input

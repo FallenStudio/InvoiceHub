@@ -9,6 +9,7 @@ import {
 } from "../modules";
 import { useCompaniesStore } from "../stores/companies";
 import { useModulesStore } from "../stores/modules";
+import { useWorkspaceStore } from "../stores/workspace";
 import AutomationEtaxReadonlyView from "./AutomationEtaxReadonlyView.vue";
 import AutomationInvoicingView from "./AutomationInvoicingView.vue";
 import CompanyVouchers from "./CompanyVouchers.vue";
@@ -41,8 +42,23 @@ const route = useRoute();
 const router = useRouter();
 const modules = useModulesStore();
 const companies = useCompaniesStore();
+const workspace = useWorkspaceStore();
 const selection = computed(() => modules.selections[props.module]);
 const company = computed(() => companies.companies.find(item => item.id === selection.value?.companyId));
+
+// Auto-seed the Consistency Center with the current Home/monitored/first company on first entry
+// so switching from Home doesn't stall on an empty selector wall; explicit sidebar picks still stick.
+watch(
+  [() => props.active, () => companies.companies.length, () => selection.value?.companyId],
+  () => {
+    if (props.module !== "consistency" || !props.active || selection.value?.companyId || !companies.companies.length) return;
+    const activeCompanyId = workspace.active?.companyId;
+    const matchedActive = activeCompanyId && companies.companies.some((item) => item.id === activeCompanyId) ? activeCompanyId : "";
+    const fallbackId = matchedActive || companies.companies.find((item) => item.monitored)?.id || companies.companies[0]!.id;
+    modules.select("consistency", { kind: "company", companyId: fallbackId });
+  },
+  { immediate: true },
+);
 const companyNotesReadonlyReason = computed(() => {
   const item = company.value;
   if (!item) return "";
