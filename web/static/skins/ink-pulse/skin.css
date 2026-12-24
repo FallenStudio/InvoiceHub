@@ -1029,18 +1029,19 @@ body[data-page="costs"] .reference-markup-input[readonly] {
 }
 
 body[data-page="costs"] .cost-formula-help {
-  border-color: #05060a;
-  color: var(--ink-white);
-  background: var(--ink-violet-dark);
-  box-shadow: 3px 4px 0 #05060a;
+  min-height: 24px;
+  border: 0;
+  color: var(--ink-muted);
+  background: transparent;
+  box-shadow: none;
 }
 
 body[data-page="costs"] .cost-formula-help:hover,
 body[data-page="costs"] .cost-formula-help:focus-visible {
-  border-color: #05060a;
-  color: var(--ink-white);
-  background: #7046e2;
-  box-shadow: 4px 5px 0 #05060a;
+  border-color: transparent;
+  color: var(--ink-cyan);
+  background: rgba(66, 232, 212, 0.14);
+  box-shadow: none;
   transform: none;
 }
 
@@ -1729,6 +1730,99 @@ html[data-active-skin="ink-pulse"] body[data-page="workspace"]::after {
   mask-position: 100% 0;
 }
 
+/* Workspace dialogs, drawers and menus inherit the ink-print texture and corner splatter
+   masks without altering modal button shadows, contrast, or white invoice/table surfaces. */
+:where(html[data-active-skin="ink-pulse"] body[data-page="workspace"]) :is(.ws-modal-back, .source-preview__backdrop) {
+  background: rgba(8, 9, 16, 0.72);
+  backdrop-filter: blur(5px);
+}
+
+:where(html[data-active-skin="ink-pulse"] body[data-page="workspace"]) .ws-modal {
+  position: relative;
+  isolation: isolate;
+  border: 1.5px solid color-mix(in srgb, var(--ink-violet) 52%, var(--line));
+  background-color: var(--ink-panel);
+  background-image:
+    linear-gradient(155deg, rgba(28, 31, 45, 0.8), rgba(15, 17, 26, 0.89)),
+    url("textures/panel-print-v1.webp");
+  background-position: center, 24% 34%;
+  background-size: auto, 520px 520px;
+  box-shadow: 6px 7px 0 #05060a, 0 26px 64px rgba(0, 0, 0, 0.56);
+}
+
+:where(html[data-active-skin="ink-pulse"] body[data-page="workspace"]) :is(.source-preview-layer > .compare-drawer.source-preview, .compare-drawer, .server-panel) {
+  isolation: isolate;
+  background-color: var(--ink-panel);
+  background-image:
+    linear-gradient(155deg, rgba(29, 32, 46, 0.88), rgba(16, 18, 28, 0.94)),
+    url("textures/panel-print-v1.webp");
+  background-position: center, 62% 28%;
+  background-size: auto, 520px 520px;
+}
+
+:where(html[data-active-skin="ink-pulse"] body[data-page="workspace"]) :is(.ws-modal-back--drawer > .ws-modal, .source-preview-layer > .compare-drawer.source-preview, .compare-drawer, .server-panel) {
+  border-top: 0;
+  border-right: 0;
+  border-bottom: 0;
+  border-left: 2px solid color-mix(in srgb, var(--ink-violet) 58%, var(--line));
+  box-shadow: -14px 0 44px rgba(0, 0, 0, 0.52);
+}
+
+:where(html[data-active-skin="ink-pulse"] body[data-page="workspace"]) :is(.ws-modal, .source-preview-layer > .compare-drawer.source-preview, .server-panel)::before,
+:where(html[data-active-skin="ink-pulse"] body[data-page="workspace"]) .ws-modal::after {
+  content: "";
+  position: absolute;
+  z-index: 0;
+  pointer-events: none;
+  -webkit-mask: url("textures/ink-splatter-atlas-v1.png") 0 0 / 200% 200% no-repeat;
+  mask: url("textures/ink-splatter-atlas-v1.png") 0 0 / 200% 200% no-repeat;
+}
+
+:where(html[data-active-skin="ink-pulse"] body[data-page="workspace"]) :is(.ws-modal, .source-preview-layer > .compare-drawer.source-preview, .server-panel)::before {
+  top: 0;
+  right: 0;
+  width: min(38%, 240px);
+  height: 108px;
+  opacity: 0.28;
+  background: linear-gradient(120deg, var(--ink-cyan), var(--ink-lime));
+  -webkit-mask-position: 100% 0;
+  mask-position: 100% 0;
+}
+
+:where(html[data-active-skin="ink-pulse"] body[data-page="workspace"]) .ws-modal::after {
+  bottom: 0;
+  left: 0;
+  width: min(36%, 220px);
+  height: 96px;
+  opacity: 0.24;
+  background: linear-gradient(110deg, var(--ink-violet), var(--ink-pink));
+  -webkit-mask-position: 0 100%;
+  mask-position: 0 100%;
+}
+
+:where(html[data-active-skin="ink-pulse"] body[data-page="workspace"]) :is(.ws-modal > *, .source-preview-layer > .compare-drawer.source-preview > *, .server-panel > *) {
+  position: relative;
+  z-index: 1;
+}
+
+:where(html[data-active-skin="ink-pulse"] body[data-page="workspace"]) :is(.ws-modal__head, .compare-drawer__head, .server-panel__head) {
+  background: linear-gradient(105deg, rgba(22, 24, 36, 0.72) 0 58%, rgba(56, 36, 108, 0.52) 100%);
+  border-bottom-color: color-mix(in srgb, var(--ink-violet) 38%, var(--line));
+}
+
+:where(html[data-active-skin="ink-pulse"] body[data-page="workspace"]) .ws-modal__body :is(.temporary-dropzone, .overview-notice, .settings-subblock) {
+  background: color-mix(in srgb, var(--ink-panel-raised) 82%, transparent);
+}
+
+:where(html[data-active-skin="ink-pulse"] body[data-page="workspace"]) :is(.ws-menu, .month-picker__popover, .col-picker__menu) {
+  border-color: color-mix(in srgb, var(--ink-violet) 46%, var(--line));
+  background-color: var(--ink-panel);
+  background-image:
+    linear-gradient(155deg, rgba(29, 32, 46, 0.92), rgba(16, 18, 28, 0.96)),
+    url("textures/panel-print-v1.webp");
+  background-size: auto, 420px 420px;
+}
+
 @media (max-width: 640px) {
   html[data-active-skin="ink-pulse"] body[data-page="workspace"]::before,
   html[data-active-skin="ink-pulse"] body[data-page="workspace"]::after {
@@ -1738,6 +1832,12 @@ html[data-active-skin="ink-pulse"] body[data-page="workspace"]::after {
   :where(html[data-active-skin="ink-pulse"] body[data-page="workspace"]) .ws-start-welcome::before,
   :where(html[data-active-skin="ink-pulse"] body[data-page="workspace"]) .ws-start-welcome::after {
     height: 48px;
+  }
+
+  :where(html[data-active-skin="ink-pulse"] body[data-page="workspace"]) :is(.ws-modal, .source-preview-layer > .compare-drawer.source-preview, .server-panel)::before,
+  :where(html[data-active-skin="ink-pulse"] body[data-page="workspace"]) .ws-modal::after {
+    height: 68px;
+    opacity: 0.14;
   }
 }
 

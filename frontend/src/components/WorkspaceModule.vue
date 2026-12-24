@@ -25,6 +25,7 @@ import WorkspaceOcr from "./WorkspaceOcr.vue";
 import WorkspaceSettings from "./WorkspaceSettings.vue";
 import WatchSwitchConfirm from "./WatchSwitchConfirm.vue";
 import WorkspaceIcon from "./WorkspaceIcon.vue";
+import WsInfoTip from "./WsInfoTip.vue";
 import MonthPicker from "./MonthPicker.vue";
 
 const props = defineProps<{ module: ModuleId; path: string; label: string; active: boolean; recovery: boolean }>();
@@ -174,7 +175,7 @@ const switchPath = computed(() => subdir.value?.path ?? company.value?.subdirs.f
       </div>
       <!-- Prototype bkView head: info, period picker (months that have drafts), primary export. -->
       <div v-if="module === 'bookkeeping' && automationWorkflow === 'bookkeeping' && company && book" class="module-context__tools">
-        <span class="info" tabindex="0" title="所属期决定凭证进哪个月的草稿；记账日期必须落在所属期内。导出只导出审核通过的凭证。">i</span>
+        <WsInfoTip text="所属期决定凭证进哪个月的草稿；记账日期必须落在所属期内。导出只导出审核通过的凭证。" label="所属期与导出说明" />
         <template v-if="book.months.length">
           <MonthPicker v-model="book.month" label="做账所属期" :marked="book.months" :only="true" />
           <button v-if="book.month" type="button" class="ghost" @click="book.month = ''">全部月份</button>

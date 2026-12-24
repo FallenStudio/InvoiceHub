@@ -547,9 +547,20 @@ body[data-page="costs"] .markup-rate-percent {
 }
 
 .cost-formula-help {
-  border-color: #9b6d22;
-  background: linear-gradient(180deg, #ffe48f, #f0ae38);
-  color: #6a4218;
+  min-height: 24px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  box-shadow: none;
+}
+
+.cost-formula-help:hover,
+.cost-formula-help:focus-visible {
+  border-color: transparent;
+  background: rgba(47, 157, 131, 0.12);
+  color: #1f735b;
+  box-shadow: none;
+  transform: none;
 }
 
 .cost-formula-tooltip {
@@ -1393,6 +1404,104 @@ html[data-active-skin="animal-island"] body[data-page="workspace"]::after {
   transform: scaleX(-1) rotate(-12deg);
 }
 
+/* Workspace dialogs, drawers and menus inherit the paper-grain/leaf-confetti textures and
+   soft botanical corner masks while preserving contrast and white invoice/table surfaces. */
+:where(html[data-active-skin="animal-island"] body[data-page="workspace"]) :is(.ws-modal-back, .source-preview__backdrop) {
+  background: rgba(67, 45, 24, 0.42);
+  backdrop-filter: blur(5px);
+}
+
+:where(html[data-active-skin="animal-island"] body[data-page="workspace"]) .ws-modal {
+  position: relative;
+  isolation: isolate;
+  border: 2px solid color-mix(in srgb, var(--line-strong) 76%, transparent);
+  border-radius: 18px;
+  background-color: var(--surface);
+  background-image:
+    linear-gradient(180deg, rgba(255, 250, 224, 0.9), rgba(247, 236, 193, 0.93)),
+    url("textures/leaf-confetti.png"),
+    url("textures/paper-grain.png");
+  background-position: center, center, center;
+  background-size: auto, 240px, 180px;
+  box-shadow: 0 12px 0 rgba(131, 91, 49, 0.12), 0 24px 54px rgba(90, 59, 36, 0.22);
+}
+
+:where(html[data-active-skin="animal-island"] body[data-page="workspace"]) :is(.source-preview-layer > .compare-drawer.source-preview, .compare-drawer, .server-panel) {
+  isolation: isolate;
+  background-color: var(--surface);
+  background-image:
+    linear-gradient(180deg, rgba(255, 250, 224, 0.92), rgba(247, 236, 193, 0.94)),
+    url("textures/leaf-confetti.png"),
+    url("textures/paper-grain.png");
+  background-position: center, center, center;
+  background-size: auto, 240px, 180px;
+}
+
+:where(html[data-active-skin="animal-island"] body[data-page="workspace"]) :is(.ws-modal-back--drawer > .ws-modal, .source-preview-layer > .compare-drawer.source-preview, .compare-drawer, .server-panel) {
+  border-top: 0;
+  border-right: 0;
+  border-bottom: 0;
+  border-left: 2px solid color-mix(in srgb, var(--line-strong) 76%, transparent);
+  border-radius: 0;
+  box-shadow: -12px 0 38px rgba(90, 59, 36, 0.2);
+}
+
+:where(html[data-active-skin="animal-island"] body[data-page="workspace"]) :is(.ws-modal, .source-preview-layer > .compare-drawer.source-preview, .server-panel)::before,
+:where(html[data-active-skin="animal-island"] body[data-page="workspace"]) .ws-modal::after {
+  content: "";
+  position: absolute;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse at 18% 46%, var(--island-mint-dark) 0 9%, transparent 10%),
+    radial-gradient(ellipse at 38% 69%, var(--island-mint) 0 12%, transparent 13%),
+    radial-gradient(circle at 53% 35%, var(--island-yellow) 0 7%, transparent 8%),
+    radial-gradient(circle at 72% 60%, var(--island-coral) 0 4%, transparent 5%);
+  -webkit-mask-image: linear-gradient(125deg, black 36%, transparent 84%);
+  mask-image: linear-gradient(125deg, black 36%, transparent 84%);
+}
+
+:where(html[data-active-skin="animal-island"] body[data-page="workspace"]) :is(.ws-modal, .source-preview-layer > .compare-drawer.source-preview, .server-panel)::before {
+  top: 0;
+  right: 0;
+  width: min(32%, 196px);
+  height: 76px;
+  opacity: 0.46;
+  transform: scaleX(-1);
+}
+
+:where(html[data-active-skin="animal-island"] body[data-page="workspace"]) .ws-modal::after {
+  bottom: 0;
+  left: 0;
+  width: min(30%, 184px);
+  height: 72px;
+  opacity: 0.4;
+  transform: scaleY(-1);
+}
+
+:where(html[data-active-skin="animal-island"] body[data-page="workspace"]) :is(.ws-modal > *, .source-preview-layer > .compare-drawer.source-preview > *, .server-panel > *) {
+  position: relative;
+  z-index: 1;
+}
+
+:where(html[data-active-skin="animal-island"] body[data-page="workspace"]) :is(.ws-modal__head, .compare-drawer__head, .server-panel__head) {
+  background: linear-gradient(180deg, rgba(255, 250, 224, 0.78), rgba(248, 239, 201, 0.56));
+  border-bottom-color: color-mix(in srgb, var(--line-strong) 48%, var(--line));
+}
+
+:where(html[data-active-skin="animal-island"] body[data-page="workspace"]) .ws-modal__body :is(.temporary-dropzone, .overview-notice, .settings-subblock) {
+  background: color-mix(in srgb, var(--surface-2) 84%, transparent);
+}
+
+:where(html[data-active-skin="animal-island"] body[data-page="workspace"]) :is(.ws-menu, .month-picker__popover, .col-picker__menu) {
+  border-color: color-mix(in srgb, var(--line-strong) 76%, transparent);
+  background-color: var(--surface);
+  background-image:
+    linear-gradient(180deg, rgba(255, 250, 224, 0.94), rgba(248, 239, 201, 0.92)),
+    url("textures/paper-grain.png");
+  background-size: auto, 180px;
+}
+
 @media (max-width: 640px) {
   html[data-active-skin="animal-island"] body[data-page="workspace"]::before,
   html[data-active-skin="animal-island"] body[data-page="workspace"]::after {
@@ -1402,6 +1511,12 @@ html[data-active-skin="animal-island"] body[data-page="workspace"]::after {
   :where(html[data-active-skin="animal-island"] body[data-page="workspace"]) .ws-start-welcome::before,
   :where(html[data-active-skin="animal-island"] body[data-page="workspace"]) .ws-start-welcome::after {
     height: 48px;
+  }
+
+  :where(html[data-active-skin="animal-island"] body[data-page="workspace"]) :is(.ws-modal, .source-preview-layer > .compare-drawer.source-preview, .server-panel)::before,
+  :where(html[data-active-skin="animal-island"] body[data-page="workspace"]) .ws-modal::after {
+    height: 52px;
+    opacity: 0.24;
   }
 }
 

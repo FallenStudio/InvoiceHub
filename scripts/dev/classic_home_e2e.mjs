@@ -246,7 +246,7 @@ await runBrowserScenario({ name: 'classic-home', fixture: 'classic_home_fixture.
     assert.match(served.src, /\?v=20261218-preview-text-1$/);
     const sourceHash = createHash('sha256').update(await readFile(resolve(repo, 'web/static/js/page-index.js'))).digest('hex');
     assert.equal(createHash('sha256').update(served.js).digest('hex'), sourceHash);
-    assert.match(served.cssHref, /\?v=20261223-bug10-topbar-1$/);
+    assert.match(served.cssHref, /\?v=20261224-ui-polish-1$/);
     const cssSourceHash = createHash('sha256').update(await readFile(resolve(repo, 'web/static/css/app.css'))).digest('hex');
     assert.equal(createHash('sha256').update(served.css).digest('hex'), cssSourceHash);
     for (const area of ["bookkeeping","settings"]) {

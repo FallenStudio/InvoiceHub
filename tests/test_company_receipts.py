@@ -134,5 +134,18 @@ def test_change_during_render_and_expired_job_are_refused(setup, monkeypatch):
         return result
     monkeypatch.setattr(service.renderer, 'get_page', change_after_render)
     assert client.get(url).status_code == 409
+    assert client.get(url + '/layer').status_code == 409
     service._jobs.clear()
     assert client.post(job['keep_alive_url']).status_code == 410
+
+
+def test_receipt_preview_text_layer_returns_pdf_words(setup):
+    client, company, _bank, service = setup
+    preview = service.catalog(company)['records'][0]['preview']
+    job = client.post(base(company), json=preview).json()
+    layer_url = job['files'][0]['page_url_template'].replace('{page_number}', '1') + '/layer'
+    response = client.get(layer_url)
+    assert response.status_code == 200
+    assert response.headers['cache-control'] == 'private, no-store'
+    payload = response.json()
+    assert payload['width'] > 0 and payload['height'] > 0 and isinstance(payload['words'], list)

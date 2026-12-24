@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { vTooltip } from "../tooltip";
+import WorkspaceIcon from "./WorkspaceIcon.vue";
 
 withDefaults(
   defineProps<{
@@ -19,5 +20,5 @@ withDefaults(
     type="button"
     class="ws-info-tip"
     :aria-label="label"
-  >i</button>
+  ><WorkspaceIcon name="help" /></button>
 </template>

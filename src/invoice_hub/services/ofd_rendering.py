@@ -134,22 +134,36 @@ def ofd_text_layer(path: Path, page_number: int) -> dict:
     if not (0 < width < 100000 and 0 < height < 100000):
         raise OFDPreviewError("ofd_invalid_document")
     words = []
-    # Only directly positioned horizontal objects. Do not guess transformed glyphs.
-    for obj in page.findall("o:Content/o:Layer/o:TextObject", ns):
-        if obj.get("CTM") or obj.get("Visible") == "false" or obj.get("ReadDirection", "0") != "0":
-            continue
-        x, y, w, h = map(float, obj.attrib["Boundary"].split())
-        size = float(obj.attrib["Size"])
-        for code in obj.findall("o:TextCode", ns):
-            value = code.text or ""
-            if not value.strip() or code.get("DeltaY"):
+
+    def iter_horizontal_text_objects(container):
+        for child in list(container):
+            tag = child.tag.rsplit("}", 1)[-1]
+            if child.get("Visible") == "false" or child.get("CTM"):
                 continue
-            start = x - left + float(code.get("X", "0"))
-            baseline = y - top + float(code.get("Y", str(size)))
-            advance = sum(size if ord(c) > 127 else size * 0.55 for c in value)
-            bounds = [start, baseline - size, min(x-left+w, start+advance), baseline+size*0.2]
-            if all(math.isfinite(n) for n in bounds) and bounds[2] > start and size > 0 and h > 0:
-                words.append([*bounds, value])
+            if tag == "TextObject":
+                if child.get("ReadDirection", "0") == "0":
+                    yield child
+            elif tag == "PageBlock":
+                yield from iter_horizontal_text_objects(child)
+
+    # Only directly positioned horizontal objects (including non-transformed PageBlock
+    # children common in Chinese e-invoice OFDs). Never guess CTM-transformed glyphs.
+    for layer in page.findall("o:Content/o:Layer", ns):
+        if layer.get("Visible") == "false" or layer.get("CTM"):
+            continue
+        for obj in iter_horizontal_text_objects(layer):
+            x, y, w, h = map(float, obj.attrib["Boundary"].split())
+            size = float(obj.attrib["Size"])
+            for code in obj.findall("o:TextCode", ns):
+                value = code.text or ""
+                if not value.strip() or code.get("DeltaY"):
+                    continue
+                start = x - left + float(code.get("X", "0"))
+                baseline = y - top + float(code.get("Y", str(size)))
+                advance = sum(size if ord(c) > 127 else size * 0.55 for c in value)
+                bounds = [start, baseline - size, min(x-left+w, start+advance), baseline+size*0.2]
+                if all(math.isfinite(n) for n in bounds) and bounds[2] > start and size > 0 and h > 0:
+                    words.append([*bounds, value])
     return {"width": width, "height": height, "rotation": 0, "words": words}
 
 

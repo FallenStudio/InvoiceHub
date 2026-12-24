@@ -2,6 +2,18 @@
 
 ## 未发布
 
+### 2026-12-24 预览反馈 UI 统一优化、PDF/OFD 预览文字层补齐与 MCP 协议 `hi.` 图标
+
+- **提示图标全站统一（圆圈 `?` 线条风格）**：
+  - 在 `frontend/src/icons.ts` 新增 `help` 细线条圆圈 `?` SVG，统一替换 `WsInfoTip.vue`、`WorkspaceModule.vue`（移除零散 `<span class="info">i</span>`）以及经典 `web/templates/costs.html`（`.cost-formula-help` 由 `!` 升级为同款 SVG）；修复 `prototype.css` 中 `.overview-section__head button` 特异度压变形 `.ws-info-tip` 的问题，确保全部标题旁提示图标保持紧凑 `18×18px` 正圆，刷新经典静态样式版本至 `app.css?v=20261224-ui-polish-1` 与 `workspace-embed.css?v=20261224-ui-polish-1`。
+- **工作区弹窗、抽屉与浮层接入装饰皮肤纹理/蒙版**：
+  - 为 `web/static/skins/ink-pulse/skin.css`（印刷底纹 `panel-print-v1.webp` + 双角喷墨蒙版 `ink-splatter-atlas-v1.png` + 暗紫毛玻璃遮罩）与 `web/static/skins/animal-island/skin.css`（纸纹/叶片底纹 + 双角柔和植物蒙版 + 暖棕毛玻璃遮罩）补齐 `.ws-modal`、`.source-preview`、`.compare-drawer`、`.server-panel` 与菜单浮层规则；角标严格约束在弹窗内边界（零负偏移、零旋转外扩，确保 `scrollWidth <= clientWidth`），并保持 `.ws-modal__x`、`button.primary` 对比度及白底票面/单据表不受干扰。
+- **PDF / OFD 原票预览缩放与鼠标选字复制全入口补齐**：
+  - 扩展 `ofd_rendering.py::ofd_text_layer()` 递归读取无 `CTM` 变换的 `<PageBlock>` 嵌套文字对象（仍跳过含 `CTM`/隐藏/非横排对象）；新增银行回单 `GET /api/v1/companies/{company_id}/receipt-preview-jobs/{job_id}/pages/{page_number}/layer` 与服务器只读来源 `GET /api/v1/sources/{sid}/previews/{job_id}/[files/{file_number}/]pages/{page}/layer` 接口；同步接入 `SourcePreview.vue`、`ServerPreviewDrawer.vue`，并将 `ServerSourcesPanel.vue` 单文件预览升级为 `InvoicePreviewZoomStage`；为经典预览 `#filePreviewTextLayer` 补齐仅文字命中与选区高亮样式。
+- **MCP 协议 `serverInfo.icons` 补齐 `hi.` 品牌图标**：
+  - 在 `src/invoice_hub/mcp/protocol.py` 为 MCP `2025-11-25`（SEP-973）`initialize` 响应的 `serverInfo` 补充 `title` 与内联 64×64 官方 `hi.` PNG + 矢量 SVG `icons`（零外网与本地路径暴露，旧协议版本保持精简字段）；另实查确认本机 WorkBuddy 5.13.1 桌面端「MCP 服务管理」自定义列表映射函数尚未读取 `serverInfo.icons` 或 `mcp.json` 图标字段，因此该版本 WorkBuddy 仍会回退首字母方块，需待客户端侧支持 SEP-973 或自定义图标字段。
+- **验证范围与未覆盖项**：通过 `vue-tsc --noEmit`、36 文件 306 项 Vitest、`vite build`、13 组相关 Python `pytest`（含新增 MCP 图标、OFD `PageBlock`、回单与服务器 `/layer` 单测及文档契约）、`ruff`、`mypy`、`compileall`、41 项 Node 交互测试、`git diff --check`，以及隔离无头 Chrome 实跑 `wave4_native_skins_e2e`、`wave0_ux_e2e`、`cost_v2_e2e`、`classic_home_e2e`、`month_review_e2e`（五外观 × 桌面/窄屏、弹窗纹理蒙版零溢出、提示图标尺寸与 PDF 划词复制均通过）；实时核验本机 `http://127.0.0.1:18766` 当前皮肤与 `?no_skin=1`。**未覆盖**：真实默认配置（`8766`）、真实企业业务副本与真实复杂 OFD 发票、正式 Windows BAT / 命名管道、浏览器前台拉起、系统原生选择器、双平台打包成品与远端 CI；未推送远端、未合入 `main`。
+
 ### 2026-12-23 修复经典首页顶栏布局与窄按钮溢出（BUG-10）
 
 - **问题根因与修复**：

@@ -34,5 +34,6 @@ export const WORKSPACE_ICONS: Record<string, string> = {
   server:'<rect x="4" y="3" width="16" height="13" rx="2"/><path d="M12 16v5M3.5 21h17"/><circle cx="12" cy="21" r="1.6" fill="currentColor" stroke="none"/>',
   auto:'<path d="M13 2 4 14h7l-1 8 10-12h-7z"/>',
   agent:'<rect x="4" y="6" width="16" height="12" rx="3"/><path d="M9 11h.01M15 11h.01M9 15h6M12 2v4M2 12h2M20 12h2"/>',
-  activity:'<path d="M3 12h4l2.5-6 4 12 2.5-6H21"/>'
+  activity:'<path d="M3 12h4l2.5-6 4 12 2.5-6H21"/>',
+  help:'<circle cx="12" cy="12" r="9.5"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><circle cx="12" cy="17" r="0.9" fill="currentColor" stroke="none"/>'
 };

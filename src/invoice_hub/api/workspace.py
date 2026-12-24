@@ -40,7 +40,7 @@ def embed_workspace_page(text: str, request: Request) -> str:
     # Only layout/navigation/SSE lifetime is adapted. The existing page/controller
     # keeps all business actions and their server-side confirmation/CAS contracts.
     resources = (
-        '<link rel="stylesheet" href="/static/css/workspace-embed.css?v=20261116-prototype-3">'
+        '<link rel="stylesheet" href="/static/css/workspace-embed.css?v=20261224-ui-polish-1">'
         '<script src="/static/js/workspace-embed.js?v=20261201-embed-guard-1"></script>'
     )
     return workspace_appearance_policy(text).replace("</head>", resources + "\n</head>", 1)

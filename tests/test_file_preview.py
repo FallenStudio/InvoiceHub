@@ -534,3 +534,47 @@ def test_preview_creation_waits_for_the_app_state_lock(tmp_path: Path, monkeypat
         assert not finished.wait(0.3)
     worker.join(timeout=10)
     assert finished.is_set()
+
+
+def test_ofd_text_layer_reads_page_block_and_skips_transformed_blocks(tmp_path: Path) -> None:
+    import zipfile
+
+    from invoice_hub.services.ofd_rendering import ofd_text_layer
+
+    ofd_path = tmp_path / "pageblock.ofd"
+    with zipfile.ZipFile(ofd_path, "w") as archive:
+        archive.writestr(
+            "OFD.xml",
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<ofd:OFD xmlns:ofd="http://www.ofdspec.org/2016" Version="1.1">'
+            "<ofd:DocBody><ofd:DocRoot>Doc_0/Document.xml</ofd:DocRoot></ofd:DocBody>"
+            "</ofd:OFD>",
+        )
+        archive.writestr(
+            "Doc_0/Document.xml",
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<ofd:Document xmlns:ofd="http://www.ofdspec.org/2016">'
+            "<ofd:CommonData><ofd:PageArea><ofd:PhysicalBox>0 0 210 140</ofd:PhysicalBox></ofd:PageArea></ofd:CommonData>"
+            '<ofd:Pages><ofd:Page ID="1" BaseLoc="Pages/Page_0/Content.xml"/></ofd:Pages>'
+            "</ofd:Document>",
+        )
+        archive.writestr(
+            "Doc_0/Pages/Page_0/Content.xml",
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<ofd:Page xmlns:ofd="http://www.ofdspec.org/2016"><ofd:Content><ofd:Layer ID="1">'
+            '<ofd:PageBlock ID="2">'
+            '<ofd:TextObject ID="3" Boundary="10 20 80 10" Font="1" Size="4">'
+            '<ofd:TextCode X="0" Y="4">25322000000099990001</ofd:TextCode>'
+            "</ofd:TextObject>"
+            "</ofd:PageBlock>"
+            '<ofd:PageBlock ID="4" CTM="1 0 0 1 10 10">'
+            '<ofd:TextObject ID="5" Boundary="10 40 80 10" Font="1" Size="4">'
+            '<ofd:TextCode X="0" Y="4">TRANSFORMED_SKIP</ofd:TextCode>'
+            "</ofd:TextObject>"
+            "</ofd:PageBlock>"
+            "</ofd:Layer></ofd:Content></ofd:Page>",
+        )
+
+    layer = ofd_text_layer(ofd_path, 1)
+    assert layer["width"] == 210.0 and layer["height"] == 140.0
+    assert [word[4] for word in layer["words"]] == ["25322000000099990001"]

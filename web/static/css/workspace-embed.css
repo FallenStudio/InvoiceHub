@@ -44,7 +44,8 @@ html[data-workspace-embedded="true"] body[data-page="costs"] .cost-command-bar__
 html[data-workspace-embedded="true"] body[data-page="costs"] .cost-view-switcher { justify-content:flex-start; align-items:flex-end; }
 html[data-workspace-embedded="true"] body[data-page="costs"] .cost-tabs { order:1; margin-bottom:-1px; }
 html[data-workspace-embedded="true"] body[data-page="costs"] .cost-formula-help-wrap { order:2; align-self:center; }
-html[data-workspace-embedded="true"] body[data-page="costs"] .cost-formula-help { width:17px; height:17px; font-size:11px; background:var(--surface); color:var(--muted); box-shadow:none; }
+html[data-workspace-embedded="true"] body[data-page="costs"] .cost-formula-help { width:20px; height:20px; min-width:20px; min-height:20px; padding:0; border:0; background:transparent; color:var(--muted); box-shadow:none; }
+html[data-workspace-embedded="true"] body[data-page="costs"] .cost-formula-help .help-circle-icon { width:16px; height:16px; }
 html[data-workspace-embedded="true"] body[data-page="costs"] .cost-view { border-top:0; padding-top:12px; }
 html[data-workspace-embedded="true"] body[data-page="costs"] .cost-view .panel__head h3 { display:none; }
 html[data-workspace-embedded="true"] body[data-page="costs"] .cost-view .panel__head { margin-bottom:12px; align-items:center; }

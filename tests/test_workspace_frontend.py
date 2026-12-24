@@ -65,7 +65,7 @@ def test_classic_embedding_is_explicit_and_keeps_shared_business_controllers(tmp
     assert "workspace-embed.js?v=20261201-embed-guard-1" in embedded.text
     assert embedded.text.index("workspace-embed.js?v=") < embedded.text.index("</head>")
     assert 'id="activeSkinStylesheet"' not in embedded.text
-    assert "workspace-embed.css?v=20261116-prototype-3" in embedded.text
+    assert "workspace-embed.css?v=20261224-ui-polish-1" in embedded.text
     assert "workspace-embed.js" not in client.get(path + "?workspace_embed=0").text
     # Presentation wrapping adds no page-provided script/path to an API request.
     assert client.get("/api/v1/settings?workspace_embed=1").headers["content-type"].startswith("application/json")

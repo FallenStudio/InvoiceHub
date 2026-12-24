@@ -272,6 +272,16 @@ def router() -> APIRouter:
         except CompanyRegistryError as exc:
             return _error_response(exc)
 
+    @routes.get("/api/v1/companies/{company_id}/receipt-preview-jobs/{job_id}/pages/{page_number}/layer")
+    def receipt_preview_layer(request: Request, company_id: str, job_id: str, page_number: int):
+        try:
+            layer = _state(request).company_views.receipts.text_layer(company_id, job_id, page_number)
+            return JSONResponse(layer, headers=PREVIEW_CONTENT_HEADERS)
+        except FilePreviewError as exc:
+            raise HTTPException(exc.status_code, detail=str(exc), headers=PREVIEW_CONTENT_HEADERS) from None
+        except CompanyRegistryError as exc:
+            return _error_response(exc)
+
     @routes.post("/api/v1/companies/{company_id}/receipt-preview-jobs/{job_id}/keep-alive")
     def keep_receipt_preview(request: Request, company_id: str, job_id: str):
         _require_same_origin_write(request)

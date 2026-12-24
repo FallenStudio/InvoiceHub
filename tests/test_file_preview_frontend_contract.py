@@ -1,7 +1,7 @@
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-APP_CSS_VERSION = "20261223-bug10-topbar-1"
+APP_CSS_VERSION = "20261224-ui-polish-1"
 PAGE_INDEX_VERSION = "20261218-preview-text-1"
 
 

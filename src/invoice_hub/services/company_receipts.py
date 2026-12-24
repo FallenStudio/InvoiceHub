@@ -180,6 +180,13 @@ class CompanyReceiptService:
             self._validate(company_id, job_id)
             return result
 
+    def text_layer(self, company_id: str, job_id: str, page: int) -> dict:
+        with self._lock:
+            self._validate(company_id, job_id)
+            result = self.renderer.text_layer(job_id, 1, page)
+            self._validate(company_id, job_id)
+            return result
+
     def keep_alive(self, company_id: str, job_id: str) -> dict:
         with self._lock:
             self._validate(company_id, job_id)

@@ -15,6 +15,7 @@ import {
   type ServerSummaryPayload,
   useSourcesStore,
 } from "../stores/sources";
+import InvoicePreviewZoomStage from "./InvoicePreviewZoomStage.vue";
 import SourceBindingStatus from "./SourceBindingStatus.vue";
 import SourceCredentialEditor from "./SourceCredentialEditor.vue";
 import WorkspaceIcon from "./WorkspaceIcon.vue";
@@ -43,6 +44,9 @@ const previewPage = ref(1);
 const tabs = ref<ServerEntry[]>([]);
 const activeTab = ref<"directory" | string>("directory");
 const pendingPreview = ref("");
+const activePreviewName = computed(() =>
+  tabs.value.find((item) => item.id === activeTab.value)?.name ?? preview.value?.files?.[0]?.name ?? "",
+);
 const company = ref("");
 const role = ref("cost_invoice_dir");
 const budget = ref(1024);
@@ -753,17 +757,20 @@ onBeforeUnmount(() => {
           <template v-else-if="preview">
             <pre v-if="preview.preview_type === 'text'" class="source-preview-tab__text">{{ text }}</pre>
             <template v-else-if="preview.preview_type === 'pages'">
+              <div class="source-preview-tab__stage">
+                <InvoicePreviewZoomStage
+                  :src="`/api/v1/sources/${selected}/previews/${preview.job_id}/pages/${previewPage}`"
+                  :layer-url="/\.(pdf|ofd)$/i.test(activePreviewName) ? `/api/v1/sources/${selected}/previews/${preview.job_id}/pages/${previewPage}/layer` : undefined"
+                  :alt="`${activePreviewName || '服务器文件'} 第 ${previewPage} 页`"
+                  :reset-key="`${preview.job_id}-${previewPage}`"
+                  @error="onPreviewImageError"
+                />
+              </div>
               <div v-if="preview.page_count > 1" class="actions">
                 <button type="button" :disabled="previewPage <= 1" @click="error = ''; --previewPage">上一页</button>
                 <span class="muted">{{ previewPage }} / {{ preview.page_count }}</span>
                 <button type="button" :disabled="previewPage >= preview.page_count" @click="error = ''; ++previewPage">下一页</button>
               </div>
-              <img
-                class="source-preview-tab__img"
-                :src="`/api/v1/sources/${selected}/previews/${preview.job_id}/pages/${previewPage}`"
-                alt="服务器文件预览"
-                @error="onPreviewImageError"
-              >
             </template>
             <p v-else class="muted">{{ preview.reason }}</p>
           </template>
@@ -927,6 +934,7 @@ onBeforeUnmount(() => {
 .source-preview-tab { display: flex; flex-direction: column; gap: 10px; }
 .source-preview-tab__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .source-preview-tab__head p { margin: 0; font-size: 12px; }
+.source-preview-tab__stage { display: flex; flex-direction: column; height: min(64vh, 620px); min-height: 360px; }
 .source-preview-tab__img { max-width: 100%; background: #fff; border: 1px solid var(--line); border-radius: 4px; }
 .source-preview-tab__text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface-2); margin: 0; }
 .server-panel__footer { padding: 8px 14px; border-top: 1px solid var(--line); background: var(--surface-2); font-size: 12px; flex: none; }

@@ -792,23 +792,30 @@ textarea { min-height: 160px; resize: vertical; }
 .cost-formula-help {
   display: inline-grid;
   place-items: center;
-  width: 30px;
-  height: 30px;
+  width: 24px;
+  height: 24px;
+  min-width: 24px;
+  min-height: 24px;
   padding: 0;
-  border: 1px solid var(--line-strong);
+  border: 0;
   border-radius: 999px;
-  background: #fff;
-  color: #334155;
-  font-weight: 700;
+  background: transparent;
+  color: var(--muted, #64748b);
   line-height: 1;
   cursor: help;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+  box-shadow: none;
+  transition: color 140ms ease, background-color 140ms ease;
+}
+.cost-formula-help .help-circle-icon {
+  display: block;
+  width: 18px;
+  height: 18px;
 }
 .cost-formula-help:hover,
 .cost-formula-help:focus-visible {
-  border-color: #9bb7f3;
-  color: var(--primary-strong);
-  background: #eef4ff;
+  border-color: transparent;
+  color: var(--text, #0f172a);
+  background: rgba(15, 23, 42, 0.08);
 }
 /* page-costs.js measures the viewport on every show and writes left, data-placement,
    --cost-tooltip-arrow-x and --cost-tooltip-max-height; these defaults are the no-JS fallback. */
@@ -2347,7 +2354,7 @@ body[data-page="documents"] .document-preview-scroll {
     align-items: stretch;
   }
   .cost-view-switcher { align-items: flex-start; flex-direction: column; }
-  .cost-formula-help { width: 30px; }
+  .cost-formula-help { width: 24px; }
   .watch-dir-history__group { grid-template-columns: 1fr; gap: 4px; }
   .watch-dir-option { max-width: 100%; width: 100%; }
   .invoice-selection-tools {
@@ -3575,6 +3582,18 @@ body.selection-summary-modal-open {
 }
 .file-preview-image-stage[data-fit-width="false"] img {
   max-width: none;
+}
+#filePreviewTextLayer {
+  pointer-events: none;
+}
+#filePreviewTextLayer text {
+  pointer-events: all;
+  -webkit-user-select: text;
+  user-select: text;
+}
+#filePreviewTextLayer text::selection {
+  background: rgba(45, 125, 230, 0.32);
+  color: transparent;
 }
 .file-preview-text-panel {
   display: grid;

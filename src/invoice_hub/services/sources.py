@@ -1275,6 +1275,11 @@ class SourceService:
             return self.previews.get_page(job_id, file_number, page).content
         return self.previews.get_text(job_id, file_number).content
 
+    def preview_text_layer(self, sid, job_id, page: int, *, file_number: int = 1) -> dict:
+        with self.lock:
+            self._verify_preview_lease(sid, job_id, file_number=file_number)
+        return self.previews.text_layer(job_id, file_number, page)
+
     def keep_alive_preview(self, sid, job_id):
         with self.lock:
             self._verify_preview_lease(sid, job_id)

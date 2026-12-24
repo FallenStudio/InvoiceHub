@@ -261,7 +261,7 @@ onBeforeUnmount(() => {
       <template v-if="file.preview_type === 'pages'">
         <InvoicePreviewZoomStage
           :src="pageUrl(file, page)"
-          :layer-url="/\.(pdf|ofd)$/i.test(file.file_name || file.name) && file.page_url_template.startsWith('/api/v1/invoices/') ? pageUrl(file, page) + '/layer' : undefined"
+          :layer-url="/\.(pdf|ofd)$/i.test(file.file_name || file.name) && (file.page_url_template.startsWith('/api/v1/invoices/') || file.page_url_template.includes('/receipt-preview-jobs/')) ? pageUrl(file, page) + '/layer' : undefined"
           :alt="`${file.name} 第 ${page} 页`"
           :reset-key="`${fileIndex}-${page}`"
           @error="onImageError"

@@ -62,10 +62,16 @@ await runBrowserScenario({
     await page.locator('.source-preview__backdrop').click({ position: { x: 40, y: 200 } });
     await page.locator('.source-preview-layer').waitFor({ state: 'hidden' });
 
-    // 3. 300ms hover tooltip & WsInfoTip (hides immediately on mouseleave).
+    // 3. 300ms hover tooltip & WsInfoTip (compact circle-question SVG; hides immediately on mouseleave).
     const infoTip = dirSection.locator('.ws-info-tip').first();
     await infoTip.waitFor({ state: 'visible' });
     assert.equal(await infoTip.getAttribute('title'), null);
+    const tipMetrics = await infoTip.evaluate((el) => {
+      const rect = el.getBoundingClientRect();
+      return { width: rect.width, height: rect.height, hasSvg: Boolean(el.querySelector('svg')) };
+    });
+    assert.equal(tipMetrics.hasSvg, true);
+    assert(tipMetrics.width <= 22 && tipMetrics.height <= 22, `WsInfoTip stretched: ${JSON.stringify(tipMetrics)}`);
     await infoTip.hover();
     await page.waitForTimeout(400);
     const tooltip = page.locator('.ws-tooltip');

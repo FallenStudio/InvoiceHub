@@ -3,7 +3,7 @@ from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse, Response
 from fastapi.routing import APIRoute
 from pydantic import (
     BaseModel,
@@ -289,8 +289,16 @@ def router(service, require_write, require_picker):
     def page(sid: str, job_id: str, page: int):
         return Response(run(lambda: service.preview_content(sid, job_id, page)), media_type="image/png", headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
 
+    @routes.get("/{sid}/previews/{job_id}/pages/{page}/layer")
+    def page_layer(sid: str, job_id: str, page: int):
+        return JSONResponse(run(lambda: service.preview_text_layer(sid, job_id, page)), headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
+
     @routes.get("/{sid}/previews/{job_id}/files/{file_number}/pages/{page}")
     def file_page(sid: str, job_id: str, file_number: int, page: int):
         return Response(run(lambda: service.preview_content(sid, job_id, page, file_number=file_number)), media_type="image/png", headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
+
+    @routes.get("/{sid}/previews/{job_id}/files/{file_number}/pages/{page}/layer")
+    def file_page_layer(sid: str, job_id: str, file_number: int, page: int):
+        return JSONResponse(run(lambda: service.preview_text_layer(sid, job_id, page, file_number=file_number)), headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
 
     return routes

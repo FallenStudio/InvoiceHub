@@ -671,7 +671,9 @@ POST/PUT 同源、流式请求最多 2 MiB，顶层对象和字段严格校验�
 | `GET /api/v1/sources/{sid}/previews/{job_id}/text` | 单文件 XML 安全纯文本，拒绝来源/revision/条目版本失效及其它来源作业 |
 | `GET /api/v1/sources/{sid}/previews/{job_id}/files/{file_number}/text` | 多文件预览指定序号 XML 安全纯文本（`text/plain`，`private, no-store`），校验来源租约与条目版本 |
 | `GET /api/v1/sources/{sid}/previews/{job_id}/pages/{page}` | 单文件受限 PNG renderer，`private, no-store`，不开放本机路径 |
+| `GET /api/v1/sources/{sid}/previews/{job_id}/pages/{page}/layer` | 单文件 PDF/OFD 预览文字坐标层，`private, no-store`，复用来源租约与条目版本校验 |
 | `GET /api/v1/sources/{sid}/previews/{job_id}/files/{file_number}/pages/{page}` | 多文件预览指定序号受限 PNG renderer，`private, no-store`，校验来源租约与条目版本 |
+| `GET /api/v1/sources/{sid}/previews/{job_id}/files/{file_number}/pages/{page}/layer` | 多文件预览指定序号 PDF/OFD 文字坐标层，`private, no-store`，校验来源租约与条目版本 |
 | `DELETE /api/v1/sources/{sid}/previews/{job_id}` | 关闭/切换释放对应租约，不能释放本地或其它来源作业 |
 
 每来源一个任务、全局最多两个，网络 I/O 在可终止 spawn worker。30 秒无进展超时，health/cancel 不等待网络。失败保留上次完整结果，发布先落盘再提升内存指针。重启中断显式未知。SFTP 验证固定主机密钥后才完成所选认证，标准 v3 提供弱版本。真实服务器、平台及成品另验。
@@ -733,6 +735,7 @@ BE-P3-01 新增 `PUT /api/v1/sources/{sid}/credential`，接受 `revision`、`au
 |---|---|
 | `POST /api/v1/companies/{company_id}/receipt-preview-jobs` | 严格接受后端 `preview={kind:receipt,company_id,receipt_id,token,page}`，无路径字段；复核公司 / 目录 / 源文件与 SHA，返回 `initial_page`、受限 PNG 页模板、续租 URL |
 | `GET /api/v1/companies/{company_id}/receipt-preview-jobs/{job_id}/pages/{page_number}` | 返回 PNG，渲染前后复核来源；不能跨公司访问 |
+| `GET /api/v1/companies/{company_id}/receipt-preview-jobs/{job_id}/pages/{page_number}/layer` | 返回 PDF/OFD 预览文字坐标层（`private, no-store`），读取前后复核公司/目录/SHA；不能跨公司访问 |
 | `POST /api/v1/companies/{company_id}/receipt-preview-jobs/{job_id}/keep-alive` | 同源续租，复核目录和源文件版本；闲置过期 / 未知 job 为 410，来源变化为 409 |
 
 回单响应 no-store；不返回源绝对路径，作业仅内存。Vue `CompareGallery` 每组最多六项，只有后端 preview 才请求，回单打开对应页；隐藏标签卸载缩略图并关闭大图，停止续租；恢复重新核对，迟到结果丢弃。非监控发票仍不能预览，回单是独立只读能力。

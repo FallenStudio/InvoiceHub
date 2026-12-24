@@ -179,6 +179,29 @@ await runBrowserScenario({
           assert.equal(art.animation, 'none');
           assert.equal(art.width, vp.width === 390 ? 40 : 44);
           await welcome.screenshot({ path: resolve(output, `welcome-${check.name}-${vp.width}.png`) });
+          // Open the teleported 临时识别 WsModal to verify skin texture & corner mask overlays.
+          await page.getByRole('link', { name: '临时识别', exact: true }).click();
+          const tempModal = page.getByRole('dialog', { name: '临时识别' });
+          await tempModal.waitFor({ state: 'visible' });
+          await page.waitForFunction(() => {
+            const el = document.querySelector('.ws-modal[aria-label="临时识别"]');
+            return Boolean(el) && Number.parseFloat(getComputedStyle(el).opacity) >= 0.99;
+          });
+          const modalArt = await tempModal.evaluate((el) => {
+            const self = getComputedStyle(el);
+            const before = getComputedStyle(el, '::before');
+            return {
+              bg: self.backgroundImage,
+              mask: before.maskImage,
+              hit: before.pointerEvents,
+            };
+          });
+          assert.match(modalArt.bg, check.name === 'ink-pulse' ? /panel-print-v1/ : /paper-grain/);
+          assert.match(modalArt.mask, check.name === 'ink-pulse' ? /ink-splatter-atlas/ : /linear-gradient/);
+          assert.equal(modalArt.hit, 'none');
+          await page.screenshot({ path: resolve(output, `modal-${check.name}-${vp.width}.png`) });
+          await tempModal.locator('.ws-modal__x').click();
+          await tempModal.waitFor({ state: 'hidden' });
           await page.locator('.ws-content').evaluate(el => el.scrollTop = 0);
         } else {
           assert.equal(await welcome.evaluate(el => getComputedStyle(el, '::before').maskImage), 'none');

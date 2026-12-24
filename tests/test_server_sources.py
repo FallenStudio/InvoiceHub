@@ -501,11 +501,21 @@ def test_batch_download_and_mounted_shares_http_routes(tmp_path):
         root.mkdir()
         (root / 'a.xml').write_text(_sample_xml(), encoding='utf-8')
         (root / 'b.xml').write_text(_sample_xml().replace('25322000000043426430', '25322000000043426439'), encoding='utf-8')
+        import fitz
+
+        pdf_doc = fitz.open()
+        pdf_page = pdf_doc.new_page(width=595, height=400)
+        pdf_page.insert_text((36, 72), 'Server PDF Selectable 1130.00', fontsize=12)
+        pdf_doc.save(root / 'c.pdf')
+        pdf_doc.close()
         sid = client.post('/api/v1/sources', json={'protocol': 'mounted', 'root': str(root), 'name': '合成批量'}).json()['source']['id']
         service = app.state.server_sources
         service.start(sid, 'scan')
         wait(service, sid)
-        ids = [item['id'] for item in service.entries(sid)['items']]
+        entries = service.entries(sid)['items']
+        ids = [item['id'] for item in entries]
+        pdf_index = next(idx for idx, item in enumerate(entries, start=1) if item['name'] == 'c.pdf')
+        xml_index = next(idx for idx, item in enumerate(entries, start=1) if item['name'] == 'b.xml')
 
         res = client.post(f'/api/v1/sources/{sid}/tasks', json={'kind': 'download', 'entry_ids': ids})
         assert res.status_code == 200
@@ -514,8 +524,12 @@ def test_batch_download_and_mounted_shares_http_routes(tmp_path):
         prev = client.post(f'/api/v1/sources/{sid}/previews', json={'entry_ids': ids})
         assert prev.status_code == 200
         payload = prev.json()
-        assert payload['record_count'] == 2
-        assert client.get(f"/api/v1/sources/{sid}/previews/{payload['job_id']}/files/2/text").status_code == 200
+        assert payload['record_count'] == 3
+        assert client.get(f"/api/v1/sources/{sid}/previews/{payload['job_id']}/files/{xml_index}/text").status_code == 200
+        layer_res = client.get(f"/api/v1/sources/{sid}/previews/{payload['job_id']}/files/{pdf_index}/pages/1/layer")
+        assert layer_res.status_code == 200
+        assert layer_res.headers['cache-control'] == 'private, no-store'
+        assert any('1130.00' in word[4] for word in layer_res.json()['words'])
         assert client.post(f"/api/v1/sources/{sid}/previews/{payload['job_id']}/keep-alive").status_code == 200
         assert client.delete(f"/api/v1/sources/{sid}/previews/{payload['job_id']}").status_code == 200
 

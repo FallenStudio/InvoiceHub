@@ -76,7 +76,27 @@ def test_protocol_handshake_catalogue_unknown_methods_and_closed_tools():
     result = [json.loads(line) for line in output.getvalue().splitlines()]
     assert result[0]["result"]["protocolVersion"] == "2025-11-25"
     assert result[0]["result"]["capabilities"]["prompts"] == {}
-    assert result[0]["result"]["serverInfo"]["version"] == PRODUCT_VERSION
+    server_info = result[0]["result"]["serverInfo"]
+    assert server_info["version"] == PRODUCT_VERSION
+    assert server_info["title"] == "InvoiceHub"
+    icons = server_info["icons"]
+    assert len(icons) == 2
+    assert icons[0]["mimeType"] == "image/png" and icons[0]["sizes"] == ["64x64"]
+    assert icons[0]["src"].startswith("data:image/png;base64,")
+    assert icons[1]["mimeType"] == "image/svg+xml" and icons[1]["sizes"] == ["any"]
+    assert icons[1]["src"].startswith("data:image/svg+xml;base64,")
+    import base64
+    assert base64.b64decode(icons[0]["src"].split(",", 1)[1]).startswith(b"\x89PNG\r\n\x1a\n")
+    svg_text = base64.b64decode(icons[1]["src"].split(",", 1)[1]).decode("utf-8")
+    assert "<svg" in svg_text and "hi." in svg_text
+
+    # Older protocol versions omit SEP-973 icons to stay compatible with strict legacy schemas.
+    legacy_out = io.BytesIO()
+    legacy_init = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+        "protocolVersion": "2024-11-05", "clientInfo": {"name": "legacy", "version": "1"}, "capabilities": {}}}
+    serve(io.BytesIO(messages(legacy_init)), legacy_out, Offline())
+    legacy_info = json.loads(legacy_out.getvalue().splitlines()[0])["result"]["serverInfo"]
+    assert legacy_info == {"name": "InvoiceHub", "version": PRODUCT_VERSION}
     tools = result[1]["result"]["tools"]
     assert tools == catalogue() and len(tools) == 29
     assert all(item["annotations"]["readOnlyHint"] for item in tools if not item["name"].endswith(("propose_tax_insight", "propose_tax_note")))

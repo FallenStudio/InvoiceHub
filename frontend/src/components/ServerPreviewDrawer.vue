@@ -323,6 +323,7 @@ onBeforeUnmount(() => {
       <template v-if="file.preview_type === 'pages'">
         <InvoicePreviewZoomStage
           :src="pageUrl(file, page)"
+          :layer-url="/\.(pdf|ofd)$/i.test(file.name) ? pageUrl(file, page) + '/layer' : undefined"
           :alt="`${file.name} 第 ${page} 页`"
           :reset-key="`${fileIndex}-${page}`"
           @error="onImageError"
