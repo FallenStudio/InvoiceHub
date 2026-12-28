@@ -22,6 +22,7 @@ jobs:
     env:
       PYTHONUNBUFFERED: "1"
       INVOICE_HUB_PYTEST_TEST_TIMEOUT_SECONDS: "180"
+      INVOICE_HUB_PYTEST_SESSION_TIMEOUT_SECONDS: "2400"
     steps:
       - uses: actions/checkout@v7
         with:

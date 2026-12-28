@@ -126,24 +126,24 @@ def test_monitor_sync_write_lock_serializes_same_profile_across_processes_and_re
         target=_hold_monitor_sync_write_lock,
         args=(profile.model_dump(), str(db_path), entered, release),
     )
-    process.start()
-    assert entered.wait(timeout=10)
-
     second_entered = threading.Event()
 
     def acquire_second_lock() -> None:
         with MonitorState(profile, db_path).sync_write_lock():
             second_entered.set()
 
-    thread = threading.Thread(target=acquire_second_lock)
-    thread.start()
+    thread = threading.Thread(target=acquire_second_lock, daemon=True)
+    process.start()
     try:
+        assert entered.wait(timeout=10)
+        thread.start()
         assert not second_entered.wait(timeout=0.25)
         release.set()
         assert second_entered.wait(timeout=10)
     finally:
         release.set()
-        thread.join(timeout=10)
+        if thread.is_alive():
+            thread.join(timeout=10)
         process.join(timeout=10)
         if process.is_alive():
             process.terminate()

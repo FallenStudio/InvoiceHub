@@ -805,7 +805,7 @@ def test_pipe_channel_close_cancels_io_and_unblocks_receive(monkeypatch):
         except BaseException as exc:  # noqa: BLE001
             outcome.append(exc)
 
-    thread = threading.Thread(target=reader)
+    thread = threading.Thread(target=reader, daemon=True)
     thread.start()
     assert entered_poll.wait(timeout=2)
     started = time.monotonic()
