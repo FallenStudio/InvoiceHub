@@ -498,9 +498,9 @@ def test_monitor_daemon_picks_up_new_file_event(tmp_path: Path, monkeypatch) -> 
     bridge = MonitorBridge(config, layout, profile, repo)
 
     started = bridge.start()
-    assert started["ok"] is True
-    assert started["status"]["ready"] is True
     try:
+        assert started["ok"] is True
+        assert started["status"]["ready"] is True
         watch = Path(profile.watch_dir)
         (watch / "event-sample.xml").write_text(_sample_xml(), encoding="utf-8")
         summary_csv = Path(profile.workspace_dir) / "发票汇总.csv"

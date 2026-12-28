@@ -167,6 +167,7 @@ class MonitorBridge:
                 self._command(),
                 cwd=str(self.config.root_dir),
                 env=self._base_env(),
+                stdin=subprocess.DEVNULL,
                 stdout=stdout,
                 stderr=stderr,
                 creationflags=self._creation_flags(),
