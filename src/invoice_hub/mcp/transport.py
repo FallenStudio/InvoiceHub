@@ -123,13 +123,33 @@ def connect(root: Path) -> Channel:
 
         from invoice_hub.platform.agent_pipe import address
         name = address(root)
-        _winapi.WaitNamedPipe(name, 1000)
-        handle = _winapi.CreateFile(name, 0xC0000000, 0, None, 3, 0x40000000, None)
+        # CPython's _winapi.CreateFile requires integer _winapi.NULL (0), not None,
+        # and concurrent clients (e.g. tools + event subscription) may briefly see ERROR_PIPE_BUSY.
+        deadline = time.monotonic() + 1.5
+        while True:
+            try:
+                _winapi.WaitNamedPipe(name, 1000)
+                handle = _winapi.CreateFile(
+                    name,
+                    _winapi.GENERIC_READ | _winapi.GENERIC_WRITE,
+                    0,
+                    _winapi.NULL,
+                    _winapi.OPEN_EXISTING,
+                    _winapi.FILE_FLAG_OVERLAPPED,
+                    _winapi.NULL,
+                )
+                break
+            except OSError as exc:
+                if (
+                    exc.winerror not in (_winapi.ERROR_SEM_TIMEOUT, _winapi.ERROR_PIPE_BUSY)
+                    or time.monotonic() >= deadline
+                ):
+                    raise
         connection = PipeConnection(handle)
         try:
             from invoice_hub.platform.agent_pipe import verify_peer as verify_pipe_peer
             verify_pipe_peer(connection, server=True)
-            _winapi.SetNamedPipeHandleState(handle, 2, None, None)
+            _winapi.SetNamedPipeHandleState(handle, _winapi.PIPE_READMODE_MESSAGE, None, None)
             return Channel(connection, pipe=True)
         except BaseException:
             connection.close()

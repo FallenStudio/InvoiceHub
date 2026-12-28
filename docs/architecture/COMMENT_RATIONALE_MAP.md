@@ -201,7 +201,7 @@
 | `agent_gateway.py::_ask`、`call` | 用户等待期间规则可被收紧，读取期间目录/身份也可变；审批后重读限制、服务前后复核 revision，避免旧授权泄漏新范围。任务先落库再显示待批。 | 五种选择、超时/吊销、deny 与读取漂移用例 |
 | `agent_redaction.py::filter` | 数值外观不能证明字段是金额；动态键也可能是客户名。只信字段白名单，过滤仅作用于返回，泄漏扫描命中则拒绝整个结果。 | `test_agent_policy` 未知数字/键与扫描、真实投影零写入 |
 | `agent_adapters.py::_atomic`、`apply` | Claude 用户配置位于 home，不能为保护一个文件 chmod 整个 home；写入须私有备份、意图和已知像回滚，陌生并发编辑绝不覆盖。 | 三客户端字节保留、故障注入与 pending 阻断 |
-| `platform/agent_pipe.py::_descriptor`、`verify_peer`、`PipeListener` | 管道名和来源标签不是身份；只授权当前 SID 并双向核验对端进程，不允许 TCP 或远程管道降级。`PipeListener` 使用 `_winapi.CreateEventW` 手动重置 Win32 关闭事件配合 `WaitForMultipleObjects` 与 `GetOverlappedResult` 错误码校验，避免关闭与 `ConnectNamedPipe` 竞态死等或包装 `995` 取消句柄；`mcp/transport.py::Channel` 关闭管道前先 `CancelIoEx` 并按 0.25s 分片轮询，避免 `poll(610)` 阻塞关闭。 | `test_agent_gateway` 管道关闭竞态与 995 拦截单测；Windows 运行随 CI 验证 |
+| `platform/agent_pipe.py::_descriptor`、`verify_peer`、`PipeListener` | 管道名和来源标签不是身份；只授权当前 SID 并双向核验对端进程，不允许 TCP 或远程管道降级。`PipeListener` 使用 `_winapi.CreateEventW` 手动重置 Win32 关闭事件配合 `WaitForMultipleObjects` 与 `GetOverlappedResult` 错误码校验，避免关闭与 `ConnectNamedPipe` 竞态死等或包装 `995` 取消句柄；`mcp/transport.py::connect` 使用整数 `_winapi.NULL` 调 `_winapi.CreateFile` 并对 `ERROR_PIPE_BUSY`/`ERROR_SEM_TIMEOUT` 做短窗重试；`mcp/transport.py::Channel` 关闭管道前先 `CancelIoEx` 并按 0.25s 分片轮询，避免 `poll(610)` 阻塞关闭。 | `test_agent_gateway` 管道关闭竞态、995 拦截与 Windows `connect` 重试单测；Windows 运行随 CI 验证 |
 
 ## 2026-12-06 税务公开知识库的出站与缓存边界（TAX-01 / BE-P4-03）
 

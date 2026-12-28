@@ -42,7 +42,7 @@ def test_preview_backup_install_remove_preserve_other_bytes(adapters, source):
 def test_created_config_and_existing_skill_ownership(adapters, source):
     config, skill = adapters._paths(source)
     skill.parent.mkdir(parents=True)
-    skill.write_text(SKILL, encoding="utf-8")
+    skill.write_text(SKILL, encoding="utf-8", newline="\n")
     adapters.apply(adapters.preview(source, "install"))
     adapters.apply(adapters.preview(source, "remove"))
     assert not config.exists() and skill.read_text(encoding="utf-8") == SKILL
@@ -224,12 +224,12 @@ def test_skill_upgrade_preserves_legacy_v1_and_v2_compatibility_while_protecting
         adapters.apply(adapters.preview("claude", "install"))
     _, claude_skill = adapters._paths("claude")
     assert adapters.detect()[2]["binding"] == "outdated"
-    claude_skill.write_text(_PRESET_SKILL + "\n# user local tweak\n", encoding="utf-8")
+    claude_skill.write_text(_PRESET_SKILL + "\n# user local tweak\n", encoding="utf-8", newline="\n")
     assert adapters.detect()[2]["binding"] == "conflict"
     for op in ("refresh", "remove"):
         with pytest.raises(AgentError, match="ADAPTER_ENTRY_CONFLICT"):
             adapters.preview("claude", op)
-    claude_skill.write_text(_PRESET_SKILL, encoding="utf-8")
+    claude_skill.write_text(_PRESET_SKILL, encoding="utf-8", newline="\n")
     assert adapters.detect()[2]["binding"] == "outdated"
     adapters.apply(adapters.preview("claude", "refresh"))
     assert claude_skill.read_text(encoding="utf-8") == SKILL and adapters.detect()[2]["binding"] == "current"

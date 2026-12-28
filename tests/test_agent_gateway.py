@@ -815,3 +815,70 @@ def test_pipe_channel_close_cancels_io_and_unblocks_receive(monkeypatch):
     assert time.monotonic() - started < 1.0
     assert cancelled == [777]
     assert len(outcome) == 1 and isinstance(outcome[0], EOFError)
+
+
+def test_windows_pipe_connect_uses_integer_null_and_retries_busy(monkeypatch, tmp_path):
+    import sys
+    from types import ModuleType, SimpleNamespace
+
+    from invoice_hub.mcp import transport as transport_mod
+    from invoice_hub.platform import agent_pipe
+
+    calls: list[tuple] = []
+    attempts = {"create": 0}
+
+    def fake_wait(name: str, timeout: int) -> None:
+        calls.append(("WaitNamedPipe", name, timeout))
+
+    def fake_create(name, access, share, sa, disp, flags, template):
+        assert isinstance(sa, int) and sa == 0
+        assert isinstance(template, int) and template == 0
+        attempts["create"] += 1
+        if attempts["create"] == 1:
+            err = OSError("pipe busy")
+            err.winerror = 231
+            raise err
+        calls.append(("CreateFile", name, access, share, sa, disp, flags, template))
+        return 888
+
+    def fake_set_state(handle, mode, max_count, collect_timeout):
+        calls.append(("SetNamedPipeHandleState", handle, mode, max_count, collect_timeout))
+
+    fake_winapi = SimpleNamespace(
+        GENERIC_READ=0x80000000,
+        GENERIC_WRITE=0x40000000,
+        NULL=0,
+        OPEN_EXISTING=3,
+        FILE_FLAG_OVERLAPPED=0x40000000,
+        ERROR_SEM_TIMEOUT=121,
+        ERROR_PIPE_BUSY=231,
+        PIPE_READMODE_MESSAGE=2,
+        WaitNamedPipe=fake_wait,
+        CreateFile=fake_create,
+        SetNamedPipeHandleState=fake_set_state,
+    )
+
+    class FakePipeConnection:
+        def __init__(self, handle: int):
+            self.handle = handle
+            self.closed = False
+
+        def close(self) -> None:
+            self.closed = True
+
+    fake_mp_conn = ModuleType("multiprocessing.connection")
+    fake_mp_conn.PipeConnection = FakePipeConnection  # type: ignore[attr-defined]
+    verified: list[tuple] = []
+
+    monkeypatch.setattr(transport_mod.os, "name", "nt")
+    monkeypatch.setitem(sys.modules, "_winapi", fake_winapi)
+    monkeypatch.setitem(sys.modules, "multiprocessing.connection", fake_mp_conn)
+    monkeypatch.setattr(agent_pipe, "address", lambda root: r"\\.\pipe\InvoiceHub.agent.test")
+    monkeypatch.setattr(agent_pipe, "verify_peer", lambda conn, *, server: verified.append((conn.handle, server)))
+
+    channel = transport_mod.connect(tmp_path)
+    assert channel.pipe is True
+    assert channel.connection.handle == 888
+    assert attempts["create"] == 2
+    assert verified == [(888, True)]
+    assert ("SetNamedPipeHandleState", 888, 2, None, None) in calls

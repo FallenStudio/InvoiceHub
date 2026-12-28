@@ -158,10 +158,10 @@ def test_old_owned_skill_is_still_removable(tmp_path, monkeypatch):
     del owned["skill_hash"]
     manifest.write_text(json.dumps(owned), encoding="utf-8")
     skill = adapter._paths("codex")[1]
-    skill.write_text(SKILL, encoding="utf-8")
+    skill.write_text(SKILL, encoding="utf-8", newline="\n")
     with pytest.raises(AgentError, match="ADAPTER_ENTRY_CONFLICT"):
         adapter.preview("codex", "remove")
-    skill.write_text(_LEGACY_SKILL, encoding="utf-8")
+    skill.write_text(_LEGACY_SKILL, encoding="utf-8", newline="\n")
     adapter.apply(adapter.preview("codex", "remove"))
     assert not adapter._paths("codex")[1].exists()
     presets = [t for t in catalogue() if t["name"] in PRESETS]

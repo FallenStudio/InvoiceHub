@@ -188,7 +188,11 @@ def test_prompts_list_and_get_validate_arguments_and_enforce_boundary():
         assert replies[100 + idx]["error"]["code"] == -32602
 
 
-@pytest.mark.parametrize("frame", [b"not json\n", b'{"id":1,"id":2}\n', b"[]\n", b'{"x":NaN}\n', b"x" * (MAX_FRAME + 1)])
+@pytest.mark.parametrize(
+    "frame",
+    [b"not json\n", b'{"id":1,"id":2}\n', b"[]\n", b'{"x":NaN}\n', b"x" * (MAX_FRAME + 1)],
+    ids=["not_json", "duplicate_key", "non_object", "nan", "oversized_frame"],
+)
 def test_bounded_invalid_frames_produce_only_jsonrpc_errors(frame):
     output = io.BytesIO()
     serve(io.BytesIO(frame), output, Offline())
