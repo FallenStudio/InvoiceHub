@@ -2,6 +2,28 @@
 
 ## 未发布
 
+### 2026-12-26 支持无签名双平台手工下载更新与双文件兼容 Feed
+
+- **无签名双平台手工下载更新与双文件锁步生成**：
+  - 在 `src/invoice_hub/version.py` 拆分主更新源 `UPDATE_FEED_URL`（`.../updates/stable/manual.json`）与旧版兼容源 `LEGACY_UPDATE_FEED_URL`（`.../updates/stable/latest.json`）；新建 `src/invoice_hub/release/manual_update_metadata.py`（`scope="dual-platform-manual"`，禁含 `macos-arm64-sparkle`，强制收据 `verification.complete=true` 与同源 `source_commit`/`core_build_id` 校验），一次性锁步生成并复核 `manual.json` 与 `v1.0.0` 兼容 `latest.json`。
+  - 升级 `src/invoice_hub/services/update_service.py`、`src/invoice_hub/services/about.py`（新增 `POST /api/v1/about/links/download` 白名单直下与 `can_direct_download`/`can_auto_install` 标记）、`frontend/src/components/SettingsAboutPanel.vue` 与经典 `web/templates/settings.html` / `web/static/js/page-settings.js?v=20261226-manual-update-1`；新建 `scripts/dev/stage_pages_site.py`（含 `output_dir` 误删保护、JSON 对象存在性校验与 `--require-paired-feeds` 成对门禁）及 `.github/workflows/pages.yml`。
+  - 注：`WS-18` 开源打赏方案（含个人收款码）已按用户要求单独拆出保存在纯本地分支 `codex/ws18-sponsor-hold`，不进入本发版候选与公开远端分支。
+
+### 2026-12-24 演练新版合流、升级和回退并保护旧版设置
+
+- 在 `codex/release-readiness@5249000` 将[原清单剩余 22 项](docs/release/RELEASE_READINESS.md#open-22)分为 3 项只读、12 项副本、7 项平台验收。增加合成样本生成与实际读回测试。两家公司 102 个成本文件去重后 101 张，核对三项金额、标签、同号、银行、抵扣、工资与社保。真实验收勾选不变。
+- 对照公开 v1.0.0 与当前宿主，区分两端桌面用户状态和 Windows 包内设置。独立安装导入曾在偏好损坏后留下新配置，缺少运行目录键时也与启动器解析不一致。现先校验再暂存备份，拒绝嵌套包、共享运行目录及设置链接，第二份替换失败时回滚首份。保持原白名单。断电、外部并发修改与恢复失败仍需检查备份。
+- 旧版建档、新版重建和重启、旧版复读使用四个隔离进程。独立分支通过 298 项、跳过 11 项 Windows 测试。另在临时副本合入 `9dbbc4a` 预演，698 项通过、12 项 Windows 专属跳过，四组无头 Chrome 通过。叠加 `963776c` 后 45 项通过。两次前端快照各通过类型检查和 308 项 Vitest、重复构建及核心归档比对。保留 Vite 体积和 Python SWIG 弃用提示。
+- 只使用合成资料与 macOS 上的 Python 3.14.7。未测试真实默认配置、正式 BAT、浏览器前台、原生选择器、签名公证、双端成品安装与回退、真实业务及远端 CI。未冻结版本、合入 main、推送或发布。
+
+### 2026-12-24 独立准备新版发行并修复核心组包扫描阻断
+
+- 先建立[新版发版清单](docs/release/RELEASE_READINESS.md)，列出独立准备、冻结后顺序、发布说明草稿、双端升级与回退、业务副本及验收证据。独立工作树基于 N3 已提交快照 `bc9e892`，保留在建工作。产品版本仍为 1.0.0，未开启公开更新。
+- 扩展版本同步校验，覆盖桌面锁、Windows 覆盖配置、验包器、构建脚本、工作流和第三方声明。写入前检查缺失和歧义，保护依赖版本与换行。临时 Git 副本模拟 1.2.0，125 项通过，11 项 Windows 专属测试跳过。演练不构成定版。
+- 真实组包输入扫描命中 SFTP 私钥示例。改为描述首尾行并重建工作区，原扫描规则不变，新增实际核心收集和反向拦截测试。关于页缺版本时不再显示旧版号。同步联网日历、外部客户端读取与吊销说明，补齐四项 macOS 依赖声明并自动核对组件版本。官网修正旧候选文案，表格读屏标签改为相对局部容器定位，避免 390 像素视口出现整页横滚。
+- 本地 macOS、Python 3.14.7 聚焦回归 495 项通过、11 项 Windows 专属跳过，另在带独立虚拟环境的副本通过 15 项 MCP 测试。通过前端类型检查、307 项 Vitest、两次构建字节对照、354 个核心输入扫描、15 项官网测试、Ruff 与编译检查。隔离无头 Chrome 覆盖来源与税务、工作区、皮肤、经典首页、成本、官网和离线说明。保留 Vite 体积提示。
+- 未覆盖真实业务与默认配置、正式 Windows BAT、浏览器前台拉起、原生选择器、双端打包成品、签名公证、升级回退实机与远端 CI。未推送、合并或发布。
+
 ### 2026-12-24 落地发票 10 字段待核对核对闭环与公司级一致性中心（WS-17）
 
 - **登记待办与 10 字段发票核对后端闭环（[WS-17](docs/PRODUCT_BACKLOG.md#ws-17)）**：

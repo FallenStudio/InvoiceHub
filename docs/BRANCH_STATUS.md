@@ -1,5 +1,9 @@
 # 分支与集成状态
 
+2026-12-24 从 `codex/release-readiness@5249000` 继续。临时克隆预演 `9dbbc4a` 和后续界面增量 `963776c`，仅为[验收记录](release/RELEASE_READINESS.md)。未把两笔提交并入本分支。冻结前不得把预演资源当作候选成品。
+
+2026-12-24 发版准备分支 `codex/release-readiness` 从核验后的 `main@b44f1f2` 创建，在独立工作树快进到 `codex/n3-unified-integration@bc9e892`。只接纳已提交的快照，不接管在建修改。后续合流须复核双方新增内容和前端产物。见[发版准备](release/RELEASE_READINESS.md)。
+
 2026-12-23 统一任务线收口与 TAX-06 实测验收：自 `codex/n2-unified-integration@d087860` 建立本地统一集成线 `codex/n3-unified-integration`，依次非快进合入 `codex/month-review-import@2b5a345`（`f9b4eef`）与 `codex/tax-06-prompts-and-integration@c2899be`（已含 `codex/fix-deduction-dimensions@68bc24e`、`codex/agent-preset-tasks@3d4069e` 与 `TAX-06`），完成真实 stdio、12366/统一库公网站点、三代 `SKILL.md` 升级与 WorkBuddy/Claude Code/Codex CLI 隔离实测，并修复 3 处实测缺陷（`search_tax_kb` `category` 源说明、9 项税务工具省略 `target_id` 绑定配对目标、公开法规附件名防误触 `REDACTION_BLOCKED`）；完整保留 `main@b44f1f2`、`codex/n2-unified-integration@d087860` 及各特性分支与独立工作树作回退点，未推送或合入 `main`。先看[开发顺序](PRODUCT_BACKLOG.md#next-delivery)决定接哪项，再按本页核对提交归属。能力与限制见[实现状态](../IMPLEMENTATION_STATUS.md#agent-status)，历次验证见[变更日志](../CHANGELOG.md)。
 
 2026-12-22 收尾。自 `codex/month-review-import@6c3c81c` 接续，AUTO-03B-5 至 8、AUTO-03C-1 至 6a 的本地开发及演练代码归档在 `17c3559`。后续文档提交同步状态。下方阶段记录保留当时的工作树情况。未推送、未合入 N2 或 `main`。

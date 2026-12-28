@@ -867,7 +867,7 @@ flowchart LR
 
 独立官网 `website/index.html` 可直接打开 HTML，也由 FastAPI 提供 `GET/HEAD /website/` 与 `GET/HEAD /website/{asset_path:path}` 白名单资源；`GET/HEAD /website` 重定向到带尾斜杠的入口，保证相对资源正确解析。设置 About 的 `links.website` 返回 `/website/`，点击时与诊断面板 `/backend` 一并经 `POST /api/v1/settings/open-local-page`（固定 `website|backend` 枚举与回环主机校验）交由系统默认浏览器打开，避免在工作区 `iframe` 或禁普通弹窗的 Tauri WebView 内产生套娃；官网在 localhost 的该路径下将右上角导航改为「返回工作台」，指向 `/workspace/settings#about`（`target="_top"`）。经典 `defer` 脚本只读取合成记录；页面无业务 API、SSE、配置、监控或更新 Feed 请求。筛选、合计、Blob 导出和 dialog 行为仍在当前页面内完成，公网与独立 HTML 保留原导航。
 
-`website.py` 的 10 个资源白名单同时用于 HTTP、Core Build ID、源码快照、Windows portable 和 macOS/Tauri 组装。资源目录跟随实际选定的 `web/` bundle，不能由请求传入本机路径；非白名单返回 404，白名单文件缺失或越界返回脱敏 503，响应 `no-cache`。官网不注入应用皮肤。远端 `WEBSITE_URL` 和 `UPDATE_FEED_URL` 保持原值，本地路径由独立 `LOCAL_WEBSITE_PATH` 表达；设置页更新下载链接经 `POST /api/v1/about/links/releases` 仅允许打开白名单 HTTPS 发行页。官网版本为 `20261201-workspace-return-1`，公共脚本 `common.js` 与 `workspace-embed.js` 版本为 `20261201-embed-guard-1`，设置页脚本 `page-settings.js` 版本为 `20261201-settings-guard-1`。
+`website.py` 的 10 个资源白名单同时用于 HTTP、Core Build ID、源码快照、Windows portable 和 macOS/Tauri 组装。资源目录跟随实际选定的 `web/` bundle，不能由请求传入本机路径；非白名单返回 404，白名单文件缺失或越界返回脱敏 503，响应 `no-cache`。官网不注入应用皮肤。远端 `WEBSITE_URL` 和 `UPDATE_FEED_URL` 保持原值，本地路径由独立 `LOCAL_WEBSITE_PATH` 表达；设置页更新下载链接经 `POST /api/v1/about/links/releases` 仅允许打开白名单 HTTPS 发行页。官网版本为 `20261224-readiness-1`，公共脚本 `common.js` 与 `workspace-embed.js` 版本为 `20261201-embed-guard-1`，设置页脚本 `page-settings.js` 版本为 `20261201-settings-guard-1`。
 
 官网 `20260905-2` 增加：可见勾选 -> 逐份合成预览（不按家族去重）/同票 PDF 候选（任一缺失则整批阻断）/独立项目明细分组与 TSV。打印流程只播放 CSS 动画，不调用 `window.print()`；dialog 关闭清理演示计时器。单据类型和行数控制只调整当前合成表格；工具区区分 OCR 配置入口、做账本地开发状态与税率换算概念预览。五层票据只响应插画命中区，离开归拢，键盘/触屏切换；动画收敛或屏外/后台停止调度，减少动态效果直接切换构图。
 
@@ -1579,7 +1579,11 @@ sequenceDiagram
 
 停止 monitor 失败时不能调度 WebUI 退出。PID 内容比较防止关闭旧实例时误删并发启动的新实例 PID。
 
+新版构建前按[发版计划](../release/RELEASE_READINESS.md)核对版本。同步脚本读取版本源，预检派生 JSON、Cargo、独立验包器、平台脚本、工作流和第三方声明。关于页只展示实际读到的版本，尚未获取时不猜测版本号。离线关于页由 `about_documents.py` 直接提供新版摘要及隐私说明。打开说明本身不请求外站，起始页月历则由知识库联网设置与缓存决定是否查询。
+
 ### 6.11 Windows 自包含包构建
+
+独立 core 升级时，`import_previous_settings.ps1` 将新旧根传给 `release.settings_migration`。先解析两个运行目录、检查配置和偏好，再按白名单合并。逐文件在目标同目录暂存、备份，依次替换配置和偏好。替换失败尝试撤回前一步，恢复受阻须查备份。相对目录由新配置所属根解释。Tauri EXE 走宿主用户状态路径，另见[回退演练](../release/RELEASE_READINESS.md)。
 
 本流程适用于新的 Windows RC 构建。每个公开候选必须以其自身的包 SHA、依赖锁、source commit、core build ID 和环境建立证据；文档或治理设置不能替代这些证据，也不授权复用退休预公开包。
 
@@ -1664,7 +1668,7 @@ sequenceDiagram
     API->>API: 白名单、schema、版本、契约、受影响平台 package ID/core build 校验
     API-->>UI: up_to_date / available / offline / invalid / unsupported
     alt Windows
-        UI->>Platform: 用户打开 Release，下载 ZIP、新目录解压、白名单导入设置
+        UI->>Platform: 用户下载并校验 ZIP，另解压，桌面沿用用户状态，独立 core 可导入设置
     else Tauri host
         API->>Platform: `update_check` 取得 host 验证候选（只回传版本）
         API->>API: 仅版本完全一致时授予内存 approval

@@ -627,7 +627,7 @@ CSV 使用 UTF-8 BOM 方便 Excel/WPS；XLSX 的活动 sheet 为“发票汇总�
 - `local_state/support_packages`：脱敏诊断支持包。
 - `local_state/companies.json`：多公司工作区的公司清单（WS-07），结构见 §4.8；不是发票主数据，也不改变活动 `watch_dir`。
 
-macOS 将这组可写运行态映射到用户的 Application Support，而不是 `.app/Contents`；TargetProfile 和投影语义不变。Windows 正式 core 仍使用包内运行态布局。平台差异只影响根位置，不改变各文件的真值角色。
+macOS 将这组可写运行态映射到用户的 Application Support，而不是 `.app/Contents`；TargetProfile 和投影语义不变。Windows Tauri EXE 使用 `%LOCALAPPDATA%\InvoiceHub`，独立 Windows core 使用包内配置。其发行默认值显式指向 `./运行状态`，缺少 `runtime_dir` 时导入器、启动器和 Python 均默认 `./runtime`。平台差异只影响根位置，不改变各文件的真值角色。
 
 Tauri `.invoicehub-monitor-recovery.json` 是 host-local recovery marker schema，不是发票、投影、SQLite 主数据、更新候选或安装授权。L10-D 将 marker root 固定为严格 backend identity 的 `runtime_dir`，只有 updater-enabled、released owned lifecycle 才能打开平台 store；启动恢复在 gate release 与 host manage 后发生，只有 monitor `running && ready` 才清 marker。失败保留 marker 和诊断 backend，不把异常当成无恢复义务。Unix store 使用 descriptor-pinned/no-follow primitive、目录 `flock` whole-operation serialization、锁内 stale re-read 与最终目录 sync；Windows store 使用 opened-handle-relative/no-reparse 操作。Windows 最小交叉编译仍只是 source 证据，不代表 runtime。
 

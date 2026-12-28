@@ -29,6 +29,7 @@
 | 想了解什么 | 首选文档 |
 |---|---|
 | 哪些已发布，哪些只在开发版 | [实现状态](../IMPLEMENTATION_STATUS.md) · [具体分支与提交](BRANCH_STATUS.md) |
+| 新版发版前需要做什么 | [发版计划、升级回退与双平台证据表](release/RELEASE_READINESS.md) |
 | 哪些场景还要实测 | [验收清单](MIGRATION_GAP_CHECKLIST.md) · [客户端联调记录](AGENT_ACCESS_DESIGN.md#client-acceptance) |
 | 下一步做什么，以前改过什么 | [开发顺序](PRODUCT_BACKLOG.md#next-delivery) · [变更日志](../CHANGELOG.md) |
 | 理解系统、找实现或修改代码 | [架构图](DEVELOPMENT_ARCHITECTURE.md#overview) · [按问题查代码和测试](architecture/AGENT_TASK_MAP.md#quick-lookup) · [贡献指南](../CONTRIBUTING.md) |

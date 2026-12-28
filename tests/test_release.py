@@ -17,6 +17,7 @@ from invoice_hub.release.build_core import (
     INCLUDE_DIRS,
     INCLUDE_FILES,
     CoreBuildError,
+    _collect_source_files,
     build_core,
 )
 from invoice_hub.release.build_manifest import (
@@ -792,3 +793,13 @@ def test_core_provenance_inputs_cover_every_packaged_repository_source() -> None
     assert set(INCLUDE_DIRS) <= provenance
     assert set(INCLUDE_FILES) <= provenance
     assert "config" not in provenance
+
+
+def test_current_core_inputs_pass_release_scan() -> None:
+    # Synthetic fixtures cannot catch secret markers introduced by a bundled UI example.
+    files = _collect_source_files(Path(__file__).resolve().parents[1])
+    bundle = "web/static/app/assets/app.js"
+    for name in (bundle, "scripts/tools/invoicehub.py", "PRIVACY.md", "THIRD_PARTY_NOTICES.md", "website/index.html"):
+        assert files[name]
+    with pytest.raises(ReleaseContentError):
+        scan_release_text(bundle, b"-----BEGIN " + b"OPENSSH PRIVATE KEY-----")

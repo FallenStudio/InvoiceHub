@@ -375,7 +375,7 @@ D1 紧凑布局验收增加常见短窗口下 20 键无需下划、背面长解�
 
 必读功能规则：[页面/单据/预览/皮肤](rules/WEB_UI.md)、[构建与发行](rules/RELEASE.md)。
 
-官网入口为 `website/index.html`，样式与交互为 `website/style.css`、`website/app.js`、`website/paper-scene.js`，合成演示数据由 `website/demo-data.js` 提供。先读 `website/README.md` 和 `website/ASSETS.md`，同步 FILE_MAP、README、状态和 CHANGELOG。最低检查是 `node --test website/tests/demo.test.cjs`、修改脚本语法及本地链接，视觉变化另需桌面/手机截图、真实交互和动画/减少动态效果检查。官网不请求业务 API，不加载应用皮肤，不处理真实发票；本轮浏览器访问未获许可，视觉验收保持未执行。
+官网入口为 `website/index.html`，样式与交互为 `website/style.css`、`website/app.js`、`website/paper-scene.js`，合成演示数据由 `website/demo-data.js` 提供。先读 `website/README.md` 和 `website/ASSETS.md`，同步 FILE_MAP、README、状态和 CHANGELOG。最低检查是 `node --test website/tests/demo.test.cjs`、修改脚本语法及本地链接，视觉变化另需桌面/手机截图、真实交互和动画/减少动态效果检查。官网不请求业务 API，不加载应用皮肤，不处理真实发票；用隔离的 `wave0_ux_e2e.mjs` 检查桌面与手机页面宽度、读屏表头和表格内部滚动。
 
 软件入口位于设置 About 模板/脚本、`services/about.py::AboutService.about`、`api/app.py` 的 `/website/` 路由及 `version.py::LOCAL_WEBSITE_PATH`；HTTP 与组包共用 `website.py` 白名单。增减官网资源须同步该白名单并检查 Core Build ID、源码快照、Windows portable、Tauri development/alpha/public-preview 与 Swift 参考壳的复制链。最低验收包括 `tests/test_website.py`、About/官网 API、设置静态契约和 build manifest 测试；localhost 实取首页、设置、官网与资源，当前皮肤和恢复入口分开记录。源码复制验收不得当作平台成品验收。
 
@@ -568,6 +568,10 @@ Windows Tauri 双启动任务定位 `main.rs`、`backend.rs::spawn_backend_liven
 ## 13. 公开基线与新平台构建
 
 必读功能规则：[Tauri 宿主](rules/TAURI_HOST.md)、[构建与发行](rules/RELEASE.md)。
+
+升级与回退先看[三轮待验项](../release/RELEASE_READINESS.md#open-22)。运行 `python -B scripts/dev/rehearse_upgrade.py`、`tests/test_settings_migration.py` 和 `tests/test_release_workspace.py`，分别核对同用户桌面状态复用与独立 core 白名单导入。真实平台另验。
+
+新版发版从[准备清单](../release/RELEASE_READINESS.md)进入。升版先在副本运行 `tauri_version_sync.py --check` 与 `tests/test_tauri_foundation.py`，再核对平台契约、锁、前端重建与第三方声明。运行 `tests/test_release.py::test_current_core_inputs_pass_release_scan` 检查当次前端与真实组包输入。隐私说明同时核对离线 API、`tests/test_ws14_about_and_redaction.py` 与官网。
 
 Windows portable 目录发布重试需覆盖短暂 5/32/33 成功、持续失败达到上限和无关错误立即失败；不得把目录拒绝当作验包通过，测试入口为 test_stage_publish_retries_only_bounded_windows_sharing_errors。
 

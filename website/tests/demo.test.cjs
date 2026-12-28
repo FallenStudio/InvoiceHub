@@ -55,7 +55,7 @@ test('versioned resources, tab targets and external links retain their contracts
   const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
   const ids = new Set(Array.from(html.matchAll(/\bid="([^"]+)"/g), match => match[1]));
   for (const [, target] of html.matchAll(/(?:href="#|aria-controls=")([^"]+)"/g)) assert.ok(ids.has(target), target);
-  for (const resource of ['style.css', 'assets/icons.js', 'demo-data.js', 'app.js', 'paper-scene.js']) assert.ok(html.includes(`${resource}?v=20261201-workspace-return-1`));
+  for (const resource of ['style.css', 'assets/icons.js', 'demo-data.js', 'app.js', 'paper-scene.js']) assert.ok(html.includes(`${resource}?v=20261224-readiness-1`));
   for (const [, attributes] of html.matchAll(/<a\s+([^>]+)>/g)) if (attributes.includes('target="_blank"')) assert.ok(attributes.includes('rel="noopener noreferrer"'));
 });
 

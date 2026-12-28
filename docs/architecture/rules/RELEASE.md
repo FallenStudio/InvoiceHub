@@ -26,7 +26,8 @@
 
 ## 更新与 Feed 放行
 
-- Windows 更新不得覆盖运行中的旧目录；使用“新 ZIP 解压到新目录 + 白名单导入设置 + 保留旧目录回滚”。迁移不得复制日志、PID、SQLite、cache、皮肤、源发票或成本产物。
+- Windows ZIP 解压到新目录并保留旧目录。Tauri EXE 和 macOS App 使用各自平台的用户状态，保留旧程序不足以回退。升级前停止写入，另留同一时点的用户状态与业务资料副本，回退前先保存升级后的增量。
+- 只有包内配置的 Windows core 在不同根目录间白名单导入设置。两个配置及待导入偏好预读成功后才可替换，拒绝共享运行目录。第二次替换失败须恢复首份或明确报告恢复失败。断电后先查目标和备份，不直接重放。迁移不得复制日志、PID、SQLite、cache、皮肤、源发票或成本产物。
 - `v0.3` 发布 Feed 是最后切换点。适用平台真机、对应源码、SBOM、签名/公证、updater 实际升级、重下载复验和人工许可检查任一缺失时，不得让公开 Feed 指向候选。
 - 安装包只放 GitHub Releases；从 `v0.3` 起同仓库 GitHub Pages 提供更新 Feed。不使用 GitHub Packages 或 App Store。Rust/Cargo/pnpm/Tauri 依赖必须锁定，Windows/macOS `doctor` 与 `bootstrap` 只能诊断环境，不得自动安装证书、Xcode 或 Visual Studio。
 
@@ -40,6 +41,8 @@
 - 每个 RC 最多一次完整回归；先运行命中变更面的聚焦验证。Tauri `v0.3` 的决策场景固定为两种启动方式、单实例与错误端口、Host RPC 授权边界、合法/篡改更新、安装前 monitor 停止；修复后只重跑受影响类别。
 
 ## 发布验收
+
+- 升版前按[发版计划](../../release/RELEASE_READINESS.md)在副本演练版本同步，检查派生文件与直接依赖声明。重建后的工作区须通过真实核心收集器扫描。界面示例误触发时调整示例，不为产物增加豁免。
 
 - 发布变更必须分别覆盖 Windows 真机手册与 macOS 正式发布手册；共享单测、静态契约、模拟 runtime、开发 `.app`、ad-hoc 签名和替代端口都不能冒充对应成品证据。
 - 发布包不得把本机 `config/app.local.json` 原样打入或递归复制整个 `config/`；必须只生成脱敏默认配置，并扫描本机业务路径、真实发票/投影、运行态、日志、PID、SQLite、cache、秘密和开发工具。构建 provenance 必须覆盖全部实际包输入。

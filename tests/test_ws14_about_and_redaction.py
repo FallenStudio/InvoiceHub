@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import json
+import re
+import tomllib
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -177,13 +179,22 @@ def test_offline_about_endpoints_and_allowlisted_links_never_touch_network(tmp_p
     assert privacy.status_code == 200
     privacy_json = privacy.json()
     assert "本地优先" in privacy_json["summary"]
-    assert len(privacy_json["sections"]) >= 4
+    notice = "\n".join(section["body"] for section in privacy_json["sections"])
+    public_notice = (ROOT / "PRIVACY.md").read_text(encoding="utf-8")
+    for phrase in ("12366", "月份和地区代码", "本地缓存", "第三方模型服务", "吊销配对", "凭据管理器", "参数字段名"):
+        assert phrase in notice and phrase in public_notice
+    assert "默认允许联网" in notice and "默认允许联网" in public_notice
+    assert "无法收回" in notice and "无法收回" in public_notice
+    items = " ".join(item for group in notes_json["highlights"] for item in group["items"])
+    assert "Agent 与 MCP" in items and "凭证分录" in items
 
     ack = client.get("/api/v1/about/acknowledgements")
     assert ack.status_code == 200
     ack_json = ack.json()
     assert ack_json["project_license"] == "AGPL-3.0-or-later"
-    assert any("Tauri" in item["name"] for group in ack_json["groups"] for item in group["items"])
+    component_names = {item["name"] for group in ack_json["groups"] for item in group["items"]}
+    for component in ("Tauri", "objc2", "objc2-app-kit", "objc2-foundation", "security-framework"):
+        assert any(component in name.split(" / ") for name in component_names)
     sources = ack_json.get("public_data_sources") or []
     assert any("fgk.chinatax.gov.cn" in item["source"] for item in sources)
     assert any("znhd." in item["source"] for item in sources)
@@ -216,3 +227,31 @@ def test_root_privacy_and_third_party_notices_match_current_version_and_tauri_st
     assert "fgk.chinatax.gov.cn" in notices_text
     assert "税费种认定" in notices_text
     assert "educational" in notices_text.casefold()
+
+
+def test_distributed_dependencies_are_listed_with_their_versions() -> None:
+    notices = (ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
+    # Split paired entries (e.g. hmac / sha2) so a version cannot match a different component.
+    listed = set()
+    component_table = notices.split("| Component |", 1)[1].split("\n\n", 1)[0]
+    for line in component_table.splitlines():
+        if not line.startswith("| "):
+            continue
+        name, version = (field.strip() for field in line.split("|")[1:3])
+        names = "tauri / tauri-build" if name.startswith("Tauri (") else name.split(" (")[0]
+        for component, pin in zip(names.split(" / "), version.split(" (")[0].split(" / "), strict=True):
+            listed.add((component.lower().replace(" ", "-"), pin))
+
+    frontend = json.loads((ROOT / "frontend/package.json").read_text(encoding="utf-8"))
+    required = set(frontend["dependencies"].items())
+    for platform in ("macos-arm64", "windows-x64"):
+        lock = (ROOT / f"requirements/{platform}-py314.lock").read_text(encoding="utf-8")
+        required.update(re.findall(r"^([\w.-]+)==(\S+)", lock.lower(), re.MULTILINE))
+    manifest = tomllib.loads((ROOT / "src-tauri/Cargo.toml").read_text(encoding="utf-8"))
+    groups = [manifest["dependencies"], manifest["build-dependencies"]]
+    groups.extend(target["dependencies"] for target in manifest["target"].values())
+    for group in groups:
+        for name, spec in group.items():
+            version = spec if isinstance(spec, str) else spec["version"]
+            required.add((name, version.removeprefix("=")))
+    assert not required - listed

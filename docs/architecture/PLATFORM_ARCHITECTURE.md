@@ -131,7 +131,7 @@ hosted check 的 host-lock 竞争直接返回 busy，不调用 `append_event` �
 3. Web 页面通过 `/api/v1` 执行业务动作；Python/Tk 只提供原生选择器适配，不承载业务逻辑。
 4. monitor 由独立 Python daemon 运行；仅停止 localhost 的 BAT 不得停止 monitor，stop-all 才能同时停止。
 5. 构建器从精确 clean commit 的 Git 快照取白名单内容，绑定 Python 3.14.6 x64 哈希 runtime/依赖锁；在线与离线都保留只读 `base-python/Doc`，裁剪产品 `python/Doc`，在固定安装时间完成依赖安装后删除内嵌 staging 路径的 `python/Scripts` 并规范 RECORD，再生成确定性 ZIP、SBOM、逐文件 SHA 和脱敏默认配置。真实发布还要验证中文空格路径、包内默认目录和包外目录切换。
-6. Windows 不在运行中的目录自替换。升级是“下载新 ZIP -> 新目录解压 -> 校验 -> 白名单导入设置 -> 从新目录启动”；源发票保持原位置，日志/PID/SQLite/cache/皮肤不跨版本复制。
+6. Windows 新 ZIP 解压到新目录。Tauri EXE 使用 `%LOCALAPPDATA%\InvoiceHub`，macOS App 使用用户 Application Support 下的 InvoiceHub，两者换包后复用各自状态。包内配置的独立 Windows core 才从旧根白名单导入设置，源发票保持原位置，日志/PID/SQLite/cache/皮肤不跨版本复制。见[升级与回退](../release/RELEASE_READINESS.md)。
 
 ## 5. macOS 架构（既有壳与迁移边界）
 

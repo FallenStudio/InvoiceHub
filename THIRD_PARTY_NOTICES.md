@@ -45,6 +45,10 @@ shipped by each upstream project remains authoritative.
 | getrandom | 0.3.4 | Apache-2.0 OR MIT | <https://github.com/rust-random/getrandom> |
 | png | 0.17.16 | Apache-2.0 OR MIT | <https://github.com/image-rs/image-png> |
 | libc (Unix host) | 0.2.189 | Apache-2.0 OR MIT | <https://github.com/rust-lang/libc> |
+| objc2 (macOS host) | 0.6.4 | MIT | <https://github.com/madsmtm/objc2> |
+| objc2-app-kit (macOS host) | 0.3.2 | Zlib OR Apache-2.0 OR MIT | <https://github.com/madsmtm/objc2> |
+| objc2-foundation (macOS host) | 0.3.2 | MIT | <https://github.com/madsmtm/objc2> |
+| security-framework (macOS host) | 3.7.0 | MIT OR Apache-2.0 | <https://github.com/kornelski/rust-security-framework> |
 | windows-sys (Windows host) | 0.61.2 | Apache-2.0 OR MIT | <https://github.com/microsoft/windows-rs> |
 | Sparkle | 2.9.2 (macOS legacy reference host) | MIT | <https://github.com/sparkle-project/Sparkle> |
 | python-build-standalone | 20260623 artifacts (macOS runtime) | project and bundled component licenses | <https://github.com/astral-sh/python-build-standalone> |

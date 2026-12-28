@@ -910,6 +910,8 @@
 | 文件 | 职责 | 联动与验收 |
 |---|---|---|
 | `scripts/dev/agent_handoff.py` | Agent 无关的线程引用映射、短摘要、按需详情、现场指纹、CAS、增量事件和中断恢复。 | 私有 JSON/Markdown 只写仓库外；交接协议、入口、合成回归。 |
+| `scripts/dev/rehearse_upgrade.py` | 公开 v1.0.0 与当前核心的独立进程升级、重启和回退。 | 仅读取固定 Git 对象，临时合成状态，见[发版清单](../release/RELEASE_READINESS.md)。 |
+| `scripts/dev/release_workspace_fixture.py` | 调用测试构造器生成双公司合成验收 ZIP。 | 仅创建仓库外新文件，含预期结果与哈希。 |
 | `scripts/dev/build_agent_handoff.py` | 从明确公开源码与固定运行时或可信旧包的 runtime 生成便携包及逐文件清单。 | 拒绝归档越界、私有成员与篡改；双平台运行限制分别记录。 |
 | `docs/AGENT_HANDOFF.md` | 通用协议、命令、字段、恢复步骤及跨 Agent 接手入口；也是便携包说明。 | AGENTS/CLAUDE 共用，独立于厂商会话。 |
 | `tests/test_agent_handoff.py` | 普通文件接力、并发 CAS、坏状态/断尾恢复、未知操作与私有目录边界。 | 不使用真实业务资料或模型 API。 |
@@ -944,6 +946,7 @@
 | `docs/release/HISTORY_SANITIZATION_EXECUTION.md` | 公开历史净化、私有备份、候选内容审计、全 ref 验证和托管面复核的执行记录。 | 公开 Git 图、发布资产、仓库可见性或 Tauri 开发线变化前必须更新。 |
 | `docs/release/TAURI2_EXECUTION_PLAN.md` | 公开 Tauri 2 分阶段计划、实验决策记录、重打边界和当前阻断项。 | 改动 Tauri host、依赖锁、生命周期、更新或平台验收时先更新实验记录。 |
 | `docs/release/L11_A_INTERNAL_ALPHA_PLAN.md` | internal-alpha macOS arm64 App/DMG 的受限实验、构建身份与隔离启动烟测记录。 | 只记录内部评审证据；artifact、verifier、启动边界或保留/清理决策变化时同步，不能作为公开 Release、Feed、签名或公证依据。 |
+| `docs/release/RELEASE_READINESS.md` | 新版发版计划、验收矩阵与证据模板。 | 与发行规则、分支归属及验收缺口同步，准备工作不授予发布资格。 |
 | `docs/release/UPDATE_SYSTEM.md` | About、Feed、cache、Sparkle、Windows 旁路升级的完整开发说明。 | 更新协议或 UI/安装流程变化时同步。 |
 | `docs/release/WINDOWS_REPACKAGE_CONFIG.json` | Windows 构建链的机器可读参数。 | 每个新 RC 都必须从 `version.py`、锁和 clean source commit 重新校验，不能复用退休发布身份。 |
 | `docs/jierui/view-voucher-page.selectors.md` | 公开树的外部页面自动化边界说明。 | 不保存真实选择器、地址、坐标或账套事实；W10 操作员必须在获授权的私有环境重新采集。 |
@@ -964,7 +967,7 @@
 | `scripts/dev/verify_release_source.ps1` | Windows 源码、身份、测试和文档预门禁。 | CI 与真机手册共用；要求 clean source commit，并在选择解释器前拒绝非精确 Python 3.14.6 patch。 |
 | `scripts/dev/run_docker_tests.sh` | Docker pytest 快捷入口。 | 调用 `docker compose run --rm test`；只用于开发/Mac 验证。 |
 | `scripts/dev/run_tests.ps1` | Windows 开发测试门禁。 | 可显式绑定隔离测试 Python，执行 pytest、`compileall src tests` 和全部前端 JS 语法检查。 |
-| `scripts/dev/tauri_version_sync.py` | 从 `version.py` 同步或校验 npm、Cargo 与 Tauri 配置的产品身份。 | `--check` fail closed；`--write` 是唯一允许写派生版本的入口。 |
+| `scripts/dev/tauri_version_sync.py` | 从 `version.py` 同步或校验 npm、Cargo、Tauri、平台配置和脚本、验包器、工作流及第三方声明的产品版本。 | `--check` fail closed；`--write` 是唯一允许写派生版本的入口。 |
 | `scripts/dev/tauri_doctor.py` | 不安装任何系统工具的 Tauri 环境、锁、固定 origin 与平台 SDK 诊断。 | `--require-ready` 在 Rust/Cargo/Cargo.lock 缺失时非零退出；不生成 lock。 |
 | `scripts/dev/tauri_bootstrap.py` | 先校验版本再运行 doctor 的显式 bootstrap。 | 默认只诊断；仅 `--install-js` 可安装已锁定 JavaScript 依赖，绝不安装 Rust/证书/Xcode/Visual Studio。 |
 | `scripts/dev/tauri-doctor.sh` | macOS/POSIX doctor 包装。 | 只转发到 Python doctor。 |
@@ -1294,7 +1297,8 @@
 | `tests/test_release_provenance.py` | 真实包/收据/源码/Tag 的 finalizer、Sparkle ZIP 路径和重复条目边界。 | release/provenance。 |
 | `tests/test_update_metadata.py` | latest/appcast schema、三产物/core/source/EdDSA parity。 | release/update_metadata。 |
 | `tests/test_update_service.py` | 白名单、重定向、超时/大小、ETag/cache、版本与契约状态。 | services/update_service。 |
-| `tests/test_settings_migration.py` | 配置/偏好白名单、备份、Windows browser 归一和业务排除。 | release/settings_migration。 |
+| `tests/test_settings_migration.py` | 配置与偏好白名单、目录隔离、路径解析、坏数据保护和第二次替换失败恢复。 | release/settings_migration。 |
+| `tests/test_release_workspace.py` | 验收包逐件核验、同号、跨页金额与标签、银行、抵扣和工资社保。 | 只在临时目录运行。 |
 | `tests/test_polling_observer.py` | macOS polling observer 的事件/停止契约。 | monitoring/polling_observer、daemon。 |
 | `tests/test_windows_release_contract.py` | Windows BAT/PS1/module/manifest/browser/stale 静态契约，以及 fresh PowerShell 初始化器、浅源归档和确定性磁盘阈值动态契约。 | scripts/windows、scripts/dev Windows 发行链；初始化器成功路径不得依赖宿主临时卷余量，低于配置阈值必须失败且不写 receipt。 |
 | `tests/test_macos_release_contract.py` | Mac runtime/build/verify/Sparkle/签名脚本静态契约。 | macOS 正式发行文件。 |
