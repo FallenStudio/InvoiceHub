@@ -96,16 +96,34 @@ def address(root: Path) -> str:
     return "\\\\.\\pipe\\InvoiceHub.agent." + identity
 
 
+def cancel_io(handle: int) -> None:
+    """Cancel pending overlapped I/O on a Windows handle from any thread."""
+    kernel, _ = _api()
+    kernel.CancelIoEx.argtypes = [W.HANDLE, ctypes.c_void_p]
+    kernel.CancelIoEx.restype = W.BOOL
+    kernel.CancelIoEx(handle, None)
+
+
 class PipeListener:
     def __init__(self, root: Path):
+        import _winapi
+
         self.address = address(root)
-        self.handle = None
         self.closed = False
         self.first = True
-        self.connecting = False
+        self._active_accept = False
         self.guard = threading.Lock()
-        # Reserve the first protected instance before startup is reported ready.
-        self.handle = self._create()
+        # Manual-reset close event avoids the CancelIoEx race before ConnectNamedPipe
+        # and wakes WaitForMultipleObjects immediately during AgentGateway.close().
+        self._close_event = _winapi.CreateEvent(None, True, False, None)
+        self._handles: list[int] = []
+        try:
+            # Reserve the first protected instance before startup is reported ready.
+            self._handles.append(self._create())
+        except BaseException:
+            _winapi.CloseHandle(self._close_event)
+            self._close_event = None
+            raise
 
     def _create(self):
         class Attributes(ctypes.Structure):
@@ -131,33 +149,75 @@ class PipeListener:
     def accept(self):
         import _winapi
         from multiprocessing.connection import PipeConnection
-        kernel, _ = _api()
+
         with self.guard:
-            if self.closed:
+            if self.closed or self._close_event is None:
                 raise OSError("closed")
-            handle = self.handle if self.handle is not None else self._create()
-            self.handle, self.connecting = handle, True
+            handle = self._handles.pop(0) if self._handles else self._create()
+            close_event = self._close_event
+            self._active_accept = True
         try:
-            overlap = _winapi.ConnectNamedPipe(handle, overlapped=True)
-            if overlap:
-                overlap.GetOverlappedResult(True)
+            try:
+                overlap = _winapi.ConnectNamedPipe(handle, overlapped=True)
+            except OSError as exc:
+                if exc.winerror != _winapi.ERROR_NO_DATA:
+                    raise
+                overlap = None
+            if overlap is not None:
+                res = _winapi.WaitForMultipleObjects(
+                    [overlap.event, close_event],
+                    False,
+                    _winapi.INFINITE,
+                )
+                if res != _winapi.WAIT_OBJECT_0:
+                    overlap.cancel()
+                    try:
+                        overlap.GetOverlappedResult(True)
+                    except OSError:
+                        pass
+                    raise OSError("closed")
+                # Overlapped.GetOverlappedResult returns (bytes, err) without raising
+                # on ERROR_OPERATION_ABORTED; never wrap an aborted handle as connected.
+                _, err = overlap.GetOverlappedResult(True)
+                if err != 0:
+                    raise OSError(f"pipe accept failed with winerror {err}")
             with self.guard:
-                self.handle, self.connecting = None, False
+                if self.closed:
+                    raise OSError("closed")
+                if not self._handles:
+                    try:
+                        self._handles.append(self._create())
+                    except OSError:
+                        pass
             return PipeConnection(handle)
         except BaseException:
-            kernel.CloseHandle(handle)
-            with self.guard:
-                self.handle, self.connecting = None, False
+            _winapi.CloseHandle(handle)
             raise
+        finally:
+            event_to_close = None
+            with self.guard:
+                self._active_accept = False
+                if self.closed and self._close_event is not None:
+                    event_to_close = self._close_event
+                    self._close_event = None
+            if event_to_close is not None:
+                _winapi.CloseHandle(event_to_close)
 
     def close(self):
+        import _winapi
+
+        handles_to_close: list[int] = []
+        event_to_close = None
         with self.guard:
             self.closed = True
-            if self.handle is not None:
-                kernel, _ = _api()
-                if self.connecting:
-                    kernel.CancelIoEx.argtypes = [W.HANDLE, ctypes.c_void_p]
-                    kernel.CancelIoEx(self.handle, None)
-                else:
-                    kernel.CloseHandle(self.handle)
-                    self.handle = None
+            handles_to_close = self._handles[:]
+            self._handles.clear()
+            if self._close_event is not None:
+                _winapi.SetEvent(self._close_event)
+                if not self._active_accept:
+                    event_to_close = self._close_event
+                    self._close_event = None
+        for handle in handles_to_close:
+            _winapi.CloseHandle(handle)
+        if event_to_close is not None:
+            _winapi.CloseHandle(event_to_close)

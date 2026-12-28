@@ -6,6 +6,8 @@ import os
 import socket
 import struct
 import sys
+import threading
+import time
 from pathlib import Path
 
 from invoice_hub.services.agent_policy import AgentError
@@ -50,6 +52,8 @@ class Channel:
     def __init__(self, connection, *, pipe=False):
         self.connection, self.pipe = connection, pipe
         self.reader = None if pipe else connection.makefile("rb")
+        self._closed = threading.Event()
+        self._close_lock = threading.Lock()
 
     def send(self, payload):
         raw = encode(payload)
@@ -62,8 +66,19 @@ class Channel:
 
     def receive(self):
         if self.pipe:
-            if not self.connection.poll(610):
-                raise TimeoutError
+            # Poll in bounded slices so shutdown never strands a server worker
+            # inside PipeConnection.poll(610) if close() races ahead of CancelIoEx.
+            deadline = time.monotonic() + 610
+            while True:
+                if self._closed.is_set():
+                    raise EOFError
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError
+                if self.connection.poll(min(0.25, remaining)):
+                    break
+            if self._closed.is_set():
+                raise EOFError
             data = self.connection.recv_bytes(MAX_FRAME)
         else:
             data = self.reader.readline(MAX_FRAME + 1)
@@ -74,14 +89,31 @@ class Channel:
         return decode(data)
 
     def close(self):
-        if not self.pipe:
+        with self._close_lock:
+            already_closed = self._closed.is_set()
+            self._closed.set()
+            if already_closed:
+                return
+            if self.pipe:
+                try:
+                    from invoice_hub.platform.agent_pipe import cancel_io
+
+                    handle = self.connection.fileno()
+                    if handle is not None:
+                        cancel_io(handle)
+                except (OSError, ValueError):
+                    pass
+            else:
+                try:
+                    self.connection.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
             try:
-                self.connection.shutdown(socket.SHUT_RDWR)
+                self.connection.close()
             except OSError:
                 pass
-        self.connection.close()
-        if self.reader:
-            self.reader.close()
+            if self.reader:
+                self.reader.close()
 
 
 def connect(root: Path) -> Channel:

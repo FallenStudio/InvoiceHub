@@ -272,9 +272,19 @@ def test_running_stdio_follows_restarted_gateway_without_replaying(hub, monkeypa
         assert sum(item["event_type"] == "agent.tool_called" for item in new.activity(None, 30)["items"]) == 2
     finally:
         process.stdin.close()
-        process.wait(timeout=8)
-        reader.join(timeout=2)
-        new.close()
+        try:
+            process.wait(timeout=8)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=5)
+            raise
+        finally:
+            if process.stdout is not None:
+                process.stdout.close()
+            if process.stderr is not None:
+                process.stderr.close()
+            reader.join(timeout=2)
+            new.close()
 
 
 def test_launcher_survives_realpath_dereferenced_venv_python(hub, tmp_path):

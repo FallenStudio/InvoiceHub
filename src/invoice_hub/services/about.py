@@ -221,7 +221,7 @@ class AboutService:
             # Do not reset a valid approval, touch host metadata, or write an
             # event while an owned host check/install lifecycle is in progress.
             result = self._update_service.busy_result()
-            return {"ok": bool(result.get("ok")), "update": self._decorate_update_state(result)}
+            return {"ok": bool(result.get("ok")), "update": result}
         else:
             # Keep the strict metadata approval and host-owned candidate in one
             # serialized session. The approval is process-local and never

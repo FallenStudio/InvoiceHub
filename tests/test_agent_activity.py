@@ -135,10 +135,16 @@ def test_sync_reaches_wait_and_real_stdio_subscription(hub):  # noqa: F811
             frames.get(timeout=.4)
     finally:
         proc.stdin.close()
-        proc.wait(timeout=8)
-        assert not proc.stderr.read()
-        proc.stdout.close()
-        proc.stderr.close()
+        try:
+            proc.wait(timeout=8)
+            assert not proc.stderr.read()
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait(timeout=5)
+            raise
+        finally:
+            proc.stdout.close()
+            proc.stderr.close()
 
 
 def test_activity_lifecycle_pagination_and_support_package(hub, monkeypatch):  # noqa: F811

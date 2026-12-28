@@ -650,3 +650,167 @@ def test_tax_tools_bind_paired_target_when_target_id_omitted_without_weakening_s
     state.update_settings({"watch_dir": str(other)})
     with pytest.raises(AgentError, match="SCOPE_DENIED"):
         gateway.call(session, "invoicehub.get_tax_calendar", {"month": "2026-12", "region_code": "320000", "detail_level": "redacted"})
+
+
+def test_windows_pipe_listener_close_is_race_free_and_rejects_aborted_accept(monkeypatch, tmp_path):
+    import multiprocessing.connection as mp_conn
+    import sys
+
+    from invoice_hub.platform import agent_pipe
+
+    closed_handles: list[int] = []
+    set_events: set[int] = set()
+    next_id = iter(range(100, 200))
+
+    class FakeOverlap:
+        def __init__(self, event_id: int, err: int = 0) -> None:
+            self.event = event_id
+            self.err = err
+            self.cancelled = False
+            self.drained = False
+
+        def cancel(self) -> None:
+            self.cancelled = True
+
+        def GetOverlappedResult(self, _wait: bool) -> tuple[int, int]:  # noqa: N802 - winapi contract
+            self.drained = True
+            return (0, 995 if self.cancelled else self.err)
+
+    overlaps: list[FakeOverlap] = []
+    accept_mode = {"kind": "race_close"}
+
+    class FakeWinApi:
+        ERROR_NO_DATA = 232
+        INFINITE = 0xFFFFFFFF
+        WAIT_OBJECT_0 = 0
+
+        @staticmethod
+        def CreateEvent(_attrs, _manual, _initial, _name):
+            return next(next_id)
+
+        @staticmethod
+        def SetEvent(handle: int):
+            set_events.add(handle)
+
+        @staticmethod
+        def CloseHandle(handle: int):
+            closed_handles.append(handle)
+
+        @staticmethod
+        def ConnectNamedPipe(_handle: int, overlapped: bool = True):
+            assert overlapped is True
+            if accept_mode["kind"] == "race_close":
+                # Simulate close() racing right before WaitForMultipleObjects begins.
+                listener.close()
+                ov = FakeOverlap(next(next_id))
+            elif accept_mode["kind"] == "aborted":
+                ov = FakeOverlap(next(next_id), err=995)
+            else:
+                ov = FakeOverlap(next(next_id), err=0)
+            overlaps.append(ov)
+            return ov
+
+        @staticmethod
+        def WaitForMultipleObjects(handles, _wait_all, _timeout):
+            if handles[1] in set_events:
+                return FakeWinApi.WAIT_OBJECT_0 + 1
+            return FakeWinApi.WAIT_OBJECT_0
+
+    created: list[int] = []
+
+    def fake_create(self):
+        h = next(next_id)
+        created.append(h)
+        self.first = False
+        return h
+
+    monkeypatch.setitem(sys.modules, "_winapi", FakeWinApi)
+    monkeypatch.setattr(mp_conn, "PipeConnection", lambda h: ("pipe", h), raising=False)
+    monkeypatch.setattr(agent_pipe, "address", lambda root: r"\\.\pipe\InvoiceHub.test")
+    monkeypatch.setattr(agent_pipe.PipeListener, "_create", fake_create)
+
+    # 1. close() racing between accept() lock release and WaitForMultipleObjects cancels & frees everything.
+    listener = agent_pipe.PipeListener(tmp_path)
+    close_event_1 = listener._close_event
+    handle_1 = created[-1]
+    with pytest.raises(OSError, match="closed"):
+        listener.accept()
+    assert overlaps[-1].cancelled and overlaps[-1].drained
+    assert handle_1 in closed_handles and close_event_1 in closed_handles
+    # Second close() is a safe idempotent no-op.
+    listener.close()
+
+    # 2. close() before accept() closes initial handle & event immediately.
+    listener2 = agent_pipe.PipeListener(tmp_path)
+    close_event_2 = listener2._close_event
+    handle_2 = created[-1]
+    listener2.close()
+    assert handle_2 in closed_handles and close_event_2 in closed_handles
+    with pytest.raises(OSError, match="closed"):
+        listener2.accept()
+
+    # 3. GetOverlappedResult returning non-zero winerror (995) never wraps handle as PipeConnection.
+    accept_mode["kind"] = "aborted"
+    listener3 = agent_pipe.PipeListener(tmp_path)
+    handle_3 = created[-1]
+    with pytest.raises(OSError, match="winerror 995"):
+        listener3.accept()
+    assert handle_3 in closed_handles
+    listener3.close()
+
+    # 4. Normal accept wraps connected handle, prepares standby instance, and close() frees standby & event.
+    accept_mode["kind"] = "ok"
+    listener4 = agent_pipe.PipeListener(tmp_path)
+    close_event_4 = listener4._close_event
+    handle_4 = created[-1]
+    accepted = listener4.accept()
+    assert accepted == ("pipe", handle_4)
+    standby_4 = created[-1]
+    assert standby_4 != handle_4
+    listener4.close()
+    assert standby_4 in closed_handles and close_event_4 in closed_handles
+
+
+def test_pipe_channel_close_cancels_io_and_unblocks_receive(monkeypatch):
+    from invoice_hub.mcp.transport import Channel
+    from invoice_hub.platform import agent_pipe
+
+    cancelled: list[int] = []
+    closed = threading.Event()
+    entered_poll = threading.Event()
+
+    class FakePipeConnection:
+        def fileno(self) -> int:
+            return 777
+
+        def poll(self, timeout: float) -> bool:
+            assert timeout <= 0.25
+            entered_poll.set()
+            return closed.wait(timeout)
+
+        def recv_bytes(self, _limit: int) -> bytes:
+            raise AssertionError("recv_bytes must not run after close()")
+
+        def close(self) -> None:
+            closed.set()
+
+    monkeypatch.setattr(agent_pipe, "cancel_io", cancelled.append)
+    channel = Channel(FakePipeConnection(), pipe=True)
+    outcome: list[BaseException] = []
+
+    def reader() -> None:
+        try:
+            channel.receive()
+        except BaseException as exc:  # noqa: BLE001
+            outcome.append(exc)
+
+    thread = threading.Thread(target=reader)
+    thread.start()
+    assert entered_poll.wait(timeout=2)
+    started = time.monotonic()
+    channel.close()
+    thread.join(timeout=2)
+    assert not thread.is_alive()
+    assert time.monotonic() - started < 1.0
+    assert cancelled == [777]
+    assert len(outcome) == 1 and isinstance(outcome[0], EOFError)
