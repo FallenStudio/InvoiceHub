@@ -331,3 +331,27 @@ def test_launcher_ignores_symlinked_sibling_venv(tmp_path, monkeypatch):
     monkeypatch.setattr(module.site, "addsitedir", lambda p: added.append(p))
     module._restore_sibling_venv_site_packages(fake_core)
     assert added == []
+
+
+def test_one_shot_cli_writes_utf8_bytes_even_when_stdout_is_cp1252(monkeypatch):
+    from invoice_hub import cli as cli_mod
+
+    raw_out = io.BytesIO()
+    cp1252_stdout = io.TextIOWrapper(raw_out, encoding="cp1252")
+
+    class ChineseResultClient:
+        def __init__(self, source, runtime_dir):
+            self.closed = False
+
+        def call(self, tool, arguments):
+            return {"watch_dir": "C:\\demo\\发票文件", "status": "正常"}
+
+        def close(self):
+            self.closed = True
+
+    monkeypatch.setattr(cli_mod, "GatewayClient", ChineseResultClient)
+    monkeypatch.setattr(cli_mod.sys, "stdout", cp1252_stdout)
+    rc = cli_mod.main(["agent", "call", "invoicehub.health", "--json", "{}"])
+    assert rc == 0
+    payload = json.loads(raw_out.getvalue().decode("utf-8"))
+    assert payload == {"ok": True, "result": {"watch_dir": "C:\\demo\\发票文件", "status": "正常"}}

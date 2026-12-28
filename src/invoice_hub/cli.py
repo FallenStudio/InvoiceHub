@@ -12,6 +12,18 @@ from invoice_hub.services.agent_policy import AgentError
 from invoice_hub.services.agent_store import SOURCES
 
 
+def _write_json_line(payload: dict) -> None:
+    """Emit UTF-8 JSON regardless of Windows cp1252 piped stdout encoding."""
+    text = json.dumps(payload, ensure_ascii=False) + "\n"
+    buf = getattr(sys.stdout, "buffer", None)
+    if buf is not None:
+        buf.write(text.encode("utf-8"))
+        buf.flush()
+    else:
+        sys.stdout.write(text)
+        sys.stdout.flush()
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="invoicehub")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -31,8 +43,8 @@ def main(argv=None) -> int:
             serve(sys.stdin.buffer, sys.stdout.buffer, client)
             return 0
         try:
-            result = client.call(args.tool, decode(args.json.encode()))
-            print(json.dumps({"ok": True, "result": result}, ensure_ascii=False))
+            result = client.call(args.tool, decode(args.json.encode("utf-8")))
+            _write_json_line({"ok": True, "result": result})
             return 0
         finally:
             client.close()
@@ -42,7 +54,7 @@ def main(argv=None) -> int:
         payload = error.payload()
         if args.command == "mcp":
             payload = {"jsonrpc": "2.0", "method": "notifications/message", "params": {"level": "error", "data": payload}}
-        print(json.dumps(payload, ensure_ascii=False))
+        _write_json_line(payload)
         return 1
 
 
