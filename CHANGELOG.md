@@ -2,6 +2,19 @@
 
 ## 未发布
 
+### 2026-12-28 拆出 WS-18 打赏至本地保留、完成推前收口与首轮跨平台 CI 修复
+
+- **分支拆分与零个人码历史净化**：
+  - 按用户要求将 `WS-18` 开源打赏模块（3D 翻转热咖啡杯、弹窗、本地陪伴天数、官网 `#sponsor`、`.github/FUNDING.yml` 与 4 张个人收款码）完整保存在纯本地分支 `codex/ws18-sponsor-hold`（不推送），并即时删除此前已推送的 `origin/codex/n3-unified-integration`；从 `963776c` 干净重建 `codex/n3-unified-integration`，完整保留无签名双平台手工下载更新、GitHub Pages 门禁与 `codex/release-readiness@b7366e4` 合流成果并从干净 Vue 源码双次重建 `web/static/app/`（`app.js` `11170136...`、`app.css` `f5ba6fef...`，逐字节一致），全提交历史零个人收款码对象。
+- **推前护栏、REL-02 许可、隔离 `HOME` OFD 与跨平台 CI 修复**：
+  - 应用 Rust 1.85 格式修复（`src-tauri/src/host_rpc.rs`、`main.rs`）并修复首轮 Windows Rust CI 检出的 `src-tauri/src/askpass.rs:121` 冗余 `mut`/`&mut` Clippy 告警。
+  - 修复首轮 Linux `browser-e2e` CI 检出的 `scripts/dev/cost_v2_e2e.mjs:193` 跨导 `pytest` 测试文件缺陷，在 `scripts/dev/cost_v2_fixture.py` 内置无 `pytest` 依赖的合成 `pt:20260401` 模板生成器；同步修复 `scripts/dev/classic_home_e2e.mjs` 按页面锁定 `page-bookkeeping.js` / `page-settings.js` 版本，以及 `scripts/dev/smoke_windows_portable.ps1`（保留 CRLF）和 `tests/test_windows_release_contract.py` 的动态模板/图标校验，动态化 `tests/test_update_service.py` 与 `tests/test_manual_update_metadata.py` 下一补丁版本号。
+  - 加固 `src/invoice_hub/release/manual_update_metadata.py` 强制三类收据 `verification.complete=true`；加固 `scripts/dev/stage_pages_site.py` 新增 `_validate_output_dir()` 防误删非专用/非空未知目录、按文件存在性用 `_read_json_object()` 阻断 JSON `null` 绕过，并在 `.github/workflows/pages.yml` 启用 `--require-paired-feeds`。
+  - 修正 `THIRD_PARTY_NOTICES.md` 与 `src/invoice_hub/about_documents.py` 的 `Pillow 12.3.0` 许可为 `MIT-CMU`，在 `web/static/skins/animal-island/fonts/` 补齐 `OFL-Nunito.txt`、`OFL-ZenMaruGothic.txt`、`OFL-NotoSansSC.txt` 并登记汇总表（含 `ZCOOL KuaiLe`）；在 `src/invoice_hub/services/ofd_rendering.py` 新增 `_font_loader_user_and_roots()`，通过匹配 `Path.home()` 的 `-Duser.name` 最小权限修复隔离 `HOME` 下原生 OFD 字体扫描权限边界（不改 Java 适配器，保持 `COMPONENT_SOURCE_FINGERPRINT` 不变）。
+- **验证范围与未覆盖项**：
+  - **已验证**：`git rev-list --objects main..HEAD` 零赞助/收款码审计通过；`build_core._collect_source_files()` **359/359** 通过；`vue-tsc --noEmit`、36 文件 **309/309 Vitest**、双次 `vite build` 逐字节一致、官网 Node **15/15**、经典前端 Node **41/41**、`node --check web/static/js/page-settings.js`；Rust 1.85.0 `cargo fmt --check` / `cargo clippy --locked --all-targets -- -D warnings` / `cargo test --locked`（**115/115**）；隔离 `HOME` 下 `tests/test_ofd_rendering.py`（**29/29**，含 6 项原生渲染）+ 15 组关联 Python 回归合计 **306 通过 / 11 项 Windows 专属跳过**；`tauri_version_sync.py --check`（`1.0.0`）、`stage_pages_site.py --require-paired-feeds`（10 项官网资产）、`ruff`、`mypy`（5 模块）、`compileall`、`git diff --check`；隔离无头 Chrome `browser_e2e.mjs --repeat 1 --verify-refresh-guard`（`workspace`/`costs`/`classic` + 整表重绘守卫）与 `wave0_ux_e2e.mjs` 全部通过。
+  - **未覆盖**：本轮保持 `version.py = 1.0.0`，待推送干净分支跑通远端 6 类 7 项 CI 后再统一升版 `1.2.0`；另仍未覆盖真实业务副本（三轮 15/37）、真实默认配置（`8766`）、正式 Windows BAT、浏览器前台拉起、系统原生选择器、签名公证及双端成品实机安装与升级回退。
+
 ### 2026-12-26 支持无签名双平台手工下载更新与双文件兼容 Feed
 
 - **无签名双平台手工下载更新与双文件锁步生成**：

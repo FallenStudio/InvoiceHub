@@ -180,6 +180,57 @@ def _policy_path(path: Path) -> str:
     return str(path.resolve()).replace("\\", "/").replace('"', '\\"')
 
 
+def _font_loader_user_and_roots(
+    home: Path,
+    temp: Path,
+    *,
+    is_windows: bool | None = None,
+) -> tuple[str, list[Path], list[Path]]:
+    """Keep OFDRW FontLoader's user-font probe inside the active/isolated home boundary.
+
+    OFDRW 2.4.0's ``FontLoader.init()`` builds the per-user font path from
+    ``System.getProperty("user.name")`` (``/Users/%s/Library/Fonts/`` on macOS,
+    ``C:\\Users\\%s\\AppData\\Local\\Microsoft\\Windows\\Fonts`` on Windows),
+    ignoring ``user.home``. Passing a matched ``-Duser.name`` prevents Java's
+    SecurityManager from failing when ``HOME`` / ``USERPROFILE`` is isolated
+    without widening permissions to the real OS user's font directory.
+
+    Returns ``(java_user_name, recursive_read_roots, exact_read_paths)``.
+    """
+
+    windows = (os.name == "nt") if is_windows is None else is_windows
+    resolved_home = home.resolve()
+    if windows:
+        system_fonts = Path(os.environ.get("SystemRoot", "C:/Windows")) / "Fonts"
+        user_fonts = resolved_home / "AppData/Local/Microsoft/Windows/Fonts"
+        read_roots = [system_fonts, user_fonts]
+        exact_paths: list[Path] = []
+        if resolved_home.drive.casefold() == "c:":
+            if resolved_home.parent.as_posix().casefold() == "c:/users" and resolved_home.name:
+                java_user_name = resolved_home.name
+            else:
+                rel = "\\".join(resolved_home.parts[1:])
+                java_user_name = f"..\\{rel}"
+        else:
+            # Windows cannot cross drives via relative ``..`` from C:\Users; point
+            # FontLoader at a guaranteed-nonexistent leaf so it skips cleanly.
+            sentinel = f"invoicehub-isolated-{temp.name}"
+            if (Path("C:/Users") / sentinel).exists():
+                sentinel = f"{sentinel}-{os.getpid()}"
+            java_user_name = sentinel
+            exact_paths.append(Path("C:/Users") / sentinel / "AppData/Local/Microsoft/Windows/Fonts")
+        return java_user_name, read_roots, exact_paths
+
+    user_fonts = resolved_home / "Library/Fonts"
+    read_roots = [Path("/System/Library/Fonts"), Path("/Library/Fonts"), user_fonts]
+    if resolved_home.parent == Path("/Users") and resolved_home.name:
+        java_user_name = resolved_home.name
+    else:
+        rel = resolved_home.as_posix().lstrip("/")
+        java_user_name = f"../{rel}"
+    return java_user_name, read_roots, []
+
+
 def _component_signature(root: Path, names: tuple[str, ...]) -> tuple[tuple, ...]:
     signatures = []
     for name in names:
@@ -348,12 +399,10 @@ class OFDRenderer:
                 # OFDRW can follow resource references. Java 21's deny-by-default
                 # policy confines reads to this copy/runtime/fonts, denies sockets
                 # and process execution, and limits writes to this disposable dir.
-                read_roots = [java.parent.parent, self.component_dir / "lib"]
-                if os.name == "nt":
-                    read_roots.append(Path(os.environ.get("SystemRoot", "C:/Windows")) / "Fonts")
-                    read_roots.append(Path.home() / "AppData/Local/Microsoft/Windows/Fonts")
-                else:
-                    read_roots.extend([Path("/System/Library/Fonts"), Path("/Library/Fonts"), Path.home() / "Library/Fonts"])
+                java_user_name, font_read_roots, font_exact_paths = _font_loader_user_and_roots(
+                    Path.home(), temp
+                )
+                read_roots = [java.parent.parent, self.component_dir / "lib", *font_read_roots]
                 policy = ['grant {', 'permission java.util.PropertyPermission "*", "read,write";',
                           'permission java.lang.RuntimePermission "accessDeclaredMembers";',
                           'permission java.lang.RuntimePermission "setIO";',
@@ -363,6 +412,8 @@ class OFDRenderer:
                 for base in read_roots:
                     policy.append(f'permission java.io.FilePermission "{_policy_path(base)}/-", "read";')
                     policy.append(f'permission java.io.FilePermission "{_policy_path(base)}", "read";')
+                for exact in font_exact_paths:
+                    policy.append(f'permission java.io.FilePermission "{_policy_path(exact)}", "read";')
                 policy.extend([f'permission java.io.FilePermission "{_policy_path(temp)}/-", "read,write,delete";',
                                f'permission java.io.FilePermission "{_policy_path(temp)}", "read";', '};'])
                 policy_file = temp / "preview.policy"
@@ -370,7 +421,8 @@ class OFDRenderer:
                 command = [str(java), "-Xms16m", "-Xmx384m", "-XX:ActiveProcessorCount=2",
                            "-Djava.awt.headless=true", "-Djava.security.manager=default",
                            f"-Djava.security.policy=={policy_file}", f"-Djava.io.tmpdir={temp}",
-                           f"-Duser.home={temp}", "-cp", os.pathsep.join(map(str, jars)),
+                           f"-Duser.home={temp}", f"-Duser.name={java_user_name}",
+                           "-cp", os.pathsep.join(map(str, jars)),
                            "com.invoicehub.ofd.Preview", str(document), str(page_number)]
                 # Never forward host RPC secrets, Java injection options or proxies.
                 env = {key: os.environ[key] for key in ("SystemRoot", "WINDIR", "LANG") if key in os.environ}

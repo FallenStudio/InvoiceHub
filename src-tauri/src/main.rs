@@ -342,7 +342,9 @@ fn main() -> ExitCode {
             // Ready hook) so Dock / Cmd+Tab and Windows Alt+Tab / Taskbar receive the saved icon.
             if !run_setup_failed.load(Ordering::Acquire) {
                 if let Err(error) = app_icon::apply(app_handle, app_icon::Change::Restore) {
-                    eprintln!("InvoiceHub could not refresh the desktop icon after launch: {error}");
+                    eprintln!(
+                        "InvoiceHub could not refresh the desktop icon after launch: {error}"
+                    );
                 }
             }
         }

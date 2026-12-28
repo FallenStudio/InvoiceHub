@@ -1,5 +1,7 @@
 # InvoiceHub 实现状态
 
+**2026-12-28 发版合流与推前收口**　主工作区 `codex/n3-unified-integration` 已正式合入 `codex/release-readiness` 与无签名双平台手工下载更新/GitHub Pages 门禁（精确提交见[分支与提交](docs/BRANCH_STATUS.md)），并补齐收据终验校验、Pages 输出目录误删与 JSON 非对象阻断、REL-02 许可与 `animal-island` OFL 1.1 原文、隔离 `HOME` 原生 OFD 字体边界及首轮 CI 检出的跨平台修复；`WS-18` 开源打赏方案单独保存在纯本地分支，不纳入本发版候选。目标版本暂定 `v1.2.0`（[版本源](src/invoice_hub/version.py)仍保持 `1.0.0 / stable`），未合入 `main`、未发布。
+
 **2026-12-24 隔离验收**　[22 项待验与跨版本演练](docs/release/RELEASE_READINESS.md#open-22)已具备双公司合成样本。公开 v1.0.0 核心建档、开发版重建和重启、旧版回退复读已跑。独立 Windows 设置导入增加预检和失败恢复。桌面成品与真实数据仍待验收。
 
 **2026-12-24 发版准备**　[独立计划](docs/release/RELEASE_READINESS.md)覆盖版本派生检查、离线说明、隐私与升级验收。版本源仍为 1.0.0。临时副本已演练升版，真实组包输入扫描已通过，官网窄屏横滚已修正。独立分支未改变下载版、联网默认值、签名方式或更新通道。

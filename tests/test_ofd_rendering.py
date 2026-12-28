@@ -259,6 +259,42 @@ def test_worker_timeout_cleans_temp_and_does_not_inherit_secrets(tmp_path, monke
     ofd._RENDER_SLOT.release()
 
 
+def test_isolated_home_confines_ofd_font_loader_without_widening_policy(tmp_path, monkeypatch):
+    source = tmp_path / "sample.ofd"
+    write_ofd(source)
+    isolated_home = tmp_path / "isolated-home"
+    isolated_home.mkdir()
+    renderer = ofd.OFDRenderer(tmp_path / "component")
+    monkeypatch.setattr(renderer, "_component", lambda: (tmp_path / "java/bin/java", [tmp_path / "lib/preview.jar"]))
+    monkeypatch.setattr(ofd.Path, "home", classmethod(lambda cls: isolated_home))
+
+    captured: dict[str, object] = {}
+
+    def run(command, **kwargs):
+        captured["command"] = command
+        captured["policy"] = (kwargs["cwd"] / "preview.policy").read_text(encoding="utf-8")
+        raise subprocess.TimeoutExpired(command, 25)
+
+    monkeypatch.setattr(ofd.subprocess, "run", run)
+    with pytest.raises(ofd.OFDPreviewError, match="ofd_render_timeout"):
+        renderer.render(source, 1)
+
+    command = captured["command"]
+    policy = captured["policy"]
+    assert isinstance(command, list)
+    assert isinstance(policy, str)
+    user_name_args = [arg for arg in command if arg.startswith("-Duser.name=")]
+    assert len(user_name_args) == 1
+    if os.name != "nt":
+        resolved = isolated_home.resolve()
+        expected_user = resolved.name if resolved.parent == Path("/Users") else f"../{resolved.as_posix().lstrip('/')}"
+        assert user_name_args[0] == f"-Duser.name={expected_user}"
+        expected_fonts = (resolved / "Library/Fonts").as_posix()
+        assert f'"{expected_fonts}/-"' in policy
+        # Must never silently widen the Java policy to another user's real ~/Library/Fonts.
+        assert "/Users/" not in policy or str(resolved).startswith("/Users/")
+
+
 def test_busy_and_malformed_worker_output(tmp_path, monkeypatch):
     source = tmp_path / "sample.ofd"
     write_ofd(source)

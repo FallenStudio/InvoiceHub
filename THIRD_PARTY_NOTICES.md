@@ -23,7 +23,7 @@ shipped by each upstream project remains authoritative.
 | idna | 3.18 | BSD-3-Clause | <https://github.com/kjd/idna> |
 | openpyxl | 3.1.5 | MIT | <https://foss.heptapod.net/openpyxl/openpyxl> |
 | packaging | 26.2 | Apache-2.0 OR BSD-2-Clause | <https://github.com/pypa/packaging> |
-| Pillow | 12.3.0 | HPND | <https://github.com/python-pillow/Pillow> |
+| Pillow | 12.3.0 | MIT-CMU | <https://github.com/python-pillow/Pillow> |
 | Pydantic | 2.13.4 | MIT | <https://github.com/pydantic/pydantic> |
 | pydantic-core | 2.46.4 | MIT | <https://github.com/pydantic/pydantic-core> |
 | PyMuPDF | 1.28.0 | AGPL-3.0-or-later OR commercial | <https://github.com/pymupdf/PyMuPDF> |
@@ -53,7 +53,11 @@ shipped by each upstream project remains authoritative.
 | Sparkle | 2.9.2 (macOS legacy reference host) | MIT | <https://github.com/sparkle-project/Sparkle> |
 | python-build-standalone | 20260623 artifacts (macOS runtime) | project and bundled component licenses | <https://github.com/astral-sh/python-build-standalone> |
 | Lucide (website, application power and appearance icons) | 1.8.0 selected nodes | ISC / MIT for Feather-derived icons | <https://github.com/lucide-icons/lucide> |
-| Dela Gothic One (website, default application mark and desktop icon 04) | vendored Latin subset | SIL Open Font License 1.1 | <https://github.com/google/fonts/tree/main/ofl/delagothicone> |
+| Dela Gothic One (website, default application mark, desktop icon 04, `ink-pulse` skin) | vendored Latin subset | SIL Open Font License 1.1 | <https://github.com/google/fonts/tree/main/ofl/delagothicone> |
+| ZCOOL KuaiLe (`ink-pulse` skin) | vendored UI subset | SIL Open Font License 1.1 | <https://github.com/google/fonts/tree/main/ofl/zcoolkuaile> |
+| Nunito (`animal-island` skin) | vendored UI subset (3.602) | SIL Open Font License 1.1 | <https://github.com/googlefonts/nunito> |
+| Zen Maru Gothic (`animal-island` skin) | vendored UI subset (1.002 / 1.001) | SIL Open Font License 1.1 | <https://github.com/googlefonts/zen-marugothic> |
+| Noto Sans SC (`animal-island` skin) | vendored UI subset (2.004-H2) | SIL Open Font License 1.1 | <https://github.com/notofonts/noto-cjk> |
 
 The bundled website includes the license texts at
 `website/assets/LICENSE-lucide` and `website/assets/OFL-DelaGothicOne.txt`.
@@ -61,6 +65,12 @@ Both accompany the offline site in Windows and macOS packages.
 The default application reuses this local font through the bundled website route.
 Its power icon is vendored from `lucide-static@1.8.0/icons/power.svg`;
 `web/static/icons/LICENSE-lucide` includes the ISC and Feather MIT notices.
+The bundled decorative skins ship standalone SIL Open Font License 1.1 texts alongside
+their vendored UI subsets at `web/static/skins/ink-pulse/fonts/OFL-DelaGothicOne.txt`,
+`web/static/skins/ink-pulse/fonts/OFL-ZCOOLKuaiLe.txt`,
+`web/static/skins/animal-island/fonts/OFL-Nunito.txt`,
+`web/static/skins/animal-island/fonts/OFL-ZenMaruGothic.txt`, and
+`web/static/skins/animal-island/fonts/OFL-NotoSansSC.txt`.
 
 Release-only tools (`pytest`, `httpx2`, `pip-tools`, and `cyclonedx-bom`) are
 not placed in the end-user runtime unless a package manifest explicitly lists

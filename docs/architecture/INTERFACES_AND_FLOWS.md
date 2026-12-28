@@ -447,7 +447,7 @@ SQLite 审计类型为 `agent.session_opened/closed`、`agent.tool_called`、`ag
   | `GET /api/v1/about/release-notes` | 返回随包离线 `title`/`subtitle`/`version`/`tag`/`highlights[]` 与关联外链键，零网络 I/O、不读取工程 `CHANGELOG.md`。 |
   | `GET /api/v1/about/privacy` | 返回离线中文隐私声明 `title`/`updated_at`/`summary`/`sections[]`，涵盖本地优先主权、零遥测、按需 OCR 授权与诊断脱敏边界。 |
   | `GET /api/v1/about/acknowledgements` | 返回项目 `AGPL-3.0-or-later`、数据权 `data_sovereignty_notice`、核心栈摘要 `stack_summary`、分组开源依赖清单 `groups[]`（含 Tauri 2 / Rust / Python / Vue / OFDRW），以及税务工作台/知识库/行业财税图谱/新手成长的公开官方数据源 `public_data_sources[]` 与学习免责声明 `learning_disclaimer`。 |
-  | `POST /api/v1/about/links/{link_key}` | 固定外链白名单扩展为 `github`、`changelog`、`releases`、`developer`、`website_online`、`privacy`、`notices`；仍拒绝相对路径（如 `website` 继续返回 HTTP 400）及非空 JSON 体或跨源请求。 |
+  | `POST /api/v1/about/links/{link_key}` | 固定外链白名单扩展为 `github`、`changelog`、`releases`、`download`、`developer`、`website_online`、`privacy`、`notices`；仍拒绝相对路径（如 `website` 继续返回 HTTP 400）及非空 JSON 体或跨源请求。 |
 - **支持包导出脱敏契约（`POST /api/v1/diagnostics/support-package`）**：
   - 导出支持包 `manifest.json` 新增 `redaction_applied: true`、`redaction_version: "1.0"`、`redacted_categories`（`paths`/`user_identity`/`company_names`/`tokens_and_secrets`/`contact_and_tax_ids`）与 `share_review_notice`（响应顶层同步返回 `share_review_notice`）；包内 `diagnostic_summary.{json,txt}`、`config_health.json`、`events_tail.json` 与 `logs/*.txt` 均经 `SupportPackageRedactor` 确定性遮盖。
   - 本机设置的 `GET /api/v1/diagnostics/summary` 与 `GET /api/v1/diagnostics/config-health` 保持真实本机路径不变，确保用户本机排障与对外分享职责分离。
@@ -912,8 +912,9 @@ API 路由分布：页面、官网、打印页、`/workspace`、health 与桌面
 | 方法与路径 | AppState 入口 | 主要请求/返回 | 消费者与错误 |
 |---|---|---|---|
 | `GET /api/v1/health` | `health` | 运行状态、路径/PID、build/API/协议/能力，以及 `product_version/package_id/platform/architecture/package_type` 与 package manifest 状态 | 双平台启动器、设置页、macOS 严格握手；当前健康可先于后台同步完成 |
-| `GET /api/v1/about` | `about` | 纯本地返回产品、package、build、`links.website=/website/`、公开仓库链接和最近更新状态 | 设置“关于”；绝不触发网络 I/O |
-| `POST /api/v1/update/check` | `check_for_updates` | JSON 只允许布尔 `force`；返回 `idle/checking/up_to_date/available/offline/invalid/unsupported` 与候选 artifact | 同源写请求；线程池执行；URL/主机不可由客户端覆盖 |
+| `GET /api/v1/about` | `about` | 纯本地返回产品、package、build、`links.website=/website/`、公开仓库链接和最近更新状态（含只读能力标记 `can_direct_download` / `can_auto_install`） | 设置“关于”；绝不触发网络 I/O |
+| `POST /api/v1/about/links/{link_key}` | `open_about_link` | 仅接受 `{}`；支持固定外链键及 `releases`（白名单发行页）、`download`（仅当 `update.status=="available"` 时校验当前平台 `artifact.url` 为白名单 `/releases/download/<tag>/<filename>` 后交由系统浏览器下载） | 同源写请求；非法键或无有效可下载资产返回 `400`；浏览器派发失败 `503` |
+| `POST /api/v1/update/check` | `check_for_updates` | JSON 只允许布尔 `force`；支持签名全量 Feed、`windows-only` 与无签名双平台 `dual-platform-manual`（`manual.json`），返回 `idle/checking/up_to_date/available/offline/invalid/unsupported`、候选 artifact 及 `can_direct_download`/`can_auto_install` | 同源写请求；线程池执行；URL/主机不可由客户端覆盖；hosted 竞争忙分支直接返回非持久化结果 |
 | `POST /api/v1/update/install` | `install_update` | 只接受空 JSON 对象 `{}`；只消费本进程已批准且与 allowlisted Feed 最新版本完全一致的 host candidate | Tauri 配置时要求精确 host origin；host 原子消费 300 秒内完整候选，先 flush `{"ok":true}` 再放行私有 update commit；版本/URL/路径/签名/artifact ID 一律拒绝且不返回；Host RPC/commit 准备失败固定 `503 Update installation unavailable`，不得泄露私有元数据 |
 | `GET /api/v1/settings` | `settings` | 主机端口、活动 TargetProfile、普通/成本产物、最近目录、偏好、bridge、诊断路径 | 首页、设置页、backend |
 | `PUT /api/v1/settings` | `update_settings` | `{watch_dir}`；有效目录才切换，停止旧 monitor，写配置并触发后台同步 | 首页、设置页；业务失败通常返回 `ok=false` 而非 HTTP 4xx |

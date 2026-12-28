@@ -11,6 +11,7 @@ from urllib.error import HTTPError
 from urllib.request import Request
 
 import pytest
+from packaging.version import Version
 
 import invoice_hub.services.update_service as update_service
 from invoice_hub.services.update_service import (
@@ -31,6 +32,9 @@ from invoice_hub.version import (
     WINDOWS_PACKAGE_ID,
 )
 
+# Availability and cache tests must still exercise a newer feed after a release bump.
+_CURRENT = Version(update_service.PRODUCT_VERSION)
+NEXT_VERSION = f"{_CURRENT.major}.{_CURRENT.minor}.{_CURRENT.micro + 1}"
 SHA = "a" * 64
 SOURCE_COMMIT = "b" * 40
 SPARKLE_SIGNATURE = base64.b64encode(b"s" * 64).decode("ascii")
@@ -56,7 +60,7 @@ def _package(platform: str = "windows", package_type: str = "portable") -> dict:
     }
 
 
-def _feed(version: str = "1.0.1") -> dict:
+def _feed(version: str = NEXT_VERSION) -> dict:
     release_root = "https://github.com/lyc1126/InvoiceHub/releases"
     return {
         "schema_version": 1,
@@ -121,7 +125,7 @@ def test_update_check_reports_available_and_reuses_etag_cache(tmp_path: Path) ->
     second = service.check(force=True)
 
     assert first["status"] == "available"
-    assert first["latest_version"] == "1.0.1"
+    assert first["latest_version"] == NEXT_VERSION
     assert first["artifact"]["size_bytes"] == 123
     assert calls[1]["If-None-Match"] == '"feed-v1"'
     assert "Cache-Control" not in calls[0]
@@ -137,7 +141,7 @@ def test_required_fresh_body_rejects_cached_etag_and_304_metadata(tmp_path: Path
             UpdateFetchResult(304, b"", '"cached"', UPDATE_FEED_URL),
             UpdateFetchResult(
                 200,
-                json.dumps(_feed("1.0.1")).encode(),
+                json.dumps(_feed()).encode(),
                 '"fresh"',
                 UPDATE_FEED_URL,
             ),
@@ -166,7 +170,7 @@ def test_required_fresh_body_rejects_cached_etag_and_304_metadata(tmp_path: Path
     assert blocked["status"] == "invalid"
     assert blocked["error_code"] == "UPDATE_FEED_INVALID"
     assert fresh["status"] == "available"
-    assert fresh["latest_version"] == "1.0.1"
+    assert fresh["latest_version"] == NEXT_VERSION
     assert "If-None-Match" not in calls[0]
     assert "If-None-Match" not in calls[1]
     assert "If-None-Match" not in calls[2]
@@ -537,7 +541,7 @@ def test_failed_check_preserves_last_good_etag_and_feed_for_recovery(tmp_path: P
     assert service.check(force=True)["status"] == "offline"
     cache = json.loads(cache_path.read_text(encoding="utf-8"))
     assert cache["etag"] == '"stable"'
-    assert cache["feed"]["latest_version"] == "1.0.1"
+    assert cache["feed"]["latest_version"] == NEXT_VERSION
     assert cache["last_success_result"]["status"] == "available"
     assert service.check(force=True)["status"] == "available"
 

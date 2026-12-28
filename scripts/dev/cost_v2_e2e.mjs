@@ -190,7 +190,8 @@ await runBrowserScenario({ name: 'cost-v2', fixture: 'cost_v2_fixture.py', prefi
   assert(await cart.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
   await capture("cart-mobile");
   await page.setViewportSize({width:1440,height:900});
-  const template = execFileSync(python, ["-c", "import sys;sys.path[:0]=['tests','src'];from test_invoicing_templates import synthetic_official_batch_template;sys.stdout.buffer.write(synthetic_official_batch_template())"], {cwd:repo});
+  // Use the runtime-only fixture helper (Linux browser-e2e CI does not install pytest).
+  const template = execFileSync(python, ["-c", "import sys;sys.path[:0]=['scripts/dev','src'];from cost_v2_fixture import synthetic_official_batch_template;sys.stdout.buffer.write(synthetic_official_batch_template())"], {cwd:repo});
   await cart.locator('input[type=file]').setInputFiles({name:'synthetic.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer:template});
   const [downloaded] = await Promise.all([page.waitForEvent('download'),button(cart,"确认导出模板").click()]);
   assert.match(downloaded.suggestedFilename(),/20260401/);

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -13,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+from invoice_hub.services.app_icons import APP_ICON_IDS
 from invoice_hub.version import (
     PRODUCT_VERSION,
     RELEASE_PYTHON_VERSION,
@@ -578,9 +580,15 @@ def test_windows_launcher_is_release_closed_and_identity_bound() -> None:
     assert "$batchProcess.WaitForExit" in smoke
     assert "RedirectStandardOutput" in smoke
     assert "Formal BAT did not exit within" in smoke
-    assert "page-settings.js?v=20260907-desktop-surface-1" in smoke
+    # Compare the BAT smoke expectations with the shipped page and API, so stale
+    # constants in both the smoke script and this contract cannot pass together.
+    scripts = re.findall(r'src="/static/js/(page-settings\.js\?v=[^"]+)"', _text("web/templates/settings.html"))
+    assert len(scripts) == 1
+    assert f'$expectedSettingsScript = "{scripts[0]}"' in smoke
     assert "allow_print_popups" in smoke
-    assert '"orange", "teal", "violet"' in smoke
+    icons = re.search(r'\$expectedIconIds = @\(([^)]*)\)', smoke)
+    assert icons is not None
+    assert sorted(json.loads(f"[{icons.group(1)}]")) == sorted(APP_ICON_IDS)
     assert "function Remove-IHSmokeExtraction" in smoke
     assert "ReparsePoint" in smoke
     assert "retained_after_retry" in smoke

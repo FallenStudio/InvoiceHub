@@ -1,5 +1,7 @@
 # 分支与集成状态
 
+2026-12-28 按用户要求将 `WS-18` 开源打赏方案（含个人收款码）单独拆出保存在纯本地分支 `codex/ws18-sponsor-hold`（不推送），从 `963776c` 干净重建 `codex/n3-unified-integration`：完整保留无签名双平台手工下载更新（`manual.json`/`latest.json`）与 GitHub Pages 门禁、正式非快进合入 `codex/release-readiness@b7366e4`、重建干净 `web/static/app/`，并补齐推前护栏、REL-02 许可、隔离 `HOME` 原生 OFD 修复及首轮远端 CI 检出的 Windows Rust `askpass.rs` Clippy 与 Linux `cost_v2_e2e.mjs` 去 `pytest` 解耦修复。产品版本仍保持 `1.0.0`，`main` 仍为 `b44f1f2`，未合入 `main` 或部署 Pages。
+
 2026-12-24 从 `codex/release-readiness@5249000` 继续。临时克隆预演 `9dbbc4a` 和后续界面增量 `963776c`，仅为[验收记录](release/RELEASE_READINESS.md)。未把两笔提交并入本分支。冻结前不得把预演资源当作候选成品。
 
 2026-12-24 发版准备分支 `codex/release-readiness` 从核验后的 `main@b44f1f2` 创建，在独立工作树快进到 `codex/n3-unified-integration@bc9e892`。只接纳已提交的快照，不接管在建修改。后续合流须复核双方新增内容和前端产物。见[发版准备](release/RELEASE_READINESS.md)。

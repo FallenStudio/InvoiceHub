@@ -846,6 +846,7 @@
 | `.gitattributes` | Git 文本和换行属性。 | 以 `text=auto` 固定自动识别的普通文本为 LF，保持二进制 `-text`，BAT/PS1 与 BOM CSV 保留 Windows 换行；与 clean checkout 及跨平台 Git archive/Core Build ID 一致性相关。 |
 | `.gitignore` | 排除 runtime、dist、缓存、快捷方式和投影。 | 与发布构建排除规则、工作区状态分类共同保护本机数据。 |
 | `.github/workflows/ci.yml` | Windows x64 与 macOS arm64 非发布 CI，另含 ruff、Rust（macOS/Windows）与 Vue 前端作业。 | 默认浅 checkout，运行源码/发行/文档/脚本、Node 交互测试、`cargo fmt/clippy/test` 和前端类型检查/组件测试/提交构建可复现门禁；Windows clippy 暂只报告（ENG-01）；发布 Git 夹具必须自行兼容浅边界；`contents: read`，不签名、不上传 Release。 |
+| `.github/workflows/pages.yml` | GitHub Pages 静态部署工作流（官网 + 已校验 `updates/` 更新源）。 | 使用哈希锁安装依赖，调用 `scripts/dev/stage_pages_site.py --require-paired-feeds` 仅打包白名单官网资源并强制先校验成对 `manual.json`/`latest.json` 一致性，校验失败即阻断部署。 |
 | `.github/workflows/macos-reference-shell.yml` | SwiftUI 参考壳的 `swift test`。 | 仅在 `macos/**`、`version.py`、`build_manifest.py` 或本文件变化时触发；参考壳已冻结，Tauri 是发行宿主。 |
 | `.github/workflows/dco.yml` | 拉取请求的 DCO sign-off 检查。 | 遍历 PR 中的非 merge commits，缺少 `Signed-off-by` 即失败；合并前将其配置为 `main` 的 required check。 |
 | `.github/dependabot.yml` | Dependabot 的 GitHub Actions 与 pip 周期更新配置。 | 仓库公开后由 GitHub 读取；不修改产品包或 release identity。 |
@@ -981,6 +982,7 @@
 | `scripts/dev/tauri_public_preview_smoke.py` | macOS public-preview 成品 smoke 入口。 | 从 mounted DMG 复制 App、复核 receipt/ad-hoc 签名并保留 quarantine；只经 LaunchServices 与隔离 `HOME` 启动，核验 health、monitor 和结构化退出，不允许 development state override 或任意 localhost 请求。 |
 | `scripts/dev/tauri_windows_public_preview.ps1` | Windows NSIS public-preview 组装与验包入口。 | 先验证下载哈希，再按应用签名、NSIS、安装器签名顺序执行并比较包内 EXE。 |
 | `scripts/dev/tauri_windows_preview_stage.py` | Windows public-preview 的 clean-source staging 入口。 | 复用 Windows portable 的源码白名单与敏感内容扫描，验证 3.14.6 runtime，写 NSIS package/build/SBOM/host manifest，并将其 SHA-256 编译绑定到 Tauri host。 |
+| `scripts/dev/stage_pages_site.py` | GitHub Pages 发布前静态站点与更新源组装门禁。 | 复用 `website.py` 白名单复制官网并写 `.nojekyll`；校验 `output_dir` 边界并拒绝清理含未知文件的非空目录；对 `updates/<channel>/` 按文件存在性强制要求 JSON 对象且在出现 `manual.json` 或启用 `--require-paired-feeds` 时双文件成对通过 schema 与 parity 校验。 |
 | `docs/release/WINDOWS_PUBLIC_PREVIEW_CONFIG.json` | Windows public-preview 的受控 WebView2 下载、NSIS marker、包身份及安装器/SHA-256/receipt 名称锁。 | workflow 与 PowerShell 组包器必须先验证此处 SHA-256，不能以 URL 或版本号替代字节锁。 |
 | `docs/release/WINDOWS_PUBLIC_PREVIEW_RUNBOOK.md` | Windows 10/11 x64 public-preview 的人工执行、取证和烟测手册。 | 只从最终精确 Tag 的 GitHub-hosted workflow 获取三项 artifact；强制两层 Authenticode、receipt/哈希、current-user 安装和未签名卸载器披露，不自动上传 Release。 |
 | `.github/workflows/windows-public-preview.yml` | 仅 GitHub-hosted Windows runner、精确 Tag 手动触发的 SignPath NSIS public-preview 工作流。 | 使用两个 SignPath artifact configuration，复核内外层 Authenticode 与包内 EXE 字节一致性后，只上传安装器、SHA-256 和 receipt 三项 Actions artifact，不创建或修改 GitHub Release。 |
@@ -1232,6 +1234,7 @@
 | `src/invoice_hub/release/source_snapshot.py` | 从精确 clean commit 生成确定性对应源码 tar.gz，并从 tag commit 重建受控树身份。 | `git archive` 忽略 checkout 工作树；过滤本机配置/秘密/特殊文件，重算 tree SHA、文件数与 core build。 |
 | `src/invoice_hub/release/provenance.py` | 新平台公开 Feed 的最终身份门禁。 | 从实际产物/收据/源码归档重算身份，并把归档与固定 release Tag commit 的受控树逐项核对。 |
 | `src/invoice_hub/release/update_metadata.py` | latest.json、Sparkle appcast 的同源生成、严格验证与 parity 门禁。 | 只允许 `generate_release_metadata` 先消费已验证 provenance 再写入；绑定三平台产物、对应源码、EdDSA、source commit 与 core build。 |
+| `src/invoice_hub/release/manual_update_metadata.py` | 无签名双平台手工下载 Feed（`manual.json`，`scope=dual-platform-manual`）校验与双文件锁步生成器。 | 从真实产物与构建收据核验 SHA-256、体积、package ID、同源 `source_commit`/`core_build_id` 及收据 `verification.complete=true`，禁止伪造 `macos-arm64-sparkle`，并同步产出兼容 `v1.0.0` Windows 便携版的 `windows-only` `latest.json` 及 parity 校验。 |
 | `src/invoice_hub/release/verify_portable.py` | Windows portable 精确路径白名单、反向 macOS/Python 非产品内容拒绝、身份、秘密、锁与 SBOM 验证。 | 大小写不敏感地拒绝 `python/Doc` 与 `python/Scripts`；PowerShell 验包脚本调用，不替代真实 Windows GUI/BAT。 |
 
 ## 13.1 macOS SwiftUI 壳
@@ -1296,6 +1299,7 @@
 | `tests/test_source_snapshot.py` | clean commit 源码快照、排除/秘密与确定性。 | release/source_snapshot。 |
 | `tests/test_release_provenance.py` | 真实包/收据/源码/Tag 的 finalizer、Sparkle ZIP 路径和重复条目边界。 | release/provenance。 |
 | `tests/test_update_metadata.py` | latest/appcast schema、三产物/core/source/EdDSA parity。 | release/update_metadata。 |
+| `tests/test_manual_update_metadata.py` | 无签名双平台 `manual.json` 与 `latest.json` 生成/锁步校验、全包型映射（含 Windows `nsis` 与 macOS `preview-dmg`）、`/api/v1/about/links/download` 安全边界及 `stage_pages_site.py` 门禁。 | `release/manual_update_metadata`、`services/update_service`、`services/about`、`scripts/dev/stage_pages_site.py`。 |
 | `tests/test_update_service.py` | 白名单、重定向、超时/大小、ETag/cache、版本与契约状态。 | services/update_service。 |
 | `tests/test_settings_migration.py` | 配置与偏好白名单、目录隔离、路径解析、坏数据保护和第二次替换失败恢复。 | release/settings_migration。 |
 | `tests/test_release_workspace.py` | 验收包逐件核验、同号、跨页金额与标签、银行、抵扣和工资社保。 | 只在临时目录运行。 |
@@ -1479,6 +1483,9 @@
 | `web/static/skins/animal-island/fonts/nunito-ui.woff2` | 本地拉丁 UI 字体子集；仅由 skin.css 相对引用。 |
 | `web/static/skins/animal-island/fonts/zen-maru-ui-400.woff2` | 本地常规字重子集。 |
 | `web/static/skins/animal-island/fonts/zen-maru-ui-700.woff2` | 本地粗体字重子集。 |
+| `web/static/skins/animal-island/fonts/OFL-Nunito.txt` | Nunito 字体 SIL OFL 1.1 独立许可原文；随对应字体子集一同分发。 |
+| `web/static/skins/animal-island/fonts/OFL-ZenMaruGothic.txt` | Zen Maru Gothic 字体 SIL OFL 1.1 独立许可原文；随对应字体子集一同分发。 |
+| `web/static/skins/animal-island/fonts/OFL-NotoSansSC.txt` | Noto Sans SC 字体 SIL OFL 1.1 独立许可原文；随对应字体子集一同分发。 |
 | `web/static/skins/animal-island/textures/leaf-confetti.png` | 原创叶片纹理；不能替换为未授权游戏素材。 |
 | `web/static/skins/animal-island/textures/paper-grain.png` | 原创纸张纹理；由 skin.css 相对引用。 |
 | 文件 | 职责 | 关联资源 |

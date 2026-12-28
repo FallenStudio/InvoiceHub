@@ -1765,6 +1765,9 @@ def test_animal_island_skin_is_css_only_and_token_driven() -> None:
     assert (skin_dir / "fonts" / "zen-maru-ui-400.woff2").stat().st_size > 0
     assert (skin_dir / "fonts" / "zen-maru-ui-700.woff2").stat().st_size > 0
     assert (skin_dir / "fonts" / "noto-sans-sc-ui.woff2").stat().st_size > 0
+    assert (skin_dir / "fonts" / "OFL-Nunito.txt").stat().st_size > 0
+    assert (skin_dir / "fonts" / "OFL-ZenMaruGothic.txt").stat().st_size > 0
+    assert (skin_dir / "fonts" / "OFL-NotoSansSC.txt").stat().st_size > 0
     assert (skin_dir / "textures" / "paper-grain.png").stat().st_size > 0
     assert (skin_dir / "textures" / "leaf-confetti.png").stat().st_size > 0
 

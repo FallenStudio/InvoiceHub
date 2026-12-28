@@ -195,6 +195,8 @@ def test_offline_about_endpoints_and_allowlisted_links_never_touch_network(tmp_p
     component_names = {item["name"] for group in ack_json["groups"] for item in group["items"]}
     for component in ("Tauri", "objc2", "objc2-app-kit", "objc2-foundation", "security-framework"):
         assert any(component in name.split(" / ") for name in component_names)
+    pillow_items = [item for group in ack_json["groups"] for item in group["items"] if "Pillow" in item["name"]]
+    assert pillow_items and "MIT-CMU" in pillow_items[0]["license"] and "HPND" not in pillow_items[0]["license"]
     sources = ack_json.get("public_data_sources") or []
     assert any("fgk.chinatax.gov.cn" in item["source"] for item in sources)
     assert any("znhd." in item["source"] for item in sources)
@@ -227,6 +229,18 @@ def test_root_privacy_and_third_party_notices_match_current_version_and_tauri_st
     assert "fgk.chinatax.gov.cn" in notices_text
     assert "税费种认定" in notices_text
     assert "educational" in notices_text.casefold()
+    assert "| Pillow | 12.3.0 | MIT-CMU |" in notices_text
+    for font_name in ("ZCOOL KuaiLe", "Nunito", "Zen Maru Gothic", "Noto Sans SC"):
+        assert font_name in notices_text
+    for ofl_rel in (
+        "web/static/skins/ink-pulse/fonts/OFL-DelaGothicOne.txt",
+        "web/static/skins/ink-pulse/fonts/OFL-ZCOOLKuaiLe.txt",
+        "web/static/skins/animal-island/fonts/OFL-Nunito.txt",
+        "web/static/skins/animal-island/fonts/OFL-ZenMaruGothic.txt",
+        "web/static/skins/animal-island/fonts/OFL-NotoSansSC.txt",
+    ):
+        assert ofl_rel in notices_text
+        assert (ROOT / ofl_rel).is_file() and (ROOT / ofl_rel).stat().st_size > 0, ofl_rel
 
 
 def test_distributed_dependencies_are_listed_with_their_versions() -> None:

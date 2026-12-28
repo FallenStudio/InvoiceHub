@@ -1088,7 +1088,9 @@ fn select_path(
         | HostRpcCommand::UpdateInstall
         | HostRpcCommand::Credential(_)
         | HostRpcCommand::SetAppIcon(_)
-        | HostRpcCommand::SetNotificationBadge(_) => return Err(HostRpcServerError::PickerUnavailable),
+        | HostRpcCommand::SetNotificationBadge(_) => {
+            return Err(HostRpcServerError::PickerUnavailable)
+        }
     };
     let (sender, receiver) = mpsc::sync_channel(1);
     let respond = move |selection: Option<tauri_plugin_dialog::FilePath>| {

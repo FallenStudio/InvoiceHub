@@ -104,7 +104,7 @@ fn is_ssh_worker_ancestor(worker: u32) -> bool {
             return false;
         }
         let snapshot = OwnedHandle::from_raw_handle(snapshot);
-        let mut parent = |pid| {
+        let parent = |pid| {
             let mut entry = PROCESSENTRY32W {
                 dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
                 ..Default::default()
@@ -118,7 +118,7 @@ fn is_ssh_worker_ancestor(worker: u32) -> bool {
             }
             None
         };
-        worker != 0 && parent(std::process::id()).and_then(&mut parent) == Some(worker)
+        worker != 0 && parent(std::process::id()).and_then(parent) == Some(worker)
     }
 }
 

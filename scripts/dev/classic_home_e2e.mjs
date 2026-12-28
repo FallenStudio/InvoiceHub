@@ -249,6 +249,10 @@ await runBrowserScenario({ name: 'classic-home', fixture: 'classic_home_fixture.
     assert.match(served.cssHref, /\?v=20261224-ui-polish-1$/);
     const cssSourceHash = createHash('sha256').update(await readFile(resolve(repo, 'web/static/css/app.css'))).digest('hex');
     assert.equal(createHash('sha256').update(served.css).digest('hex'), cssSourceHash);
+    const expectedAreaVersions = {
+      bookkeeping: /[?]v=20261221-bookkeeping-labels-1$/,
+      settings: /[?]v=20261226-manual-update-1$/,
+    };
     for (const area of ["bookkeeping","settings"]) {
       const script = "page-" + area + ".js";
       const local = await readFile(resolve(repo, "web/static/js", script), "utf8");
@@ -258,7 +262,7 @@ await runBrowserScenario({ name: 'classic-home', fixture: 'classic_home_fixture.
         }
         await page.goto(base + "/" + area + (skin === "no-skin" ? "?no_skin=1" : ""));
         const url = await page.locator('script[src*="' + script + '"]').getAttribute("src");
-        assert.match(url, /[?]v=20261221-.*-labels-1$/);
+        assert.match(url, expectedAreaVersions[area]);
         assert.equal(await page.evaluate(async u => (await fetch(u)).text(), url),local);
         for (const width of [1440,390]) {
           await page.setViewportSize({width,height:900});
