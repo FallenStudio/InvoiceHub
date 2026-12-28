@@ -44,25 +44,7 @@ jobs:
           -r requirements/test-tools-py314.lock
       - name: Run Python, JavaScript, release, and documentation gates
         shell: pwsh
-        run: |
-          $baselinePids = @((Get-CimInstance Win32_Process | Select-Object -ExpandProperty ProcessId))
-          try {
-            ./scripts/dev/run_tests.ps1
-          } finally {
-            $leaked = @(Get-CimInstance Win32_Process | Where-Object {
-              $_.ProcessId -ne $PID -and
-              ($baselinePids -notcontains $_.ProcessId) -and
-              ($_.Name -match '^(python|pythonw|python3|pwsh|powershell|cmd|node|java|javaw)(\.exe)?$') -and
-              ([string]$_.CommandLine -match '(invoice_hub|invoicehub|pytest|multiprocessing|run_tests|Temp)')
-            })
-            if ($leaked.Count -gt 0) {
-              Write-Host "[ci-cleanup] Found $($leaked.Count) leaked Windows child process(es):"
-              foreach ($proc in $leaked) {
-                Write-Host "[ci-cleanup]   PID=$($proc.ProcessId) PPID=$($proc.ParentProcessId) Name=$($proc.Name) Cmd=$($proc.CommandLine)"
-                try { Stop-Process -Id $proc.ProcessId -Force -ErrorAction SilentlyContinue } catch {}
-              }
-            }
-          }
+        run: ./scripts/dev/run_tests.ps1
       - name: Parse every PowerShell source file
         shell: pwsh
         run: |
