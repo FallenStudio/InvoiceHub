@@ -12,7 +12,9 @@ approval never reaches the Web API.
 from __future__ import annotations
 
 import threading
+from pathlib import PurePosixPath
 from typing import Callable
+from urllib.parse import urlsplit
 
 from invoice_hub.about_documents import (
     acknowledgements_payload,
@@ -114,8 +116,52 @@ class AboutService:
                 "privacy": PRIVACY_URL,
                 "notices": NOTICES_URL,
             },
-            "update": self._update_service.state(),
+            "update": self._decorate_update_state(self._update_service.state()),
         }
+
+    def _safe_direct_download_url(self, state: dict) -> str:
+        """Return the validated GitHub Release asset URL for browser download, or empty."""
+
+        if state.get("status") != "available":
+            return ""
+        artifact = state.get("artifact")
+        if not isinstance(artifact, dict):
+            return ""
+        candidate = str(artifact.get("url") or "").strip()
+        if not candidate:
+            return ""
+        try:
+            validated = _validate_https_url(candidate, UPDATE_ALLOWED_HOSTS)
+        except Exception:
+            return ""
+        prefix = f"{RELEASES_URL}/download/"
+        if not validated.startswith(prefix):
+            return ""
+        parsed = urlsplit(validated)
+        parts = PurePosixPath(parsed.path).parts
+        if ".." in parts or "." in parts or parsed.query or parsed.fragment:
+            return ""
+        # Expect /<owner>/<repo>/releases/download/<tag>/<filename>
+        relative_suffix = validated[len(prefix) :]
+        suffix_parts = [segment for segment in relative_suffix.split("/") if segment]
+        if len(suffix_parts) != 2:
+            return ""
+        return validated
+
+    def _decorate_update_state(self, state: dict) -> dict:
+        """Attach UI capability flags without reading or exposing host approval state."""
+
+        decorated = dict(state)
+        decorated["can_direct_download"] = bool(self._safe_direct_download_url(state))
+        # Advertise in-app auto-install only when the running Tauri host explicitly
+        # enables updater delegation; the process-local approval stays private.
+        decorated["can_auto_install"] = bool(
+            state.get("status") == "available"
+            and self._tauri_desktop_host_enabled()
+            and host_rpc.is_configured()
+            and host_rpc.updater_enabled()
+        )
+        return decorated
 
     def release_notes(self) -> dict:
         return release_notes_payload(str(self._package_manifest.get("product_version") or ""))
@@ -130,6 +176,14 @@ class AboutService:
         """Open a fixed public project link through the operating system shell."""
 
         key = str(link_key or "").strip().casefold()
+        if key == "download":
+            # Hand the validated Release artifact HTTPS URL to the OS default
+            # browser for user-controlled download; never execute installers in-app.
+            url = self._safe_direct_download_url(self._update_service.state())
+            if not url:
+                raise ValueError("当前没有可直接下载的更新安装包")
+            open_external_url(url)
+            return {"ok": True, "link_key": key}
         if key == "releases":
             # Tauri denies non-print target=_blank popups; Windows update downloads
             # open the validated release notes URL (or fixed Releases root) via OS shell.
@@ -167,7 +221,7 @@ class AboutService:
             # Do not reset a valid approval, touch host metadata, or write an
             # event while an owned host check/install lifecycle is in progress.
             result = self._update_service.busy_result()
-            return {"ok": bool(result.get("ok")), "update": result}
+            return {"ok": bool(result.get("ok")), "update": self._decorate_update_state(result)}
         else:
             # Keep the strict metadata approval and host-owned candidate in one
             # serialized session. The approval is process-local and never
@@ -203,7 +257,7 @@ class AboutService:
                 "force": bool(force),
             },
         )
-        return {"ok": bool(result.get("ok")), "update": result}
+        return {"ok": bool(result.get("ok")), "update": self._decorate_update_state(result)}
 
     def install_update(self) -> dict:
         """Delegate an already metadata-approved update to the owned Tauri host."""

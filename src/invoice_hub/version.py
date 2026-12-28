@@ -25,7 +25,12 @@ CHANGELOG_URL = f"{PUBLIC_SOURCE_URL}/blob/main/CHANGELOG.md"
 PRIVACY_URL = f"{PUBLIC_SOURCE_URL}/blob/main/PRIVACY.md"
 NOTICES_URL = f"{PUBLIC_SOURCE_URL}/blob/main/THIRD_PARTY_NOTICES.md"
 # Feed hosting remains independent from an optional public website.
-UPDATE_FEED_URL = f"https://lyc1126.github.io/InvoiceHub/updates/{UPDATE_CHANNEL}/latest.json"
+# Legacy v1.0.0 clients only accept ``windows-only`` or Sparkle-signed feeds at
+# ``latest.json``; newer clients read ``manual.json`` for unsigned dual-platform
+# manual downloads while release tooling keeps ``latest.json`` in lockstep for
+# v1.0.0 Windows portable installs.
+LEGACY_UPDATE_FEED_URL = f"https://lyc1126.github.io/InvoiceHub/updates/{UPDATE_CHANNEL}/latest.json"
+UPDATE_FEED_URL = f"https://lyc1126.github.io/InvoiceHub/updates/{UPDATE_CHANNEL}/manual.json"
 
 # Feed and artifact URLs are immutable release metadata, not user configuration.
 UPDATE_ALLOWED_HOSTS = (

@@ -1332,7 +1332,7 @@ def test_settings_page_contract() -> None:
     assert "app.css?v=20261224-ui-polish-1" in html
     assert "settings-actions.css?v=20260907-desktop-integrated-2" in html
     assert "common.js?v=20261201-sticky-hscroll-1" in html
-    assert "page-settings.js?v=20261221-settings-labels-1" in html
+    assert "page-settings.js?v=20261226-manual-update-1" in html
     assert 'id="settingsAboutFeedbackLink"' in html
     assert '<details class="settings-edit-card" id="settingsAboutTechnicalDetails">' in html
     assert 'id="settingsAboutTechnicalList"' in html

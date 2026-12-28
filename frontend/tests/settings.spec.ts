@@ -638,7 +638,13 @@ describe("native Vue WorkspaceSettings (WS-13)", () => {
             latest_version: "1.2.0",
             published_at: "2026-12-01",
             release_notes_url: "https://github.com/lyc1126/InvoiceHub/releases/tag/v1.2.0",
-            artifact: { size_bytes: 2 * 1024 * 1024, sha256: "abc123" },
+            can_direct_download: true,
+            can_auto_install: false,
+            artifact: {
+              url: "https://github.com/lyc1126/InvoiceHub/releases/download/v1.2.0/InvoiceHub-v1.2.0-macos-arm64-preview.dmg",
+              size_bytes: 2 * 1024 * 1024,
+              sha256: "abc123",
+            },
             message: "发现新版本 v1.2.0。",
           },
         }));
@@ -749,13 +755,17 @@ describe("native Vue WorkspaceSettings (WS-13)", () => {
       expect(dl.element.closest("details")).not.toBeNull();
     }
 
-    await aboutPanel.findAll("button").find((b) => b.text() === "前往下载")!.trigger("click");
+    // Unsigned manual download hides broken auto-install and offers direct browser download + release page.
+    expect(aboutPanel.findAll("button").find((b) => b.text() === "安装更新")).toBeUndefined();
+    expect(aboutPanel.text()).toContain("下载 DMG 后将应用拖入");
+
+    await aboutPanel.findAll("button").find((b) => b.text() === "直接下载安装包")!.trigger("click");
+    await flushPromises();
+    expect(requests.some((req) => req.url === "/api/v1/about/links/download")).toBe(true);
+
+    await aboutPanel.findAll("button").find((b) => b.text() === "查看发布页")!.trigger("click");
     await flushPromises();
     expect(requests.some((req) => req.url === "/api/v1/about/links/releases")).toBe(true);
-
-    await aboutPanel.findAll("button").find((b) => b.text() === "安装更新")!.trigger("click");
-    await flushPromises();
-    expect(aboutPanel.text()).toContain("当前窗口未启用自动安装更新");
   });
 
   it("consolidates full OCR editing, server source cache controls, workspace UI resets, and company overview navigation", async () => {
@@ -1099,5 +1109,43 @@ describe("native Vue WorkspaceSettings (WS-13)", () => {
     for (const dl of wrapper.findAll("dl.settings-kv")) {
       expect(dl.element.closest("details")).not.toBeNull();
     }
+  });
+
+  it("shows in-app install button only when can_auto_install is true and maps 503 to fallback notice", async () => {
+    const { wrapper } = await mountSettings("#about", (req) => {
+      if (req.url === "/api/v1/update/check") {
+        return new Response(JSON.stringify({
+          ok: true,
+          update: {
+            status: "available",
+            latest_version: "1.2.0",
+            published_at: "2026-12-01T00:00:00Z",
+            release_notes_url: "https://github.com/lyc1126/InvoiceHub/releases/tag/v1.2.0",
+            can_direct_download: true,
+            can_auto_install: true,
+            artifact: {
+              url: "https://github.com/lyc1126/InvoiceHub/releases/download/v1.2.0/InvoiceHub-v1.2.0-macos-arm64.dmg",
+              size_bytes: 2 * 1024 * 1024,
+              sha256: "abc123",
+            },
+            message: "发现新版本 v1.2.0。",
+          },
+        }));
+      }
+      if (req.url === "/api/v1/update/install") {
+        return new Response(JSON.stringify({ detail: "Update installation unavailable" }), { status: 503 });
+      }
+      return undefined;
+    });
+
+    const aboutPanel = wrapper.get("#ws-settings-panel-about");
+    await aboutPanel.findAll("button").find((b) => b.text() === "检查更新")!.trigger("click");
+    await flushPromises();
+
+    const installBtn = aboutPanel.findAll("button").find((b) => b.text() === "安装更新");
+    expect(installBtn).toBeDefined();
+    await installBtn!.trigger("click");
+    await flushPromises();
+    expect(aboutPanel.text()).toContain("当前窗口未启用自动安装更新");
   });
 });

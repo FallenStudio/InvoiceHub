@@ -13,7 +13,12 @@ from invoice_hub.release.verify_portable import (
     PortableVerificationError,
     _verify_windows_member,
 )
-from invoice_hub.version import LOCAL_WEBSITE_PATH, UPDATE_FEED_URL, WEBSITE_URL
+from invoice_hub.version import (
+    LEGACY_UPDATE_FEED_URL,
+    LOCAL_WEBSITE_PATH,
+    UPDATE_FEED_URL,
+    WEBSITE_URL,
+)
 from invoice_hub.website import (
     WEBSITE_ASSETS,
     WEBSITE_BUILD_INPUTS,
@@ -76,7 +81,8 @@ class WebsiteTests(unittest.TestCase):
 
     def test_local_navigation_does_not_move_the_update_feed(self):
         self.assertEqual(LOCAL_WEBSITE_PATH, "/website/")
-        self.assertEqual(UPDATE_FEED_URL, WEBSITE_URL + "updates/stable/latest.json")
+        self.assertEqual(UPDATE_FEED_URL, WEBSITE_URL + "updates/stable/manual.json")
+        self.assertEqual(LEGACY_UPDATE_FEED_URL, WEBSITE_URL + "updates/stable/latest.json")
         self.assertTrue(UPDATE_FEED_URL.startswith("https://"))
 
 

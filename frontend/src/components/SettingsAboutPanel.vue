@@ -90,7 +90,27 @@ async function copyChecksum() {
 }
 const updateAvailable = computed(() => update.value.status === "available");
 const hasSafeReleasePage = computed(() => String(update.value.release_notes_url || "").trim().startsWith("https://"));
-const canInstallMac = computed(() => updateAvailable.value && pkg.value.platform === "macos");
+const canDirectDownload = computed(() => {
+  if (!updateAvailable.value) return false;
+  if (typeof update.value.can_direct_download === "boolean") return update.value.can_direct_download;
+  return String(update.value.artifact?.url || "").trim().startsWith("https://");
+});
+// Only surface in-app auto-install when the running host explicitly enables updater
+// delegation (or the legacy macOS Sparkle bridge has a signed sparkle artifact).
+const canAutoInstall = computed(() => {
+  if (!updateAvailable.value) return false;
+  if (update.value.can_auto_install === true) return true;
+  return pkg.value.platform === "macos" && Boolean(macBridge()?.installUpdate) && Boolean(update.value.sparkle_artifact);
+});
+const upgradeHint = computed(() => {
+  if (pkg.value.platform === "windows") {
+    return "下载后请解压到新目录启动，不要直接覆盖运行中的旧目录（保留旧目录便于回退）。";
+  }
+  if (pkg.value.platform === "macos") {
+    return "下载 DMG 后将应用拖入「应用程序」替换旧版；未公证版本首次打开可在「系统设置 › 隐私与安全性」中确认允许运行。";
+  }
+  return "请从发行页下载对应平台安装包，并按校验值核对文件完整性。";
+});
 const updateStatusText = computed(
   () => update.value.message || STATUS_LABELS[update.value.status] || "更新状态未知。",
 );
@@ -115,7 +135,7 @@ async function openAboutLink(linkKey: AboutLinkKey): Promise<void> {
   actionError.value = "";
   try {
     await request(`/api/v1/about/links/${encodeURIComponent(linkKey)}`, { method: "POST", body: {} });
-    toast("已交由系统默认浏览器打开");
+    toast(linkKey === "download" ? "安装包下载已交由系统默认浏览器打开" : "已交由系统默认浏览器打开");
   } catch (cause) {
     actionError.value = errorText(cause) || "无法打开系统默认浏览器";
   } finally {
@@ -282,18 +302,32 @@ async function openOfflineModal(kind: "notes" | "privacy" | "ack"): Promise<void
           </small>
         </div>
         <div class="actions">
-          <button type="button" class="primary" :disabled="Boolean(busy)" :aria-busy="busy === 'check'" @click="checkForUpdates">
+          <button
+            type="button"
+            :class="updateAvailable && canDirectDownload ? '' : 'primary'"
+            :disabled="Boolean(busy)"
+            :aria-busy="busy === 'check'"
+            @click="checkForUpdates"
+          >
             {{ busy === "check" ? "检查中…" : "检查更新" }}
           </button>
+          <button
+            v-if="updateAvailable && canDirectDownload"
+            type="button"
+            class="primary"
+            :disabled="Boolean(busy)"
+            :aria-busy="busy === 'download'"
+            @click="openAboutLink('download')"
+          >{{ busy === "download" ? "打开中…" : "直接下载安装包" }}</button>
           <button
             v-if="updateAvailable && hasSafeReleasePage"
             type="button"
             :disabled="Boolean(busy)"
             :aria-busy="busy === 'releases'"
             @click="openAboutLink('releases')"
-          >{{ busy === "releases" ? "打开中…" : "前往下载" }}</button>
+          >{{ busy === "releases" ? "打开中…" : (canDirectDownload ? "查看发布页" : "前往下载") }}</button>
           <button
-            v-if="canInstallMac"
+            v-if="canAutoInstall"
             type="button"
             :disabled="Boolean(busy)"
             :aria-busy="busy === 'install'"
@@ -306,6 +340,7 @@ async function openOfflineModal(kind: "notes" | "privacy" | "ack"): Promise<void
         <span>最新版本：<strong>{{ update.latest_version || "--" }}</strong></span>
         <span>发布时间：{{ update.published_at || "--" }}</span>
         <span>安装包大小：{{ formatBytes(update.artifact?.size_bytes) }}</span>
+        <span class="muted">{{ upgradeHint }}</span>
         <button v-if="update.artifact?.sha256" type="button" class="ghost" @click="copyChecksum">复制安装包校验值</button>
       </div>
 

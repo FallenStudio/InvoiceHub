@@ -152,13 +152,18 @@ export interface AboutUpdatePayload {
   message?: string;
   error_code?: string;
   release_notes_url?: string;
+  can_auto_install?: boolean;
+  can_direct_download?: boolean;
   artifact?: {
+    url?: string;
     size_bytes?: number;
     sha256?: string;
+    package_id?: string;
   } | null;
+  sparkle_artifact?: Record<string, unknown> | null;
 }
 
-export type AboutLinkKey = "github" | "changelog" | "releases" | "developer" | "website_online" | "privacy" | "notices";
+export type AboutLinkKey = "github" | "changelog" | "releases" | "download" | "developer" | "website_online" | "privacy" | "notices";
 
 export interface AboutPayload {
   ok: boolean;

@@ -2116,6 +2116,7 @@ app.connectEvents(settingsRefs.eventState, () => loadSettings("event"), { refres
     status: document.getElementById("settingsUpdateStatusText"),
     details: document.getElementById("settingsUpdateDetails"),
     checkBtn: document.getElementById("settingsCheckUpdateBtn"),
+    directDownloadBtn: document.getElementById("settingsDirectDownloadUpdateBtn"),
     downloadLink: document.getElementById("settingsDownloadUpdateLink"),
     installBtn: document.getElementById("settingsInstallUpdateBtn"),
   };
@@ -2184,13 +2185,26 @@ app.connectEvents(settingsRefs.eventState, () => loadSettings("event"), { refres
 
     const platform = String(packageInfo?.platform || "");
     const releasePage = safeExternalHref(update?.release_notes_url);
+    const canDirectDownload = available && (
+      typeof update?.can_direct_download === "boolean"
+        ? update.can_direct_download
+        : safeExternalHref(artifact?.url) !== "#"
+    );
+    const macBridge = typeof window !== "undefined" ? window.invoiceHubMac : null;
+    const canAutoInstall = available && (
+      update?.can_auto_install === true
+      || (platform === "macos" && Boolean(macBridge && typeof macBridge.installUpdate === "function") && Boolean(update?.sparkle_artifact))
+    );
+    if (refs.directDownloadBtn) {
+      // Hand the validated GitHub Release artifact URL to the OS default browser; never run installers in-app.
+      refs.directDownloadBtn.hidden = !canDirectDownload;
+    }
     if (refs.downloadLink) {
-      // Portable Windows releases (and preview macOS packages without host updater)
-      // open the validated release notes page via the OS browser, never an installer asset.
       refs.downloadLink.hidden = !(available && releasePage !== "#");
       refs.downloadLink.href = releasePage;
+      refs.downloadLink.textContent = canDirectDownload ? "查看发布页" : "前往下载";
     }
-    if (refs.installBtn) refs.installBtn.hidden = !(available && platform === "macos");
+    if (refs.installBtn) refs.installBtn.hidden = !canAutoInstall;
   }
 
   function renderAbout(payload) {
@@ -2289,10 +2303,12 @@ app.connectEvents(settingsRefs.eventState, () => loadSettings("event"), { refres
     app.setBusy(button, true, "打开中...");
     try {
       await app.api(`/api/v1/about/links/${encodeURIComponent(linkKey)}`, { method: "POST", body: {} });
-      const message = "已交由系统默认浏览器打开。";
+      const message = linkKey === "download"
+        ? "安装包下载已交由系统默认浏览器打开。"
+        : "已交由系统默认浏览器打开。";
       app.setBanner(settingsRefs.banner, "success", message);
       if (typeof showSettingsOperationNotice === "function") {
-        showSettingsOperationNotice("info", "已在浏览器打开", message);
+        showSettingsOperationNotice("info", linkKey === "download" ? "已开始下载" : "已在浏览器打开", message);
       }
     } catch (error) {
       const message = error.message || "无法打开系统默认浏览器。";
@@ -2339,6 +2355,9 @@ app.connectEvents(settingsRefs.eventState, () => loadSettings("event"), { refres
   refs.changelog?.addEventListener("click", (event) => {
     event.preventDefault();
     openAboutLink("changelog", refs.changelog);
+  });
+  refs.directDownloadBtn?.addEventListener("click", () => {
+    openAboutLink("download", refs.directDownloadBtn);
   });
   refs.downloadLink?.addEventListener("click", (event) => {
     event.preventDefault();
