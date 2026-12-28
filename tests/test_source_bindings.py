@@ -164,7 +164,7 @@ def test_scoped_generation_matches_local_ledger_cost_inventory_and_projects(boun
     view.write_text("{", encoding="utf-8")
     damaged = client.get(base + "/ledger").json()
     assert damaged["sources"]["input"]["coverage"]["reason"] == "cache_damaged"
-    assert damaged["totals"]["input"]["total"] is None and view.read_text() == "{"
+    assert damaged["totals"]["input"]["total"] is None and view.read_text(encoding="utf-8") == "{"
 
 
 def test_binding_preview_rechecks_role_scope_and_local_writes(bound_env):

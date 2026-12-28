@@ -98,7 +98,7 @@ def test_sftp_credential_api_keeps_secret_out_of_responses_registry_and_support(
         assert response.json()["source"]["has_credential"] is True
         old_handle, = source_vault
         assert source_vault[old_handle] == secret
-        assert "合成测试段" not in service.registry.read_text()
+        assert "合成测试段" not in service.registry.read_text(encoding="utf-8")
         assert client.put(credential_url, json=payload).status_code == 409
         assert source_vault == {old_handle: secret}
         response = client.put(credential_url, json={**payload, "revision": 2, "secret": "替换测试段"})
@@ -137,7 +137,7 @@ def test_credential_publication_failure_preserves_old_handle_and_recovers_on_exp
         failure.setattr(service, "_save", fail_publication)
         with pytest.raises(OSError, match="publication"):
             service.put_credential(sid, 2, "credential_password", "second sample")
-    registry = json.loads(service.registry.read_text())["sources"][0]
+    registry = json.loads(service.registry.read_text(encoding="utf-8"))["sources"][0]
     candidate = registry["pending_credential_cleanup"]
     assert registry["credential_id"] == original and registry["revision"] == 2
     assert set(source_vault) == {candidate, original}
@@ -174,17 +174,17 @@ def test_source_registry_conflict_or_link_never_changes_the_vault(service, sourc
     with pytest.raises(SourceError) as conflict:
         other.put_credential(sid, 1, "credential_password", "two")
     assert conflict.value.code == "revision_conflict" and list(source_vault.values()) == ["one"]
-    service.registry.write_text("{broken")
+    service.registry.write_text("{broken", encoding="utf-8")
     with pytest.raises(SourceError):
         service.delete_credential(sid, 2)
-    assert list(source_vault.values()) == ["one"] and service.registry.read_text() == "{broken"
+    assert list(source_vault.values()) == ["one"] and service.registry.read_text(encoding="utf-8") == "{broken"
     target = service.registry.with_name("preserve.json")
     service.registry.rename(target)
     service.registry.symlink_to(target)
     with pytest.raises(SourceError) as unsafe:
         service.delete_credential(sid, 2)
     assert unsafe.value.code == "registry_unreadable"
-    assert service.registry.is_symlink() and target.read_text() == "{broken"
+    assert service.registry.is_symlink() and target.read_text(encoding="utf-8") == "{broken"
 
 
 def test_host_key_change_revokes_credential_and_keeps_previous_snapshot(service, source_vault):

@@ -115,7 +115,7 @@ class PipeListener:
         self.guard = threading.Lock()
         # Manual-reset close event avoids the CancelIoEx race before ConnectNamedPipe
         # and wakes WaitForMultipleObjects immediately during AgentGateway.close().
-        self._close_event = _winapi.CreateEvent(None, True, False, None)
+        self._close_event = _winapi.CreateEventW(0, True, False, None)
         self._handles: list[int] = []
         try:
             # Reserve the first protected instance before startup is reported ready.

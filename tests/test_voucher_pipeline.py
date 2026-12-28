@@ -23,7 +23,7 @@ def build(app, client, tmp_path, taxpayer="general"):
         folder = root / directory
         folder.mkdir(exist_ok=True)
         (folder / "合成.xml").write_text(_xml_invoice(inv["发票号码"], inv["销售方"], inv["购买方"],
-            [("10", qty, net, tax, "三级抗震盘螺")]).replace("2026-06-30", "2026-07-02"))
+            [("10", qty, net, tax, "三级抗震盘螺")]).replace("2026-06-30", "2026-07-02"), encoding="utf-8")
         _sync(app, folder)
     return root, f"/api/v1/companies/{cid}/voucher-drafts"
 
@@ -59,7 +59,7 @@ def test_split_and_review(app, client, tmp_path, taxpayer, total):
     assert client.post(path + "/export", json={**body, "after": {AUG: 0}}).status_code == 422
     assert client.post(path + "/export", json=body).json()["plan"][0]["total"] == "1130.00"
     source = root / "成本发票" / "合成.xml"
-    source.write_text(source.read_text().replace("<Quantity>10<", "<Quantity>5<"))
+    source.write_text(source.read_text(encoding="utf-8").replace("<Quantity>10<", "<Quantity>5<"), encoding="utf-8")
     assert client.post(path + "/export", json=body).status_code == 409
     assert client.post(url, json=BODY).status_code == 422
     _sync(app, source.parent)
@@ -110,7 +110,7 @@ def test_export_selected_period_and_correction(app, client, tmp_path):
 
     root, url = build(app, client, tmp_path)
     sale = root / "开具发票/合成.xml"
-    sale.write_text(sale.read_text().replace("2026-07-02", "2026-08-02"))
+    sale.write_text(sale.read_text(encoding="utf-8").replace("2026-07-02", "2026-08-02"), encoding="utf-8")
     _sync(app, sale.parent)
     _confirm_empty_bank(client, url, AUG)
     path, draft = generate(client, url, to=AUG)
@@ -138,7 +138,7 @@ def test_export_selected_period_and_correction(app, client, tmp_path):
     attempted = client.post(other + "/rebook", json={"number": PURCHASE["发票号码"], "month": AUG, "revision": 0})
     assert attempted.status_code == 422 and "不能直接改期" in attempted.text
     source = root / "成本发票/合成.xml"
-    source.write_text(source.read_text().replace("<Quantity>10<", "<Quantity>5<"))
+    source.write_text(source.read_text(encoding="utf-8").replace("<Quantity>10<", "<Quantity>5<"), encoding="utf-8")
     _sync(app, source.parent)
     _, changed = generate(client, url, to=AUG)
     assert _purchase(changed)["review"]["exported"]["changed"]
@@ -150,10 +150,10 @@ def test_readback_never_consumes_another_month_tax(app, client, tmp_path):
     book = root / "做账草稿/账套读回/序时账_2026-07.txt"
     book.parent.mkdir(parents=True, exist_ok=True)
     book.write_text("2026-06-30\t记-004\t另一笔购入\t22210101\t进项税额\t\t\t130\t\n"
-                    "2026-07-31\t记-001\t手续费\t6603\t财务费用\t\t\t10\t\n")
+                    "2026-07-31\t记-001\t手续费\t6603\t财务费用\t\t\t10\t\n", encoding="utf-8")
     _, d = generate(client, url, booked=[book.name])
     assert any(v["source"].startswith("进项发票") for v in d["vouchers"])
-    book.write_text(book.read_text().replace("2026-06-30", "2026-07-30"))
+    book.write_text(book.read_text(encoding="utf-8").replace("2026-06-30", "2026-07-30"), encoding="utf-8")
     assert "同税额候选" in client.post(url, json={**BODY, "booked": [book.name]}).text
 
 
@@ -163,7 +163,7 @@ def test_missing_opening_and_red_credit(app, client, tmp_path):
     assert not any(v["source"] == "库存更正" for v in d["vouchers"])
     credit = root / "成本发票/冲销.xml"
     credit.write_text(_xml_invoice("29999999999999999999", PURCHASE["销售方"], OWN,
-        [("10", "-10", "-1000", "-130", "三级抗震盘螺")]).replace("2026-06-30", "2026-07-02"))
+        [("10", "-10", "-1000", "-130", "三级抗震盘螺")]).replace("2026-06-30", "2026-07-02"), encoding="utf-8")
     _sync(app, credit.parent)
     res = client.post(url, json=BODY)
     assert res.status_code == 422 and "红字" in res.text
@@ -241,7 +241,7 @@ def test_first_flag_after_source_change_survives_regeneration(app, client, tmp_p
     root, url = build(app, client, tmp_path)
     path, d = generate(client, url)
     source = root / "成本发票/合成.xml"
-    source.write_text(source.read_text().replace("<Quantity>10<", "<Quantity>5<"))
+    source.write_text(source.read_text(encoding="utf-8").replace("<Quantity>10<", "<Quantity>5<"), encoding="utf-8")
     _sync(app, source.parent)
     _save(client, path, d, action="flag", category="原始资料", note="请查新数量")
     _, changed = generate(client, url)
@@ -273,7 +273,7 @@ def test_undo_restore_and_regenerate_manual_rows(app, client, tmp_path):
     assert not restored["source_error"] and not _purchase(restored)["approval"]
     assert len(_purchase(restored)["review"]["events"]) == 4
     source = root / "成本发票/合成.xml"
-    source.write_text(source.read_text().replace("<Quantity>10<", "<Quantity>5<"))
+    source.write_text(source.read_text(encoding="utf-8").replace("<Quantity>10<", "<Quantity>5<"), encoding="utf-8")
     _save(client, path, restored, action="undo", status=422)
     _sync(app, source.parent)
     _, updated = generate(client, url)
@@ -463,7 +463,7 @@ def test_history_pages_cannot_restore_different_evidence(app, client, tmp_path):
     for i in range(25):
         d = _save(client, path, d, action="note", note=str(i) + "核" * 490)
     source = root / "成本发票/合成.xml"
-    source.write_text(source.read_text().replace("<Quantity>10<", "<Quantity>5<"))
+    source.write_text(source.read_text(encoding="utf-8").replace("<Quantity>10<", "<Quantity>5<"), encoding="utf-8")
     _sync(app, source.parent)
     _, fresh = generate(client, url)
     folder = root / "做账草稿/历史"
@@ -503,7 +503,7 @@ def test_exported_target_and_legacy_log_only_allow_comparison(app, client, tmp_p
     for value in legacy["vouchers"].values():
         for key in ("snapshot", "number", "origin", "proof"):
             value.pop(key)
-    log.write_text(json.dumps(legacy))
+    log.write_text(json.dumps(legacy), encoding="utf-8")
     recorded = _purchase(client.get(path).json())["review"]["exported"]
     assert recorded["available"] and recorded["file"] == result["files"][0]
     assert "changes" not in recorded and not recorded["number"]
@@ -1461,7 +1461,7 @@ def test_metadata_recovery_refuses_stale_or_foreign(app, client, tmp_path, monke
         same.replace(params)
     elif damage == "legacy":
         data = json.loads(marker.read_bytes())
-        marker.write_text(json.dumps({k: data[k] for k in ("name", "before", "after")} | {"version": 1}))
+        marker.write_text(json.dumps({k: data[k] for k in ("name", "before", "after")} | {"version": 1}), encoding="utf-8")
     else:
         other = tmp_path / "another"
         folder = shutil.copytree(folder, other / folder.name)
@@ -1706,7 +1706,7 @@ def test_same_entries_different_origins_in_reverse_batches(app, client, tmp_path
 
     root, url = build(app, client, tmp_path)
     ticket = root / "成本发票/合成.xml"
-    ticket.with_name("第二张.xml").write_text(ticket.read_text().replace(PURCHASE["发票号码"], "00000000000000000003"))
+    ticket.with_name("第二张.xml").write_text(ticket.read_text(encoding="utf-8").replace(PURCHASE["发票号码"], "00000000000000000003"), encoding="utf-8")
     _sync(app, ticket.parent)
     path, draft = generate(client, url)
     first, second = [v for v in draft["vouchers"] if v["source"].startswith("进项发票")]
@@ -1734,7 +1734,7 @@ def test_readback_invoice_number_with_wrong_tax_never_becomes_new(app, client, t
     root, url = build(app, client, tmp_path)
     book = root / "做账草稿/账套读回/序时账_七月.txt"
     book.parent.mkdir(parents=True)
-    book.write_text(f"2026-07-31\t记-004\t购入 {PURCHASE['发票号码']}\t22210101\t进项税额\t\t\t129\t\n")
+    book.write_text(f"2026-07-31\t记-004\t购入 {PURCHASE['发票号码']}\t22210101\t进项税额\t\t\t129\t\n", encoding="utf-8")
     response = client.post(url, json={**BODY, "booked": [book.name]})
     assert response.status_code == 422 and "同票号" in response.text
     assert not list(book.parent.parent.glob("凭证草稿_*.xlsx"))
@@ -1747,7 +1747,7 @@ def test_conflicting_or_disabled_goods_mapping_needs_review(app, client, tmp_pat
     root, url = build(app, client, tmp_path)
     (root / "凭证/科目映射.json").write_text(json.dumps({"rules": [
         {"match_seller": PURCHASE["销售方"], "match_internal_project": "盘螺", "debit_account_code": code}
-        for code in codes]}))
+        for code in codes]}), encoding="utf-8")
     path, draft = generate(client, url)
     purchase = _purchase(draft)
     assert purchase["lines"][0]["todo"] and any("缺科目" in e for e in purchase["errors"])
@@ -1760,7 +1760,7 @@ def test_missing_bank_is_scoped_to_month_in_review_and_export(app, client, tmp_p
 
     root, url = build(app, client, tmp_path)
     sale = root / "开具发票/合成.xml"
-    sale.write_text(sale.read_text().replace("2026-07-02", "2026-08-02"))
+    sale.write_text(sale.read_text(encoding="utf-8").replace("2026-07-02", "2026-08-02"), encoding="utf-8")
     _sync(app, sale.parent)
     path, draft = generate(client, url, to=AUG)
     item = next(v for v in draft["vouchers"] if v["source"].startswith("销项发票"))
@@ -1787,7 +1787,7 @@ def test_explains_readback_and_moved_invoices_and_missing_cost(app, client, tmp_
     root, url = build(app, client, tmp_path)
     book = root / "做账草稿/账套读回/序时账_七月.txt"
     book.parent.mkdir(parents=True)
-    book.write_text(f"2026-07-31\t记-004\t购入 {PURCHASE['发票号码']}\t22210101\t进项税额\t\t\t130\t\n")
+    book.write_text(f"2026-07-31\t记-004\t购入 {PURCHASE['发票号码']}\t22210101\t进项税额\t\t\t130\t\n", encoding="utf-8")
     path, draft = generate(client, url, booked=[book.name])
     excluded, = draft["excluded_invoices"]
     assert excluded["number"] == PURCHASE["发票号码"] and "序时账" in excluded["reason"]
@@ -1822,7 +1822,7 @@ def test_identical_mapping_and_learned_code_keep_source_valid(app, client, tmp_p
 
     root, url = build(app, client, tmp_path)
     rule = {"match_seller": PURCHASE["销售方"], "match_internal_project": "盘螺", "debit_account_code": "140501"}
-    (root / "凭证/科目映射.json").write_text(json.dumps({"rules": [rule, rule]}))
+    (root / "凭证/科目映射.json").write_text(json.dumps({"rules": [rule, rule]}), encoding="utf-8")
     path, draft = generate(client, url)
     approved = _save(client, path, draft, approval="通过")
     result = client.post(path + "/export", json={"revision": approved["revision"], "month": JUL,
@@ -1838,13 +1838,13 @@ def _voucher_settings(root, **settings):
     path = root / "做账草稿/申报数据.json"
     path.parent.mkdir(exist_ok=True)
     data = json.loads(path.read_bytes()) if path.exists() else {"月度增值税": {}, "季度税费": {}}
-    path.write_text(json.dumps({**data, **settings}, ensure_ascii=False))
+    path.write_text(json.dumps({**data, **settings}, ensure_ascii=False), encoding="utf-8")
 
 
 def _credit(app, root, invoice, number, qty, net, tax, month=JUL):
     folder = root / ("成本发票" if invoice == PURCHASE else "开具发票")
     (folder / f"{number}.xml").write_text(_xml_invoice(number, invoice["销售方"], invoice["购买方"],
-        [("10", f"-{qty}", f"-{net}", f"-{tax}", "三级抗震盘螺")]).replace("2026-06-30", f"{month}-05"))
+        [("10", f"-{qty}", f"-{net}", f"-{tax}", "三级抗震盘螺")]).replace("2026-06-30", f"{month}-05"), encoding="utf-8")
     _sync(app, folder)
 
 
@@ -1898,14 +1898,14 @@ def test_prior_pending_input_readback_once(app, client, tmp_path):
     write_list(root / "进项抵扣/合成清单.xlsx", [row(number, 1000, 130, date="2026-07-02")], period="202608")
     book = root / "做账草稿/账套读回/序时账_2026-07.txt"
     book.parent.mkdir(parents=True, exist_ok=True)
-    book.write_text(f"2026-07-31\t记-001\t购入 {number}\t222105\t待认证进项税额\t\t\t130\t\n")
+    book.write_text(f"2026-07-31\t记-001\t购入 {number}\t222105\t待认证进项税额\t\t\t130\t\n", encoding="utf-8")
     args = {"from": AUG, "to": AUG, "booked": [book.name]}
     _, draft = generate(client, url, **args)
     assert not any(v["source"].startswith("进项发票") for v in draft["vouchers"])
     transfer, = [v for v in draft["vouchers"] if v["source"] == "待认证进项转出"]
     assert transfer["debit_total"] == "130.00"
     assert any(e["kind"] == "序时账" and e["number"] == "记-001" for e in transfer["evidence"])
-    book.write_text(book.read_text().replace("222105", "22210101"))
+    book.write_text(book.read_text(encoding="utf-8").replace("222105", "22210101"), encoding="utf-8")
     assert "待认证" in client.post(url, json={**BODY, **args}).text
 
 
@@ -1942,7 +1942,7 @@ def test_multi_account_month_gap_and_receipt_trace(app, client, tmp_path):
     path = root / "凭证/科目表.json"
     chart = json.loads(path.read_bytes())
     chart["accounts"].append({"code": "100202", "name": "第二户"})
-    path.write_text(json.dumps(chart))
+    path.write_text(json.dumps(chart), encoding="utf-8")
     other = "000011112222"
     write_statement_pdf(root / "银行流水/对账单/第二户.pdf",
                         statement_text([ROWS_JULY[1]], opening="110,000.00").replace(OWN_ACCOUNT, other))
@@ -1987,11 +1987,11 @@ def test_previously_exported_fee_not_reissued_for_new_account(app, client, tmp_p
     data = json.loads(history.read_bytes())
     entry, = data["vouchers"].values()
     entry["origin"] = _digest(url.split("/")[-2], 6, (JUL, "银行流水汇总"))
-    history.write_text(json.dumps(data))
+    history.write_text(json.dumps(data), encoding="utf-8")
     chart = root / "凭证/科目表.json"
     settings = json.loads(chart.read_bytes())
     settings["accounts"].append({"code": "100202", "name": "新户"})
-    chart.write_text(json.dumps(settings))
+    chart.write_text(json.dumps(settings), encoding="utf-8")
     other = "000000001234"
     write_statement_pdf(root / "银行流水/对账单/新户.pdf",
                         statement_text([ROWS_JULY[1]], opening="110,000.00").replace(OWN_ACCOUNT, other))
@@ -2005,7 +2005,7 @@ def test_previously_exported_fee_not_reissued_for_new_account(app, client, tmp_p
 def _repeat_purchases(app, root, count=3):
     ticket = root / "成本发票/合成.xml"
     for n in range(count-1):
-        ticket.with_name(f"采购{n}.xml").write_text(ticket.read_text().replace(PURCHASE["发票号码"], f"{n+30:020}"))
+        ticket.with_name(f"采购{n}.xml").write_text(ticket.read_text(encoding="utf-8").replace(PURCHASE["发票号码"], f"{n+30:020}"), encoding="utf-8")
     _sync(app, ticket.parent)
 
 
@@ -2086,7 +2086,7 @@ def test_partial_history_never_turns_a_conflict_into_a_suggestion(app, client, t
     data = json.loads(history.read_bytes())
     entry = next(iter(data["vouchers"].values()))
     entry["review_file"] = "../" + entry["review_file"]
-    history.write_text(json.dumps(data))
+    history.write_text(json.dumps(data), encoding="utf-8")
     third = _purchase_rows(client.get(path).json())[-1]
     advice = third["lines"][-1]["advice"]
     assert advice["status"] == "conflict" and len(advice["options"]) == 1
@@ -2105,8 +2105,8 @@ def test_default_and_summary_only_do_not_teach(app, client, tmp_path):
 def test_account_advice_previous_month_respects_correction(app, client, tmp_path):
     root, url = build(app, client, tmp_path)
     ticket = root / "成本发票/合成.xml"
-    ticket.with_name("次月.xml").write_text(ticket.read_text().replace(
-        PURCHASE["发票号码"], "00000000000000000003").replace("2026-07-02", "2026-08-02"))
+    ticket.with_name("次月.xml").write_text(ticket.read_text(encoding="utf-8").replace(
+        PURCHASE["发票号码"], "00000000000000000003").replace("2026-07-02", "2026-08-02"), encoding="utf-8")
     _sync(app, ticket.parent)
     _confirm_empty_bank(client, url, AUG)
     path, draft = generate(client, url)
@@ -2131,7 +2131,7 @@ def test_account_advice_rejects_disabled_candidate_and_unrelated_party(app, clie
     root, url = build(app, client, tmp_path)
     _repeat_purchases(app, root)
     other = root / "成本发票/采购1.xml"
-    other.write_text(other.read_text().replace(PURCHASE["销售方"], "另一家合成供应商"))
+    other.write_text(other.read_text(encoding="utf-8").replace(PURCHASE["销售方"], "另一家合成供应商"), encoding="utf-8")
     _sync(app, other.parent)
     path, draft = generate(client, url)
     saved = _review_account(client, path, draft, 0, "1123")
@@ -2139,7 +2139,7 @@ def test_account_advice_rejects_disabled_candidate_and_unrelated_party(app, clie
     chart = root / "凭证/科目表.json"
     data = json.loads(chart.read_bytes())
     next(row for row in data["accounts"] if row["code"] == "1123")["enabled"] = False
-    chart.write_text(json.dumps(data))
+    chart.write_text(json.dumps(data), encoding="utf-8")
     refreshed = client.get(path).json()
     second, third = _purchase_rows(refreshed)[1:]
     assert second["lines"][-1]["advice"]["status"] == "conflict"
@@ -2154,7 +2154,7 @@ def test_account_advice_does_not_override_goods_mapping(app, client, tmp_path):
     _repeat_purchases(app, root)
     mapping = root / "凭证/科目映射.json"
     mapping.write_text(json.dumps({"rules": [{"match_seller": PURCHASE["销售方"], "match_internal_project": "盘螺",
-                                              "debit_account_code": "140501"}]}))
+                                              "debit_account_code": "140501"}]}), encoding="utf-8")
     original = mapping.read_bytes()
     path, draft = generate(client, url)
     saved = _save(client, path, draft, approval="通过", lines=[{"row": _purchase(draft)["lines"][0]["row"], "code":"560206"}])
@@ -2251,7 +2251,7 @@ def test_month_close_missing_ticket_and_source_change(app, client, tmp_path):
     assert any(i["code"] == "ticket" and i["keyword"] == missing and i["kind"] == "deduction" for i in items)
     assert not any(i["code"] == "ticket" for i in _close(client, url, AUG)["items"])
     sale = root / "开具发票/合成.xml"
-    sale.write_text(sale.read_text().replace("<Quantity>5<", "<Quantity>7<"))
+    sale.write_text(sale.read_text(encoding="utf-8").replace("<Quantity>5<", "<Quantity>7<"), encoding="utf-8")
     assert "stale" in {i["code"] for i in _close(client, url)["items"]}
     (root / "做账草稿" / draft["name"]).write_bytes(b"damaged")
     broken = _close(client, url, name=draft["name"])

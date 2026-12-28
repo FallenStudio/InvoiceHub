@@ -28,7 +28,7 @@ def test_preview_backup_install_remove_preserve_other_bytes(adapters, source):
     installed = config.read_bytes()
     assert installed.replace(plan["diff"][2:].encode(), b"", 1) == original
     assert config.parent.stat().st_mode == mode
-    assert skill.read_text() == SKILL
+    assert skill.read_text(encoding="utf-8") == SKILL
     assert adapters.detect()[["workbuddy", "codex", "claude"].index(source)]["detected"]
     backups = list(adapters.root.glob(source + ".backup.*"))
     assert any(path.read_bytes() == original for path in backups)
@@ -42,10 +42,10 @@ def test_preview_backup_install_remove_preserve_other_bytes(adapters, source):
 def test_created_config_and_existing_skill_ownership(adapters, source):
     config, skill = adapters._paths(source)
     skill.parent.mkdir(parents=True)
-    skill.write_text(SKILL)
+    skill.write_text(SKILL, encoding="utf-8")
     adapters.apply(adapters.preview(source, "install"))
     adapters.apply(adapters.preview(source, "remove"))
-    assert not config.exists() and skill.read_text() == SKILL
+    assert not config.exists() and skill.read_text(encoding="utf-8") == SKILL
 
 
 def test_cas_conflicts_invalid_originals_and_exact_removal(adapters):
@@ -85,7 +85,7 @@ def test_symlink_corrupt_manifest_and_skill_conflicts_are_never_overwritten(adap
     assert foreign.read_bytes() == b'{"preserve": true}'
     config.unlink()
     skill.parent.mkdir(parents=True)
-    skill.write_text("user owned instruction")
+    skill.write_text("user owned instruction", encoding="utf-8")
     with pytest.raises(AgentError, match="ADAPTER_ENTRY_CONFLICT"):
         adapters.preview("workbuddy", "install")
     private_directory(adapters.root)
@@ -133,12 +133,12 @@ def test_whitespace_only_configuration_round_trip(adapters):
 def test_remove_keeps_later_unrelated_server_bytes(adapters):
     config, _ = adapters._paths("workbuddy")
     adapters.apply(adapters.preview("workbuddy", "install", False))
-    text = config.read_text()
+    text = config.read_text(encoding="utf-8")
     text = text.replace('"mcpServers": {', '"mcpServers": { "later" : {"command":"synthetic"}, ')
-    config.write_text(text)
+    config.write_text(text, encoding="utf-8")
     adapters.apply(adapters.preview("workbuddy", "remove", False))
-    assert '"later" : {"command":"synthetic"}' in config.read_text()
-    assert json.loads(config.read_text())["mcpServers"] == {"later": {"command": "synthetic"}}
+    assert '"later" : {"command":"synthetic"}' in config.read_text(encoding="utf-8")
+    assert json.loads(config.read_text(encoding="utf-8"))["mcpServers"] == {"later": {"command": "synthetic"}}
 
 
 @pytest.mark.parametrize("source", ["workbuddy", "codex", "claude"])
@@ -165,7 +165,7 @@ def test_managed_refresh_is_atomic_and_preserves_other_clients(adapters, source,
         adapters.apply(plan)
     config.write_bytes(before)
     adapters.apply(plan)
-    assert "next-core" in config.read_text() and binding() == "current"
+    assert "next-core" in config.read_text(encoding="utf-8") and binding() == "current"
     assert not skill.exists()
     installed = config.read_bytes()
     config.write_bytes(installed.replace(b"next-core", b"custom"))
@@ -184,11 +184,11 @@ def test_refresh_skill_only_if_owned_and_unchanged(adapters, monkeypatch):
     monkeypatch.setattr(module, "SKILL", SKILL + "new release")
     assert adapters.detect()[1]["binding"] == "outdated"
     adapters.apply(adapters.preview("codex", "refresh"))
-    assert skill.read_text() == module.SKILL
-    skill.write_text("user edit")
+    assert skill.read_text(encoding="utf-8") == module.SKILL
+    skill.write_text("user edit", encoding="utf-8")
     with pytest.raises(AgentError, match="ADAPTER_ENTRY_CONFLICT"):
         adapters.preview("codex", "refresh")
-    assert skill.read_text() == "user edit"
+    assert skill.read_text(encoding="utf-8") == "user edit"
 
 
 def test_skill_upgrade_preserves_legacy_v1_and_v2_compatibility_while_protecting_user_edits(adapters, monkeypatch):
@@ -213,7 +213,7 @@ def test_skill_upgrade_preserves_legacy_v1_and_v2_compatibility_while_protecting
     _, wb_skill = adapters._paths("workbuddy")
     assert adapters.detect()[0]["binding"] == "outdated"
     adapters.apply(adapters.preview("workbuddy", "refresh"))
-    assert wb_skill.read_text() == SKILL and adapters.detect()[0]["binding"] == "current"
+    assert wb_skill.read_text(encoding="utf-8") == SKILL and adapters.detect()[0]["binding"] == "current"
     with pytest.raises(AgentError, match="ADAPTER_ALREADY_CURRENT"):
         adapters.preview("workbuddy", "refresh")
 
@@ -224,14 +224,14 @@ def test_skill_upgrade_preserves_legacy_v1_and_v2_compatibility_while_protecting
         adapters.apply(adapters.preview("claude", "install"))
     _, claude_skill = adapters._paths("claude")
     assert adapters.detect()[2]["binding"] == "outdated"
-    claude_skill.write_text(_PRESET_SKILL + "\n# user local tweak\n")
+    claude_skill.write_text(_PRESET_SKILL + "\n# user local tweak\n", encoding="utf-8")
     assert adapters.detect()[2]["binding"] == "conflict"
     for op in ("refresh", "remove"):
         with pytest.raises(AgentError, match="ADAPTER_ENTRY_CONFLICT"):
             adapters.preview("claude", op)
-    claude_skill.write_text(_PRESET_SKILL)
+    claude_skill.write_text(_PRESET_SKILL, encoding="utf-8")
     assert adapters.detect()[2]["binding"] == "outdated"
     adapters.apply(adapters.preview("claude", "refresh"))
-    assert claude_skill.read_text() == SKILL and adapters.detect()[2]["binding"] == "current"
+    assert claude_skill.read_text(encoding="utf-8") == SKILL and adapters.detect()[2]["binding"] == "current"
     adapters.apply(adapters.preview("claude", "remove"))
     assert not claude_skill.exists()

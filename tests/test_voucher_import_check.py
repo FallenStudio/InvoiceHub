@@ -161,10 +161,10 @@ def test_incomplete_inputs_and_private_error(case, capsys):
     for changes in ({"month": "2026-08"}, {"before_max": 0}, {"before_count": 2}, {"after_count": None}):
         with pytest.raises(check.Issue):
             check.compare(**{**case, **changes})
-    case["export"].with_name("已导出凭证.json").write_text('{"vouchers":{},"vouchers":{}}')
+    case["export"].with_name("已导出凭证.json").write_text('{"vouchers":{},"vouchers":{}}', encoding="utf-8")
     with pytest.raises(check.Issue, match="重复键"):
         check.compare(**case)
-    case["export"].with_name("已导出凭证.json").write_text("仅测试错误隐私")
+    case["export"].with_name("已导出凭证.json").write_text("仅测试错误隐私", encoding="utf-8")
     assert check.main(["--month", JUL, "--export", str(case["export"]), "--before", str(case["before"]),
                        "--before-max", "1", "--before-count", "1"]) == 2
     output = capsys.readouterr().out
@@ -233,7 +233,7 @@ def test_same_tax_distinct_full_numbers(app, client, tmp_path):  # noqa: F811
     root, url = build(app, client, tmp_path)
     ticket = root / "成本发票/合成.xml"
     first, second = PURCHASE["发票号码"], "00000000000000000003"
-    ticket.with_name("第二张.xml").write_text(ticket.read_text().replace(first, second))
+    ticket.with_name("第二张.xml").write_text(ticket.read_text(encoding="utf-8").replace(first, second), encoding="utf-8")
     _sync(app, ticket.parent)
     journal = root / "做账草稿/账套读回/序时账_七月.txt"
     journal.parent.mkdir(parents=True)

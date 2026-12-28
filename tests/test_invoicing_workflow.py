@@ -365,17 +365,17 @@ def test_unsafe_paths_and_damaged_files_fail_closed(flow):
     send, _, _, root = flow
     command = stage(flow)
     outside = root.parent / "unrelated.json"
-    outside.write_text("unrelated")
+    outside.write_text("unrelated", encoding="utf-8")
     link = root / STOCK_INVOICING_FILE
     link.symlink_to(outside)
     send("draft/confirm", command, 409)
-    assert link.is_symlink() and outside.read_text() == "unrelated"
+    assert link.is_symlink() and outside.read_text(encoding="utf-8") == "unrelated"
     link.unlink()
     path = root / DRAFT_FILE
-    corrupt = path.read_text().replace("合成购方", "改动")
-    path.write_text(corrupt)
+    corrupt = path.read_text(encoding="utf-8").replace("合成购方", "改动")
+    path.write_text(corrupt, encoding="utf-8")
     send("draft/confirm", command, 422)
-    assert path.read_text() == corrupt and not link.exists()
+    assert path.read_text(encoding="utf-8") == corrupt and not link.exists()
     send("draft/plans/invalid", status=422)
     send("profile", status=403, headers={"Origin": "https://foreign.invalid"})
     send("draft/confirm", command, 403, headers={"Origin": "https://foreign.invalid"})

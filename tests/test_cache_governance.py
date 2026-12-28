@@ -178,6 +178,51 @@ def test_parse_cache_upgrades_legacy_schema_and_prunes_orphans_versions_lru_and_
     assert prune_damaged_caches(workspace, keep=2) == 0
 
 
+def test_parse_cache_batches_commits_and_flushes_on_threshold_and_close(tmp_path: Path) -> None:
+    workspace = tmp_path / "batched-workspace"
+    workspace.mkdir()
+    files = []
+    for idx in range(5):
+        f = tmp_path / f"batch_{idx}.pdf"
+        f.write_bytes(f"pdf-batch-{idx}".encode())
+        files.append(f)
+
+    with ParseCache(workspace) as cache:
+        cache._batch_size = 3
+        cache.read("invoice", files[0], "v2", lambda: {"n": 0})
+        cache.read("invoice", files[1], "v2", lambda: {"n": 1})
+        assert cache._pending_writes == 2
+        # Third write hits _batch_size and flushes automatically.
+        cache.read("invoice", files[2], "v2", lambda: {"n": 2})
+        assert cache._pending_writes == 0
+        # Remaining writes stay pending until context exit calls close() -> flush().
+        cache.read("invoice", files[3], "v2", lambda: {"n": 3})
+        cache.read("invoice", files[4], "v2", lambda: {"n": 4})
+        assert cache._pending_writes == 2
+
+    # Fresh connection observes every batched write and skips redundant last_used writes within 60s.
+    with ParseCache(workspace) as cache:
+        for idx, f in enumerate(files):
+            assert cache.read("invoice", f, "v2", lambda: {"n": -1}) == {"n": idx}
+        assert cache.reused == 5
+        assert cache.parsed == 0
+        assert cache._pending_writes == 0
+        # Backdate one row beyond 60s and confirm the next hit marks dirty and flushes cleanly.
+        key0 = json.dumps(["invoice", str(files[0].absolute())], ensure_ascii=False)
+        old_ts = time.time() - 120
+        cache.db.execute("UPDATE raw SET last_used=? WHERE key=?", (old_ts, key0))
+        cache.db.commit()
+        assert cache.read("invoice", files[0], "v2", lambda: {"n": -1}) == {"n": 0}
+        assert cache._pending_writes == 1
+
+    con = sqlite3.connect(workspace / "parse-cache.sqlite3")
+    try:
+        updated_ts = con.execute("SELECT last_used FROM raw WHERE key=?", (key0,)).fetchone()[0]
+    finally:
+        con.close()
+    assert updated_ts > old_ts + 60
+
+
 class _FakeAdapter:
     def __init__(self, payloads: dict[str, bytes]):
         self.payloads = payloads

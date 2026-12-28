@@ -119,8 +119,8 @@ def test_recommendations_are_ordered_redacted_and_read_only(env):
     app, client, root, cid, base = env
     path = root / "开具发票" / ("3".zfill(20) + ".xml")
     historical = "1060201070000000002"
-    xml = path.read_text().replace("</BuyerInformation>", f"<BuyerIdNum>{BUYER}</BuyerIdNum></BuyerInformation>")
-    path.write_text(xml.replace("</ItemName>", f"</ItemName><TaxClassificationCode>{historical}</TaxClassificationCode>"))
+    xml = path.read_text(encoding="utf-8").replace("</BuyerInformation>", f"<BuyerIdNum>{BUYER}</BuyerIdNum></BuyerInformation>")
+    path.write_text(xml.replace("</ItemName>", f"</ItemName><TaxClassificationCode>{historical}</TaxClassificationCode>"), encoding="utf-8")
     _sync(app, path.parent)
     other = root.parent / "合成乙"
     for folder in ("成本发票", "开具发票"):
@@ -273,7 +273,7 @@ def test_single_receipt_excludes_reservation_until_real_invoice(flow, env):
     file = root / STOCK_INVOICING_FILE
     broken = json.loads(file.read_bytes())
     broken["stock_invoicing"]["pending_batches"][request["package_hash"]]["cancelled"] = True
-    file.write_text(json.dumps(broken))
+    file.write_text(json.dumps(broken), encoding="utf-8")
     before = file.read_bytes()
     assert client.post(url, json=request).status_code == 422 and file.read_bytes() == before
 
@@ -291,7 +291,7 @@ def test_batch_customer_and_date_scope_and_actual_floor(env):
     assert client.post(url, json={**request, "request": changed}).status_code == 409
     _write_invoice(root, "开具发票", "11", "2026-07-29", "1", "100", "13", spec="14E")
     path = _write_invoice(root, "开具发票", "12", "2026-08-01", "2", "200", "26", spec="14E")
-    path.write_text(path.read_text().replace("<BuyerName>甲公司", "<BuyerName>合成乙"))
+    path.write_text(path.read_text(encoding="utf-8").replace("<BuyerName>甲公司", "<BuyerName>合成乙"), encoding="utf-8")
     _sync(app, root / "开具发票")
     current = client.get(url).json()
     assert current["batches"][0]["items"][key]["pending_quantity"] == "5"

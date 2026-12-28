@@ -45,9 +45,9 @@ def test_installed_presets_repeat_without_directory_identifiers(hub, tmp_path, s
     original = b'# keep\n[mcp_servers.other]\ncommand="other"\n' if source == "codex" else b'{"mcpServers":{"other":{"command":"other"}}}'
     config.write_bytes(original)
     adapters.apply(adapters.preview(source, "install"))
-    raw = config.read_text()
+    raw = config.read_text(encoding="utf-8")
     entry = (tomllib.loads(raw)["mcp_servers"] if source == "codex" else json.loads(raw)["mcpServers"])["invoicehub"]
-    assert all(key in skill.read_text() for key in PRESETS)
+    assert all(key in skill.read_text(encoding="utf-8") for key in PRESETS)
     calls = [(HEALTH, {}), (INVOICES, {"period": "2026-10"}), (CONSISTENCY, {}), (COSTS, {})]
     payload = messages(*initialize(), *[{"jsonrpc": "2.0", "id": i, "method": "tools/call",
                         "params": {"name": tool, "arguments": args}} for i, (tool, args) in enumerate(calls, 2)])
@@ -156,12 +156,12 @@ def test_old_owned_skill_is_still_removable(tmp_path, monkeypatch):
     manifest = adapter.root / "codex.adapter.json"
     owned = json.loads(manifest.read_bytes())
     del owned["skill_hash"]
-    manifest.write_text(json.dumps(owned))
+    manifest.write_text(json.dumps(owned), encoding="utf-8")
     skill = adapter._paths("codex")[1]
-    skill.write_text(SKILL)
+    skill.write_text(SKILL, encoding="utf-8")
     with pytest.raises(AgentError, match="ADAPTER_ENTRY_CONFLICT"):
         adapter.preview("codex", "remove")
-    skill.write_text(_LEGACY_SKILL)
+    skill.write_text(_LEGACY_SKILL, encoding="utf-8")
     adapter.apply(adapter.preview("codex", "remove"))
     assert not adapter._paths("codex")[1].exists()
     presets = [t for t in catalogue() if t["name"] in PRESETS]

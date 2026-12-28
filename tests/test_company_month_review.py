@@ -67,7 +67,7 @@ def test_approved_bank_tables_use_content_and_recheck_mapping(client, tmp_path):
     root = tmp_path / "企业"
     folder = root / "银行流水"
     folder.mkdir(parents=True)
-    (folder / "7月.csv").write_text(CSV)
+    (folder / "7月.csv").write_text(CSV, encoding="utf-8")
     company = _company(client, root)
     base = f"/api/v1/companies/{company}/period-folders"
     assert client.get(base + "?key=bank_flow_dir").json()["items"][0]["status"] == "unknown"
@@ -76,7 +76,7 @@ def test_approved_bank_tables_use_content_and_recheck_mapping(client, tmp_path):
     for row in CSV.strip().splitlines():
         workbook.active.append(row.split(","))
     workbook.save(folder / "另一个.xlsx")
-    (folder / "跨月.csv").write_text(CSV.replace("06-03", "07-03"))
+    (folder / "跨月.csv").write_text(CSV.replace("06-03", "07-03"), encoding="utf-8")
     result = client.get(base + "?key=bank_flow_dir").json()
     assert {r["file"]: r["content_period"] for r in result["items"]} == {
         "7月.csv": "2026-06", "另一个.xlsx": "2026-06", "跨月.csv": ""}
@@ -101,7 +101,7 @@ def test_empty_confirmation_is_explicit_scoped_and_reversible(app, client, tmp_p
         assert client.put(url, json={**command, **patch}).status_code in (409, 422)
     assert client.put(url, json=command).status_code == 200
     assert client.put(url, json=command).status_code == 409
-    (folder / "a.xml").write_text(_xml_invoice(N[1], SELLER, OWN, [("12E", "1", "100", "13", "材料")]))
+    (folder / "a.xml").write_text(_xml_invoice(N[1], SELLER, OWN, [("12E", "1", "100", "13", "材料")]), encoding="utf-8")
     assert client.get(url).json()["sources"]["input"]["reason"]
     _sync(app, folder)
     result = client.get(url).json()
@@ -111,9 +111,9 @@ def test_empty_confirmation_is_explicit_scoped_and_reversible(app, client, tmp_p
     assert client.put(url, json=revoke).status_code == 200
     assert client.put(url, json=_command(client, base, action="empty", kind="input", month=month,
                                         identity=source["identity"], enabled=True)).status_code == 422
-    (root / NAME).write_text('{"version":2}')
+    (root / NAME).write_text('{"version":2}', encoding="utf-8")
     assert client.get(url).status_code == 409
-    assert client.put(url, json=command).status_code == 409 and (root / NAME).read_text() == '{"version":2}'
+    assert client.put(url, json=command).status_code == 409 and (root / NAME).read_text(encoding="utf-8") == '{"version":2}'
     app.state.invoice_hub.company_views.bound_source_roles = lambda _: {"issued_invoice_dir"}
     assert client.get(url).status_code == 409
     assert client.put(url, json=command).status_code == 409
@@ -134,12 +134,12 @@ def test_expense_confirmation_conflicts_on_new_attachments_and_duplicate_keys(ap
     assert client.get(url).json()["sources"]["expense"]["reason"]
     assert client.put(url, json=_command(client, base, action="empty", kind="expense", month="2026-05",
                                         identity=identity, enabled=True)).status_code == 422
-    (expense / "报销.xml").write_text(_xml_invoice(N[1], SELLER, OWN, [("12E", "1", "100", "13", "材料")]))
+    (expense / "报销.xml").write_text(_xml_invoice(N[1], SELLER, OWN, [("12E", "1", "100", "13", "材料")]), encoding="utf-8")
     _sync(app, expense)
     evidence = client.get(url).json()["sources"]["expense"]
     assert evidence["months"] and evidence["reason"]
     state = root / NAME
-    state.write_text(state.read_text().replace('"revision":', '"revision": 2, "revision":'))
+    state.write_text(state.read_text(encoding="utf-8").replace('"revision":', '"revision": 2, "revision":'), encoding="utf-8")
     assert client.get(url).status_code == 409
 
 
@@ -182,7 +182,7 @@ def test_split_api_rejects_invalid_amounts_party_dates_and_changed_sources(app, 
         if n == 4:
             import re
             xml = re.sub("<IssueDate>.*?</IssueDate>", "<IssueDate>2026-07-10</IssueDate>", xml)
-        (folder / f"{n}.xml").write_text(xml)
+        (folder / f"{n}.xml").write_text(xml, encoding="utf-8")
     write_statement_pdf(bank_dir / "7月.pdf", statement_text())
     write_receipts_pdf(bank_dir / "receipt.pdf")
     cid = _company(client, root)
@@ -223,7 +223,7 @@ def test_voucher_trace_rechecks_recon_and_does_not_edit_draft(app, client, tmp_p
     cost, bank_dir, drafts = (root / k for k in ("成本发票", "银行流水", "做账草稿"))
     for path in (cost, bank_dir, drafts):
         path.mkdir(parents=True)
-    (cost / "a.xml").write_text(_xml_invoice(N[1], SUPPLIER, OWN, [("1", "1", "44247.79", "5752.21", "钢筋")]))
+    (cost / "a.xml").write_text(_xml_invoice(N[1], SUPPLIER, OWN, [("1", "1", "44247.79", "5752.21", "钢筋")]), encoding="utf-8")
     write_statement_pdf(bank_dir / "7月.pdf", statement_text())
     write_receipts_pdf(bank_dir / "receipt.pdf")
     cid = _company(client, root)

@@ -560,7 +560,7 @@ def test_two_accounts_same_flow_fees_and_readback(tmp_path):
                         statement_text([ROWS_JULY[1]], opening="110,000.00").replace(OWN_ACCOUNT, other))
     data = json.loads(paths.ledger.read_bytes())
     data["accounts"].append({"code": "100202", "name": "第二银行"})
-    paths.ledger.write_text(json.dumps(data))
+    paths.ledger.write_text(json.dumps(data), encoding="utf-8")
     with pytest.raises(ValueError, match="银行科目"):
         vouchers.prepare(paths, folder, "2026-07", "2026-07", {})
     _set_tax(root, lambda doc: doc.update(银行科目={OWN_ACCOUNT: "100201", other: "100202"}))
@@ -572,7 +572,7 @@ def test_two_accounts_same_flow_fees_and_readback(tmp_path):
     check = result.month_check[0]
     assert check["对账单期初"] == d(120000) and check["对账单期末"] == d(188868) and check["结论"] == "一致"
     book = folder / "读回.txt"
-    book.write_text("2026-07-02\t记-001\t手续费\t100202\t第二银行\t\t\t\t16\n")
+    book.write_text("2026-07-02\t记-001\t手续费\t100202\t第二银行\t\t\t\t16\n", encoding="utf-8")
     _, _, result, _, _ = vouchers.prepare(paths, folder, "2026-07", "2026-07", {}, [book])
     fees = [v for v in result.vouchers if v.order == vouchers.ORDER_FEE]
     assert len(fees) == 1 and fees[0].lines[-1].code == "100201"
@@ -627,10 +627,10 @@ def test_transfer_requires_both_accounts_and_unique_reverse_row(tmp_path, monkey
     monkeypatch.setattr(vouchers, "discover", lambda *a, **kw: data)
     chart = json.loads(paths.ledger.read_bytes())
     chart["accounts"].append({"code": "100202", "name": "第二户"})
-    paths.ledger.write_text(json.dumps(chart))
+    paths.ledger.write_text(json.dumps(chart), encoding="utf-8")
     folder = root / "做账草稿"
     folder.mkdir()
-    (folder / "申报数据.json").write_text(json.dumps({"银行科目": {first.account_no: "100201", second.account_no: "100202"}}))
+    (folder / "申报数据.json").write_text(json.dumps({"银行科目": {first.account_no: "100201", second.account_no: "100202"}}), encoding="utf-8")
     _, _, result, _, _ = vouchers.prepare(paths, folder, "2026-07", "2026-07", {})
     transfer, = result.vouchers
     assert [line.code for line in transfer.lines] == ["100202", "100201"]
@@ -645,9 +645,9 @@ def test_ambiguous_account_keys_and_legacy_receipt_estimate(tmp_path):
     from invoice_hub.bank.vouchers import load_tax_file
 
     path = tmp_path / "申报数据.json"
-    path.write_text('{"银行科目":{"00001":"100201","00001":"100202"}}')
+    path.write_text('{"银行科目":{"00001":"100201","00001":"100202"}}', encoding="utf-8")
     with pytest.raises(ValueError, match="重复字段"):
         load_tax_file(path)
-    path.write_text('{"月度增值税":{"2026-07":{"状态":"已申报","来源":"缴税回单"}}}')
+    path.write_text('{"月度增值税":{"2026-07":{"状态":"已申报","来源":"缴税回单"}}}', encoding="utf-8")
     with pytest.raises(ValueError, match="申报表"):
         load_tax_file(path)

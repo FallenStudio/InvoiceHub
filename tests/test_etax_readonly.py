@@ -1,5 +1,6 @@
 """Synthetic e-tax evidence, real FastAPI wiring and local projections."""
 import json
+import os
 import socket
 
 import pytest
@@ -44,7 +45,15 @@ def examples():
 @pytest.fixture
 def env(tmp_path, monkeypatch):
     monkeypatch.setattr("invoice_hub.services.background_sync.BackgroundSyncService.run_background_diagnostics", lambda *a, **k: None)
-    monkeypatch.setattr(socket.socket, "connect", lambda *a: pytest.fail("unexpected network"))
+    real_connect = socket.socket.connect
+
+    def refuse_connect(self, address):
+        # Windows asyncio/anyio socketpair() connects loopback sockets internally.
+        if os.name == "nt" and isinstance(address, tuple) and address and address[0] in {"127.0.0.1", "::1"}:
+            return real_connect(self, address)
+        pytest.fail("unexpected network")
+
+    monkeypatch.setattr(socket.socket, "connect", refuse_connect)
     app = create_app(tmp_path / "app")
     client = TestClient(app)
     root = tmp_path / "合成"

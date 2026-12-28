@@ -685,7 +685,8 @@ def test_windows_pipe_listener_close_is_race_free_and_rejects_aborted_accept(mon
         WAIT_OBJECT_0 = 0
 
         @staticmethod
-        def CreateEvent(_attrs, _manual, _initial, _name):
+        def CreateEventW(attrs, manual, initial, name):
+            assert attrs == 0 and manual is True and initial is False and name is None
             return next(next_id)
 
         @staticmethod

@@ -163,7 +163,7 @@ def test_package_import_roundtrip_and_relative_paths(tmp_path):
     _write_json(source.runtime_dir / "local_state/companies.json", {"revision": 1})
     _write_json(Path(target_profile_for(source).state_dir) / "manual_overrides.json", {"items": {}})
     source.watch_dir.mkdir()
-    (source.watch_dir / "test.xml").write_text("<synthetic/>")
+    (source.watch_dir / "test.xml").write_text("<synthetic/>", encoding="utf-8")
     before = _snapshot(old)
     result = import_settings(old, new)
     target = load_config(new)

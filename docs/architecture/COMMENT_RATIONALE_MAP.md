@@ -201,7 +201,7 @@
 | `agent_gateway.py::_ask`、`call` | 用户等待期间规则可被收紧，读取期间目录/身份也可变；审批后重读限制、服务前后复核 revision，避免旧授权泄漏新范围。任务先落库再显示待批。 | 五种选择、超时/吊销、deny 与读取漂移用例 |
 | `agent_redaction.py::filter` | 数值外观不能证明字段是金额；动态键也可能是客户名。只信字段白名单，过滤仅作用于返回，泄漏扫描命中则拒绝整个结果。 | `test_agent_policy` 未知数字/键与扫描、真实投影零写入 |
 | `agent_adapters.py::_atomic`、`apply` | Claude 用户配置位于 home，不能为保护一个文件 chmod 整个 home；写入须私有备份、意图和已知像回滚，陌生并发编辑绝不覆盖。 | 三客户端字节保留、故障注入与 pending 阻断 |
-| `platform/agent_pipe.py::_descriptor`、`verify_peer`、`PipeListener` | 管道名和来源标签不是身份；只授权当前 SID 并双向核验对端进程，不允许 TCP 或远程管道降级。`PipeListener` 使用手动重置 Win32 关闭事件配合 `WaitForMultipleObjects` 与 `GetOverlappedResult` 错误码校验，避免关闭与 `ConnectNamedPipe` 竞态死等或包装 `995` 取消句柄；`mcp/transport.py::Channel` 关闭管道前先 `CancelIoEx` 并按 0.25s 分片轮询，避免 `poll(610)` 阻塞关闭。 | `test_agent_gateway` 管道关闭竞态与 995 拦截单测；Windows 运行随 CI 验证 |
+| `platform/agent_pipe.py::_descriptor`、`verify_peer`、`PipeListener` | 管道名和来源标签不是身份；只授权当前 SID 并双向核验对端进程，不允许 TCP 或远程管道降级。`PipeListener` 使用 `_winapi.CreateEventW` 手动重置 Win32 关闭事件配合 `WaitForMultipleObjects` 与 `GetOverlappedResult` 错误码校验，避免关闭与 `ConnectNamedPipe` 竞态死等或包装 `995` 取消句柄；`mcp/transport.py::Channel` 关闭管道前先 `CancelIoEx` 并按 0.25s 分片轮询，避免 `poll(610)` 阻塞关闭。 | `test_agent_gateway` 管道关闭竞态与 995 拦截单测；Windows 运行随 CI 验证 |
 
 ## 2026-12-06 税务公开知识库的出站与缓存边界（TAX-01 / BE-P4-03）
 
@@ -382,7 +382,7 @@
 
 ## 2026-11-19 WS-06—09 衔接与失败保护
 
-- `parse_cache` / `summary` / `cost_analysis`：缓存的是原始解析，不是同票纠偏或手改后的最终值；在副本上纠偏，元数据、hash 和解析器版本失效后重取。守护 `test_incremental_projections.py` 的万文件差分、等长替换、坏缓存及全量一致性。
+- `parse_cache` / `summary` / `cost_analysis`：缓存的是原始解析，不是同票纠偏或手改后的最终值；在副本上纠偏，元数据、hash 和解析器版本失效后重取。`ParseCache` 保持默认 `DELETE` 日志模式（不产生 `-wal`/`-shm` 伴随文件，避免影响 Windows 损坏隔离 `replace()` 与 `VACUUM`），但改为每 512 笔变更批量提交（`prune()`/`close()` 自动 `flush()`）并对 60 秒内的重复命中跳过 `last_used` 写盘，避免万文件场景在 Windows NTFS 上触发数万次单行刷盘超时。守护 `test_incremental_projections.py` 的万文件差分、等长替换、坏缓存及全量一致性与 `test_cache_governance.py` 批量落盘单测。
 - `incremental.rebuild_generation` / `generations`：先完整枚举，再生成普通与成本候选，复核源/人工版本后仅切 manifest，避免页面混读半份新结果。系统路径别名先规范化，兼容旧清单中的别名拼写而拒绝不同根；公司登记与 monitor 配置不能因等价路径混用产生 500。固定导出用回执恢复，未知 Excel 手改不能按旧导出覆盖。守护候选失败、迟到发布、内容损坏和导出恢复测试；读取消费者含工作区草稿，显式旧 CLI CSV 契约保留。
 - `company_opening` / `company_settlement`：往来户名必须来自显式辅助期初，不能从无辅助核算的摘要猜测；快照前来源退出余额，未知/覆盖不足不冒零。预付款仍进往来余额，但不能关联付款之后的发票。守护 `test_company_opening.py`、`test_workspace_prototype_ledger.py`。
 - `purchase_taxpayer_type` / `CostProjectionService` / `company_inventory`：购入成本取开票月身份，销项率仍取当前保存设置；历史未知不能套当前身份。完整时间线作为依赖，无新票也可刷新到期工作簿。守护历史身份与参考/库存同口径用例。

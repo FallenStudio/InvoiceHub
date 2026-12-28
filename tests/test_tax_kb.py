@@ -2,6 +2,7 @@
 import base64
 import hashlib
 import json
+import os
 import socket
 import sqlite3
 from datetime import UTC, datetime, timedelta
@@ -48,10 +49,19 @@ PUBLIC_IP = "114.114.114.114"
 
 @pytest.fixture(autouse=True)
 def no_real_network(monkeypatch):
+    real_connect = socket.socket.connect
+
     def refuse(*_args, **_kwargs):
         raise AssertionError("tests must not touch the network")
+
+    def refuse_connect(self, address):
+        # Windows asyncio/anyio socketpair() connects loopback sockets internally.
+        if os.name == "nt" and isinstance(address, tuple) and address and address[0] in {"127.0.0.1", "::1"}:
+            return real_connect(self, address)
+        raise AssertionError("tests must not touch the network")
+
     monkeypatch.setattr(socket, "getaddrinfo", refuse)
-    monkeypatch.setattr(socket.socket, "connect", refuse)
+    monkeypatch.setattr(socket.socket, "connect", refuse_connect)
 
 
 class Site:
