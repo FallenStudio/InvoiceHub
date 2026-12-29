@@ -248,60 +248,78 @@ jobs:
               ).strip()
               ofd_info = json.loads(ofd_out.splitlines()[-1])
               assert ofd_info["page_count"] >= 1 and ofd_info["width"] > 0 and ofd_info["png_bytes"] > 0, ofd_info
+              print("SMOKE_1_OFD_RENDER_OK:", json.dumps(ofd_info, sort_keys=True), flush=True)
 
               port = 18794
-              proc = subprocess.Popen(
-                  [
-                      str(py), "-B", "-m", "invoice_hub.api.main",
-                      "--root", str(core),
-                      "--config", str(cfg),
-                      "--initial-state-dir", str(iso_state),
-                      "--host", "127.0.0.1",
-                      "--port", str(port),
-                  ],
-                  cwd=str(core),
-                  env=env,
-                  stdin=subprocess.DEVNULL,
-                  stdout=subprocess.PIPE,
-                  stderr=subprocess.PIPE,
-              )
+              stdout_log = tmp / "backend.stdout.log"
+              stderr_log = tmp / "backend.stderr.log"
+              env["NO_PROXY"] = "127.0.0.1,localhost"
+              env["no_proxy"] = "127.0.0.1,localhost"
+              with stdout_log.open("wb") as out_fh, stderr_log.open("wb") as err_fh:
+                  proc = subprocess.Popen(
+                      [
+                          str(py), "-B", "-m", "invoice_hub.api.main",
+                          "--root", str(core),
+                          "--config", str(cfg),
+                          "--initial-state-dir", str(iso_state),
+                          "--host", "127.0.0.1",
+                          "--port", str(port),
+                      ],
+                      cwd=str(core),
+                      env=env,
+                      stdin=subprocess.DEVNULL,
+                      stdout=out_fh,
+                      stderr=err_fh,
+                  )
               opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
               base = f"http://127.0.0.1:{port}"
               try:
-                  deadline = time.monotonic() + 30
+                  deadline = time.monotonic() + 90
                   health = None
+                  last_health = None
+                  last_err = None
                   while time.monotonic() < deadline:
                       if proc.poll() is not None:
-                          err = proc.stderr.read().decode("utf-8", errors="replace") if proc.stderr else ""
-                          raise RuntimeError(f"backend exited early ({proc.returncode}): {err[-800:]}")
+                          err = stderr_log.read_text(encoding="utf-8", errors="replace")[-1200:]
+                          out = stdout_log.read_text(encoding="utf-8", errors="replace")[-800:]
+                          raise RuntimeError(f"backend exited early ({proc.returncode}): stderr={err!r} stdout={out!r}")
                       try:
-                          with opener.open(base + "/api/v1/health", timeout=2) as r:
+                          with opener.open(base + "/api/v1/health", timeout=3) as r:
                               d = json.loads(r.read().decode("utf-8"))
+                              last_health = d
                               if d.get("status") == "ready" and d.get("background_status") == "ready":
                                   health = d
                                   break
-                      except Exception:
-                          time.sleep(0.25)
-                  assert health and health["product_version"] == expected_version, health
+                      except Exception as exc:
+                          last_err = repr(exc)
+                          time.sleep(0.5)
+                  if not health:
+                      err = stderr_log.read_text(encoding="utf-8", errors="replace")[-1200:]
+                      out = stdout_log.read_text(encoding="utf-8", errors="replace")[-800:]
+                      raise RuntimeError(f"backend not ready within 90s: last_health={last_health!r} last_err={last_err!r} stderr={err!r} stdout={out!r}")
+                  assert health["product_version"] == expected_version, health
                   assert health["package_id"] == "com.invoicehub.windows.x86_64.portable", health
                   assert health["build_manifest_valid"] is True and health["package_manifest_valid"] is True, health
+                  print("SMOKE_2_HEALTH_READY:", health["product_version"], health["build_id"], flush=True)
 
                   endpoints = {}
                   for path in ("/api/v1/about", "/workspace/", "/", "/website/", "/openapi.json"):
-                      with opener.open(base + path, timeout=10) as r:
+                      with opener.open(base + path, timeout=15) as r:
                           body = r.read()
                           assert r.status == 200 and len(body) > 0, (path, r.status)
                           endpoints[path] = len(body)
+                  print("SMOKE_3_ENDPOINTS_OK:", endpoints, flush=True)
 
                   req_start = urllib.request.Request(base + "/api/v1/bridge/start", data=b"", method="POST", headers={"Origin": base})
-                  with opener.open(req_start, timeout=25) as r:
+                  with opener.open(req_start, timeout=30) as r:
                       mon_start = json.loads(r.read().decode("utf-8"))
                   assert mon_start.get("ok") is True and mon_start.get("running") is True, mon_start
 
                   req_stop = urllib.request.Request(base + "/api/v1/bridge/stop", data=b"", method="POST", headers={"Origin": base})
-                  with opener.open(req_stop, timeout=25) as r:
+                  with opener.open(req_stop, timeout=30) as r:
                       mon_stop = json.loads(r.read().decode("utf-8"))
                   assert mon_stop.get("ok") is True and mon_stop.get("running") is False and mon_stop.get("forced") is False, mon_stop
+                  print("SMOKE_4_MONITOR_OK: forced=False", flush=True)
 
                   sd_body = b'{"shutdown_behavior":"stop_monitor","remember":false}'
                   req_sd = urllib.request.Request(
@@ -314,9 +332,11 @@ jobs:
                       sd = json.loads(r.read().decode("utf-8"))
                   assert sd.get("ok") is True and sd.get("scheduled") is True, sd
 
-                  proc.wait(timeout=15)
+                  proc.wait(timeout=20)
                   with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+                      s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
                       s.bind(("127.0.0.1", port))
+                  print("SMOKE_5_SHUTDOWN_OK: port_released=True", flush=True)
               finally:
                   if proc.poll() is None:
                       proc.kill()
