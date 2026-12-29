@@ -217,10 +217,19 @@ jobs:
                   "APPDATA": str(iso_state / "AppData"),
               })
 
-              sys.path.insert(0, str(repo_root / "tests"))
-              from ofd_preview_fixture import write_ofd
               sample_ofd = iso_state / "sample.ofd"
-              write_ofd(sample_ofd)
+              subprocess.check_call(
+                  [
+                      os.environ["IH_BUILDER_PYTHON"], "-B", "-c",
+                      "import sys; from pathlib import Path; "
+                      "sys.path.insert(0, sys.argv[1]); "
+                      "from ofd_preview_fixture import write_ofd; "
+                      "write_ofd(Path(sys.argv[2]))",
+                      str(repo_root / "tests"),
+                      str(sample_ofd),
+                  ],
+                  timeout=60,
+              )
               ofd_out = subprocess.check_output(
                   [
                       str(py), "-B", "-c",
