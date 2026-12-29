@@ -2,6 +2,17 @@
 
 ## 未发布
 
+### 2026-12-28 登记外部清单转开票预备与本地税编赋码待办（AUTO-06A/B）
+
+- **待办规划登记（纯文档，无代码变更）**：
+  - 在 `docs/PRODUCT_BACKLOG.md` 新增 [AUTO-06](docs/PRODUCT_BACKLOG.md#auto-06)（拆分两期）：
+    - [AUTO-06A](docs/PRODUCT_BACKLOG.md#auto-06a)（一期，先入待办择机更新）：纯后端 + MCP 底座——用户自备官方《商品和服务税收分类编码表》10 级列无损拼 19 位解析与 SHA-256 缓存、扩展 `invoicing_suggestions.py` 纳入本公司进项 XML 与本地税编表冷启动多级召回（A/B/C 分级且不静默入核准档案）、新增 `invoicehub.tax_code_search` 与 `invoicehub.invoicing_prep_preview` 两个纯 L0 只读 MCP 工具，以及免购方 `mx;20250501` 明细导入表与受控录票 JSON 后端输出。
+    - [AUTO-06B](docs/PRODUCT_BACKLOG.md#auto-06b)（二期，目标版本 `v1.2.x`）：工作台 UI 闭环——「清单转开票预备」页面（Excel/Tab 粘贴/`COST-08` 三源入模）、A/B/C 核对高亮、只读税编树侧栏浏览器、显式「记住到核准档案」以及 `mx;20250501` / `pt:20260401`（含限额拆票）/ 受控录票 JSON 三出口一键交付。
+  - 同步更新 `docs/PRODUCT_BACKLOG.md` 的「近期交付与开发顺序」与「待办总览」表；严格遵守公开脱敏与零第三方未授权二进制入仓红线。
+- **验证范围与未覆盖项**：
+  - **已验证**：`tests/test_development_documentation.py` 文档契约与本地链接检查、`git diff --check` 与脱敏/路径检查。
+  - **未覆盖**：本轮仅登记待办文档，未修改任何产品代码、未运行无关全量回归，未提交或推送。
+
 ### 2026-12-28 拆出 WS-18 打赏至本地保留、完成推前收口与首轮跨平台 CI 修复
 
 - **分支拆分与零个人码历史净化**：
@@ -9,7 +20,8 @@
 - **推前护栏、REL-02 许可、隔离 `HOME` OFD 与跨平台 CI 修复**：
   - 应用 Rust 1.85 格式修复（`src-tauri/src/host_rpc.rs`、`main.rs`）并修复首轮 Windows Rust CI 检出的 `src-tauri/src/askpass.rs:121` 冗余 `mut`/`&mut` Clippy 告警。
   - 修复第二轮远端 CI 检出的两项跨平台问题：① 还原 `src/invoice_hub/services/about.py` 宿主更新锁冲突分支直接返回 `busy_result()`，消除 `macOS ARM64 Python` 上 `tests/test_tauri_host_rpc.py` 的唯一失败；② 用手动重置 Win32 关闭事件（`_winapi.CreateEventW`）与 `WaitForMultipleObjects` 重写 `src/invoice_hub/platform/agent_pipe.py::PipeListener`（消除关闭与 `ConnectNamedPipe` 竞态死等并校验 `GetOverlappedResult` 995 错误码）、在 `src/invoice_hub/mcp/transport.py::Channel` 为 Windows 管道补充 `CancelIoEx` 与 0.25s 分片轮询、在 `tests/test_agent_activity.py` / `tests/test_mcp_stdio.py` 增加子进程超时强杀防孤儿句柄，并在 `.github/workflows/ci.yml` 的 Windows 作业启用 `PYTHONUNBUFFERED=1` 及 `tests/conftest.py` 可选单测超时看门狗（经 `os.dup(2)` 绕过 `--capture=fd` 吐全线程堆栈），补齐 `tests/test_agent_gateway.py` 管道关闭竞态单测。
-  - 修复 Windows CI 看门狗定位的四项跨平台性能与环境根因：① 将 `src/invoice_hub/storage/parse_cache.py::ParseCache` 改为每 512 次写盘批量提交（`prune()`/`close()` 自动 `flush()`，60 秒内命中跳过 `last_used` 写盘，保持无 `-wal`/`-shm` 伴随文件的 `DELETE` 日志模式），消除 `test_ten_thousand_files_only_parse_five_changes` 在 Windows NTFS 上 4 万次独立刷盘引发的 >20 分钟超时，并补齐 `tests/test_cache_governance.py` 批量提交持久化单测；② 修正 `src/invoice_hub/platform/agent_pipe.py` 在 CPython 3.14 Windows 下误调 `_winapi.CreateEvent` 为 `_winapi.CreateEventW(0, True, False, None)`；③ 为 11 个测试文件全部 104 处 `read_text()`/`write_text()` 显式补齐 `encoding="utf-8"`，避免 Windows `cp1252` 默认编码失败；④ 在 `tests/test_etax_readonly.py`、`tests/test_tax_kb.py`、`tests/test_tax_kb_notes.py` 的无外网 socket 拦截中仅对 `os.name == "nt"` 放行 `127.0.0.1`/`::1` 本机回环，修复 Windows `TestClient` 内部 `asyncio`/`anyio` `socketpair()` 误杀。
+  - 修复 Windows CI 看门狗定位的跨平台性能与环境根因：① 将 `src/invoice_hub/storage/parse_cache.py::ParseCache` 改为每 512 次写盘批量提交（`prune()`/`close()` 自动 `flush()`，60 秒内命中跳过 `last_used` 写盘，保持无 `-wal`/`-shm` 伴随文件的 `DELETE` 日志模式），将 Windows 万文件用例从 >20 分钟压至 44.6 秒，并补齐 `tests/test_cache_governance.py` 批量提交持久化单测；② 修正 `src/invoice_hub/platform/agent_pipe.py` 在 CPython 3.14 Windows 下误调 `_winapi.CreateEvent` 为 `_winapi.CreateEventW(0, True, False, None)`；③ 修正 `src/invoice_hub/mcp/transport.py::connect()` 传整数 `_winapi.NULL`（`0`）调用 `_winapi.CreateFile` 并补充 `ERROR_PIPE_BUSY`/`ERROR_SEM_TIMEOUT` 建连重试（新增 `test_agent_gateway.py` 跨平台单测）；④ 修正 `src/invoice_hub/cli.py::_write_json_line()` 直接向 `sys.stdout.buffer` 写 UTF-8 字节，避免 Windows `cp1252` 管道输出中文触发 `UnicodeEncodeError`（`ValueError` 子类）被误报为 `INVALID_ARGUMENTS`（新增 `test_mcp_stdio.py` 回归单测）；⑤ 为 `tests/test_mcp_stdio.py` 2 MiB 越界帧参数化用例补齐短 `ids=`（消除 Windows `PYTEST_CURRENT_TEST` 32 KiB 越界与 31 分钟控制台打印冻结）、为 11 个测试文件全部 104 处 `read_text()`/`write_text()` 补齐 `encoding="utf-8"`、为 5 处 `SKILL` 测试写入补齐 `newline="\n"`、为 3 组无外网 socket 测试仅对 `os.name == "nt"` 放行 `127.0.0.1`/`::1` 本机回环，并加固 `monitor_bridge.py` `stdin=DEVNULL` 与 `test_monitoring.py` `try/finally` 清理。
+  - **远端 6 类 7 项 CI 全绿（`00c4c66`，`CI #52348669599`）**：`Python static analysis`（19s）、`Workspace frontend (Vue)`（37s）、`Tauri host Rust (macos-15)`（49s）、`Tauri host Rust (windows-latest)`（73s）、`Synthetic browser regressions (Linux)`（215s）、`macOS ARM64 Python and release static checks`（664s）、`Windows Python and release contracts`（1549s，2,142 通过 / 12 跳过 + 全部 8 步）全部通过；另有 `macOS reference shell`（`#52241162891`）在 `dc7f629` 上通过。
   - 修复首轮 Linux `browser-e2e` CI 检出的 `scripts/dev/cost_v2_e2e.mjs:193` 跨导 `pytest` 测试文件缺陷，在 `scripts/dev/cost_v2_fixture.py` 内置无 `pytest` 依赖的合成 `pt:20260401` 模板生成器；同步修复 `scripts/dev/classic_home_e2e.mjs` 按页面锁定 `page-bookkeeping.js` / `page-settings.js` 版本，以及 `scripts/dev/smoke_windows_portable.ps1`（保留 CRLF）和 `tests/test_windows_release_contract.py` 的动态模板/图标校验，动态化 `tests/test_update_service.py` 与 `tests/test_manual_update_metadata.py` 下一补丁版本号。
   - 加固 `src/invoice_hub/release/manual_update_metadata.py` 强制三类收据 `verification.complete=true`；加固 `scripts/dev/stage_pages_site.py` 新增 `_validate_output_dir()` 防误删非专用/非空未知目录、按文件存在性用 `_read_json_object()` 阻断 JSON `null` 绕过，并在 `.github/workflows/pages.yml` 启用 `--require-paired-feeds`。
   - 修正 `THIRD_PARTY_NOTICES.md` 与 `src/invoice_hub/about_documents.py` 的 `Pillow 12.3.0` 许可为 `MIT-CMU`，在 `web/static/skins/animal-island/fonts/` 补齐 `OFL-Nunito.txt`、`OFL-ZenMaruGothic.txt`、`OFL-NotoSansSC.txt` 并登记汇总表（含 `ZCOOL KuaiLe`）；在 `src/invoice_hub/services/ofd_rendering.py` 新增 `_font_loader_user_and_roots()`，通过匹配 `Path.home()` 的 `-Duser.name` 最小权限修复隔离 `HOME` 下原生 OFD 字体扫描权限边界（不改 Java 适配器，保持 `COMPONENT_SOURCE_FINGERPRINT` 不变）。
