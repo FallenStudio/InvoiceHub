@@ -1,6 +1,6 @@
 # 新版发版准备与验收记录
 
-2026-12-28 · 筹备中，已将 `codex/release-readiness@b7366e4` 与无签名双平台手工下载更新/Pages 底座正式合流至 `codex/n3-unified-integration`（`WS-18` 开源打赏方案单独保存在纯本地分支 `codex/ws18-sponsor-hold`，不纳入本发版候选与公开远端），尚未确定最终 RC 提交或发布日期。公开下载仍为 [v1.0.0](../../README.md#下载与安装)。目标版本暂定 v1.2.0，沿用 Windows x64 便携 ZIP 和 macOS arm64 预览 DMG，宿主自动安装继续禁用（`updater.enabled=false`）；本版计划同步启用 GitHub Pages 官网与无签名双平台手工下载更新源（`updates/stable/manual.json`，并锁步维护兼容 v1.0.0 Windows 便携版的 `latest.json`）。签名方式及已知限制须逐版确认，旧版例外不沿用。
+2026-12-29 · 已在 `codex/n3-unified-integration` 完成 7/7 远端 CI 全绿（`00c4c66`，`#52348669599`）并执行独立 `v1.2.0` 升版（同步 `version.py` 及 20 个派生清单与真值文档；`WS-18` 开源打赏方案继续单独保存在纯本地分支 `codex/ws18-sponsor-hold`，不纳入本发版候选与公开远端），尚未合并 `main`、打标签或确定正式发布日期。公开下载仍为 [v1.0.0](../../README.md#下载与安装)。本版沿用 Windows x64 便携 ZIP 和 macOS arm64 预览 DMG，宿主自动安装继续禁用（`updater.enabled=false`）；本版计划同步启用 GitHub Pages 官网与无签名双平台手工下载更新源（`updates/stable/manual.json`，并锁步维护兼容 v1.0.0 Windows 便携版的 `latest.json`）。签名方式及已知限制须逐版确认，旧版例外不沿用。
 
 本计划负责发版准备。[N3 功能开发](../PRODUCT_BACKLOG.md#next-delivery)独立跟踪。开始时公开 main 为 b44f1f2，独立分支 codex/release-readiness 快进到已提交快照 bc9e892。此快照仅用于准备和回归。冻结后按最终提交重新确认范围。
 

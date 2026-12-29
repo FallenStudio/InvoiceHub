@@ -14,7 +14,7 @@ import tempfile
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-PRODUCT_VERSION = "1.0.0"
+PRODUCT_VERSION = "1.2.0"
 PACKAGE_ID = "com.invoicehub.macos.arm64.preview-dmg"
 RECEIPT_SCHEMA_VERSION = 4
 VERIFIER_ID = "verify_tauri_public_preview.py/v2"

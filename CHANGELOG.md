@@ -2,6 +2,16 @@
 
 ## 未发布
 
+### 2026-12-29 独立升版至 v1.2.0 并同步全量派生清单与真值文档
+
+- **产品与派生身份同步至 `1.2.0 / stable`**：
+  - 在 `codex/n3-unified-integration@00c4c66` 通过全部 6 类 7 项远端 CI（`#52348669599`）并收口 `AUTO-06A/B` 待办记录（`38ce7dd`）后，经用户授权执行独立升版提交：将 `src/invoice_hub/version.py` 的 `PRODUCT_VERSION` 与 `PYTHON_PACKAGE_VERSION` 由 `1.0.0` 升至 `1.2.0`（保持 `RELEASE_PYTHON_VERSION = 3.14.6`、`UPDATE_CHANNEL = stable`、`MACOS_BUILD_NUMBER = 1` 与 `updater.enabled = false` 不变）。
+  - 执行 `scripts/dev/tauri_version_sync.py --check → --write → --check`，同步全部 20 个派生目标（`package.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock` 仅宿主包版本、5 份 `src-tauri/tauri*.conf.json`、`docs/release/WINDOWS_{REPACKAGE,PUBLIC_PREVIEW}_CONFIG.json`、`THIRD_PARTY_NOTICES.md`、`.github/workflows/windows-public-preview.yml` 及 8 份双端构建/验证/烟测脚本，PowerShell 脚本保持纯 CRLF）。
+  - 按 Wave 2 独立复核清单同步 `IMPLEMENTATION_STATUS.md`、`docs/BRANCH_STATUS.md`、`docs/DEVELOPMENT_ARCHITECTURE.md`、`docs/architecture/PLATFORM_ARCHITECTURE.md` 与 `docs/release/RELEASE_READINESS.md`，明确开发线版本源为 `1.2.0 / stable`、公开下载与 `main@b44f1f2` 仍保持 `v1.0.0`（首页 `README.md` 留待双端实机成品与正式发布阶段再切）。
+- **验证范围与未覆盖项**：
+  - **已验证**：`tauri_version_sync.py --check`（`1.2.0`）、`ruff check src tests scripts`、`mypy`（5 模块）、`compileall`、`build_core._collect_source_files()`（**359/359**）；29 组发行/更新/双 Feed/Tauri/About/迁移/文档/API/MCP Python 回归全通（含 `tests/test_development_documentation.py` **19/19**，11 项 Windows 专属在 macOS 跳过）；四阶段跨版本演练 `scripts/dev/rehearse_upgrade.py`（`v1.0.0@ba259c3 → v1.2.0 → 重启 → 回退`）；Rust 1.85.0 `cargo fmt --check` / `cargo clippy --locked --all-targets -- -D warnings` / `cargo test --locked`（**115/115**）；`vue-tsc --noEmit`、36 文件 **309/309 Vitest**、双次 `vite build` 与既有 `web/static/app/` 逐字节一致；官网 Node **15/15**、经典前端 Node **41/41**、经典 JS 语法检查、`stage_pages_site.py`（10 项官网资产）与 `git diff --check`。
+  - **未覆盖**：本笔 `1.2.0` 升版提交尚未推送远端复跑 CI、未合并 `main`、未打 Tag、未部署 Pages；真实脱敏业务副本（三轮 15/37 余 22 项）、真实默认配置 `8766`、正式 Windows BAT、浏览器前台拉起、系统原生选择器、签名公证以及双端实际成品打包、安装、升级与回退验收仍待执行。
+
 ### 2026-12-28 登记外部清单转开票预备与本地税编赋码待办（AUTO-06A/B）
 
 - **待办规划登记（纯文档，无代码变更）**：

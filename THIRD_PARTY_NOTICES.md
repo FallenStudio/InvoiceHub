@@ -1,6 +1,6 @@
 # InvoiceHub third-party notices
 
-InvoiceHub `1.0.0` is distributed under `AGPL-3.0-or-later`. The
+InvoiceHub `1.2.0` is distributed under `AGPL-3.0-or-later`. The
 following end-user runtime components, Tauri 2 / Rust desktop host crates, and
 selected build components are included in, or used to build, the Windows and
 macOS packages. Exact transitive runtime and build-tool inventories are recorded
@@ -90,7 +90,7 @@ Its complete dependency coordinates, artifact hashes and runtime source are list
 and [component notices](tools/ofd-preview/NOTICE.md). Retained iText libraries use the
 AGPL licensing option; OFDRW's Apache-2.0 license does not cover all its dependencies.
 Generated components include their own CycloneDX SBOM, notices and Java legal directory.
-No fonts or invoice samples from customers are redistributed. Formal `1.0.0`
+No fonts or invoice samples from customers are redistributed. Formal `1.2.0`
 desktop packages embed the verified platform-matched OFD preview component.
 
 

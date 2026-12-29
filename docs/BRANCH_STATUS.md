@@ -1,6 +1,8 @@
 # 分支与集成状态
 
-2026-12-28 按用户要求将 `WS-18` 开源打赏方案（含个人收款码）单独拆出保存在纯本地分支 `codex/ws18-sponsor-hold`（不推送），从 `963776c` 干净重建 `codex/n3-unified-integration`：完整保留无签名双平台手工下载更新（`manual.json`/`latest.json`）与 GitHub Pages 门禁、正式非快进合入 `codex/release-readiness@b7366e4`、重建干净 `web/static/app/`，并补齐推前护栏、REL-02 许可、隔离 `HOME` 原生 OFD 修复及首轮远端 CI 检出的 Windows Rust `askpass.rs` Clippy 与 Linux `cost_v2_e2e.mjs` 去 `pytest` 解耦修复。产品版本仍保持 `1.0.0`，`main` 仍为 `b44f1f2`，未合入 `main` 或部署 Pages。
+2026-12-29 在 `codex/n3-unified-integration@00c4c66` 通过全部 6 类 7 项远端 CI（`#52348669599`）并收口 `AUTO-06A/B` 待办记录（`38ce7dd`）后，经用户确认执行独立 `v1.2.0` 升版（同步 `version.py` 及 20 个派生清单与真值文档）。`main` 与公开下载仍保持 `v1.0.0`（`b44f1f2`），未合并 `main`、未打标签、未部署 Pages；`WS-18` 开源打赏方案（含个人收款码）继续仅保存在纯本地分支 `codex/ws18-sponsor-hold@f8e3ef6`。
+
+2026-12-28 按用户要求将 `WS-18` 开源打赏方案（含个人收款码）单独拆出保存在纯本地分支 `codex/ws18-sponsor-hold`（不推送），从 `963776c` 干净重建 `codex/n3-unified-integration`：完整保留无签名双平台手工下载更新（`manual.json`/`latest.json`）与 GitHub Pages 门禁、正式非快进合入 `codex/release-readiness@b7366e4`、重建干净 `web/static/app/`，并补齐推前护栏、REL-02 许可、隔离 `HOME` 原生 OFD 修复及全套跨平台 CI 修复。`main` 仍为 `b44f1f2`，未合入 `main` 或部署 Pages。
 
 2026-12-24 从 `codex/release-readiness@5249000` 继续。临时克隆预演 `9dbbc4a` 和后续界面增量 `963776c`，仅为[验收记录](release/RELEASE_READINESS.md)。未把两笔提交并入本分支。冻结前不得把预演资源当作候选成品。
 
@@ -58,7 +60,7 @@
 
 | 范围 | Git 证据 | 结论 |
 |---|---|---|
-| 最新 v1 标签 | `v1.0.0@ba259c3` | 远端仅此 v1 标签。[版本源](../src/invoice_hub/version.py)仍为 `1.0.0 / stable` |
+| 最新 v1 标签 | `v1.0.0@ba259c3` | 远端仅此 v1 标签。开发线[版本源](../src/invoice_hub/version.py)为 `1.2.0 / stable`，待发布 |
 | 主线 | 本地与远端 `main@b44f1f2` | 比标签多两次提交，仅文档与截图。未含下列开发增量 |
 | 本地 N0 | `codex/n0-unified-integration@fdda079` | 父提交 `f242ebd` 和 `a6456ef`。相对 main 领先 26 个提交，落后 0 个，含合并提交。未合入 main |
 | 界面与设计 | `codex/n1-automation-agent-ui@6c929e5` | 自 N0 分为三次本地提交：自动化与 Agent 界面 `a5de715`、行业图谱原型与离线致谢 `0834610`、进度整理 `6c929e5`。未推送或合入 main |

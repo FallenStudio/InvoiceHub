@@ -27,7 +27,7 @@ from urllib import error, request
 HOST = "127.0.0.1"
 PORT = 8766
 ORIGIN = f"http://{HOST}:{PORT}"
-PRODUCT_VERSION = "1.0.0"
+PRODUCT_VERSION = "1.2.0"
 PACKAGE_ID = "com.invoicehub.macos.arm64.preview-dmg"
 PACKAGE_TYPE = "preview-dmg"
 BUNDLE_IDENTIFIER = "com.invoicehub.desktop"

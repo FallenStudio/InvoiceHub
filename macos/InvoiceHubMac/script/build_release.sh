@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-VERSION="1.0.0"
+VERSION="1.2.0"
 BUILD_NUMBER="1"
 PYTHON_VERSION="3.14.6"
 BUNDLE_ID="com.invoicehub.mac"

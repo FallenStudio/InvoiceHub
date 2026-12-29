@@ -4,8 +4,8 @@ from __future__ import annotations
 
 PRODUCT_NAME = "InvoiceHub"
 PRODUCT_DISPLAY_NAME = "一站式发票汇总系统"
-PRODUCT_VERSION = "1.0.0"
-PYTHON_PACKAGE_VERSION = "1.0.0"
+PRODUCT_VERSION = "1.2.0"
+PYTHON_PACKAGE_VERSION = "1.2.0"
 # Formal Windows and macOS artifacts embed exactly this runtime.  Development
 # source mode remains compatible with any supported 3.14 patch release.
 RELEASE_PYTHON_VERSION = "3.14.6"
