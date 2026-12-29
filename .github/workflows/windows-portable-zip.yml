@@ -12,7 +12,11 @@ on:
       - "codex/n3-unified-integration"
     paths:
       - ".github/workflows/windows-portable-zip.yml"
-      - "src/invoice_hub/version.py"
+      - "src/invoice_hub/**"
+      - "src-tauri/**"
+      - "web/**"
+      - "website/**"
+      - "requirements/windows-x64-py314.lock"
 
 permissions:
   contents: read

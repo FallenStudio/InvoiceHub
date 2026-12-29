@@ -5,10 +5,11 @@
 - **业务保护**　[票头与同票](#invoice-guards) · [成本](#cost-guards) · [监控](#monitor-guards)
 - **Agent 与 MCP**　[本机授权](#agent-guards) · [预制任务](#preset-guards) · [税务审批](#proposal-guards)
 
-## 2026-12-29 监控子进程回收与优雅关机上限
+## 2026-12-29 监控子进程回收、优雅关机上限与临时识别 Windows 共享冲突重试
 
 - `services/monitor_bridge.py` 的 `_SPAWNED_PROCESSES` 与 `_reap_spawned_process()`：`MonitorControlService.monitor_bridge()` 每次 HTTP 请求均构造新的 `MonitorBridge` 实例，旧实现在 `start()` 后丢弃 `Popen` 句柄，导致 POSIX（macOS/Linux）上监控守护进程响应 `.invoice_stop` 优雅退出后沦为僵尸进程（`Z`），而 `is_pid_alive()` 仅靠 `os.kill(pid, 0)` 无法区分僵尸，造成 `stop()` 硬等满 20 秒并误报 `forced=True`。模块级句柄表在 `status()`/`stop()` 探测前调用 `proc.poll()` 即时回收并保持 `returncode` 与 mock 兼容；守护见 `tests/test_monitoring.py::test_monitor_bridge_stop_reaps_child_without_forced_timeout`。
 - `api/main.py::uvicorn.run(..., timeout_graceful_shutdown=5)`：限制 `SIGTERM` 后等待桌面 WebView 长连接或 SSE 断开的上限，防止 `/api/v1/server/shutdown` 写出 `stopped` 后 `127.0.0.1:8766` 长期不释放；守护见 `tests/test_api_contract.py`。
+- `services/temporary_recognition.py` 的 `_read()` 与 `_write()`：参照 `services/document_index.py::_write_cache_json`，对 Windows 跨进程轮询与子进程 `os.replace` 并发触发的瞬态 `PermissionError`（`winerror in {5, 32, 33}`）执行有界重试（最多 20 次 × 50ms），避免正常识别轮询被误报为 404「识别记录不存在或已损坏」，且对非 Windows 或持续权限拒绝立即/有界失败不隐藏错误；守护见 `tests/test_temporary_recognition.py::test_session_read_and_write_retry_windows_sharing_without_hiding_permanent_errors`。
 
 ## 2026-12-22/23 TAX-06 只读 Prompts、税务参数绑定、公开附件/日历脱敏豁免与三代官方 Skill 兼容
 

@@ -23,6 +23,7 @@ from invoice_hub.storage.files import atomic_write_json
 
 MAX_BYTES = 32 * 1024 * 1024
 MAX_HISTORY = 200
+_WINDOWS_SHARING_WINERRORS = {5, 32, 33}
 
 
 class TemporaryRecognitionError(ValueError):
@@ -32,7 +33,29 @@ class TemporaryRecognitionError(ValueError):
 
 
 def _read(path: Path) -> dict:
-    return json.loads(path.read_text(encoding="utf-8"))
+    # Windows readers polling the session JSON while the worker subprocess replaces it
+    # (or antivirus scans the replaced file) can briefly hit WinError 5/32/33.
+    for attempt in range(20):
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except PermissionError as error:
+            if getattr(error, "winerror", None) not in _WINDOWS_SHARING_WINERRORS or attempt == 19:
+                raise
+            time.sleep(0.05)
+    raise AssertionError("unreachable")
+
+
+def _write(path: Path, payload: dict) -> None:
+    # Mirror document_index._write_cache_json: retry transient Windows sharing conflicts
+    # during os.replace without hiding persistent or non-Windows permission errors.
+    for attempt in range(20):
+        try:
+            atomic_write_json(path, payload)
+            return
+        except PermissionError as error:
+            if getattr(error, "winerror", None) not in _WINDOWS_SHARING_WINERRORS or attempt == 19:
+                raise
+            time.sleep(0.05)
 
 
 def _signature(path: Path) -> list[int]:
@@ -79,9 +102,9 @@ def recognize_job(job_path: Path, root: Path) -> None:
         except Exception:
             item.update(status="error", error="未能读取该文件，可能已移动、删除或发生变化。请重新选择后重试。")
         job["completed"] += 1
-        atomic_write_json(job_path, job)
+        _write(job_path, job)
     job.update(status="ready", finished_at=utc_now_text())
-    atomic_write_json(job_path, job)
+    _write(job_path, job)
 
 
 class TemporaryRecognitionService:
@@ -101,7 +124,7 @@ class TemporaryRecognitionService:
                 job = _read(path)
                 if job["status"] == "running":
                     job["status"] = "interrupted"
-                    atomic_write_json(path, job)
+                    _write(path, job)
             except (OSError, ValueError, KeyError):
                 continue
 
@@ -116,7 +139,7 @@ class TemporaryRecognitionService:
         if set(value) != {"batch_limit", "auto_open"} or type(value.get("batch_limit")) is not int or not 1 <= value["batch_limit"] <= 50 or type(value.get("auto_open")) is not bool:
             raise TemporaryRecognitionError("每批文件上限应为 1–50，自动打开应为开关值。")
         with self._lock:
-            atomic_write_json(self.directory / "settings.json", value)
+            _write(self.directory / "settings.json", value)
         return value
 
     def register(self, paths: list[str]) -> list[dict]:
@@ -180,7 +203,7 @@ class TemporaryRecognitionService:
         job = self._load(self._active)
         if job["status"] == "running":
             job["status"] = "interrupted"
-            atomic_write_json(self._path(job["id"]), job)
+            _write(self._path(job["id"]), job)
         if self._process.stdin:
             self._process.stdin.close()
         self._process, self._active = None, None
@@ -205,12 +228,12 @@ class TemporaryRecognitionService:
             session_id = uuid.uuid4().hex
             job = {"id": session_id, "title": items[0]["name"] + (f" 等 {len(items)} 个文件" if len(items) > 1 else ""), "created_at": utc_now_text(), "status": "running", "completed": 0, "items": items}
             path = self._path(session_id)
-            atomic_write_json(path, job)
+            _write(path, job)
             try:
                 self._process = subprocess.Popen([sys.executable, "-m", __name__, str(path), str(self.root)], env=child_environment(), stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             except OSError:
                 job["status"] = "interrupted"
-                atomic_write_json(path, job)
+                _write(path, job)
                 raise TemporaryRecognitionError("无法启动识别，请稍后重试。", 503) from None
             self._active, self._started = session_id, time.monotonic()
             return self._public(job)
@@ -304,7 +327,7 @@ class TemporaryRecognitionService:
             if job["status"] == "running":
                 raise TemporaryRecognitionError("识别完成后才能重命名。", 409)
             job["title"] = title
-            atomic_write_json(self._path(session_id), job)
+            _write(self._path(session_id), job)
             return self._public(job)
 
     def delete(self, session_id: str) -> None:

@@ -7,10 +7,12 @@
 - **macOS 真机预览包实测缺陷修复**：
   - `src/invoice_hub/services/monitor_bridge.py`：新增模块级 `_SPAWNED_PROCESSES` 登记与 `_reap_spawned_process()`（在 `status()` / `stop()` 检查 `is_pid_alive()` 前调用 `proc.poll()`），根治 `MonitorBridge` 跨请求重建导致 POSIX 监控子进程优雅退出后沦为僵尸（`Z`）、`bridge/stop` 硬等 20.5 秒并误报 `forced=True` 的真机问题；新增跨平台回归单测 `tests/test_monitoring.py::test_monitor_bridge_stop_reaps_child_without_forced_timeout`。
   - `src/invoice_hub/api/main.py`：`uvicorn.run()` 增加 `timeout_graceful_shutdown=5`，防止桌面 WebView 长连接在 `/api/v1/server/shutdown` 发送 `SIGTERM` 后拖住 `127.0.0.1:8766` 释放；同步在 `tests/test_api_contract.py` 锁定该参数，并在 `docs/architecture/COMMENT_RATIONALE_MAP.md` 记录设计原因。
+- **Windows 临时识别跨进程并发共享冲突修复**：
+  - `src/invoice_hub/services/temporary_recognition.py`：为 `_read()` 与 `_write()` 增加参照 `document_index._write_cache_json` 的 Windows 瞬态 `PermissionError`（`winerror in {5, 32, 33}`）有界短重试，根治 `edaeeed` 远端 Windows CI 捕获的父进程轮询与子进程原子替换会话 JSON 撞锁误报 404 问题；新增 `tests/test_temporary_recognition.py::test_session_read_and_write_retry_windows_sharing_without_hiding_permanent_errors`，并在 `docs/architecture/COMMENT_RATIONALE_MAP.md` 同步设计原因。
 - **Windows x64 无签名便携 ZIP 自动构建工作流**：
   - 新增 `.github/workflows/windows-portable-zip.yml`（同步登记至 `docs/architecture/FILE_MAP.md`），支持 `workflow_dispatch` 与发版分支定向触发，在官方 `windows-latest`（x64）上准备纯净 Python `3.14.6` x64 运行时与 Java 21 OFD 预览组件，执行 `scripts/dev/tauri_windows_portable.py build/verify` 及隔离无头后端/监控/原生 OFD 渲染烟测，并仅上传 5 项发行产物与烟测报告至 Actions Artifact（不签名、不创建 Release、不修改 Pages）。
 - **验证范围与未覆盖项**：
-  - **已验证**：`tests/test_monitoring.py`、`tests/test_api_contract.py`、`tests/test_development_documentation.py`、`tests/test_windows_release_contract.py`、`tests/test_tauri_windows_portable.py`、`ruff`、`mypy`、`compileall`、`build_core._collect_source_files()`（359/359）与 `git diff --check`；新提交重打并复验 macOS arm64 预览 DMG（含隔离宿主 `bridge/stop` 优雅退出与 `8766` 秒级释放实测）。
+  - **已验证**：`tests/test_temporary_recognition.py`、`tests/test_document_index.py`、`tests/test_monitoring.py`、`tests/test_api_contract.py`、`tests/test_development_documentation.py`、`tests/test_windows_release_contract.py`、`tests/test_tauri_windows_portable.py`、`ruff`、`mypy`、`compileall`、`build_core._collect_source_files()`（359/359）与 `git diff --check`；`edaeeed` 已在 `windows-latest` x64 跑通 `Windows portable ZIP #52454175882` 全流程与本机双端收据/双 Feed 锁步门禁，本轮修复将随新 RC 提交复跑远端 7/7 CI 与同源双端成品闭环。
   - **未覆盖**：本轮新增工作流须待推送远端在 `windows-latest` x64 实跑验证；真实 Windows 10/11 交互实机（正式 BAT、浏览器前台、系统原生选择器、中文空格路径与升级回退）、真实脱敏业务副本（三轮余 22 项）及签名公证仍待后续补验。
 
 ### 2026-12-29 独立升版至 v1.2.0 并同步全量派生清单与真值文档
