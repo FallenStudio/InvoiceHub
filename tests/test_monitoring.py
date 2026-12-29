@@ -612,3 +612,36 @@ def test_monitor_bridge_base_env_includes_package_src_outside_root(tmp_path: Pat
     py_path = bridge._base_env()["PYTHONPATH"].split(os.pathsep)
     assert str((tmp_path / "src").resolve()) in py_path or str(tmp_path / "src") in py_path
     assert any(Path(entry).name == "src" and (Path(entry) / "invoice_hub").is_dir() for entry in py_path)
+
+
+def test_monitor_bridge_stop_reaps_child_across_instances_without_forced_timeout(tmp_path: Path) -> None:
+    """Stopping a monitor from a fresh MonitorBridge must reap the POSIX child immediately."""
+    import time
+
+    from invoice_hub.services.monitor_bridge import _SPAWNED_PROCESSES
+
+    config = load_config(tmp_path)
+    layout, _notes = ensure_runtime_layout(config)
+    profile = target_profile_for(config)
+    repo = SQLiteRepository(layout.db_path)
+    repo.init_db()
+
+    starter = MonitorBridge(config, layout, profile, repo)
+    started = starter.start()
+    try:
+        assert started["ok"] is True
+        pid = int(started["pid"])
+        assert pid > 0
+        # Mirror MonitorControlService.monitor_bridge(), which constructs a fresh
+        # MonitorBridge on each HTTP request.
+        stopper = MonitorBridge(config, layout, profile, repo)
+        t0 = time.monotonic()
+        stopped = stopper.stop(timeout=8.0)
+        elapsed = time.monotonic() - t0
+        assert stopped["ok"] is True
+        assert stopped["running"] is False
+        assert stopped["forced"] is False
+        assert elapsed < 5.0
+        assert pid not in _SPAWNED_PROCESSES
+    finally:
+        MonitorBridge(config, layout, profile, repo).stop(timeout=5.0)

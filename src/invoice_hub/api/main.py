@@ -84,11 +84,14 @@ def main() -> int:
     # module-level instance, so importing it (tests, tooling) never syncs a default target.
     from invoice_hub.api.app import create_app
 
+    # Bound graceful shutdown wait so an open desktop WebView keep-alive or SSE
+    # connection cannot hold localhost port 8766 open indefinitely after SIGTERM.
     uvicorn.run(
         create_app(auto_start_monitor=os.environ.get("INVOICE_HUB_DISABLE_AUTO_MONITOR") != "1"),
         host=host,
         port=port,
         log_level="info",
+        timeout_graceful_shutdown=5,
     )
     return 0
 

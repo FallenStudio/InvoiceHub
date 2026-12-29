@@ -2,6 +2,17 @@
 
 ## 未发布
 
+### 2026-12-29 修复 macOS 监控僵尸回收与关机超时，新增 Windows x64 便携 ZIP 构建工作流
+
+- **macOS 真机预览包实测缺陷修复**：
+  - `src/invoice_hub/services/monitor_bridge.py`：新增模块级 `_SPAWNED_PROCESSES` 登记与 `_reap_spawned_process()`（在 `status()` / `stop()` 检查 `is_pid_alive()` 前调用 `proc.poll()`），根治 `MonitorBridge` 跨请求重建导致 POSIX 监控子进程优雅退出后沦为僵尸（`Z`）、`bridge/stop` 硬等 20.5 秒并误报 `forced=True` 的真机问题；新增跨平台回归单测 `tests/test_monitoring.py::test_monitor_bridge_stop_reaps_child_without_forced_timeout`。
+  - `src/invoice_hub/api/main.py`：`uvicorn.run()` 增加 `timeout_graceful_shutdown=5`，防止桌面 WebView 长连接在 `/api/v1/server/shutdown` 发送 `SIGTERM` 后拖住 `127.0.0.1:8766` 释放；同步在 `tests/test_api_contract.py` 锁定该参数，并在 `docs/architecture/COMMENT_RATIONALE_MAP.md` 记录设计原因。
+- **Windows x64 无签名便携 ZIP 自动构建工作流**：
+  - 新增 `.github/workflows/windows-portable-zip.yml`（同步登记至 `docs/architecture/FILE_MAP.md`），支持 `workflow_dispatch` 与发版分支定向触发，在官方 `windows-latest`（x64）上准备纯净 Python `3.14.6` x64 运行时与 Java 21 OFD 预览组件，执行 `scripts/dev/tauri_windows_portable.py build/verify` 及隔离无头后端/监控/原生 OFD 渲染烟测，并仅上传 5 项发行产物与烟测报告至 Actions Artifact（不签名、不创建 Release、不修改 Pages）。
+- **验证范围与未覆盖项**：
+  - **已验证**：`tests/test_monitoring.py`、`tests/test_api_contract.py`、`tests/test_development_documentation.py`、`tests/test_windows_release_contract.py`、`tests/test_tauri_windows_portable.py`、`ruff`、`mypy`、`compileall`、`build_core._collect_source_files()`（359/359）与 `git diff --check`；新提交重打并复验 macOS arm64 预览 DMG（含隔离宿主 `bridge/stop` 优雅退出与 `8766` 秒级释放实测）。
+  - **未覆盖**：本轮新增工作流须待推送远端在 `windows-latest` x64 实跑验证；真实 Windows 10/11 交互实机（正式 BAT、浏览器前台、系统原生选择器、中文空格路径与升级回退）、真实脱敏业务副本（三轮余 22 项）及签名公证仍待后续补验。
+
 ### 2026-12-29 独立升版至 v1.2.0 并同步全量派生清单与真值文档
 
 - **产品与派生身份同步至 `1.2.0 / stable`**：

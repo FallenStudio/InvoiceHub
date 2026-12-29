@@ -5,6 +5,11 @@
 - **业务保护**　[票头与同票](#invoice-guards) · [成本](#cost-guards) · [监控](#monitor-guards)
 - **Agent 与 MCP**　[本机授权](#agent-guards) · [预制任务](#preset-guards) · [税务审批](#proposal-guards)
 
+## 2026-12-29 监控子进程回收与优雅关机上限
+
+- `services/monitor_bridge.py` 的 `_SPAWNED_PROCESSES` 与 `_reap_spawned_process()`：`MonitorControlService.monitor_bridge()` 每次 HTTP 请求均构造新的 `MonitorBridge` 实例，旧实现在 `start()` 后丢弃 `Popen` 句柄，导致 POSIX（macOS/Linux）上监控守护进程响应 `.invoice_stop` 优雅退出后沦为僵尸进程（`Z`），而 `is_pid_alive()` 仅靠 `os.kill(pid, 0)` 无法区分僵尸，造成 `stop()` 硬等满 20 秒并误报 `forced=True`。模块级句柄表在 `status()`/`stop()` 探测前调用 `proc.poll()` 即时回收并保持 `returncode` 与 mock 兼容；守护见 `tests/test_monitoring.py::test_monitor_bridge_stop_reaps_child_without_forced_timeout`。
+- `api/main.py::uvicorn.run(..., timeout_graceful_shutdown=5)`：限制 `SIGTERM` 后等待桌面 WebView 长连接或 SSE 断开的上限，防止 `/api/v1/server/shutdown` 写出 `stopped` 后 `127.0.0.1:8766` 长期不释放；守护见 `tests/test_api_contract.py`。
+
 ## 2026-12-22/23 TAX-06 只读 Prompts、税务参数绑定、公开附件/日历脱敏豁免与三代官方 Skill 兼容
 
 - `mcp/prompts.py` 与 `mcp/tools.py` 的地区码和年月正则统一使用 ASCII `[0-9]`（禁用默认 Unicode `\d`），防止全角数字（如 `３２００００`）绕过格式校验；`prompts/get` 仅以 JSON 参数块加显式数据边界声明生成 `role: "user"` 文本，且绝不调用 `GatewayClient` 或触碰私有文件，确保不绕过后续 `tools/call` 授权。

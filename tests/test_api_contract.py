@@ -107,6 +107,7 @@ def fake_run(app, **kwargs):
         "startup_calls": startup_calls,
         "root_dir": str(app.state.invoice_hub.config.root_dir),
         "config_path": str(app.state.invoice_hub.config.config_path),
+        "timeout_graceful_shutdown": kwargs.get("timeout_graceful_shutdown"),
     }))
 
 uvicorn.run = fake_run
@@ -131,6 +132,7 @@ raise SystemExit(main())
     assert payload["startup_calls"] == ["startup_sync"]
     assert payload["root_dir"] == str(tmp_path.resolve())
     assert payload["config_path"] == str(config_path.resolve())
+    assert payload["timeout_graceful_shutdown"] == 5
 
 
 def test_cli_initial_state_dir_bootstraps_user_writable_config_and_runtime(tmp_path: Path) -> None:

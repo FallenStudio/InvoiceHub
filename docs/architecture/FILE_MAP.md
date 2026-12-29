@@ -847,6 +847,7 @@
 | `.gitignore` | 排除 runtime、dist、缓存、快捷方式和投影。 | 与发布构建排除规则、工作区状态分类共同保护本机数据。 |
 | `.github/workflows/ci.yml` | Windows x64 与 macOS arm64 非发布 CI，另含 ruff、Rust（macOS/Windows）与 Vue 前端作业。 | 默认浅 checkout，运行源码/发行/文档/脚本、Node 交互测试、`cargo fmt/clippy/test` 和前端类型检查/组件测试/提交构建可复现门禁；Windows clippy 暂只报告（ENG-01）；发布 Git 夹具必须自行兼容浅边界；`contents: read`，不签名、不上传 Release。 |
 | `.github/workflows/pages.yml` | GitHub Pages 静态部署工作流（官网 + 已校验 `updates/` 更新源）。 | 使用哈希锁安装依赖，调用 `scripts/dev/stage_pages_site.py --require-paired-feeds` 仅打包白名单官网资源并强制先校验成对 `manual.json`/`latest.json` 一致性，校验失败即阻断部署。 |
+| `.github/workflows/windows-portable-zip.yml` | 无签名 Windows x64 便携 ZIP 自动构建与实测验包工作流（`workflow_dispatch` 与发版分支定向触发）。 | 在 `windows-latest`（x64）上准备锁定 Python 3.14.6 与 Java 21 OFD 组件、调用 `scripts/dev/tauri_windows_portable.py build/verify` 并在隔离环境下执行包内后端、监控与原生 OFD 渲染烟测，仅上传 Actions 产物，不签名、不创建 Release、不改动 Pages。 |
 | `.github/workflows/macos-reference-shell.yml` | SwiftUI 参考壳的 `swift test`。 | 仅在 `macos/**`、`version.py`、`build_manifest.py` 或本文件变化时触发；参考壳已冻结，Tauri 是发行宿主。 |
 | `.github/workflows/dco.yml` | 拉取请求的 DCO sign-off 检查。 | 遍历 PR 中的非 merge commits，缺少 `Signed-off-by` 即失败；合并前将其配置为 `main` 的 required check。 |
 | `.github/dependabot.yml` | Dependabot 的 GitHub Actions 与 pip 周期更新配置。 | 仓库公开后由 GitHub 读取；不修改产品包或 release identity。 |
