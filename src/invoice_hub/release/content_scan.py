@@ -403,7 +403,11 @@ def scan_release_binaries(root: Path, *, extra_forbidden: Sequence[bytes] = ()) 
 
     def inspect(name: str, stream: BinaryIO, *, depth: int = 0) -> int:
         lower = name.casefold().replace("\\", "/")
-        if lower.endswith(_NESTED_ARCHIVES) and depth < _MAX_NESTED_ARCHIVE_DEPTH:
+        if lower.endswith(_NESTED_ARCHIVES):
+            if depth >= _MAX_NESTED_ARCHIVE_DEPTH:
+                raise ReleaseContentError(
+                    f"nested archive depth limit exceeded in {name}"
+                )
             raw = stream.read()
             try:
                 nested = zipfile.ZipFile(io.BytesIO(raw))

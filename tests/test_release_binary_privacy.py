@@ -438,3 +438,29 @@ def test_nested_python_archives_block_bytecode_in_trees_and_zips(
         outer.writestr("python/Lib/test/example-21.12-py3.6.egg", egg_bytes)
     with pytest.raises(ReleaseContentError, match="example-21.12-py3.6.egg"):
         scan_release_binaries(outer_zip)
+
+
+@pytest.mark.parametrize("ext", [".zip", ".egg", ".whl"])
+def test_nested_python_archive_depth_limit_fails_closed(
+    tmp_path: Path, ext: str
+) -> None:
+    import io
+
+    payload = b"pyc"
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as inner:
+        inner.writestr("pkg/__pycache__/mod.cpython-314.pyc", payload)
+    blob = buf.getvalue()
+    # Wrap into 5 nested layers so depth exceeds _MAX_NESTED_ARCHIVE_DEPTH (4).
+    for level in range(4, 0, -1):
+        wrapper = io.BytesIO()
+        with zipfile.ZipFile(wrapper, "w", zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr(f"layer{level}{ext}", blob)
+        blob = wrapper.getvalue()
+
+    tree = tmp_path / f"deep-{ext.lstrip('.')}"
+    target = tree / f"python/Lib/layer0{ext}"
+    target.parent.mkdir(parents=True)
+    target.write_bytes(blob)
+    with pytest.raises(ReleaseContentError, match="depth limit exceeded"):
+        scan_release_binaries(tree)
