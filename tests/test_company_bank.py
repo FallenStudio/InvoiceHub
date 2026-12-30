@@ -196,3 +196,4 @@ def test_ledger_api_reports_a_folder_without_statements(client, tmp_path: Path):
     company_id = _company(client, root)
     bank = client.get(f"/api/v1/companies/{company_id}/ledger").json()["bank"]
     assert bank["state"] == "no_statements" and bank["accounts"] == [] and bank["sources"]["receipts"] == 1
+    assert "文件与导入" in bank["message"]

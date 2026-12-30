@@ -61,6 +61,7 @@ async function load(): Promise<void> {
   }
 }
 
+watch(() => props.relation, value => { if (value) filters.relation = value; });
 // Switching the relation runs the new comparison right away; the old result is not reused.
 watch(
   () => filters.relation,

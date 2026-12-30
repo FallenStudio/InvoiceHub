@@ -454,7 +454,7 @@ def test_about_direct_download_link_validates_release_asset_and_exposes_capabili
     state._update_service._state["artifact"]["url"] = f"https://github.com/evil/other/releases/download/v{NEXT_VERSION}/x.dmg"
     assert client.post("/api/v1/about/links/download", json={}).status_code == 400
     state._update_service._state["artifact"]["url"] = (
-        f"https://github.com/lyc1126/InvoiceHub/releases/download/v{NEXT_VERSION}/../x.dmg"
+        f"https://github.com/FallenStudio/InvoiceHub/releases/download/v{NEXT_VERSION}/../x.dmg"
     )
     assert client.post("/api/v1/about/links/download", json={}).status_code == 400
 

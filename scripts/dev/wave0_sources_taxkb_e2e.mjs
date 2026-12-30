@@ -38,7 +38,7 @@ await runBrowserScenario({
     const assertNoOverflow = async (label) => {
       const metrics = await page.evaluate(() => {
         const vw = window.innerWidth;
-        const overflowSelectors = ['.tax-cal-card', '.ws-start-welcome', '.tax-kb-shell', '.tax-kb-status-bar', '.tax-proposal-approvals', '.tax-kb-alert', '.tax-kb-insight', '.tax-kb-original'];
+        const overflowSelectors = ['.tax-cal-card', '.home-workbench', '.home-tasks', '.tax-kb-shell', '.tax-kb-status-bar', '.tax-proposal-approvals', '.tax-kb-alert', '.tax-kb-insight', '.tax-kb-original'];
         const clipped = [];
         for (const sel of overflowSelectors) {
           for (const el of document.querySelectorAll(sel)) {
@@ -66,15 +66,15 @@ await runBrowserScenario({
 
     // 0. The start page shares the same month grid and deadlines as the reader.
     const startCal = page.locator('section.tax-cal-card');
-    const startWelcome = page.locator('.ws-start-welcome');
+    const startTasks = page.locator('section[aria-label="周期任务清单"]');
     const deadline = startCal.getByRole('button', { name: /-15，3 项申报截止/ });
     const assertMonthGrid = async (theme) => {
       await page.setViewportSize({ width: 1440, height: 900 });
       await deadline.waitFor();
       assert.equal(await startCal.getByRole('columnheader').count(), 7);
       const calBox = await startCal.boundingBox();
-      const welcomeBox = await startWelcome.boundingBox();
-      assert(calBox && welcomeBox && calBox.y + calBox.height <= welcomeBox.y + 2, 'Calendar must render above the welcome area');
+      const tasksBox = await startTasks.boundingBox();
+      assert(calBox && tasksBox && tasksBox.width > 300 && calBox.width > 280, 'Both task board and filing calendar must render cleanly inside the workbench');
       await deadline.hover();
       const popup = startCal.locator('.tax-cal-details--floating');
       await popup.waitFor({ state: 'visible' });
@@ -100,6 +100,13 @@ await runBrowserScenario({
       await details.getByText('增值税、消费税及附加税费申报').waitFor();
       assert.equal(await popup.count(), 0);
       await assertNoOverflow(`home-calendar-${theme}-mobile`);
+      const fits = await startTasks.getByRole('textbox', { name: '新建 Markdown 待办' }).evaluate((input) => {
+        const ctx = document.createElement('canvas').getContext('2d');
+        const style = getComputedStyle(input);
+        ctx.font = style.font;
+        return ctx.measureText(input.placeholder).width <= input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      });
+      assert(fits, '390px should show the entire task placeholder');
       await startCal.locator('summary').click();
       await startCal.getByText('数电票蓝字发票开具与红字确认常年提醒').waitFor();
       await page.screenshot({ path: resolve(output, `home-calendar-${theme}-mobile.png`), fullPage: true });
@@ -516,10 +523,11 @@ await runBrowserScenario({
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`${base}/workspace/bookkeeping?no_skin=1`);
     assert.equal(await page.locator('link[data-active-skin]').count(), 0);
-    await page.locator('.ws-sidebar').getByRole('button', { name: /Wave0 测试商贸公司（/ }).click();
-    await page.getByRole('tab', { name: '税费', exact: true }).click();
+    await page.locator('.ws-sidebar .company-trigger').click();
+    await page.getByRole('dialog', { name: '切换公司' }).getByRole('button', { name: 'Wave0 测试商贸公司', exact: true }).click();
+    await page.locator('.pillar-menu').getByRole('button', { name: '税费记录', exact: true }).click();
     await page.locator('section[aria-label="税费记录"]:visible').waitFor({ state: 'visible' });
-    await page.getByRole('tab', { name: '本公司适用政策', exact: true }).click();
+    await page.getByRole('tab', { name: '本公司政策候选', exact: true }).click();
     const embeddedKb = page.locator('.tax-kb-shell:visible');
     await embeddedKb.waitFor({ state: 'visible' });
     await embeddedKb.getByText(/地区码、会计准则、税费种认定/).waitFor({ state: 'visible' });

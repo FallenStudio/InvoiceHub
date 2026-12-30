@@ -28,37 +28,32 @@ await runBrowserScenario({
       assert(metrics.scrollWidth <= metrics.clientWidth + 2, `${label}: horizontal overflow ${metrics.scrollWidth} > ${metrics.clientWidth}`);
     };
 
-    // 1. N1-1: Automation rail entry ("自动化"), dropdown menu & all 5 sub-workflows.
+    // 1. N1-1: 5-pillar rail + global Tools menu & legacy /bookkeeping workflow compatibility.
     await page.goto(`${base}/workspace/`);
     await page.locator('.rail a[href$="/bookkeeping"]').waitFor({ state: 'visible' });
-    assert((await page.locator('.rail a[href$="/bookkeeping"]').innerText()).includes('自动化'));
+    assert((await page.locator('.rail a[href$="/bookkeeping"]').innerText()).includes('做账'));
 
-    await page.locator('.rail-auto-caret').click();
-    const autoMenu = page.locator('.rail-auto-menu');
-    await autoMenu.waitFor({ state: 'visible' });
-    assert.equal(await autoMenu.locator('[role="menuitem"]').count(), 5);
-    await page.screenshot({ path: resolve(output, 'n1-automation-dropdown.png'), fullPage: true });
+    await page.locator('.rail button', { hasText: '工具' }).click();
+    const toolsMenu = page.locator('.rail-tools-menu');
+    await toolsMenu.waitFor({ state: 'visible' });
+    await page.screenshot({ path: resolve(output, 'n1-tools-menu.png'), fullPage: true });
 
-    await autoMenu.getByRole('menuitem', { name: /自动化开票/ }).click();
-    await page.waitForURL('**/workspace/bookkeeping?workflow=invoicing');
-    const autoSection = page.locator('[aria-label="自动化工作区"]');
-    await autoSection.getByText('绝不自动点击「发票开具」或「批量开具」').waitFor();
+    await toolsMenu.getByRole('menuitem', { name: '电税只读核对', exact: true }).click();
+    await page.waitForURL('**/workspace/bookkeeping?workflow=etax-readonly');
+    await page.getByText('本模块永久不做自动正式申报').waitFor();
+
+    await page.goto(`${base}/workspace/bookkeeping?workflow=invoicing`);
+    await page.locator('.rail a[href$="/business"].router-link-exact-active').waitFor({ state: 'visible' });
+    await page.locator('.pillar-menu button[aria-current="page"]', { hasText: '开票草稿' }).waitFor({ state: 'visible' });
+    await page.getByText('绝不自动点击「发票开具」或「批量开具」').waitFor();
     await assertNoOverflow('automation-invoicing-light');
     await page.screenshot({ path: resolve(output, 'n1-automation-invoicing-light.png'), fullPage: true });
 
-    await autoSection.locator('.auto-workflow-bar [role="tab"]', { hasText: '电税只读取数与对账' }).click();
-    await page.waitForURL('**/workspace/bookkeeping?workflow=etax-readonly');
-    await autoSection.getByText('本模块永久不做自动正式申报').waitFor();
+    await page.goto(`${base}/workspace/bookkeeping?workflow=tax`);
+    await page.locator('.tax-kb-subtabs [role="tab"]', { hasText: '公开税法知识库' }).click();
+    await page.getByText('外部 Agent 税务提案').waitFor();
 
-    await autoSection.locator('.auto-workflow-bar [role="tab"]', { hasText: '税务测算与政策知识库' }).click();
-    await page.waitForURL('**/workspace/bookkeeping?workflow=tax');
-    await autoSection.getByText('外部 Agent 税务提案').waitFor();
-
-    await autoSection.locator('.auto-workflow-bar [role="tab"]', { hasText: '可扩展自动化槽位' }).click();
-    await page.waitForURL('**/workspace/bookkeeping?workflow=extensions');
-    await autoSection.getByText('声明式自动化注册表').waitFor();
-
-    await autoSection.locator('.auto-workflow-bar [role="tab"]', { hasText: '凭证生成' }).click();
+    await page.locator('.rail a[href$="/bookkeeping"]').click();
     await page.waitForURL('**/workspace/bookkeeping');
 
     // 2. N1-1: Settings Center 15 categories + keyword filter + zero <code> / exposed <dl> / <pre>.
@@ -230,7 +225,7 @@ await runBrowserScenario({
     await page.screenshot({ path: resolve(output, 'n1-settings-agent-mobile.png'), fullPage: true });
 
     await page.goto(`${base}/workspace/bookkeeping?workflow=invoicing&no_skin=1`);
-    await page.locator('[aria-label="自动化开票工作台"]').waitFor({ state: 'visible' });
+    await page.locator('[aria-label="开票草稿工作台"]').waitFor({ state: 'visible' });
     await assertNoOverflow('automation-invoicing-noskin-390');
 
     await page.setViewportSize({ width: 1280, height: 800 });

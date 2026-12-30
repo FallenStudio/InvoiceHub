@@ -30,6 +30,8 @@ jobs:
     name: Build & verify unsigned Windows x64 portable ZIP
     runs-on: windows-latest
     timeout-minutes: 60
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
     steps:
       - uses: actions/checkout@v7
         with:
@@ -151,6 +153,8 @@ jobs:
           New-Item -ItemType Directory -Path $outDir -Force | Out-Null
 
           $env:PYTHONPATH = Join-Path $PWD "src"
+          # The builder applies CARGO_ENCODED_RUSTFLAGS to the Tauri child and
+          # scans both the staged host and the ZIP before writing its receipt.
           & $env:IH_BUILDER_PYTHON -B scripts/dev/tauri_windows_portable.py build `
             --root $PWD `
             --python $env:IH_BUILDER_PYTHON `

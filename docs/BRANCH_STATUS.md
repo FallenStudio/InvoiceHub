@@ -1,6 +1,22 @@
 # 分支与集成状态
 
-2026-12-29 在 `codex/n3-unified-integration@00c4c66` 通过全部 6 类 7 项远端 CI（`#52348669599`）并收口 `AUTO-06A/B` 待办记录（`38ce7dd`）后，经用户确认执行独立 `v1.2.0` 升版（同步 `version.py` 及 20 个派生清单与真值文档）。`main` 与公开下载仍保持 `v1.0.0`（`b44f1f2`），未合并 `main`、未打标签、未部署 Pages；`WS-18` 开源打赏方案（含个人收款码）继续仅保存在纯本地分支 `codex/ws18-sponsor-hold@f8e3ef6`。
+2026-12-30 按所有者明确授权，协同 Codex 在 `codex/v1.2-ux-redesign` 完成 `REL-PRIVACY-01` 代码收口（Rust `CARGO_ENCODED_RUSTFLAGS` 路径重映射、内嵌 Python `-B` 防 `.pyc` 缓存与二进制/字节码宿主路径扫描阻断门禁）、全仓 42 个活跃文件（含 `NOTICE`）迁至 `FallenStudio/InvoiceHub` 与 `fallenstudio.github.io`、重写 `README.md` 与 13 张零元数据脱敏截图（确认保留 `WS-18`），清理本地 `src-tauri/.public-preview-staging/`，并将 `codex/n3-unified-integration@a5cb95f` 之后的纯本地重构历史净化压缩为干净 DCO 提交后推送至 `origin/codex/v1.2-ux-redesign`（同步按所有者授权更新线上 `main` 的首页 `README.md` 与 13 张截图，未将未重打验收的 `v1.2.0` 业务代码合入 `main`，既有 `Preview.java` 未暂存删除继续保留未动）。
+
+2026-12-30 从 `codex/v1.2-ux-redesign@f8839b1` 接续，与 Codex `gpt-6.3-astra (high)` 零冲突并行完成全系统三层可视化导览（覆盖全站 9 大模块与「总览 → 资料 → 经营 → 做账」核心链路）、多标签独立滚动修复、目录单行操作收口，以及 `BK-02`、`COST-10`、`WS-20~23`、`AGENT-05` 协同增强（本地 DCO 提交含前后端、测试、构建产物与架构/真值文档）。保持五外观原色、`API_CONTRACT_VERSION` 与 `main@b44f1f2`（`v1.0.0`）不变，未推送、未合入 `main`、未打包、未触碰真实资料夹与既有未暂存删除项 `tools/ofd-preview/src/main/java/com/invoicehub/ofd/Preview.java`，候选继续冻结。
+
+2026-12-30 从 `codex/v1.2-ux-redesign@b3f6539` 接续[首次录入与票面核对](USER_GUIDE.md#folder-guide)。本地 DCO 范围为页面、合成回归、构建资源和文档。未合入 `main@b44f1f2`、未推送、未打包。保留既有 OFD 源文件未暂存删除，候选继续冻结。
+
+2026-12-30 从 `codex/v1.2-ux-redesign@f39f9bb` 接续公司资料夹匹配与录入预览。仅本地 DCO 提交通用代码、合成测试、构建资源与文档，保留既有 OFD 源文件的未暂存删除。未推送、未合入 `main@b44f1f2`，未重打成品。候选仍处于冻结状态。
+
+2026-12-30 从 `codex/v1.2-ux-redesign@7d7d1ee` 接续[三方体验走查](PRODUCT_BACKLOG.md#ux-review-120)。本轮本地提交涵盖首页、公司与目录、银行一致性、税务提示、测试、重建资源和文档。未合入 `main@b44f1f2`，未推送、打包或部署。保留既有 OFD 源文件的未暂存删除。下文历史净化、暂存目录清理与新成品验收仍待处理。
+
+2026-12-30 在 `codex/v1.2-ux-redesign` 接续 `e11f0d0` 分步完成视觉精修、脱敏收口与首页多布局日程/截止工作台开发（均未推送、未合入 `main`）：`575b249` / `4dc1fd5` / `7a39cce`（导航栏与三项顶置快捷入口微调）、`5b68bfa`（五皮肤原色不变的极简台账升级、系统正文字体设置、新电源开关与显式动效）、`98a4146` / `148b272`（全面脱敏收口、铃铛防挤压、合入 Codex `bank-mobile.patch`、回单超 100/200 条服务端分页与 `409` 全入口防死锁）、`a811c72`（桌面左栏 `v-tooltip` 右侧弹出防遮挡与悬停缩放收敛）、`5295b8d`（`hi.` 单击清空标签页与撤销、独立 SQLite 周期 Markdown 待办与重构办税日历）、`781df4e`（可拖拽 12px 分割条与 4 款单实例首页布局含嵌入式 7 天周历）、`82167a9`（协同 Codex `gpt-6.3-astra max` 落地轻量日程时间确认、精确划去完成时刻、跨周期截止前持续提醒、一键延至明天、原记录撤销 `restore_token` 与 12366 多行征期自动清洗），随后补充本轮文档同步提交。`main` 仍停留在 `b44f1f2`（`v1.0.0`），旧候选包继续作废；推送远端或重打成品前须经用户授权净化本地未推送历史提交（`d10b40c` / `e79cb93` / `5b68bfa`）中的旧敏感测试字样并清理被忽略的 `src-tauri/.public-preview-staging/`；工作树开工前既有的未提交删除项 `tools/ofd-preview/src/main/java/com/invoicehub/ofd/Preview.java` 全程保留未动。
+
+2026-12-29 在 `codex/v1.2-ux-redesign`（起点 `codex/n3-unified-integration@a5cb95f`）冻结 `v1.2.0` 发布并分步本地 DCO 提交完成 M0a–M3 产品体验重构与实机 Chrome E2E 收口：`1718e52`（M0a 目录止血与状态单胶囊）、`bf97feb`（M0b 定点迁回 [WS-18](SPONSOR_DONATION_DESIGN.md)）、`926fad4`（设计标准与页面规则）、`2e50efc`（M1-A 五模块导航/唯一公司上下文/独立标签组/单宿主）、`56ece9b`（M1-B 工具栏单主按钮与更新下拉/文案清理）、`d10b40c`（M2 银行逐笔只读接口/对账单 PDF 预览/四页签工作台）、`e79cb93`（M3 总览瘦身/独立全宽月度核对/凭证往返保活）、`e11f0d0`（侧栏 `Escape` 关闭浮层与 Chrome E2E 对齐）。旧候选目录 `dist/candidates/20261229-v1.2.0-*` 已取消发布资格；`main` 仍为 `b44f1f2`（`v1.0.0`），未推送、未合入 `main`、未打标签或部署 Pages。
+
+2026-12-29 M0b 在 `codex/v1.2-ux-redesign@1718e52` 的工作区从 `codex/ws18-sponsor-hold@f8e3ef6` 定点迁回 [WS-18](SPONSOR_DONATION_DESIGN.md)。保留 M0a，未推送或部署。
+
+2026-12-29 在 `codex/n3-unified-integration@00c4c66` 通过全部 6 类 7 项远端 CI（`#52348669599`）并收口 `AUTO-06A/B` 待办记录（`38ce7dd`）后，经用户确认执行独立 `v1.2.0` 升版（同步 `version.py` 及 20 个派生清单与真值文档）。`main` 与公开下载仍保持 `v1.0.0`（`b44f1f2`），未合并 `main`、未打标签、未部署 Pages；`WS-18` 开源打赏方案（含个人收款码）升版时仅保存在纯本地分支 `codex/ws18-sponsor-hold@f8e3ef6`。
 
 2026-12-28 按用户要求将 `WS-18` 开源打赏方案（含个人收款码）单独拆出保存在纯本地分支 `codex/ws18-sponsor-hold`（不推送），从 `963776c` 干净重建 `codex/n3-unified-integration`：完整保留无签名双平台手工下载更新（`manual.json`/`latest.json`）与 GitHub Pages 门禁、正式非快进合入 `codex/release-readiness@b7366e4`、重建干净 `web/static/app/`，并补齐推前护栏、REL-02 许可、隔离 `HOME` 原生 OFD 修复及全套跨平台 CI 修复。`main` 仍为 `b44f1f2`，未合入 `main` 或部署 Pages。
 
@@ -161,7 +177,7 @@ Windows 来源分支 `codex/windows-alpha2-release-source` 已取得，精确提
 
 Mac DMG 为 `169041824` bytes，SHA-256 `c9076f464e8544391314eda0bd277aee047ba27623f572c265d1d91e8e7cd6da`；Windows ZIP 为 `114288563` bytes，SHA-256 `85284a9d0024da1c50c81fa011b21c802429db3b1ad7c5de0a666de290eec461`。10 项发布输入位于 ignored 的 `dist/candidates/20260910-alpha2-opt1-release/`，Mac 原始 App、离线/原生 OFD/正常启动报告位于 `dist/candidates/20260910-alpha2-opt1-macos-0d5239f/`。这些文件保留供发布复验和回退，不作为源码提交。
 
-[优化批次发布页](https://github.com/lyc1126/InvoiceHub/releases/tag/v0.3.0-alpha.2-opt.1)已公开，10 项资源的服务器哈希核对一致；旧 alpha.2 不覆盖。Mac 已通过离线、包内 OFD 两页及正常配置的 ready/资源/monitor 验收，隔离 HOME 自动验收未通过的限制继续披露。
+[优化批次发布页](https://github.com/FallenStudio/InvoiceHub/releases/tag/v0.3.0-alpha.2-opt.1)已公开，10 项资源的服务器哈希核对一致；旧 alpha.2 不覆盖。Mac 已通过离线、包内 OFD 两页及正常配置的 ready/资源/monitor 验收，隔离 HOME 自动验收未通过的限制继续披露。
 
 ### 初版 alpha.2 候选（2026-09-08）
 
@@ -178,6 +194,6 @@ Mac DMG 为 `169041824` bytes，SHA-256 `c9076f464e8544391314eda0bd277aee047ba27
 
 本轮已收到与 Mac 同源的 Windows x64 portable 候选及其 SHA sidecar、build receipt。receipt 记录 `source_commit=55a59870630198b7b8b055b85decfaa5bb360db6`、`core_build_id=c081eb0348cc3f1d8192b5e243b65877ca7650147dad86bd480468838716c2bf`、ZIP 大小 `58040173` bytes、SHA-256 `f7c03a502d06d19faa61ee5f9ed859c4da3f57c6789f52014dec3fd4005a6ff3`，类型为 unsigned portable，`updater_enabled=false`。Windows 完整包由用户说明已验证后交付；本机独立静态验包和收据/实际 ZIP SHA-256 核对通过，不把本机检查描述为 Windows 真机运行验收。后续双平台候选使用同一 source/core 身份闭合。
 
-`v0.3.0-alpha.2` Tag 已按所有者确认，从旧提交调整到本轮双端共同源码；注释 Tag 对象为 `ffdfa9361115a4948f7592ec9a1b2c2cb88c2c52`。[公开 Pre-release](https://github.com/lyc1126/InvoiceHub/releases/tag/v0.3.0-alpha.2) 已发布 8 项资源；服务器大小和 SHA-256 均匹配本地清单，8 项公开资源重下载复验也全部一致。本次 Tag 发布操作未改动 main、其它 Tag 或更新 Feed；README 文档随后通过独立提交更新主线。
+`v0.3.0-alpha.2` Tag 已按所有者确认，从旧提交调整到本轮双端共同源码；注释 Tag 对象为 `ffdfa9361115a4948f7592ec9a1b2c2cb88c2c52`。[公开 Pre-release](https://github.com/FallenStudio/InvoiceHub/releases/tag/v0.3.0-alpha.2) 已发布 8 项资源；服务器大小和 SHA-256 均匹配本地清单，8 项公开资源重下载复验也全部一致。本次 Tag 发布操作未改动 main、其它 Tag 或更新 Feed；README 文档随后通过独立提交更新主线。
 
 </details>

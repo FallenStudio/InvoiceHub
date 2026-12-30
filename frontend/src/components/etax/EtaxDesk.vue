@@ -15,8 +15,9 @@ const { state, run, start, loadState, recover, acknowledgeRecovery } = controlle
 const activeTab = ref<"snapshots" | "prefiling" | "writeback">("snapshots");
 
 const stagedKindCount = computed(() => Object.keys(state.data?.snapshots ?? {}).length);
+// 快照按种类增量暂存。缺少异常清单时无法统计，只有实际返回的清单才有零值。
 const unresolvedAbnormalCount = computed(
-  () => (state.data?.snapshots.abnormal_invoices ?? []).filter((row) => !row.resolved).length,
+  () => state.data?.snapshots.abnormal_invoices?.filter((row) => !row.resolved).length,
 );
 
 const lockedActionLabel = computed(() => {
@@ -36,7 +37,7 @@ void run(start);
     </p>
 
     <template v-else>
-      <div class="etax-kpis">
+      <div v-if="state.data" class="etax-kpis">
         <div class="overview-kpi" :class="state.data?.subject_fingerprint ? 'overview-kpi--key' : ''">
           <span class="overview-kpi__label">主体绑定与版本</span>
           <strong class="overview-kpi__value">
@@ -56,17 +57,18 @@ void run(start);
         <div class="overview-kpi">
           <span class="overview-kpi__label">异常凭证红灯</span>
           <strong class="overview-kpi__value" :class="unresolvedAbnormalCount ? 'blocked' : ''">
-            {{ unresolvedAbnormalCount }}
+            {{ unresolvedAbnormalCount ?? "—" }}
           </strong>
-          <small class="overview-kpi__note">
-            {{ unresolvedAbnormalCount ? "未解除红灯，阻断抵扣" : "无未解除异常凭证" }}
+          <small v-if="unresolvedAbnormalCount == null" class="overview-kpi__note">异常清单未暂存，待核对</small>
+          <small v-else class="overview-kpi__note">
+            {{ unresolvedAbnormalCount ? "未解除红灯，阻断抵扣" : "暂存清单中无未解除记录" }}
           </small>
         </div>
 
         <div class="overview-kpi">
-          <span class="overview-kpi__label">已应用回写回执</span>
+          <span class="overview-kpi__label">已回写到本机的回执</span>
           <strong class="overview-kpi__value">{{ state.data?.applied_previews.length ?? 0 }}</strong>
-          <small class="overview-kpi__note">重复应用将被后端 409 拒绝</small>
+          <small class="overview-kpi__note">同一回执不能重复回写</small>
         </div>
       </div>
 

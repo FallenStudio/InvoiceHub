@@ -168,7 +168,7 @@ def test_company_trash_blocked_when_monitored(app, client, tmp_path: Path) -> No
         json={"revision": _rev(client)},
     ).json()
     assert preview["can_trash"] is False
-    assert "监控" in preview["blocked_reason"]
+    assert "与当前监控目录重叠" in preview["blocked_reason"]
 
     denied = client.post(
         f"/api/v1/companies/{company_id}/trash",

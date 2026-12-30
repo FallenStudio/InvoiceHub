@@ -218,6 +218,16 @@ def router() -> APIRouter:
             lambda: _state(request).company_views.directory_invoice_detail(company_id, key, invoice_key)
         )
 
+    @routes.get("/api/v1/companies/{company_id}/directories/{key}/invoices/{invoice_key}/ledger-trace",
+                openapi_extra={"parameters": [{"name": "snapshot_revision", "in": "query", "required": True,
+                                               "schema": {"type": "string", "minLength": 1}}]})
+    async def invoice_ledger_trace(request: Request, company_id: str, key: str, invoice_key: str,
+                                   start: str = "", end: str = ""):
+        # 缺少版本和期间非法都由公司服务返回统一的 COMPANY_LEDGER_INVALID。
+        revision = request.query_params.get("snapshot_revision", "")
+        return await _call(lambda: _state(request).company_views.invoice_ledger_trace(
+            company_id, key, invoice_key, revision, start=start, end=end))
+
     @routes.patch("/api/v1/companies/{company_id}/directories/{key}/invoices/{invoice_key}/manual-fields")
     async def company_directory_manual_fields(request: Request, company_id: str, key: str, invoice_key: str):
         _require_same_origin_write(request)
@@ -327,6 +337,86 @@ def router() -> APIRouter:
         b_company: str = Query(""),
     ):
         return await _call(lambda: _state(request).company_views.same_number(company_id, a, b, b_company_id=b_company))
+
+    @routes.get("/api/v1/companies/{company_id}/bank/transactions")
+    async def company_bank_transactions(
+        request: Request,
+        company_id: str,
+        dir_key: str = Query("bank_flow_dir", min_length=1),
+        view: Literal["flows", "receipts", "months", "sources"] = "flows",
+        start: str = Query(""),
+        end: str = Query(""),
+        account_ref: str = Query(""),
+        direction: Literal["all", "in", "out"] = "all",
+        match_status: Literal["all", "matched", "unmatched", "ambiguous", "standalone", "undated"] = "all",
+        source_ref: str = Query(""),
+        q: str = Query("", max_length=200),
+        sort: Literal["date_desc", "date_asc", "amount_desc", "amount_asc"] = "date_desc",
+        page: int = Query(1, ge=1),
+        page_size: int = Query(100, ge=1, le=200),
+    ):
+        expected_snapshot = (request.headers.get("X-InvoiceHub-Bank-Snapshot") or "").strip()
+        return await _call(
+            lambda: _state(request).company_views.bank_transactions.query(
+                company_id,
+                dir_key=dir_key,
+                view=view,
+                start=start,
+                end=end,
+                account_ref=account_ref,
+                direction=direction,
+                match_status=match_status,
+                source_ref=source_ref,
+                q=q,
+                sort=sort,
+                page=page,
+                page_size=page_size,
+                expected_snapshot=expected_snapshot,
+            )
+        )
+
+    @routes.post("/api/v1/companies/{company_id}/bank/statement-preview-jobs")
+    async def create_bank_statement_preview(request: Request, company_id: str):
+        _require_same_origin_write(request)
+        body = await _json_body(request)
+        try:
+            result = await run_in_threadpool(_state(request).company_views.bank_previews.create, company_id, body)
+            return JSONResponse(result, headers=PREVIEW_CONTENT_HEADERS)
+        except FilePreviewError as exc:
+            raise HTTPException(exc.status_code, detail=str(exc), headers=PREVIEW_CONTENT_HEADERS) from None
+        except CompanyRegistryError as exc:
+            return _error_response(exc)
+
+    @routes.get("/api/v1/companies/{company_id}/bank/statement-preview-jobs/{job_id}/pages/{page_number}")
+    def bank_statement_preview_page(request: Request, company_id: str, job_id: str, page_number: int):
+        try:
+            page = _state(request).company_views.bank_previews.page(company_id, job_id, page_number)
+            return Response(page.content, media_type="image/png", headers=PREVIEW_CONTENT_HEADERS)
+        except FilePreviewError as exc:
+            raise HTTPException(exc.status_code, detail=str(exc), headers=PREVIEW_CONTENT_HEADERS) from None
+        except CompanyRegistryError as exc:
+            return _error_response(exc)
+
+    @routes.get("/api/v1/companies/{company_id}/bank/statement-preview-jobs/{job_id}/pages/{page_number}/layer")
+    def bank_statement_preview_layer(request: Request, company_id: str, job_id: str, page_number: int):
+        try:
+            layer = _state(request).company_views.bank_previews.text_layer(company_id, job_id, page_number)
+            return JSONResponse(layer, headers=PREVIEW_CONTENT_HEADERS)
+        except FilePreviewError as exc:
+            raise HTTPException(exc.status_code, detail=str(exc), headers=PREVIEW_CONTENT_HEADERS) from None
+        except CompanyRegistryError as exc:
+            return _error_response(exc)
+
+    @routes.post("/api/v1/companies/{company_id}/bank/statement-preview-jobs/{job_id}/keep-alive")
+    def keep_bank_statement_preview(request: Request, company_id: str, job_id: str):
+        _require_same_origin_write(request)
+        try:
+            result = _state(request).company_views.bank_previews.keep_alive(company_id, job_id)
+            return JSONResponse(result, headers=PREVIEW_CONTENT_HEADERS)
+        except FilePreviewError as exc:
+            raise HTTPException(exc.status_code, detail=str(exc), headers=PREVIEW_CONTENT_HEADERS) from None
+        except CompanyRegistryError as exc:
+            return _error_response(exc)
 
     @routes.post("/api/v1/companies/{company_id}/receipt-preview-jobs")
     async def create_receipt_preview(request: Request, company_id: str):

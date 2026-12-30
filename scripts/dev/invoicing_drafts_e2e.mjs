@@ -18,8 +18,6 @@ for (const skin of ["light","website-dark","no-skin"]) {
       const fill = (name,value)=>desk.getByLabel(name,{exact:true}).fill(value);
       const open = async()=>{
         await page.goto(url);
-        if(page.viewportSize().width===390) await button("公司与目录");
-        await page.getByRole("button",{name:/成本V2合成公司（/}).click();
         await desk.waitFor();
         if(skin==="website-dark") await page.waitForFunction(()=>document.documentElement.dataset.activeSkin==="website-dark");
         else assert.equal(await page.locator("link[data-active-skin]").count(),0);
@@ -101,7 +99,7 @@ for (const skin of ["light","website-dark","no-skin"]) {
         if (!(await node("开具发票").isVisible())) await page.locator(".ws-sidebar .ws-toggle").first().click();
         await node("开具发票").click();
         const picker=page.waitForEvent("filechooser");
-        await button("批量添加发票…");
+        await button("＋ 添加发票");
         const xml = '<EInvoice><Header><InvoiceNumber>12345678901234567890</InvoiceNumber><IssueDate>2026-07-31</IssueDate>'+
           '<SellerName>合成公司</SellerName><BuyerName>合成购方</BuyerName><TotalAmWithoutTax>200</TotalAmWithoutTax>'+
           '<TotalTaxAm>26</TotalTaxAm><TotalTaxIncludedAmount>226</TotalTaxIncludedAmount></Header>'+

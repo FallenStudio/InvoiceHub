@@ -102,8 +102,8 @@
 | **1. 更新与日志** | **检查更新** | 按钮/可点击行，调用 `POST /api/v1/update/check`（`force: true`）；就地展示中文状态，发现新版时展开版本号、发布时间、大小、SHA-256 及「前往下载」「安装更新」按钮，并实时同步左栏 `↑` 徽标。 |
 | | **更新日志** | 副标题“重新查看此版本的更新内容”，右侧显示当前版本徽标（如 `v1.0.0 >`）；点击在应用内 `WsModal` **离线展示当前版本用户向更新要点**，弹窗底部提供「在 GitHub 查看完整变更记录 ↗」外链（走后端白名单外链接口）。 |
 | | **自动检查更新** | 行内开关（双向同步 `preferences.auto_check_updates`），副标题明确：“关闭后，仅在你手动点击「检查更新」时才查找新版本；仅读取公开版本信息，绝不静默下载或安装”。（「界面与偏好」保留同源或改为指向此处，避免两处口径漂移。） |
-| **2. 官网与开发者** | **官网** | 右侧显示 `lyc1126.github.io/InvoiceHub ↗`（带离线优先提示）；点击默认调用 `POST /api/v1/settings/open-local-page`（`page: "website"`）在系统默认浏览器打开内嵌离线官网 `/website/`（不强依赖网络），并可在行内次级链接或官网页内访问在线域名 `https://lyc1126.github.io/InvoiceHub/`。 |
-| | **开发者** | 右侧显示 `手冻僵的Fallen ↗`；点击经后端白名单外链接口（`POST /api/v1/about/links/developer`）在系统默认浏览器打开固定主页 `https://github.com/lyc1126`（署名与链接统一维护在 `src/invoice_hub/version.py`，禁止前端硬编码外部 URL）。 |
+| **2. 官网与开发者** | **官网** | 右侧显示 `fallenstudio.github.io/InvoiceHub ↗`（带离线优先提示）；点击默认调用 `POST /api/v1/settings/open-local-page`（`page: "website"`）在系统默认浏览器打开内嵌离线官网 `/website/`（不强依赖网络），并可在行内次级链接或官网页内访问在线域名 `https://fallenstudio.github.io/InvoiceHub/`。 |
+| | **开发者** | 右侧显示 `手冻僵的Fallen ↗`；点击经后端白名单外链接口（`POST /api/v1/about/links/developer`）在系统默认浏览器打开固定主页 `https://github.com/FallenStudio`（署名与链接统一维护在 `src/invoice_hub/version.py`，禁止前端硬编码外部 URL）。 |
 | **3. 反馈与诊断** | **报告问题** | 右侧显示 `>`；点击打开既有 [FeedbackDialog.vue](../frontend/src/components/FeedbackDialog.vue) 并预选 `kind = "bug"`，完整保留预览、公开确认与无中转降级（复制脱敏环境 + 跳转公开 GitHub Issue）。 |
 | | **功能建议** | 右侧显示 `GitHub ↗` 或 `>`；点击打开 `FeedbackDialog.vue` 并预选 `kind = "feature"`（延续 `FEEDBACK-01` 方案 A 降级跳转 GitHub Issue，未来启用公网中转后无缝复用）。 |
 | | **导出诊断报告** | 点击直接调用 `POST /api/v1/diagnostics/support-package` 导出脱敏支持包，结果反馈与「诊断与支持」面板保持一致；**卡片下方固定展示坦诚说明**：“包含系统信息和诊断日志。部分路径和已识别的敏感字段会被遮盖；仍可能保留少量事件或命令片段。分享前请检查内容。” |

@@ -8,6 +8,7 @@ import WorkspaceConsistency from "../src/components/WorkspaceConsistency.vue";
 import WorkspaceDocuments from "../src/components/WorkspaceDocuments.vue";
 import WorkspaceOcr from "../src/components/WorkspaceOcr.vue";
 import type { Company } from "../src/api/types";
+import { useCompaniesStore } from "../src/stores/companies";
 import { useModulesStore } from "../src/stores/modules";
 
 const COMPANY: Company = {
@@ -135,6 +136,7 @@ describe("Wave 4 native Vue modules", () => {
   });
 
   it("renders company-wide WorkspaceConsistency with pending invoice review and bank consistency checks", async () => {
+    let bankOverride: (Record<string, unknown> & { issues: unknown[] }) | undefined;
     const company = {
       id: "co_1",
       name: "一致性测试公司",
@@ -154,6 +156,7 @@ describe("Wave 4 native Vue modules", () => {
       "fetch",
       vi.fn(async (url: string, init?: RequestInit) => {
         calls.push(`${init?.method ?? "GET"} ${url}`);
+        if (url.startsWith("/api/v1/companies/co_2/consistency")) return jsonResponse({ detail: "报告暂不可用" }, 503);
         if (url.startsWith("/api/v1/companies/co_1/consistency")) {
           return jsonResponse({
             ok: true,
@@ -169,12 +172,12 @@ describe("Wave 4 native Vue modules", () => {
               format_mismatch_count: 1,
               bank_state: "ok",
               bank_checks_ok: false,
-              bank_issue_count: 2,
-              bank_error_count: 1,
-              bank_warning_count: 1,
-              bank_unrecognized_count: 1,
+              bank_issue_count: bankOverride?.issues.length ?? 2,
+              bank_error_count: bankOverride ? 0 : 1,
+              bank_warning_count: bankOverride ? 0 : 1,
+              bank_unrecognized_count: bankOverride ? 0 : 1,
               misfiled_period_count: 0,
-              stale_directory_count: 0,
+              stale_directory_count: 1,
               total_attention_count: 4,
             },
             pending_invoices: [
@@ -244,8 +247,9 @@ describe("Wave 4 native Vue modules", () => {
                 { level: "警告", code: "UNRECOGNIZED_FILE", category: "unrecognized", message: "未知.csv：未识别银行版式", dir_key: "bank_flow_dir", file_name: "未知.csv" },
               ],
               stats: { issue_count: 2, error_count: 1, warning_count: 1, notice_count: 0, unrecognized_count: 1, account_count: 1 },
+              ...bankOverride,
             },
-            period_checks: [],
+            period_checks: [{ dir_key: "bank_flow_dir", dir_label: "银行流水", mismatched: 0, outside: 1, items: [], error: "" }],
           });
         }
         return jsonResponse({ ok: true });
@@ -262,6 +266,13 @@ describe("Wave 4 native Vue modules", () => {
     // Default tab lands on pending invoices and shows exact missing reason
     expect(wrapper.text()).toContain("253220000000077700002");
     expect(wrapper.text()).toContain("未识别发票大类");
+    const directories = wrapper.get(".consistency-kpi-btn:last-child");
+    expect(directories.classes()).toContain("is-alert");
+    expect(directories.findAll(".consistency-dir-counts > span").map((item) => item.text())).toEqual(["0错放属期文件", "1待核实目录"]);
+    await directories.trigger("click");
+    expect(wrapper.text()).toContain("1 个文件所在目录未标明属期");
+    expect(wrapper.text()).not.toContain("未发现放错属期文件");
+    await wrapper.get(".consistency-kpi-btn:first-child").trigger("click");
 
     // Clicking "核对" opens the split-pane InvoiceManualEditModal
     await wrapper.get("button.consistency-act-btn").trigger("click");
@@ -280,15 +291,71 @@ describe("Wave 4 native Vue modules", () => {
     expect(wrapper.text()).toContain("缺 2026-10 对账单");
     expect(wrapper.text()).toContain("未知.csv");
     expect(calls.some((c) => c.startsWith("GET /api/v1/companies/co_1/consistency"))).toBe(true);
+    const bankPanel = () => wrapper.get('[aria-label="银行流水一致性核查"]');
+    expect(bankPanel().text()).toContain("校验未通过");
+    const reloadBank = async (overrides: Record<string, unknown>) => {
+      bankOverride = {
+        checks_ok: true, checks: [], issues: [], unrecognized_files: [], accounts: [],
+        stats: { error_count: 0, warning_count: 0, notice_count: 0 },
+        ...overrides,
+      };
+      await wrapper.get(".ws-row-actions button").trigger("click");
+      await flushPromises();
+    };
+    await reloadBank({ state: "no_statements" });
+    expect(bankPanel().text()).toContain("尚未识别到对账单");
+    expect(wrapper.text()).not.toContain("校验一致");
+    await reloadBank({ recognition_complete: false });
+    expect(bankPanel().text()).toContain("部分文件待识别");
+    expect(bankPanel().find(".banner--ok").exists()).toBe(false);
+    await reloadBank({ stats: { notice_count: 1 }, issues: [{ level: "提示", message: "整月资料待确认" }] });
+    expect(bankTab.text()).toContain("（1）");
+    await wrapper.get('input[type="checkbox"]').setValue(true);
+    await flushPromises();
+    expect(bankPanel().text()).toContain("取消“仅看异常与差异”可查看提示");
+    expect(bankPanel().find(".banner--ok").exists()).toBe(false);
+    await reloadBank({});
+    expect(bankPanel().get(".banner--ok").text()).toContain("已识别对账单未发现校验异常");
+    await wrapper.setProps({ company: { ...company, id: "co_2" } });
+    await flushPromises();
+    expect(wrapper.find(".consistency-kpis").exists()).toBe(false);
+    expect(wrapper.find('[role="alert"]').exists()).toBe(true);
   });
 
   it("renders WorkspaceDocuments batch handoff, existing-file modal, and outbound provisional guard", async () => {
     const calls: string[] = [];
+    const companies = useCompaniesStore();
+    companies.list = {
+      ok: true,
+      revision: 1,
+      monitored_company_id: "co_1",
+      target_id: "t1",
+      watch_dir: "/synthetic/co_1/成本发票",
+      companies: [
+        {
+          id: "co_1",
+          name: "测试公司",
+          root_dir: "/synthetic/co_1",
+          root_path: "/synthetic/co_1",
+          root_status: "present",
+          monitored: true,
+          monitored_subdir_key: "cost_invoice_dir",
+          missing_subdir_count: 0,
+          taxpayer_periods: [],
+          current_taxpayer_type: "general",
+          current_taxpayer_label: "一般纳税人",
+          subdirs: [
+            { key: "cost_invoice_dir", label: "成本发票", relative_path: "成本发票", path: "/synthetic/co_1/成本发票", status: "present" },
+          ],
+        },
+      ],
+    };
+    companies.selectCompany("co_1");
     sessionStorage.setItem(
       "invoicehub.inbound-selection",
       JSON.stringify({ version: 1, created_at: Date.now(), target_id: "t1", items: [{ invoice_key: "0", source_path: "/synthetic/a.pdf" }] }),
     );
-    useModulesStore().open("documents", "/documents?batch=inbound");
+    useModulesStore().inbound = { companyId: "co_1", targetId: "t1", generation: companies.contextGeneration, token: 1 };
 
     vi.stubGlobal(
       "fetch",
@@ -344,7 +411,10 @@ describe("Wave 4 native Vue modules", () => {
       }),
     );
 
-    const wrapper = mount(WorkspaceDocuments, { props: { active: true }, attachTo: document.body });
+    const wrapper = mount(WorkspaceDocuments, {
+      props: { active: true, companyId: "co_1", dirKey: "cost_invoice_dir", targetId: "t1" },
+      attachTo: document.body,
+    });
     cleanups.push(() => wrapper.unmount());
     await flushPromises();
     expect(wrapper.text()).toContain("批量开具入库单");

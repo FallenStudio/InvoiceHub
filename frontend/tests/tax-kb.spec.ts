@@ -1020,7 +1020,7 @@ describe("TaxKnowledge company notes scope (TAX-01 K1.5)", () => {
 });
 
 describe("Tax KB three-source UX & HomeView filing calendar layout (TAX-01)", () => {
-  it("mounts TaxFilingCalendarCard above the welcome block on HomeView, renders the calendar grid and supports one-click online recovery", async () => {
+  it("mounts TaxFilingCalendarCard alongside HomeTaskBoard inside HomeView workbench, renders the calendar grid and supports one-click online recovery", async () => {
     let online = false;
     let rev = 1;
     const calendarUrls: string[] = [];
@@ -1085,7 +1085,7 @@ describe("Tax KB three-source UX & HomeView filing calendar layout (TAX-01)", ()
     const companies = useCompaniesStore();
     companies.list = { ok: true, target_id: "", watch_dir: "", companies: [], monitored_company_id: null, revision: 1 };
     const workspace = useWorkspaceStore();
-    workspace.tabs = [];
+    for (const tab of [...workspace.tabs]) workspace.close(tab.id);
     workspace.seeded = true;
 
     const wrapper = mount(HomeView, {
@@ -1093,10 +1093,12 @@ describe("Tax KB three-source UX & HomeView filing calendar layout (TAX-01)", ()
     });
     await flushPromises();
 
-    // Blue-box calendar must appear strictly BEFORE the moved-down red-box welcome block in DOM order.
+    // Redesigned start workbench mounts both the Notion Markdown task board and the 12366 filing calendar.
     const calEl = wrapper.get("section.tax-cal-card").element;
-    const welcomeEl = wrapper.get(".ws-start-welcome").element;
-    expect(Boolean(calEl.compareDocumentPosition(welcomeEl) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+    const taskBoardEl = wrapper.get('section[aria-label="周期任务清单"]').element;
+    expect(wrapper.find(".home-workbench").exists()).toBe(true);
+    expect(calEl).toBeTruthy();
+    expect(taskBoardEl).toBeTruthy();
     expect(wrapper.text()).toContain("本地缓存");
     expect(calendarUrls).toHaveLength(0);
 

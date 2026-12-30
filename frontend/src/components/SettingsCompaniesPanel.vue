@@ -1,14 +1,12 @@
 <script setup lang="ts">
 import type { Company } from "../api/types";
 import { useCompaniesStore } from "../stores/companies";
-import { useModulesStore } from "../stores/modules";
 import { useWorkspaceStore } from "../stores/workspace";
 
 const emit = defineEmits<{ navigate: [path: string] }>();
 
 const companiesStore = useCompaniesStore();
 const workspace = useWorkspaceStore();
-const modules = useModulesStore();
 
 function presentSubdirCount(company: Company): { present: number; total: number } {
   const visible = company.subdirs.filter((item) => !item.hidden);
@@ -24,7 +22,7 @@ function openCompanyProfileSettings(company: Company): void {
 }
 
 function openCompanyModule(company: Company, moduleId: "costs" | "bookkeeping"): void {
-  modules.select(moduleId, { kind: "company", companyId: company.id });
+  if (!companiesStore.selectCompany(company.id)) return;
   emit("navigate", moduleId === "costs" ? "/costs" : "/bookkeeping");
 }
 </script>

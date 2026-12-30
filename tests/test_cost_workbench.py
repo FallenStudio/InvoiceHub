@@ -338,3 +338,77 @@ def test_source_exclusion_keeps_project_and_details(env):
     reference = client.get(url, params={"view": "reference"}).json()
     assert reference["total"] == 1 and reference["summary"]["purchase_gross"] == "3390.00"
     assert _tree(root) == before
+
+
+@pytest.mark.parametrize("basis", ["smart", "actual_only", "manual_only"])
+def test_reference_gross_uses_only_the_displayed_source(env, basis):
+    app, client, root, _, base = env
+    stock = _read_stock(client, base)
+    keys = {row["spec"]: row["key"] for row in stock["items"]}
+    _save_estimates(client, base, stock, {keys["14E"]: "2"})
+
+    def read():
+        response = client.get(base + "/ledger", params={"basis": basis, "view": "reference", "pricing_date": "2026-07-31"})
+        assert response.status_code == 200, response.text
+        data = response.json()
+        summary = data["summary"]
+        assert Decimal(summary["issued_actual_gross"]) + Decimal(summary["issued_estimated_gross"]) == Decimal(summary["issued_gross"])
+        return {item["spec"]: item for item in data["items"]}, summary
+
+    rows, summary = read()
+    assert rows["12E"]["actual_gross"] == "1695.00"
+    assert rows["12E"]["estimated_gross"] is rows["12E"]["estimated_gross_unit_price"] is None
+    assert rows["14E"]["actual_gross"] is None
+    estimate = rows["14E"]["estimated_gross"]
+    assert isinstance(estimate, str) and Decimal(estimate) == 2 * Decimal(rows["14E"]["estimated_gross_unit_price"])
+    assert summary["issued_actual_gross"] == ("0.00" if basis == "manual_only" else "1695.00")
+    assert summary["issued_estimated_gross"] == ("0.00" if basis == "actual_only" else estimate)
+
+    _write_invoice(root, "开具发票", "6", "2026-07-25", "2", "500", "65", spec="14E")
+    _sync(app, root / "开具发票")
+    rows, summary = read()
+    item = rows["14E"]
+    assert item["state"] == "auto_reconciled"
+    assert item["actual_gross"] == "565.00" and item["estimated_gross"] == estimate
+    assert item["display_remaining_quantity"] == "8"
+    manual = basis == "manual_only"
+    assert item["issued_gross"] == (estimate if manual else "565.00")
+    assert summary["issued_actual_gross"] == ("0.00" if manual else "2260.00")
+    assert summary["issued_estimated_gross"] == (estimate if manual else "0.00")
+
+
+@pytest.mark.parametrize("basis", ["smart", "actual_only", "manual_only"])
+def test_reference_unpriced_estimate_is_unknown_only_when_selected(env, monkeypatch, basis):
+    _, client, _, _, base = env
+    stock = _read_stock(client, base)
+    key = next(row["key"] for row in stock["items"] if row["spec"] == "14E")
+    _save_estimates(client, base, stock, {key: "3"})
+    monkeypatch.setattr("invoice_hub.services.cost_ledgers.select_rule", lambda *a, **kw: ({"tax_method": "special"}, []))
+    result = client.get(base + "/ledger", params={"basis": basis, "pricing_date": "2026-07-31"}).json()
+    item = next(row for row in result["items"] if row["key"] == key)
+    assert item["estimated_gross_unit_price"] is item["estimated_gross"] is None
+    summary = result["summary"]
+    assert summary["issued_actual_gross"] == ("0.00" if basis == "manual_only" else "1695.00")
+    assert summary["issued_estimated_gross"] == ("0.00" if basis == "actual_only" else None)
+    assert summary["issued_gross"] == ("1695.00" if basis == "actual_only" else None)
+
+
+def test_estimate_uses_its_own_quantity_tier_even_after_sales_take_over(env, monkeypatch):
+    from invoice_hub.services.cost_pricing import normalize_rule
+
+    _, client, _, _, base = env
+    stock = _read_stock(client, base)
+    key = next(row["key"] for row in stock["items"] if row["spec"] == "12E")
+    _save_estimates(client, base, stock, {key: "8"})
+    rule = normalize_rule({"scope": "company", "kind": "tiered", "tiers": [
+        {"from": "0", "kind": "fixed_price", "price_basis": "gross", "value": "203.40"},
+        {"from": "10", "kind": "fixed_price", "price_basis": "gross", "value": "190.00"},
+    ]})
+    monkeypatch.setattr("invoice_hub.services.cost_ledgers.select_rule", lambda *a, **kw: (rule, []))
+    result = client.get(base + "/ledger", params={"basis": "smart", "pricing_date": "2026-07-31"}).json()
+    row = next(item for item in result["items"] if item["key"] == key)
+    assert row["display_remaining_quantity"] == "12"
+    assert row["reference_gross_price"] == "190.00"
+    assert row["estimated_gross"] == "1627.20" and row["estimated_gross_unit_price"] == "203.40"
+    assert row["issued_gross"] == row["actual_gross"] == "1695.00"
+    assert result["summary"]["issued_estimated_gross"] == "0.00"

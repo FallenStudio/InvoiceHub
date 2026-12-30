@@ -14,11 +14,21 @@ import type {
   PreferencesPayload,
 } from "../api/types";
 import { errorText } from "../format";
+import { useCompaniesStore } from "../stores/companies";
 import { useModulesStore } from "../stores/modules";
 import { toast } from "../toast";
 import WsModal from "./WsModal.vue";
 
-const props = defineProps<{ active: boolean }>();
+const props = defineProps<{ active: boolean; companyId: string; dirKey: string; targetId: string }>();
+const companies = useCompaniesStore();
+const verified = ref(false);
+const bound = computed(() => {
+  const current = companies.selected;
+  return props.active && !!props.targetId && !!props.dirKey && current?.id === props.companyId
+    && current.monitored && current.monitored_subdir_key === props.dirKey
+    && companies.list?.monitored_company_id === current.id && companies.list.target_id === props.targetId;
+});
+const ready = computed(() => bound.value && verified.value && payload.value?.target_id === props.targetId);
 const emit = defineEmits<{ stateChanged: [] }>();
 const modules = useModulesStore();
 
@@ -174,10 +184,9 @@ function colWidthPct(preview: DocumentPreviewPayload, idx: number): string {
 }
 
 function isBatchHandoffActive(): boolean {
-  const dest = modules.destinations.documents || "";
-  if (dest.includes("batch=inbound")) return true;
-  if (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("batch") === "inbound") return true;
-  return false;
+  const cue = modules.inbound;
+  return !!cue && bound.value && cue.companyId === props.companyId && cue.targetId === props.targetId
+    && cue.generation === companies.contextGeneration;
 }
 
 async function loadPreferences(): Promise<void> {
@@ -262,6 +271,12 @@ function syncOutboundDraft(validation?: DocumentDirValidationPayload | null): vo
 }
 
 function applyState(next: DocumentsStatePayload): void {
+  if (!bound.value || next.target_id !== props.targetId) {
+    verified.value = false;
+    batchStopRequested.value = batchInvalid.value = true;
+    throw new Error("监控目录已变化，请刷新公司清单并重新核对。");
+  }
+  verified.value = true;
   const finished = payload.value?.index?.state !== "ready" && next.index?.state === "ready";
   const targetChanged = Boolean(payload.value && payload.value.target_id !== next.target_id);
   if (payload.value && (targetChanged || payload.value.outbound_invoice_dir !== next.outbound_invoice_dir)) {
@@ -299,6 +314,7 @@ function applyState(next: DocumentsStatePayload): void {
 }
 
 async function loadState(reason = "manual"): Promise<void> {
+  if (!bound.value) return;
   if (reason === "resume" || reason === "outbound.tab") allInvoicesRequested.value = true;
   const generation = ++loadGeneration;
   loadController?.abort();
@@ -317,24 +333,36 @@ async function loadState(reason = "manual"): Promise<void> {
         );
     if (generation !== loadGeneration) return;
     applyState(next);
+    if (isBatchHandoffActive()) void receiveBatchSelection();
     if (reason !== "eventsource.open") banner.value = null;
   } catch (cause) {
     if ((cause as Error)?.name === "AbortError" || generation !== loadGeneration) return;
+    verified.value = false;
     banner.value = { tone: "error", text: `读取单据状态失败：${errorText(cause)}` };
   }
 }
 
 async function receiveBatchSelection(): Promise<void> {
-  if (!isBatchHandoffActive()) return;
+  if (!ready.value || !isBatchHandoffActive()) return;
+  // Claim before the first await so polling and reactivation cannot replay this selection.
+  modules.inbound = null;
+  if (batchRunning.value || batchLoading.value) {
+    banner.value = { tone: "error", text: "上一批仍在处理，请完成后重新勾选。" };
+    return;
+  }
+  activeTab.value = "inbound";
+  batchItems.value = [];
+  batchHandoff.value = null;
   batchOpen.value = true;
   batchInvalid.value = false;
   batchStopRequested.value = false;
   try {
     const raw = sessionStorage.getItem("invoicehub.inbound-selection");
+    sessionStorage.removeItem("invoicehub.inbound-selection");
     const handoff = JSON.parse(raw || "null") as Record<string, unknown> | null;
     if (
       !handoff ||
-      handoff.version !== 1 ||
+      handoff.version !== 1 || handoff.target_id !== props.targetId ||
       !Array.isArray(handoff.items) ||
       typeof handoff.created_at !== "number" ||
       !Number.isFinite(handoff.created_at) ||
@@ -394,7 +422,7 @@ async function exportBatchInbound(): Promise<void> {
   let completed = 0;
   try {
     for (const item of queue) {
-      if (batchStopRequested.value) break;
+      if (!ready.value || batchStopRequested.value) break;
       item.result = "working";
       item.resultText = "正在导出";
       batchProgress.value = `正在导出 ${completed + 1} / ${queue.length}：${item.invoice_number}`;
@@ -449,6 +477,7 @@ async function previewBatchRow(item: BatchRow): Promise<void> {
 }
 
 async function refreshExportStatus(kind: "inbound" | "outbound"): Promise<DocumentExportStatusPayload | null> {
+  if (!ready.value) return null;
   const num = selectedNumber[kind];
   const reqId = previewRequest[kind];
   if (!num) {
@@ -470,6 +499,7 @@ async function refreshExportStatus(kind: "inbound" | "outbound"): Promise<Docume
 }
 
 async function loadPreview(kind: "inbound" | "outbound"): Promise<void> {
+  if (!ready.value) return;
   const num = selectedNumber[kind];
   const reqId = ++previewRequest[kind];
   lastExport[kind] = "";
@@ -517,6 +547,7 @@ async function saveDefaults(kind: "inbound" | "outbound"): Promise<void> {
 }
 
 async function openDocument(kind: "inbound" | "outbound", locationOnly = false): Promise<void> {
+  if (!ready.value) return;
   const num = selectedNumber[kind];
   if (!num || openingDoc[kind]) return;
   openingDoc[kind] = true;
@@ -541,6 +572,7 @@ async function openDocument(kind: "inbound" | "outbound", locationOnly = false):
 }
 
 async function performExport(kind: "inbound" | "outbound", mode = ""): Promise<void> {
+  if (!ready.value) return;
   const num = selectedNumber[kind];
   if (!num) return;
   exporting[kind] = true;
@@ -569,6 +601,7 @@ async function performExport(kind: "inbound" | "outbound", mode = ""): Promise<v
 
 async function exportDocument(kind: "inbound" | "outbound"): Promise<void> {
   if (exporting[kind] || (kind === "inbound" && batchRunning.value)) return;
+  if (!ready.value) return;
   const num = selectedNumber[kind];
   if (!num) return;
   exporting[kind] = true;
@@ -584,6 +617,7 @@ async function exportDocument(kind: "inbound" | "outbound"): Promise<void> {
     return;
   }
   exporting[kind] = false;
+  if (!ready.value) return;
   if (status.exists) {
     lastExport[kind] = status.path || "";
     if (status.occupied) {
@@ -728,29 +762,30 @@ function onInvoicesUpdated(): void {
   if (props.active) void loadState("invoice.changed");
 }
 
-watch(() => props.active, (active) => {
-  if (active) {
-    scheduleIndexPoll();
-    if (isBatchHandoffActive()) void receiveBatchSelection();
-  } else {
+watch(bound, active => {
+  verified.value = false;
+  existingDialog.value = null;
+  if (active) void loadState("activate");
+  else {
+    ++loadGeneration;
+    loadController?.abort();
+    batchStopRequested.value = true;
     clearIndexTimer();
   }
-});
-
-watch(() => modules.refresh.documents ?? 0, () => {
-  void loadState("refresh");
-  if (isBatchHandoffActive()) void receiveBatchSelection();
+}, { flush: "sync" });
+watch(() => modules.inbound?.token, token => {
+  if (token && isBatchHandoffActive()) void loadState("batch");
 });
 
 onMounted(() => {
-  void loadPreferences().finally(() => {
-    void loadState("initial");
-    if (isBatchHandoffActive()) void receiveBatchSelection();
-  });
+  void loadPreferences();
+  void loadState("initial");
   window.addEventListener("workspace:invoices-updated", onInvoicesUpdated);
 });
 
 onBeforeUnmount(() => {
+  verified.value = false;
+  batchStopRequested.value = true;
   loadGeneration += 1;
   loadController?.abort();
   clearIndexTimer();
@@ -761,6 +796,12 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="ws-native-stack" aria-label="单据工作台">
+    <div v-if="!ready" role="status">
+      <p v-if="banner" class="banner banner--error" role="alert">{{ banner.text }}</p>
+      <span v-else>正在核对监控目录…</span>
+      <button v-if="banner" @click="companies.load().then(() => loadState())">重新核对</button>
+    </div>
+    <template v-else>
     <div class="ws-row-actions">
       <div class="tabs" role="tablist" aria-label="单据类型" style="flex:1">
         <button type="button" role="tab" :aria-selected="activeTab === 'inbound'" @click="switchTab('inbound')">入库单</button>
@@ -1133,5 +1174,6 @@ onBeforeUnmount(() => {
         </div>
       </div>
     </WsModal>
+    </template>
   </div>
 </template>

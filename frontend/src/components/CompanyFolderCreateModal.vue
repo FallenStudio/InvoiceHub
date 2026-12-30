@@ -259,7 +259,7 @@ onBeforeUnmount(() => { ++generation; ++pickGeneration; });
     </div>
 
     <div v-else-if="mode === 'import'" class="folder-modal-body">
-      <p class="overview-notice"><span>可导入公司资料夹内已有文件夹，也可跨路径导入本机其它位置的文件夹。导入只记录路径与功能指向，绝不移动、修改或删除原文件。</span></p>
+      <p class="overview-notice"><span>可导入公司资料夹内或本机其他位置的文件夹。导入只记录路径与用途，原文件留在原处。自定义目录独立查看，同用途资料不会自动并入主目录。</span></p>
 
       <div v-if="loading" class="muted" role="status" aria-busy="true">正在扫描公司资料夹内未登记的文件夹…</div>
       <div v-else-if="discovered?.candidates.length" class="folder-candidates">

@@ -6,9 +6,9 @@
 
 直接打开 [index.html](index.html) 即可浏览，无需安装依赖、启动 Python 后端或读取本机运行配置。全部脚本、图标和字体位于本目录内。
 
-软件运行时，「设置 → 关于 → 官方网站」使用当前 localhost 的 `/website/` 打开本目录的随包资源，无需公网服务器；该模式下导航显示「返回工作台」，回到 `/settings#about`。直接打开 HTML 或公网部署仍显示原「开始使用」。固定远端更新 Feed 不随官网入口改动。
+软件运行时，「设置 → 关于 → 官方网站」使用当前 localhost 的 `/website/` 打开本目录的随包资源，无需公网服务器；该模式下导航显示「返回工作台」，回到 `/workspace/settings#about`。直接打开 HTML 或公网部署仍显示原「开始使用」。固定远端更新 Feed 不随官网入口改动。
 
-`src/invoice_hub/website.py` 的白名单包含 10 个页面资源及许可证，是 HTTP、Core Build ID、源码快照与 Windows/macOS/Tauri 组装的共同输入。新增被页面引用的文件时须同步清单，不能递归公开维护脚本、测试或 README。已有安装包需要后续构建才能带入该入口。
+`src/invoice_hub/website.py` 的白名单包含 17 个文件（含许可证和 `#sponsor` 的 7 项本地插画与二维码），是 HTTP、Core Build ID、源码快照与 Windows/macOS/Tauri 组装的共同输入。新增被页面引用的文件时须同步清单，不能递归公开维护脚本、测试或 README。已有安装包需要后续构建才能带入该入口。
 
 需要独立 HTTP 预览时，可启动只暴露本站目录的可选预览服务：
 

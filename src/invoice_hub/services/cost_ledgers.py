@@ -116,6 +116,15 @@ def _reference(snapshot, row, item, mode, history, alias, sources):
     purchase = row["purchase_quantity"]
     remaining = Decimal(purchase) - Decimal(issued) if purchase is not None and issued is not None else None
     quote = _quote(snapshot, item, decimal_text(remaining) if remaining and remaining > 0 else "1")
+    # 阶梯价格取决于预填数量，不能用剩余量的单价倒推；实票接管后仍保留这份估算供对照。
+    estimate = row["estimated_quantity"]
+    estimated_gross = estimated_price = None
+    if estimate is not None:
+        if Decimal(estimate) > 0:
+            estimated = _quote(snapshot, item, estimate)
+            estimated_gross, estimated_price = estimated["gross_amount"], estimated["gross_unit_price"]
+        else:
+            estimated_gross = "0.00"
     if issued is None or Decimal(issued) < 0:
         amount = None
     elif source == "sales_invoices":
@@ -123,11 +132,13 @@ def _reference(snapshot, row, item, mode, history, alias, sources):
     elif Decimal(issued) == 0:
         amount = "0.00"
     else:
-        amount = _quote(snapshot, item, issued)["gross_amount"]
+        amount = estimated_gross if estimate == issued else _quote(snapshot, item, issued)["gross_amount"]
     pending = None if remaining is None or remaining < 0 else quote["gross_amount"] if remaining else "0.00"
     return {**row, "search_alias": alias, "sources": sources, "history": history,
             "display_issued_quantity": issued, "display_remaining_quantity": _text(remaining),
             "display_source": source, "issued_gross": amount, "remaining_gross": pending,
+            "actual_gross": actual["gross_amount"] if actual else None,
+            "estimated_gross": estimated_gross, "estimated_gross_unit_price": estimated_price,
             "reference_net_price": quote["net_unit_price"], "reference_gross_price": quote["gross_unit_price"],
             "markup_percent": quote["markup_percent"], "latest_purchase_unit_cost": item["latest_purchase_unit_cost"],
             **price_signals(_number(quote["net_unit_price"]), item)}
@@ -142,6 +153,8 @@ def _summary(rows, purchases):
             "source_counts": dict(Counter(r["display_source"] for r in rows)),
             "purchase_gross": total([_text(_number(p.get("价税合计"))) for p in purchases]),
             "issued_gross": total([r["issued_gross"] for r in rows]),
+            "issued_actual_gross": total([r["issued_gross"] for r in rows if r["display_source"] == "sales_invoices"]),
+            "issued_estimated_gross": total([r["issued_gross"] for r in rows if r["display_source"] == "manual_estimate"]),
             "remaining_gross": total([r["remaining_gross"] for r in rows]),
             "unknown_count": sum(r["issued_gross"] is None or r["remaining_gross"] is None for r in rows)}
 

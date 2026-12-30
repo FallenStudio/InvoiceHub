@@ -7,6 +7,7 @@ import argparse
 import hashlib
 import importlib.util
 import json
+import os
 import platform
 import shutil
 import subprocess
@@ -207,6 +208,7 @@ def _run_verifier(
 ) -> str:
     command = [
         str(python),
+        "-B",
         str(VERIFIER),
         "--app",
         str(app),
@@ -224,6 +226,7 @@ def _run_verifier(
             capture_output=True,
             text=True,
             timeout=VERIFIER_TIMEOUT_SECONDS,
+            env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
         )
     except subprocess.TimeoutExpired as exc:
         stdout = _diagnostic_output(exc.stdout)
@@ -267,6 +270,7 @@ def build(root: Path, python: Path, runtime_dir: Path, pnpm: Path | None, *, tau
     if app.exists():
         shutil.rmtree(app)
     shutil.copytree(built_app, app)
+    alpha._check_product(app)
     alpha._adhoc_sign(app, deep=True)
     dmg = destination / DMG_NAME.format(version=staged.product_version)
     if dmg.exists():

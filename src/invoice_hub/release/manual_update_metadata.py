@@ -48,7 +48,7 @@ from invoice_hub.version import (
 
 MANUAL_UPDATE_FEED_SCHEMA_VERSION = 1
 MANUAL_UPDATE_FEED_SCOPE = "dual-platform-manual"
-RELEASES_ROOT = "https://github.com/lyc1126/InvoiceHub"
+RELEASES_ROOT = "https://github.com/FallenStudio/InvoiceHub"
 _COMMIT_PATTERN = re.compile(r"^[0-9a-f]{40}$")
 
 # Unsigned manual downloads cover portable/NSIS Windows and preview/regular macOS

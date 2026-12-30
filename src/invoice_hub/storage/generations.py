@@ -133,7 +133,7 @@ def parser_versions_stale(workspace: Path, source: Path, expected: dict[str, str
     return any(stored.get(key) != value for key, value in expected.items())
 
 
-def resolve(workspace: Path, source: Path, name: str, manifest: dict | None = None) -> Path:
+def resolve(workspace: Path, source: Path, name: str, manifest: dict | None = None, *, touch: bool = True) -> Path:
     if name not in FILES:
         raise ValueError("未知投影。")
     data = current(workspace, source) if manifest is None else manifest
@@ -148,11 +148,12 @@ def resolve(workspace: Path, source: Path, name: str, manifest: dict | None = No
         stamp = path.stat()
         if _digest(str(path), stamp.st_size, stamp.st_mtime_ns, stamp.st_ctime_ns) != data["files"][name]:
             raise ValueError("完整代际内容损坏。")
-        try:
-            # Refresh parent generation directory mtime as a lightweight last-used signal for LRU pruning.
-            os.utime(path.parent, None)
-        except OSError:
-            pass
+        if touch:
+            # Refresh the LRU signal for ordinary readers. A trace must leave even directory times alone.
+            try:
+                os.utime(path.parent, None)
+            except OSError:
+                pass
         return path
     return (Path(workspace) if name in SUMMARY + OPTIONAL else Path(source)) / name
 

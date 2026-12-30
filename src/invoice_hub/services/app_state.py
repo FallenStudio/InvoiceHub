@@ -9,6 +9,7 @@ health and runs the two cross-domain workflows (switching watch_dir, deleting se
 from __future__ import annotations
 
 import os
+import sqlite3
 import threading
 from pathlib import Path
 
@@ -71,6 +72,11 @@ class AppState:
         )
         self.repo = SQLiteRepository(layout.db_path)
         self.repo.init_db()
+        # Backfill before startup events. A missing optional counter must not block launch.
+        try:
+            self.repo.ensure_first_opened_at()
+        except (sqlite3.Error, OSError):
+            pass
         self._lock = threading.RLock()
         self._document_index = DocumentIndex(layout.runtime_dir / "local_state" / "documents" / "index")
         self._inbound_details = InboundDetails()

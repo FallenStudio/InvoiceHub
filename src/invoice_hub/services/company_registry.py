@@ -51,7 +51,10 @@ from invoice_hub.services.company_folders import (
     clean_single_folder_name,
     folder_roles_payload,
 )
-from invoice_hub.services.dossier import BUSINESS_DOSSIER_DIR_HINTS
+from invoice_hub.services.dossier import (
+    BUSINESS_DOSSIER_DIR_HINTS,
+    INTERNAL_DOSSIER_DIRS,
+)
 from invoice_hub.storage import SQLiteRepository, atomic_write_json
 from invoice_hub.targets import AppConfig
 from invoice_hub.targets.companies import (
@@ -189,7 +192,9 @@ def detect_subdir_options(root: Path) -> tuple[dict[str, tuple[str, str]], dict[
     children: list[str] = []
     try:
         for entry in sorted(root.iterdir(), key=lambda item: item.name.casefold()):
-            if not entry.name.startswith(".") and directory_entry(entry)[0] == "present":
+            if entry.name.startswith(".") or entry.name in INTERNAL_DOSSIER_DIRS:
+                continue
+            if directory_entry(entry)[0] == "present":
                 children.append(entry.name)
     except OSError:
         children = []
@@ -729,7 +734,7 @@ class CompanyRegistryService:
                     if _paths_overlap(old_root, watch_dir) or _paths_overlap(new_root, watch_dir):
                         raise CompanyRegistryError(
                             "COMPANY_FOLDER_MONITORED",
-                            "该公司下有目录正在监控，请先切换监控目录后再重命名硬盘公司文件夹。",
+                            "原路径或新路径与当前监控目录重叠，请先切换监控目录后再重命名公司文件夹。",
                             status_code=409,
                         )
                     case_only = False

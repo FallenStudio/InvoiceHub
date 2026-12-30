@@ -6,6 +6,45 @@
 - **Agent 与 MCP**　[设置和审批](#agent-ui) · [网关与管理](#agent-gateway) · [事件与审计](#agent-events-activity) · [预制任务](#agent-presets) · [配置与重连](#agent-update)
 - **业务专题**　[成本工作台](#cost-wave2) · [开票草稿](#invoice-draft-flow) · [税务知识库](#tax-kb-api) · [电税只读](#etax-flow)
 
+## 2026-12-30 全系统导览、BK-02 工资模板初始化、COST-10 金额拆分与 WS-23 单票去向
+
+- **BK-02 工资社保模板独立预览与初始化**：新增 `GET /api/v1/companies/{company_id}/payroll-template/preview`（纯只读，返回 `relative_path`、`action: create|exists`、`tax_file`、`tax_revision`、`salary_months`、`social_months`、`preview_hash`）与 `POST /api/v1/companies/{company_id}/payroll-template/initialize`（同源写保护，传 `{"preview_hash","confirm":true}`，共享 `DRAFT_WRITE_LOCK` 与无覆盖原子创建，已有有效文件保留原字节、损坏返 `409 PAYROLL_TAX_UNREADABLE`、陈旧返 `409 PAYROLL_TEMPLATE_STALE`、并发冲突返 `409 PAYROLL_TEMPLATE_CREATE_CONFLICT`、非法返 `422 PAYROLL_TEMPLATE_INVALID`、服务器只读来源返 `409 read_only_remote_unsupported`，始终返回 `voucher_created: false`）。前端 `CompanyPayroll.vue` 与 `CompanySalary.vue` 在缺模板时开放预览/确认初始化，确认工资或社保后按受影响月份提示前往「凭证草稿」重新生成。
+- **COST-10 成本参考金额拆分**：既有 `GET /api/v1/companies/{company_id}/cost-analysis/v2/ledger?view=reference` 向后兼容新增行级十进制字段 `actual_gross`、`estimated_gross`、`estimated_gross_unit_price` 与汇总级互斥字段 `issued_actual_gross`、`issued_estimated_gross`（未知为 `null`，不改原有核销公式与任务包契约）；`CostLedgers.vue` 在 `snapshot.revision === ledger.source_revision && snapshot.pricing_date === date` 时同步呈现 `inventory.opening` 期初依据与品类共用期初。
+- **WS-23 已汇总单票去向只读查询**：新增 `GET /api/v1/companies/{company_id}/directories/{key}/invoices/{invoice_key}/ledger-trace?snapshot_revision=...&start=...&end=...`，复用 `company_ledger.py` 单票家族分类纯函数，仅查询当前稳定投影（不扫盘、不刷新缓存目录时间、不切监控目录、不返回本机绝对路径），返回 `status`（`included | outside_period | undated | amount_review | independent_directory | needs_review`）、`direction`、`invoice_month`、`included`、`family_size`、`source_files`（仅文件名）、`reason` 与 `amounts`；版本过期或临时投影返 `409 INVOICE_TRACE_STALE`，非法期间返 `422 COMPANY_LEDGER_INVALID`。`DirectoryInvoices.vue` 在发票号码列与行右键菜单提供只读去向弹窗，保持状态列单胶囊规范不变。
+- **全系统三层导览、多标签独立滚动与 WS-20/21/22/AGENT-05**：`VisualAtlas`（顶栏 `?` / 快捷键 `?`）与 `SpotlightTour` 纯只读消费当前状态，零业务写请求；`HomeView.vue` / `CompanyPanel.vue` 按标签与公司子页签独立保存与恢复 `.ws-content` 滚动位置；`stores/homeTasks.ts::loadMoreReminders()` 复用 `deadline_offset` 分别分页加载逾期与即将截止提醒；`stores/workspace.ts::returnContext` 按公司隔离并在切公司时清空；`WorkspaceSettings.vue` 与 `SettingsAgentPanel.vue` 显式标明设置作用域与三步接入就绪态。保持 `API_CONTRACT_VERSION` 不变。
+
+<a id="folder-preview"></a>
+
+## 2026-12-30 公司资料夹识别与录入预览
+
+- `POST /api/v1/companies/detect` 保留原有六类映射、候选和 `plan_hash`。标准及额外目录可带 `formats` 分组计数。顶层 `internal_folders` 列出保留的内部目录。根路径已登记时另附 `registered_company` 的 `name` 和 `subdirs`，向导只展示已保存映射。新字段均向后兼容。
+- 当多个名称命中且无标准名时，向导允许先比较月份。选择后重新检测，过期候选可通过「重新检测」清除。登记只使用本次计划和明确勾选项。目录身份变化仍以 409 拒绝旧计划。
+- `POST /api/v1/companies/source-coverage` 只检查所选候选。银行分列 `statements`、`receipts` 和 `unrecognized`。抵扣单列 `empty`、未识别表格数 `unrecognized`、`pdf` 和 `statistics`。抵扣的 `months` 只统计有属期的清单。设置页的「填入」只改表单草稿，仍需单独保存。换公司、映射或计划后丢弃旧检查结果。
+
+<a id="folder-guide"></a>
+
+## 2026-12-30 从资料目录到票面金额
+
+- `FolderGuide` 读取检测候选、已保存路径或设置草稿。只有目录表中可见、已存在的本地主目录提供打开按钮。按资料切换引导不发请求、不切监控。自定义资料夹按自身用途展示独立说明。侧栏与总览使用 `relations.visibleSubdirs` 区分本地路径和只读绑定。
+- `CompanyCreateForm` 成功后向 `App` 传入本次模式和数量。已有公司资料夹按确认前预览统计已存在的标准用途，沿用后台读取。新建按完成计划的条目数量显示，包括只建部分目录或不选子目录的情况。结果未知只读回原任务。
+- 「检查变动」重读目录状态。「读取全部发票」沿用 `refresh-data`，默认选择可见的本地发票类目录，跳过活动监控及只读绑定。银行、抵扣、工资社保按用途显示核对入口。活动目录的「增量更新」仍走原有单目录流程。
+- `GET /api/v1/companies/{company_id}/ledger` 的 `sources`、`totals`、`checks_ok`、`excluded`、`merged_copies` 和 `undated` 供总览、账簿与 `LedgerGuide` 展示。单侧不可用时标明原因，不显示该侧金额、差额和双侧趋势。已有的过期汇总标明待更新。表格的期间、日期未识别和期间外张数服从最后成功响应，未提交的筛选草稿不改写结果。接口和计算不变。
+
+<a id="workspace-evidence"></a>
+
+## 2026-12-30 工作区的公司、期间与核对结果
+
+- 首页日历的默认地区与税费入口来自 `companies.selected`，手选地区仍由日历维护。个人任务继续按本机共享。提醒和日历活动以任务的 `scope + period_key` 回到原清单。切换周期立即撤下旧列表，按日期撤下旧活动，只有最新请求可更新视图。
+- `CompanyOverview` 将显式月份、所选期间末月、最近资料月按此顺序传给 `/review/monthly?until=YYYY-MM`。进项勾选入口指向 `/review?view=deduction`。银行摘要展示请求期间的合计，`totals.ok` 只描述期间余额关系。读取失败、无对账单和整月资料不足分别提示。
+- `WorkspaceConsistency` 切换公司时清空旧报告和原票入口。银行页签读 `summary.bank_issue_count`，涵盖错误、警告和提示。识别未完成、无对账单、存在问题时不显示整组通过。属期错放和待核实目录独立计数，`period_checks[].outside` 单列。目录归属来自活动档案，独立监控运行状态由设置页核查。
+- 电税页只在状态返回后展示指标。`snapshots.abnormal_invoices` 缺失时显示“—”，有清单时只数未解除记录。预览不写入，确认仍执行版本、目录及重复回执保护。完成后可分别跳至本机税费、凭证草稿或工资社保。以上只调整既有字段的消费和提示，接口版本不变。
+
+## 2026-12-29 五模块导航、银行逐笔接口与独立月度核对路由（M1 / M2 / M3）
+
+- **银行逐笔流水与回单只读接口（M2）**：`GET /api/v1/companies/{company_id}/bank/transactions`（`include_in_schema=True`，不改变 `API_CONTRACT_VERSION` 与 Tauri 强制握手清单），支持 `dir_key`、`view=flows|receipts|months|sources`、`account_ref`、`start`/`end`、`direction`、`match_status`（`view=flows` 支持 `all|matched|unmatched|ambiguous`，`view=receipts` 支持 `all|matched|unmatched|standalone|undated`；`view!=receipts` 传 `standalone|undated` 或 `view=receipts` 传 `ambiguous` 均返 422）、`q`、`sort`、`page`/`page_size` 与可选请求头 `X-InvoiceHub-Bank-Snapshot`。响应附带经范围与关键词过滤后、分页前的全量 `receipt_counts`（`all/matched/standalone/undated`）与按月独立回单计数 `standalone_receipts_by_month`（供月度核对矩阵直读，不受 200 条页限截断）。底层直接读取 `StatementRow` 原始收支（不复用应收/应付 `/compare` 符号翻转），在全快照上完成 `match_receipts()` 后再过滤分页；快照变化返回 `409 BANK_SNAPSHOT_STALE`，前端清空旧载荷与选择并锁死行点击、预览、翻页、筛选、页签、关联折叠、外部文件导入与无发生确认，仅保留显式重读（重读自动清空失效 `account_ref` 防 422 死锁，失败保持锁定直至新快照成功返回）。
+- **对账单 PDF 受控预览接口（M2）**：新增 `POST /api/v1/companies/{company_id}/bank/statement-preview-jobs`、`GET /api/v1/companies/{company_id}/bank/statement-preview-jobs/{job_id}/pages/{page_number}`、`GET /api/v1/companies/{company_id}/bank/statement-preview-jobs/{job_id}/pages/{page_number}/layer`、`POST /api/v1/companies/{company_id}/bank/statement-preview-jobs/{job_id}/keep-alive`、`DELETE /api/v1/companies/{company_id}/bank/statement-preview-jobs/{job_id}`。令牌经服务端随机密钥 HMAC 绑定公司、目录、快照、来源、页码与文件签名，仅允许唯一解析的 PDF 对账单（CSV/XLSX 返回 `page: null` 与 `source_row`，不提供 PDF 预览），每次建任务、取图、取文字层与续期均重验符号链接/junction/stat/SHA-256，源变更返回 `409`、任务失效返回 `410`；原 5 字段回单预览接口保持兼容不变。
+- **五模块导航与独立月度核对路由（M1 / M3）**：一级工作区编排为 `总览 (/)`、`临时识别 (/temporary)`、`资料 (/data)`、`经营 (/business)`、`做账 (/bookkeeping)`、`核对 (/review)` + 全局「工具」菜单（单文件 OCR / 电税只读核对 / Agent 与 MCP）与 `设置 (/settings)`，侧栏顶部保留「全局搜索发票 ⌘K」「服务器链接（试验版）」「税务知识库 · 办税日历」，所有旧链接与 `?workflow=`/`?no_skin=1`/`?batch=inbound` 保持兼容。新增 `/review/monthly` 与 `/review/monthly/:month/:kind?until=YYYY-MM` 全宽聚焦路由，银行与回单单元格直连 M2 `BankTransactionTable`/`BankReceiptList`/`BankTransactionDrawer` 单次渲染当月流水（不再并排重复展示应收/应付两套流水）；`CompanyVouchers.vue` 的「核对资料」与来源核对统一导航至 `/review/monthly/...?from=voucher`，通过 `CompanyBusinessHost` `v-show` 保活，返回后保留已选凭证与未保存修订。
+
 ## 2026-12-22 财税 MCP 固定提示词、办税日历工具与「试试这样用」引导（TAX-06）
 
 - **MCP 只读 `prompts` 原语**：`mcp/protocol.py` 在 `initialize` 能力声明新增 `"prompts": {}`，初始化就绪后开放 `prompts/list`（拒非法多余参数或非空 `cursor`，返回 5 个封闭提示词目录）与 `prompts/get`（严格校验参数类型、ASCII 地区码/年月、长度上限并拒绝控制字符与换行符，非法输入返 JSON-RPC `-32602`）。提示词由 `mcp/prompts.py` 静态渲染为 `role: "user"` 数据边界消息，不读私有业务文件、不联网、不绕过后续任何 `tools/call` 配对、策略、脱敏或审批校验。
@@ -434,7 +473,7 @@ SQLite 审计类型为 `agent.session_opened/closed`、`agent.tool_called`、`ag
 
 常用词由 `TaxKnowledgeBase` 的“+”管理，点击词条才复用现有检索请求。查询和设置使用 `TAX_KB_QUERY_REGIONS`。旧默认地区不可选时明示改用总局查询，保存其他设置仍传原地区。复制全文不会发起 MCP 调用，精简模式提示收件端使用同一实例。连接复用不改变 API、检索快照或失败重试语义。
 
-`api/routes/tax_kb.py` 共注册 21 条路由（16 条全局 + 5 条公司级笔记）。写端点经 `_require_same_origin_write`（跨源 403），非 JSON 415、超限 413、JSON 重复键 400（`TAX_KB_BODY_INVALID`）。联网只发生在用户检索、浏览栏目或目录、打开原文或引文、查办税日历或 `probe=true` 时，没有后台任务。前端 `frontend/src/api/client.ts` 与 `stores/taxKb.ts` 经起始页顶部 `<TaxFilingCalendarCard>`（位于 `.ws-start-welcome` 上方，离线时提供一键开启联网）、侧栏常驻「税务知识库 · 办税日历」按钮、`/workspace/tax-kb`、做账「税费 › 公开税法知识库 / 本公司适用政策」及设置 `#tax-kb`（新增免登录三源能力总览条）消费上述路由：默认进入统一税费知识库的 5 个官方栏目，另有综合、原文、问答、两个 12366 专项、日历与笔记标签。起始页与标签月历共用七列网格、300 ms 鼠标浮层和点击明细。知识库和设置只显示「联网查询 / 本地缓存」两态，结果支持六种排序及白名单官网链接。本地转联网不提交草稿，换序与切栏目沿用已提交词，失败清旧结果。专项不显示地区筛选，标签及效力仅本地可选。主源每页 10 条，12366 两专项每页 20 条。结果栏显示主源检索范围，多页时可直接输入页码。原文读取失败时通过当前文档 ID 取同条结果的 `official_url`，无核验链接不展示跳转。翻页时使用已提交词，失败保留重试和回到第一页，阅读返回定位原条目。13 地直达、江苏网页限制与其他地区隐藏规则见[官网核验](../TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md#tax-04-verification)。来源无法访问时日历允许刷新。正文与移动端分段按实际 A/B 级标记；阅读器右栏首屏置顶「AI / Agent 辅助解读（免配置即用）」3 步指引（默认勾选附带政策全文与回填模板）与「结构化导读与 12366」|「解读笔记（N）」双标签同屏对照、笔记 `[依据：...]` 点击定位原文，保持零 `v-html` 与 `https://` 外链白名单。
+`api/routes/tax_kb.py` 共注册 21 条路由（16 条全局 + 5 条公司级笔记）。写端点经 `_require_same_origin_write`（跨源 403），非 JSON 415、超限 413、JSON 重复键 400（`TAX_KB_BODY_INVALID`）。联网只发生在用户检索、浏览栏目或目录、打开原文或引文、查办税日历或 `probe=true` 时，没有后台任务。前端 `frontend/src/api/client.ts` 与 `stores/taxKb.ts` 经起始页顶部 `<TaxFilingCalendarCard>`（位于 `.ws-start-welcome` 上方，离线时提供一键开启联网）、侧栏常驻「税务知识库 · 办税日历」按钮、`/workspace/tax-kb`、做账「税费 › 公开税法知识库 / 本公司政策候选」及设置 `#tax-kb`（新增免登录三源能力总览条）消费上述路由：默认进入统一税费知识库的 5 个官方栏目，另有综合、原文、问答、两个 12366 专项、日历与笔记标签。起始页与标签月历共用七列网格、300 ms 鼠标浮层和点击明细。知识库和设置只显示「联网查询 / 本地缓存」两态，结果支持六种排序及白名单官网链接。本地转联网不提交草稿，换序与切栏目沿用已提交词，失败清旧结果。专项不显示地区筛选，标签及效力仅本地可选。主源每页 10 条，12366 两专项每页 20 条。结果栏显示主源检索范围，多页时可直接输入页码。原文读取失败时通过当前文档 ID 取同条结果的 `official_url`，无核验链接不展示跳转。翻页时使用已提交词，失败保留重试和回到第一页，阅读返回定位原条目。13 地直达、江苏网页限制与其他地区隐藏规则见[官网核验](../TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md#tax-04-verification)。来源无法访问时日历允许刷新。正文与移动端分段按实际 A/B 级标记；阅读器右栏首屏置顶「AI / Agent 辅助解读（免配置即用）」3 步指引（默认勾选附带政策全文与回填模板）与「结构化导读与 12366」|「解读笔记（N）」双标签同屏对照、笔记 `[依据：...]` 点击定位原文，保持零 `v-html` 与 `https://` 外链白名单。
 
 笔记页签在有公司上下文时提供「全局解读笔记 / 本公司资料夹笔记」显式作用域切换：前端所有笔记动作显式传递 `noteCompanyId`（不依赖全局单例串域）、切换作用域即递增请求轮次并清空旧列表、编辑弹窗打开时即快照 `draftCompanyId`（若起草期间作用域漂移则锁定保存防错写）、对只读服务器来源或缺失目录公司禁用新建/编辑/删除并给明示提示，且弹窗/卡片文案按当前域动态显示「本公司」或「全局」；公司级笔记可含本公司信息，全局笔记仍强制零 PII。
 
@@ -477,6 +516,14 @@ SQLite 审计类型为 `agent.session_opened/closed`、`agent.tool_called`、`ag
   |---|---|
   | `GET /api/v1/workspace/search` | 支持 `q`（或 `keyword`）、`search_scope`（`workspace`/`party`/`buyer`/`invoice`/`filename`/`all`）、`scope`（`all`/`company`）、`company_id`、`role`、`date_from`/`date_to`、`amount_min`/`amount_max`、`tax_rate`、`project`、`tag`、`sort_by`/`sort_dir`、`limit`（1..200）；严格只读已有投影与公司项目/标签元数据，绝不扫描磁盘、不建 `runtime/targets/<id>`、不切 `watch_dir`；返回 `items`（含 `company_id`/`dir_key`/`monitored`/`read_only`）、`directories`、`projects`、`stats`（含 `unbuilt_directories`）与 `truncated`。 |
   | `GET /api/v1/workspace/project-index` | 返回 `{revision, projects: {company_id: [project_names...]}}`，仅读已有 `项目归属.json` 与已建明细 CSV，供侧栏搜索折叠公司的项目。 |
+- **首页日/周/月/年 Markdown 待办、日程时间与截止提醒接口（2026-12-29 / 2026-12-30）**（`api/routes/home_tasks.py` → `HomeTaskService`，独立 `runtime/local_state/home_tasks.sqlite3`，写路由统一同源校验、JSON 415/413/400 重复键校验与 `Cache-Control: private, no-store`，不改动 `API_CONTRACT_VERSION`）：
+  | 方法与路径 | 契约 |
+  |---|---|
+  | `GET /api/v1/workspace/tasks` | 查询指定维度/周期任务（`scope`=`day`/`week`/`month`/`year`、`period_key`、`month=YYYY-MM`、`date=YYYY-MM-DD`、`include_completed`，以及可选 `deadline_limit=0..50`、`deadline_offset>=0`），一次返回 `tasks`（定时任务按日程时刻升序、无时间任务保持原序且勾选后原地划去）、`counts`、基于锚点日推算的四维度 `scope_counts`、按月日历标记 `calendar_days`（区分待办 `pending`、定时待办 `scheduled_pending`、个人截止 `deadline_pending` 与跨维度完成记录 `completed_on_day`，新增计数为 0 时省略）、单日联动 `date_activity`（含当日关联、当日完成及当日未完成截止项）以及 `deadline_limit>0` 时按本机时间聚合的全局跨周期 `deadline_reminders`（`as_of`、`overdue`、`upcoming` 独立计数与分页）。 |
+  | `POST /api/v1/workspace/tasks` | 三模式复用：① 单条创建（`content_md` + 可选 `scheduled_time`、`deadline_date`、`deadline_time`，支持自动剥离 `- [ ]`/`- [x]` 前缀；`source_kind="tax_calendar"` 附带 `source_ref` 时同周期幂等去重返 `200`）；② 批量 Markdown 清单导入（`markdown`，单事务最多 50 条）；③ 原记录撤销恢复（仅传 `{"restore_token": "..."}`，单事务原样恢复原 `id`/`sort_order`/`completed_at`/日程与截止时间返 `200`，过期返 `410 HOME_TASK_UNDO_EXPIRED`，冲突返 `409 HOME_TASK_UNDO_CONFLICT`）。非法时间/缺日期/截止早于日程均返 `422`（`HOME_TASK_INVALID_TIME` / `HOME_TASK_TIME_REQUIRES_DATE` / `HOME_TASK_DEADLINE_BEFORE_SCHEDULE`）。 |
+  | `PATCH /api/v1/workspace/tasks/{task_id}` | 合并后校验更新 `content_md`、`note_md`、`completed`、`completed_date`、`scope`、`period_key`、`linked_date`、`scheduled_time`、`deadline_date`、`deadline_time` 或 `sort_order`；显式清空日期联动清对应时刻，跨期移动关联日失效同步清 `scheduled_time`；勾选完成写入 `completed_date` 与服务端 UTC `completed_at`（严禁客户端直写），取消完成清零，不存在返 `404 HOME_TASK_NOT_FOUND`。 |
+  | `DELETE /api/v1/workspace/tasks/{task_id}` | 删除单条待办并返回被删完整 `task`；带 `?with_undo=1` 时返回短期有界 `undo_token`（5 分钟 TTL）供前端 7 秒撤销条单事务原样恢复；不存在返 `404 HOME_TASK_NOT_FOUND`。 |
+  | `POST /api/v1/workspace/tasks/clear-completed` | 清空指定 `(scope, period_key)` 下全部已完成待办并返回 `deleted_count` 与 `deleted_tasks`；带 `?with_undo=1` 且删除条数 > 0 时返回批量 `undo_token` 支持单事务原样撤销。 |
 - **WS-12 工作区文件级增删改查与 6 字段手改**（`api/routes/workspace_files.py` → `CompanyViewService.files`，写路由统一同源校验 + 线程池执行）：
   | 方法与路径 | 契约 |
   |---|---|
@@ -822,7 +869,7 @@ Vue `/workspace/temporary` 共用下方临时 API 与独立 worker，队列排�
 
 2026-09-09 Windows 启动加固分支基于 main PR #24：host 清除 PYTHONHOME 后创建内置 Python，monitor/worker 继承该环境；spawn 前重置 startup_probe.log 的本次 host PID，创建失败记录 stage=spawn 与系统错误码，后续按原 framing/ownership/gate 顺序执行。配置与业务 API 不变。
 
-2026-09-08：[`v0.3.0-alpha.2` 双平台预览](https://github.com/lyc1126/InvoiceHub/releases/tag/v0.3.0-alpha.2) 已按所有者确认的验收范围发布。Windows x64 portable ZIP 与 macOS arm64 preview DMG 同源，包含校验和、收据和平台 Python SBOM；Mac 离线核验与实际默认配置验收通过，隔离 HOME 自动烟测仍未通过，未启用安装 updater 或更新 Feed。精确发布身份和限制见[分支与发布记录](../BRANCH_STATUS.md)。
+2026-09-08：[`v0.3.0-alpha.2` 双平台预览](https://github.com/FallenStudio/InvoiceHub/releases/tag/v0.3.0-alpha.2) 已按所有者确认的验收范围发布。Windows x64 portable ZIP 与 macOS arm64 preview DMG 同源，包含校验和、收据和平台 Python SBOM；Mac 离线核验与实际默认配置验收通过，隔离 HOME 自动烟测仍未通过，未启用安装 updater 或更新 Feed。精确发布身份和限制见[分支与发布记录](../BRANCH_STATUS.md)。
 
 
 
@@ -865,9 +912,11 @@ flowchart LR
 
 ## 2. 页面路由矩阵
 
+[WS-18](../SPONSOR_DONATION_DESIGN.md) 在 `init_db()` 后、启动事件前初始化首次启用时间。关于页按钮发出冒泡事件 `open-sponsor`，与导航咖啡杯共用 `App.vue` 的唯一弹窗。打开和切档仅加载随包图片，不调用外链接口，不生成赞赏事件。导出支持包时过滤首次时间、陪伴与赞赏字段及资源访问日志行。
+
 独立官网 `website/index.html` 可直接打开 HTML，也由 FastAPI 提供 `GET/HEAD /website/` 与 `GET/HEAD /website/{asset_path:path}` 白名单资源；`GET/HEAD /website` 重定向到带尾斜杠的入口，保证相对资源正确解析。设置 About 的 `links.website` 返回 `/website/`，点击时与诊断面板 `/backend` 一并经 `POST /api/v1/settings/open-local-page`（固定 `website|backend` 枚举与回环主机校验）交由系统默认浏览器打开，避免在工作区 `iframe` 或禁普通弹窗的 Tauri WebView 内产生套娃；官网在 localhost 的该路径下将右上角导航改为「返回工作台」，指向 `/workspace/settings#about`（`target="_top"`）。经典 `defer` 脚本只读取合成记录；页面无业务 API、SSE、配置、监控或更新 Feed 请求。筛选、合计、Blob 导出和 dialog 行为仍在当前页面内完成，公网与独立 HTML 保留原导航。
 
-`website.py` 的 10 个资源白名单同时用于 HTTP、Core Build ID、源码快照、Windows portable 和 macOS/Tauri 组装。资源目录跟随实际选定的 `web/` bundle，不能由请求传入本机路径；非白名单返回 404，白名单文件缺失或越界返回脱敏 503，响应 `no-cache`。官网不注入应用皮肤。远端 `WEBSITE_URL` 和 `UPDATE_FEED_URL` 保持原值，本地路径由独立 `LOCAL_WEBSITE_PATH` 表达；设置页更新下载链接经 `POST /api/v1/about/links/releases` 仅允许打开白名单 HTTPS 发行页。官网版本为 `20261224-readiness-1`，公共脚本 `common.js` 与 `workspace-embed.js` 版本为 `20261201-embed-guard-1`，设置页脚本 `page-settings.js` 版本为 `20261201-settings-guard-1`。
+`website.py` 的 17 个资源白名单同时用于 HTTP、Core Build ID、源码快照、Windows portable 和 macOS/Tauri 组装。资源目录跟随实际选定的 `web/` bundle，不能由请求传入本机路径；非白名单返回 404，白名单文件缺失或越界返回脱敏 503，响应 `no-cache`。官网不注入应用皮肤。远端 `WEBSITE_URL` 和 `UPDATE_FEED_URL` 保持原值，本地路径由独立 `LOCAL_WEBSITE_PATH` 表达；设置页更新下载链接经 `POST /api/v1/about/links/releases` 仅允许打开白名单 HTTPS 发行页。官网版本为 `20261224-readiness-1`，公共脚本 `common.js` 与 `workspace-embed.js` 版本为 `20261201-embed-guard-1`，设置页脚本 `page-settings.js` 版本为 `20261201-settings-guard-1`。
 
 官网 `20260905-2` 增加：可见勾选 -> 逐份合成预览（不按家族去重）/同票 PDF 候选（任一缺失则整批阻断）/独立项目明细分组与 TSV。打印流程只播放 CSS 动画，不调用 `window.print()`；dialog 关闭清理演示计时器。单据类型和行数控制只调整当前合成表格；工具区区分 OCR 配置入口、做账本地开发状态与税率换算概念预览。五层票据只响应插画命中区，离开归拢，键盘/触屏切换；动画收敛或屏外/后台停止调度，减少动态效果直接切换构图。
 
@@ -912,8 +961,8 @@ API 路由分布：页面、官网、打印页、`/workspace`、health 与桌面
 | 方法与路径 | AppState 入口 | 主要请求/返回 | 消费者与错误 |
 |---|---|---|---|
 | `GET /api/v1/health` | `health` | 运行状态、路径/PID、build/API/协议/能力，以及 `product_version/package_id/platform/architecture/package_type` 与 package manifest 状态 | 双平台启动器、设置页、macOS 严格握手；当前健康可先于后台同步完成 |
-| `GET /api/v1/about` | `about` | 纯本地返回产品、package、build、`links.website=/website/`、公开仓库链接和最近更新状态（含只读能力标记 `can_direct_download` / `can_auto_install`） | 设置“关于”；绝不触发网络 I/O |
-| `POST /api/v1/about/links/{link_key}` | `open_about_link` | 仅接受 `{}`；支持固定外链键及 `releases`（白名单发行页）、`download`（仅当 `update.status=="available"` 时校验当前平台 `artifact.url` 为白名单 `/releases/download/<tag>/<filename>` 后交由系统浏览器下载） | 同源写请求；非法键或无有效可下载资产返回 `400`；浏览器派发失败 `503` |
+| `GET /api/v1/about` | `about` | 纯本地返回产品、package、build、`links.website=/website/`、公开仓库链接、`links.sponsor`、只读 `companion`（本地天数与日期，异常为 `null`）和最近更新状态（含只读能力标记 `can_direct_download` / `can_auto_install`） | 设置“关于”；绝不触发网络 I/O |
+| `POST /api/v1/about/links/{link_key}` | `open_about_link` | 仅接受 `{}`；支持固定外链键（含 `sponsor`，指向官网 `#sponsor`）及 `releases`（白名单发行页）、`download`（仅当 `update.status=="available"` 时校验当前平台 `artifact.url` 为白名单 `/releases/download/<tag>/<filename>` 后交由系统浏览器下载） | 同源写请求；非法键或无有效可下载资产返回 `400`；浏览器派发失败 `503` |
 | `POST /api/v1/update/check` | `check_for_updates` | JSON 只允许布尔 `force`；支持签名全量 Feed、`windows-only` 与无签名双平台 `dual-platform-manual`（`manual.json`），返回 `idle/checking/up_to_date/available/offline/invalid/unsupported`、候选 artifact 及 `can_direct_download`/`can_auto_install` | 同源写请求；线程池执行；URL/主机不可由客户端覆盖；hosted 竞争忙分支直接返回非持久化结果 |
 | `POST /api/v1/update/install` | `install_update` | 只接受空 JSON 对象 `{}`；只消费本进程已批准且与 allowlisted Feed 最新版本完全一致的 host candidate | Tauri 配置时要求精确 host origin；host 原子消费 300 秒内完整候选，先 flush `{"ok":true}` 再放行私有 update commit；版本/URL/路径/签名/artifact ID 一律拒绝且不返回；Host RPC/commit 准备失败固定 `503 Update installation unavailable`，不得泄露私有元数据 |
 | `GET /api/v1/settings` | `settings` | 主机端口、活动 TargetProfile、普通/成本产物、最近目录、偏好、bridge、诊断路径 | 首页、设置页、backend |

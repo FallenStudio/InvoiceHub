@@ -32,12 +32,34 @@ export interface BookReconciliationRow {
   expected_quantity?: string; expected_amount?: string; book_quantity: string | null; book_amount: string | null;
   quantity_difference: string | null; amount_difference: string | null;
 }
+export interface CostInventoryOpening {
+  source?: "zero" | "confirmed_snapshot" | "ledger" | string;
+  month?: string | null;
+  read_months?: string[];
+  files?: string[];
+  error?: string;
+}
+export interface CostInventoryItem {
+  key: string;
+  name: string;
+  unit: string;
+  account_code?: string;
+  open_qty?: string | null;
+  open_amount?: string | null;
+  end_qty?: string | null;
+  end_amount?: string | null;
+}
 export interface CostSnapshot {
   company_id: string; pricing_date: string; revision: string; rules_revision: number; rules: Record<string, PricingRule>;
   legacy_migrated: string[]; customers: string[]; default_markup_percent: string; items: CostItem[]; complete: boolean;
   warnings: CostWarning[]; basis_label: string;
   sources: Record<string, { freshness?: { state: string; message?: string } }>;
   book_reconciliation: { state: string; message: string; missing_months: string[]; items: BookReconciliationRow[] };
+  inventory?: {
+    opening?: CostInventoryOpening;
+    first_month?: string | null;
+    items?: CostInventoryItem[];
+  };
 }
 export interface MarketReference { unit_price: string; price_basis: PriceBasis; observed_on: string; valid_to: string; source: string }
 export interface ContractReference { unit_price: string; price_basis: PriceBasis }

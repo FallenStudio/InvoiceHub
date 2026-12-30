@@ -1,4 +1,4 @@
-import type { FreshnessState, SubdirStatus, TaxpayerType } from "./api/types";
+import type { CompanyDirectory, FreshnessState, SubdirStatus, TaxpayerType } from "./api/types";
 
 export const TAXPAYER_LABELS: Record<TaxpayerType, string> = { general: "一般纳税人", small_scale: "小规模纳税人" };
 
@@ -16,7 +16,7 @@ export const SUBDIR_STATUS_LABELS: Record<SubdirStatus, string> = {
 };
 
 export const FRESHNESS_LABELS: Record<FreshnessState, string> = {
-  monitored: "监控中",
+  monitored: "当前监控目录",
   fresh: "最新",
   stale: "有变动",
   never_built: "未读取",
@@ -24,6 +24,27 @@ export const FRESHNESS_LABELS: Record<FreshnessState, string> = {
   missing_dir: "目录缺失",
   not_checked: "未检查",
 };
+
+// Empty local projections can still pass the server's arithmetic checks. Do not
+// present their placeholder zero as evidence that this company had no activity.
+export function ledgerSourceGap(source?: CompanyDirectory): string {
+  if (!source) return "";
+  if (source.status && source.status !== "present") return SUBDIR_STATUS_LABELS[source.status];
+  if (source.freshness?.state === "missing_dir") return "目录不可用";
+  if (source.freshness?.state === "never_built" || source.projection?.summary_exists === false) {
+    return source.source_kind === "server_source" ? "服务器尚无完整汇总" : "尚无汇总";
+  }
+  return "";
+}
+
+export function ledgerSourceHint(source?: CompanyDirectory): string {
+  const gap = ledgerSourceGap(source);
+  if (gap) return gap;
+  const state = source?.freshness?.state;
+  if (state === "stale") return "上次汇总，待更新";
+  if (state === "unknown" || state === "not_checked") return "上次汇总，变动待核对";
+  return "";
+}
 
 // Money arrives as exact decimal strings from the backend; group digits on the string so no
 // value passes through a float on its way to the screen.

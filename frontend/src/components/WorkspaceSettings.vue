@@ -26,7 +26,7 @@ import {
   SETTINGS_SECTIONS,
   type SettingsSectionId,
 } from "../settingsHelpers";
-import { filterSettingsGroups } from "../settingsRegistry";
+import { filterSettingsGroups, SETTINGS_REGISTRY_SECTIONS } from "../settingsRegistry";
 import { agentGatewayStatusLabel, useAgentsStore } from "../stores/agents";
 import { useCompaniesStore } from "../stores/companies";
 import { useModulesStore } from "../stores/modules";
@@ -74,6 +74,18 @@ const tabRefs = ref<Record<string, HTMLButtonElement>>({});
 
 const filteredGroups = computed(() => filterSettingsGroups(filterQuery.value));
 const visibleSections = computed(() => filteredGroups.value.flatMap((group) => group.items));
+const SCOPE_LABELS: Record<string, string> = {
+  global: "本机全局",
+  device_ui: "此设备界面偏好",
+  company_index: "公司配置清单（只读汇总）",
+};
+const activeSectionMeta = computed(() => SETTINGS_REGISTRY_SECTIONS.find((item) => item.id === activeSection.value));
+const activeScopeLabel = computed(() => {
+  const meta = activeSectionMeta.value;
+  if (!meta) return "";
+  if (meta.id === "paths" || meta.id === "documents") return "活动监控目录 · 本机全局";
+  return SCOPE_LABELS[meta.scope] ?? "";
+});
 const activeTargetId = computed(() => String(settings.value?.active_target_id || health.value?.target_id || "").trim());
 const agentGatewayStatus = computed(() => agentsStore.state?.status ?? "stopped");
 const agentGatewayTone = computed(() =>
@@ -289,9 +301,8 @@ watch(
 // Handle both explicit section handoffs (repeated clicks on rail ↑ when route.fullPath is unchanged)
 // and manual hi. double-click refreshes (modules.reload("settings") without a destination).
 watch(
-  () => modules.refresh.settings ?? 0,
-  (tick) => {
-    if (!tick) return;
+  [() => modules.refresh.settings, () => modules.intent.settings],
+  () => {
     const destination = modules.destinations.settings;
     if (destination) {
       delete modules.destinations.settings;
@@ -361,13 +372,13 @@ onBeforeUnmount(() => {
       </p>
 
       <div class="settings-layout">
-        <aside class="settings-nav" aria-label="设置分类">
+        <aside class="settings-nav" aria-label="设置分类" data-guide-anchor="settings-nav">
           <div class="settings-nav__search">
             <WorkspaceIcon name="search" />
             <input
               v-model="filterQuery"
               type="search"
-              placeholder="筛选设置（如 MCP、缓存、滚动条）"
+              placeholder="筛选设置（MCP、字体、缓存）"
               aria-label="筛选设置分类"
             >
             <button
@@ -413,9 +424,16 @@ onBeforeUnmount(() => {
             <p class="muted">未找到匹配的设置分类</p>
             <button type="button" class="link" @click="filterQuery = ''">清空筛选</button>
           </div>
+          <a class="link" :href="recovery ? '/?no_skin=1' : '/'">返回经典界面</a>
         </aside>
 
         <div class="settings-main">
+          <p v-if="activeScopeLabel" class="settings-scope-bar">
+            <span>作用域：<strong>{{ activeScopeLabel }}</strong></span>
+            <span v-if="companiesStore.selected && (activeSection === 'companies' || activeSection === 'agent')" class="muted">
+              当前选中公司：{{ companiesStore.selected.name }}
+            </span>
+          </p>
           <!-- Keep every settings tab mounted via v-show so unsaved drafts across Tags, Paths,
                Documents, OCR, Sources, Preferences, and Temporary Settings survive section switches. -->
           <div id="ws-settings-panel-overview" v-show="activeSection === 'overview'" role="tabpanel" aria-labelledby="ws-settings-tab-overview">

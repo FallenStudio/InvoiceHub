@@ -5,6 +5,47 @@
 - **业务保护**　[票头与同票](#invoice-guards) · [成本](#cost-guards) · [监控](#monitor-guards)
 - **Agent 与 MCP**　[本机授权](#agent-guards) · [预制任务](#preset-guards) · [税务审批](#proposal-guards)
 
+## 2026-12-30 打包二进制与字节码路径脱敏门禁（REL-PRIVACY-01）
+
+- `src/invoice_hub/release/content_scan.py` 的 Rust `--remap-path-prefix` 构造器使用 `CARGO_ENCODED_RUSTFLAGS`（`\x1f` 分隔以兼容含空格与中文的本地路径，并清空旧 `RUSTFLAGS` 防覆盖），且因为 `rustc` 采用**最后一条匹配规则生效**，更宽泛的宿主主目录映射必须排在前面，更具体的工具链、仓库与 staging 映射排在后面；同时成对重映射原始与 `resolve()` 路径以覆盖 macOS `/tmp` → `/private/tmp`。
+- 内嵌 Python 运行时清单哈希排除了字节码文件，不能仅靠清单对比替代缓存检查，因此在打包与验包阶段增加独立的 `__pycache__` / `.pyc` / `.pyo` 零残留阻断门禁；由于 `python -I` 隔离模式会忽略环境变量 `PYTHONDONTWRITEBYTECODE=1`，所有阶段调用内嵌 Python 均须显式传 `-B`。守护见 `tests/test_release_binary_privacy.py`。
+
+## 2026-12-30 全系统导览保护、多标签滚动隔离与 BK-02 / COST-10 / WS-23 边界
+
+- `HomeView.vue` 与 `CompanyPanel.vue` 通过 `{ flush: "sync" }` 监听活动标签与公司子页签切换，在 Vue 切换 `v-show` 前同步保存原容器 `scrollTop`/`scrollLeft` 并在 `nextTick` 恢复目标标签独立滚动位置（新开标签及双击 `hi.` 刷新复位为 `0`，关闭标签清理缓存），避免共用 `.ws-content` 导致各标签页滚动同步串扰；守护见 `frontend/tests/guide-and-ux-wave.spec.ts`。
+- `useGuideTour.ts::startTour()` 关闭 `VisualAtlas` 后必须等待 `await nextTick()` 再执行 `hasUnsafeGuideNavigationState()`，避免正在卸载的图谱弹窗误触发「检测到打开弹窗」降级；`FolderGuide.vue` 将「全系统图解 →」放在 `details.folder-guide` 外部 `.guide-inline-row` 中，确保 `details.folder-guide` 内仅在可用本地主目录存在打开按钮（守护 `company-setup.spec.ts` 权限断言）。
+- `company_payroll_template.py` 在 `DRAFT_WRITE_LOCK` 内通过无覆盖硬链接创建 `做账草稿/申报数据.json`（不调用 `os.replace` 避免覆写外部并发创建的申报数据）；`storage/generations.py` 在 `/ledger-trace` 只读查询中传 `touch=False` 避免刷新目录 mtime；`CostLedgers.vue` 仅在 `snapshot.revision === ledger.source_revision && snapshot.pricing_date === date` 时展示 `inventory.opening` 期初依据。守护见 `tests/test_company_payroll_template.py`、`tests/test_company_views.py`、`tests/test_cost_workbench.py` 与 `frontend/tests/guide-and-ux-wave.spec.ts`。
+
+## 2026-12-30 已有资料夹的匹配与复核
+
+- `CompanyCreateForm.registrationDone` 根据确认前的检测结果统计已有目录。映射一经显式提交，清单会将来源记为 `user`，据此推断新建数量会误报。格式提示只说明缺口，不给出解析结论。另见 `FolderGuide` 的主目录定位与 `company-setup.spec.ts`。
+- `relations.visibleSubdirs` 让只读绑定覆盖隐藏或不可用的本地路径。`format.ledgerSourceGap` 区分缺少汇总和已汇总零张。`CompanyLedger` 用成功查询解释日期未识别，空集合的校验不可证明资料齐全。见 `companies.spec.ts`、`wave4_native_skins_e2e.mjs` 和 `month_review_e2e.mjs`。
+- `dossier.INTERNAL_DOSSIER_DIRS` 让标准和额外来源都避开可能与银行原件同名的处理结果。`company_detection.detect` 规范化输入路径再核对公司清单，避免同一路径的系统别名绕过已登记提示。见 `test_api_companies.py` 与 `wave4_native_skins_e2e.mjs`。
+- `SourceCoverage` 的异步结果限本次公司和映射。换目录或重新检测后不得沿用旧选择，设置页填入需保护手工草稿与已占用目录。见 `company-setup.spec.ts`。
+- `company_deduction.statistics_period` 同时服务月份展示和移动建议。只接受明确的单月证据，避免区间换行或跨页冲突把文件归到首月。见 `test_company_month_review.py` 与 `test_company_setup.py`。
+
+## 2026-12-29/30 首页多布局工作台、日程/截止提醒、左栏浮层与银行回单保护边界
+
+- 跨期截止和完成活动不能用发生日反推归档周期。两组提醒各自分页，仅在浏览器挪动已加载行会漏掉下一条。`home-tasks.spec.ts` 复核跨年周、切周期慢响应、截止重读和大清单收起。
+- 选中公司决定查看对象，当前监控目录只代表活动档案。后台进程是否运行需单独核实。总览期间余额、整月证据与回单匹配各有独立口径。银行清单中的“提示”会被界面筛选隐藏，校验结论仍取完整报告。见 `typography-and-overview.spec.ts`、`wave4-native-modules.spec.ts` 与 `test_company_views.py`。
+- 电税快照可逐种暂存，缺键无法推断零异常。`etax-readonly.spec.ts` 与 `etax_readonly_e2e.mjs` 守护清单状态、主体隔离、预览和确认边界。
+- `api/routes/home_tasks.py` 统一挂载于 `/api/v1/workspace/tasks` 命名空间：`tests/test_workspace_frontend.py` 对已提交前端构建产物 `web/static/app/` 执行本机路径泄漏正则检查（拒绝含 Linux 用户主目录前缀的路由段），归入 `/api/v1/workspace/*` 既与全局搜索/项目索引一致又天然满足静态包脱敏契约。
+- `services/home_tasks.py` 的 `_open()` 在显式 `BEGIN IMMEDIATE` 事务内逐条 `execute()` 执行建表、按 `PRAGMA table_info` 白名单增量 `ALTER TABLE ADD COLUMN` 与建局部表达式索引 `home_tasks_open_deadline`（严禁使用 `executescript()` 防止 Python 3.14 提前提交破坏迁移原子性）；序列化默认省略空新时间字段与 0 新增日历计数，保持 `API_CONTRACT_VERSION` 与旧单测 100% 向下兼容；删除/清理已完成通过 `?with_undo=1` 返回短期 `undo_token`（5 分钟 TTL、上限 64 份）并在 `POST /api/v1/workspace/tasks` 以 `{"restore_token"}` 单事务原样恢复原 `id`/`sort_order`/`completed_at`，同时继续禁止普通 `POST`/`PATCH` 客户端直写 `completed_at`。守护见 `tests/test_home_tasks.py`（32 项）。
+- `HomeView.vue` 四款首页布局（`tasks-left` / `calendar-left` / `stacked` / `embedded`）共用同一组 `<HomeTaskBoard>` 与 `<TaxFilingCalendarCard>` 实例并通过 CSS Grid 排位，避免切布局卸载组件导致未保存编辑草稿丢失；可拖拽分割条经 `ResizeObserver` 按 `MIN_TASK_WIDTH=400`、`MIN_CAL_WIDTH=344`、`SPLITTER_WIDTH=12` 实时夹紧，窗口过窄（`< 756px`）自动单栏降级但不覆写 `localStorage["invoicehub.home.layout.v1"]` 中保存的宽屏比例。
+- `stores/homeTasks.ts` 的 `addFromTaxDeadline()` 对 12366 官方征期标题折叠 `\r\n/\n/\t` 并截断限长、清理 `source_ref` 控制字符，防止多行官方标题触发后端单行校验 422；`ensureMonthSummary()` 使用按月份请求代次防竞态并在写操作后刷新邻月缓存，确保跨月嵌入式周历标记不陈旧；`TaxFilingCalendarCard.vue` 挂载时复用并发 `store.status` 防止切页返回时闪现虚假联网错误；`tooltip.ts` 将桌面左栏 `.rail` 内提示统一锚定右侧弹出，`.ws-head-button` 锁死 `flex: none; 32×32px` 避免红点挤压遮挡铃铛。守护见 `frontend/tests/{home-tasks,toast-snackbar-tooltip}.spec.ts`。
+- `services/company_bank_transactions.py` 与 `BankWorkspace.vue` / `MonthReviewBankDetail.vue` 对回单视图与流水视图执行双向 `match_status` 422 校验（`view=receipts` 拒 `ambiguous`、`view!=receipts` 拒 `standalone|undated`），遇到 `409 BANK_SNAPSHOT_STALE` 全入口清空旧载荷并锁死交互直至重读成功，且重读时清空失效 `account_ref` 并在 `422 BANK_ACCOUNT_NOT_FOUND` 时归零重试防止恢复死锁。守护见 `tests/test_company_bank_transactions.py` 与 `frontend/tests/bank-workspace.spec.ts`。
+
+## 2026-12-29 工作区体验重构保护边界（M0a / M1 / M2 / M3）
+
+- `DirectoryInvoices.vue` 的 `td.status-cell` 保持原生 `table-cell` 布局、仅在内层 `.status-cell__content` 使用 `inline-flex` 渲染唯一可点击状态胶囊：防止 `<td>` 直接设 `inline-flex` 破坏表格底线对齐；保留 `localReviewable` 与 `sourceActions` 权限分离（非监控本地目录允许 10 字段核对，不放开删除/打印/改名）。`DirectoryPanel.vue` 将多根节点 `<DirectoryInvoices>` 包在 `<div>` 中再应用 `v-show`，避免 Vue 3 运行时对 fragment 根忽略 `v-show` 导致切「文件管理与导入」后丢失筛选状态。
+- `CompanyBusinessHost.vue` 为每个公司维护唯一业务实例（消除 `CompanyPanel` 与 `WorkspaceModule` 历史双挂载），且 `monthly` 账簿 watcher 必须带 `{ immediate: true }`，避免首次从公司总览直达 `/review/monthly` 时因 `opened` 已在首轮同步写入而漏发 `/ledger`。
+- `CompanyVouchers.vue` 将 `props.active` 失活监听与 `selectedFile`/`month`/`companySourceKey` 切换监听拆离：离开凭证页去 `/review/monthly` 查看资料时仅关闭瞬态弹窗，绝不清空 `selectedVoucher`、`editing`、筛选条件与未保存 `edits`，确保返回 `/bookkeeping` 后未保存草稿零丢失。守护见 `frontend/tests/month-review-navigation.spec.ts` 与 `business-host-singleton.spec.ts`。
+- `services/company_bank_layouts.py` 的 `layout_revision_for_root` / `discover_for_root` 绑定调用方传入的精确银行目录路径，避免公司同时存在标准与自定义嵌套银行目录时读错版式配置；`WorkspaceSidebar.vue` 挂载文档级 `Escape` 监听关闭通知中心/顶部菜单/公司切换器，防止点击禁用态按钮焦点落回 `body` 后无法用 `Escape` 退出遮挡侧栏的弹窗。守护见 `tests/test_company_bank_{transactions,previews}.py` 与 `scripts/dev/wave0_ux_e2e.mjs`。
+
+## 2026-12-29 赞赏入口（WS-18）
+
+`ensure_first_opened_at` 并发插入后以读回值为准，避免多个启动进程各用不同时间。`services/diagnostics.py` 导出时丢弃陪伴和赞赏字段及相关访问日志行，因为图片路径可能暴露所选金额。`SponsorModal.vue` 和官网在切换金额时更换图片节点，避免加载期间沿用旧码。由 `test_ws14_about_and_redaction.py`、`test_website.py`、`sponsor-modal.spec.ts` 和官网交互回归守护。
+
 ## 2026-12-29 监控子进程回收、优雅关机上限与临时识别 Windows 共享冲突重试
 
 - `services/monitor_bridge.py` 的 `_SPAWNED_PROCESSES` 与 `_reap_spawned_process()`：`MonitorControlService.monitor_bridge()` 每次 HTTP 请求均构造新的 `MonitorBridge` 实例，旧实现在 `start()` 后丢弃 `Popen` 句柄，导致 POSIX（macOS/Linux）上监控守护进程响应 `.invoice_stop` 优雅退出后沦为僵尸进程（`Z`），而 `is_pid_alive()` 仅靠 `os.kill(pid, 0)` 无法区分僵尸，造成 `stop()` 硬等满 20 秒并误报 `forced=True`。模块级句柄表在 `status()`/`stop()` 探测前调用 `proc.poll()` 即时回收并保持 `returncode` 与 mock 兼容；守护见 `tests/test_monitoring.py::test_monitor_bridge_stop_reaps_child_without_forced_timeout`。

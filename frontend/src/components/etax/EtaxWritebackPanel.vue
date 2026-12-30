@@ -83,7 +83,7 @@ async function submitConfirm() {
       <div class="settings-card__head settings-card__head--split">
         <div>
           <h4>暂存的申报后回执与社保明细</h4>
-          <p>仅消费本公司已暂存的申报后回执快照生成零写预演；确认回写将保留既有手工测算、工资明细与其他月份数据。</p>
+          <p>先预览本公司已暂存回执对本机记录的影响。确认后才写入，保留手工测算、工资明细与其他月份数据。</p>
         </div>
         <span class="tag" :class="postfiling ? 'pill-ok' : 'pill-warn'">
           {{ postfiling ? `已暂存回执 · 属期 ${postfiling.period}` : "尚未暂存回执" }}
@@ -92,7 +92,7 @@ async function submitConfirm() {
 
       <template v-if="postfiling">
         <p v-if="hasRefunds" class="overview-notice overview-notice--warn">
-          提示：本次回执包含退款金额，退款仅保留在暂存快照中备查，不会自动冲减本地 B8 已缴税额。
+          本次回执包含退款金额，退款仅保留在暂存快照中备查，不会自动冲减本机记录的已缴税额。
         </p>
 
         <div v-if="taxEntries.length" class="overview-table-wrap">
@@ -152,7 +152,7 @@ async function submitConfirm() {
         </div>
       </template>
 
-      <p v-else class="muted">请先在「1 · 主体绑定与快照暂存」导入或录入申报后回执快照，再执行零写预演。</p>
+      <p v-else class="muted">请先在「1 · 主体绑定与快照暂存」导入或录入申报后回执快照，再预览变更。</p>
 
       <div class="etax-actions">
         <button
@@ -161,7 +161,7 @@ async function submitConfirm() {
           :disabled="controlsDisabled || !postfiling"
           @click="runPreview"
         >
-          零写预演回写计划
+          预览本机回写变更
         </button>
       </div>
     </article>
@@ -169,8 +169,8 @@ async function submitConfirm() {
     <article v-if="state.writebackPreview" class="settings-card">
       <div class="settings-card__head settings-card__head--split">
         <div>
-          <h4>回写预演结果（尚未落盘）</h4>
-          <p>预览已绑定当前税费记录与申报数据的精确版本及目录身份；若确认前任一本地文件发生变化，后端将按 409 拒绝写入。</p>
+          <h4>回写变更预览（尚未写入）</h4>
+          <p>确认前若税费记录、申报数据或资料目录发生变化，系统会阻止写入。请重新预览后再核对。</p>
         </div>
         <span class="tag pill-warn">{{ state.writebackPreview.changes.length }} 项拟变更</span>
       </div>
@@ -228,10 +228,13 @@ async function submitConfirm() {
       </div>
       <div class="etax-actions">
         <button type="button" class="ghost" @click="emit('navigate', '/bookkeeping?workflow=tax')">
-          前往税费记录（B8）核对
+          核对本机税费记录
         </button>
         <button type="button" class="ghost" @click="emit('navigate', '/bookkeeping')">
-          前往凭证与工资社保核对
+          核对凭证草稿
+        </button>
+        <button type="button" class="ghost" @click="emit('navigate', '/bookkeeping?view=salary')">
+          核对工资社保
         </button>
       </div>
     </article>

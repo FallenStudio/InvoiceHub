@@ -20,6 +20,7 @@ import re
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from pathlib import Path
 
+from invoice_hub.bank.voucher_checks import unique_fields
 from invoice_hub.services.company_directory_guard import subdir_snapshot
 from invoice_hub.services.company_files import (
     DRAFT_WRITE_LOCK,
@@ -254,6 +255,10 @@ def _tax_path(root: Path) -> Path:
     return root / "做账草稿" / TAX_FILE
 
 
+def _invalid_constant(value: str):
+    raise ValueError("申报数据包含非有限数值。")
+
+
 def _tax_state(root: Path) -> tuple[dict | None, str | None]:
     try:
         snapshot = subdir_snapshot(root, "做账草稿")
@@ -262,7 +267,8 @@ def _tax_state(root: Path) -> tuple[dict | None, str | None]:
         if snapshot["做账草稿"][0] == "missing":
             return None, None
         raw = read_relative(root, f"做账草稿/{TAX_FILE}", 2 * 1024 * 1024)
-        data = json.loads(raw.decode("utf-8"))
+        # 与凭证生成共用重复键校验，避免预览或确认时静默丢失同月记录。
+        data = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_fields, parse_constant=_invalid_constant)
         if not isinstance(data, dict):
             raise ValueError("结构无效")
         _confirmed_details(data)
@@ -270,7 +276,7 @@ def _tax_state(root: Path) -> tuple[dict | None, str | None]:
         confirmed_details(data)
     except FileNotFoundError:
         return None, None
-    except (UnicodeError, ValueError, OSError, PayrollError) as exc:
+    except (UnicodeError, ValueError, OSError, RecursionError, PayrollError) as exc:
         raise PayrollError(f"{TAX_FILE} 无法读取或结构损坏，已保留原文件。", code="PAYROLL_TAX_UNREADABLE", status_code=409) from exc
     return data, hashlib.sha256(raw).hexdigest()
 

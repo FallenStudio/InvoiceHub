@@ -123,6 +123,75 @@ const dateSort = ref<"" | "asc" | "desc">("");
 const sortBy = ref<"" | "invoice_date" | "amount">("");
 const sortDir = ref<"" | "asc" | "desc">("");
 const previewing = ref<PreviewRef | null>(null);
+
+// WS-23: read-only single-invoice ledger trace against the current settled snapshot revision.
+interface InvoiceLedgerTracePayload {
+  ok: boolean;
+  company_id: string;
+  directory_key: string;
+  invoice_key: string;
+  snapshot_revision: string;
+  direction: "input" | "output" | null;
+  status: "included" | "outside_period" | "undated" | "amount_review" | "independent_directory" | "needs_review";
+  invoice_month: string | null;
+  included: boolean;
+  family_size: number;
+  source_files: string[];
+  reason: string | null;
+  amounts: { pretax: string | null; tax: string | null; total: string | null };
+}
+const traceRow = ref<InvoiceRow | null>(null);
+const traceLoading = ref(false);
+const traceError = ref("");
+const traceResult = ref<InvoiceLedgerTracePayload | null>(null);
+let traceGen = 0;
+
+const TRACE_STATUS_LABELS: Record<InvoiceLedgerTracePayload["status"], { label: string; tone: string }> = {
+  included: { label: "已计入票面合计", tone: "pill-ok" },
+  outside_period: { label: "所选期间外", tone: "" },
+  undated: { label: "开票日期未识别", tone: "pill-warn" },
+  amount_review: { label: "金额待核（未计入）", tone: "pill-danger" },
+  independent_directory: { label: "独立目录（不计入总览进销）", tone: "" },
+  needs_review: { label: "待核对", tone: "pill-warn" },
+};
+
+const canTraceLedger = computed(() =>
+  Boolean(invoices.value?.snapshot?.revision && !invoices.value.snapshot.provisional),
+);
+
+async function openLedgerTrace(row: InvoiceRow): Promise<void> {
+  const rev = invoices.value?.snapshot?.revision;
+  if (!rev || invoices.value?.snapshot?.provisional) return;
+  closeTagMenu();
+  const mine = ++traceGen;
+  traceRow.value = row;
+  traceResult.value = null;
+  traceError.value = "";
+  traceLoading.value = true;
+  try {
+    const params = new URLSearchParams({ snapshot_revision: rev });
+    const url = `/api/v1/companies/${encodeURIComponent(props.company.id)}/directories/${encodeURIComponent(props.dirKey)}/invoices/${encodeURIComponent(row.invoice_key)}/ledger-trace?${params.toString()}`;
+    const res = await request<InvoiceLedgerTracePayload>(url);
+    if (mine === traceGen) traceResult.value = res;
+  } catch (cause) {
+    if (mine !== traceGen) return;
+    if (cause instanceof ApiError && cause.code === "INVOICE_TRACE_STALE") {
+      traceError.value = "当前目录投影已更新，请关闭后刷新列表再查看去向。";
+    } else {
+      traceError.value = errorText(cause);
+    }
+  } finally {
+    if (mine === traceGen) traceLoading.value = false;
+  }
+}
+
+function closeLedgerTrace(): void {
+  traceGen += 1;
+  traceRow.value = null;
+  traceResult.value = null;
+  traceError.value = "";
+  traceLoading.value = false;
+}
 let listGeneration = 0;
 let selectionGeneration = 0;
 const dateSortLabel = computed(() => (sortBy.value === "invoice_date" && sortDir.value === "asc") ? "按开票时间倒序排序" : "按开票时间正序排序");
@@ -396,11 +465,27 @@ function toggleNeedsReviewFilter(): void {
   void loadInvoices(1);
 }
 
+function statusPillLabel(row: InvoiceRow): string {
+  if (row.status === "待核对") return "待核对";
+  if (row.status === "重复发票") return "重复发票";
+  if (row.has_manual_override) return "已手改";
+  return row.status || "—";
+}
+
+function statusPillTone(row: InvoiceRow): string {
+  if (row.status === "待核对" || row.status === "重复发票") return "pill-warn";
+  if (row.has_manual_override || row.status === "已识别") return "pill-ok";
+  return row.status ? "pill-warn" : "";
+}
+
 function reviewTooltip(row: InvoiceRow): string {
   const reasons = [...(row.review_reasons ?? []), ...(row.ledger_warnings ?? [])];
-  if (reasons.length) return `${reasons.join("；")}（点击核对补录）`;
-  if (row.classification_issue) return `${row.classification_issue}（点击核对补录）`;
-  return row.status === "待核对" ? "点击核对并补录缺失字段" : "点击对照原票编辑字段";
+  const manualPrefix = row.has_manual_override && row.status === "待核对" ? "含人工修订 · " : "";
+  if (reasons.length) return `${manualPrefix}${reasons.join("；")}（点击核对补录）`;
+  if (row.classification_issue) return `${manualPrefix}${row.classification_issue}（点击核对补录）`;
+  if (row.status === "待核对") return `${manualPrefix}点击核对并补录缺失字段`;
+  if (row.has_manual_override) return "已人工修订 · 点击对照原票查看、修改或恢复原始识别";
+  return "点击对照原票核对或修订字段";
 }
 
 function openFileRename(row: InvoiceRow): void {
@@ -895,8 +980,8 @@ onBeforeUnmount(() => {
             <WsInfoTip
               v-if="!remoteSource"
               :text="invoices.read_only
-                ? '非监控本地目录可直接点击“待核对”或“核对 / 编辑”对照原票补录字段（仅更新本机汇总，不写源目录），也可勾选批量打标签。如需打印、重命名、移动或删除原文件，请先设为监控目录。'
-                : `${selectable ? '勾选后底部会出现合计详情和批量操作；' : ''}点击“待核对”或“核对 / 编辑”可对照原票修订字段；右键一行（或按 Shift+F10）可打标签或操作原文件。`"
+                ? '非监控本地目录可直接点击状态胶囊对照原票补录字段（仅更新本机汇总，不写源目录），也可勾选批量打标签。如需打印、重命名、移动或删除原文件，请先设为监控目录。'
+                : `${selectable ? '勾选后底部会出现合计详情和批量操作；' : ''}点击状态胶囊可对照原票核对或修订字段；右键一行（或按 Shift+F10）可打标签或操作原文件。`"
               label="发票列表操作说明"
             />
           </h3>
@@ -1103,6 +1188,7 @@ onBeforeUnmount(() => {
                 {{ row.invoice_number }}
                 <button v-if="dirKey==='issued_invoice_dir' && row.invoice_number && !remoteSource && !company.bound_source_roles?.length"
                         class="link" :aria-label="'查计划 '+row.invoice_number" @click="saleNumber=row.invoice_number">查计划</button>
+                <button v-if="canTraceLedger" type="button" class="link trace-link" :aria-label="'查看账簿去向 '+(row.invoice_number || row.source_file)" @click="openLedgerTrace(row)">去向</button>
               </td>
               <td v-if="isProjectDir && isColumnVisible('project')" class="invoice-project nowrap">
                 <span class="invoice-project__text" :title="row.project ? (row.project_source === 'manual' ? `${row.project} · 人工` : row.project) : ''">
@@ -1120,29 +1206,25 @@ onBeforeUnmount(() => {
               <td v-if="isColumnVisible('tax_rate')" class="nowrap">{{ ratePercent(row.tax_rate) }}</td>
               <td v-if="isColumnVisible('amount')" class="num">{{ money(row.amount) }}</td>
               <td v-if="isColumnVisible('invoice_date')" class="nowrap">{{ row.invoice_date }}</td>
+              <!-- Keep native table-cell layout on <td> so row borders align; render one status pill per row. -->
               <td v-if="isColumnVisible('status')" class="nowrap status-cell">
-                <button
-                  v-if="row.status === '待核对' && localReviewable && row.source_path"
-                  type="button"
-                  class="tag pill-warn status-review-btn"
-                  :aria-label="`核对 ${row.invoice_number || row.source_file}`"
-                  v-tooltip="reviewTooltip(row)"
-                  @click="openManualEdit(row)"
-                >待核对</button>
-                <span
-                  v-else
-                  class="tag"
-                  :class="row.status === '已识别' ? 'pill-ok' : row.status ? 'pill-warn' : ''"
-                  v-tooltip="(row.review_reasons?.length || row.ledger_warnings?.length) ? reviewTooltip(row) : undefined"
-                >{{ row.status || "—" }}</span>
-                <span v-if="row.has_manual_override" class="tag status-manual-badge">已手改</span>
-                <button
-                  v-if="localReviewable && row.source_path && row.status !== '待核对'"
-                  type="button"
-                  class="link status-action-btn"
-                  :aria-label="`编辑 ${row.invoice_number || row.source_file}`"
-                  @click="openManualEdit(row)"
-                >编辑</button>
+                <div class="status-cell__content">
+                  <button
+                    v-if="localReviewable && row.source_path"
+                    type="button"
+                    class="tag status-pill-btn"
+                    :class="[statusPillTone(row), { 'status-review-btn': row.status === '待核对' }]"
+                    :aria-label="`${row.status === '待核对' ? '核对' : '编辑'} ${row.invoice_number || row.source_file}`"
+                    v-tooltip="reviewTooltip(row)"
+                    @click="openManualEdit(row)"
+                  >{{ statusPillLabel(row) }}</button>
+                  <span
+                    v-else
+                    class="tag"
+                    :class="statusPillTone(row)"
+                    v-tooltip="(row.review_reasons?.length || row.ledger_warnings?.length || row.has_manual_override) ? reviewTooltip(row) : undefined"
+                  >{{ statusPillLabel(row) }}</span>
+                </div>
               </td>
               <td v-if="selectable" class="select-cell">
                 <input
@@ -1217,6 +1299,12 @@ onBeforeUnmount(() => {
             @click="openManualEdit(tagMenu.row)"
           >编辑手改字段…</button>
         </template>
+        <button
+          v-if="canTraceLedger && !tagMenu.batch"
+          type="button"
+          role="menuitem"
+          @click="openLedgerTrace(tagMenu.row)"
+        >查看账簿去向…</button>
         <template v-if="sourceActions && !tagMenu.batch && tagMenu.row.source_path">
           <button
             type="button"
@@ -1295,6 +1383,37 @@ onBeforeUnmount(() => {
         @close="manualEditRow = null"
         @saved="onManualSaved"
       />
+      <WsModal
+        v-if="traceRow"
+        title="单票账簿去向"
+        :subtitle="`${traceRow.invoice_number || traceRow.source_file || '发票记录'} · 仅查当前已汇总稳定投影`"
+        @close="closeLedgerTrace"
+      >
+        <p v-if="traceLoading" class="muted" role="status" aria-busy="true">正在核查该票在发票账簿与总览中的去向…</p>
+        <p v-else-if="traceError" class="banner banner--error" role="alert">{{ traceError }}</p>
+        <div v-else-if="traceResult" class="ledger-trace-panel">
+          <div class="ledger-trace-panel__head">
+            <span class="tag" :class="TRACE_STATUS_LABELS[traceResult.status]?.tone || ''">
+              {{ TRACE_STATUS_LABELS[traceResult.status]?.label || traceResult.status }}
+            </span>
+            <span v-if="traceResult.direction" class="muted">
+              方向：{{ traceResult.direction === "input" ? "进项（成本发票）" : "销项（开具发票）" }}
+            </span>
+            <span v-if="traceResult.invoice_month" class="muted">归期：{{ traceResult.invoice_month }}</span>
+          </div>
+          <p v-if="traceResult.reason" class="muted">{{ traceResult.reason }}</p>
+          <div class="ledger-trace-grid">
+            <div><span>不含税金额</span><strong>{{ traceResult.amounts.pretax != null ? `¥${money(traceResult.amounts.pretax)}` : "—" }}</strong></div>
+            <div><span>税额</span><strong>{{ traceResult.amounts.tax != null ? `¥${money(traceResult.amounts.tax)}` : "—" }}</strong></div>
+            <div><span>价税合计</span><strong>{{ traceResult.amounts.total != null ? `¥${money(traceResult.amounts.total)}` : "—" }}</strong></div>
+            <div><span>同票合并份数</span><strong>{{ traceResult.family_size }} 份</strong></div>
+          </div>
+          <div v-if="traceResult.source_files.length" class="ledger-trace-files">
+            <span class="muted">关联原件：</span>
+            <span>{{ traceResult.source_files.join("、") }}</span>
+          </div>
+        </div>
+      </WsModal>
       <WsModal
         v-if="fileRenameModal && sourceActions"
         title="重命名原文件"
@@ -1394,31 +1513,25 @@ onBeforeUnmount(() => {
   border-left-color: var(--ws-active-line, var(--accent));
 }
 .status-cell {
+  vertical-align: middle;
+  white-space: nowrap;
+}
+.status-cell__content {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  justify-content: center;
 }
-button.status-review-btn {
+button.status-pill-btn {
   min-height: 0;
   height: auto;
-  padding: 2px 8px;
+  padding: 2px 9px;
   line-height: 1.3;
   cursor: pointer;
+  transition: filter 120ms ease, border-color 120ms ease;
 }
-button.status-review-btn:hover,
-button.status-review-btn:focus-visible {
-  filter: brightness(1.06);
-}
-.status-manual-badge {
-  font-size: 11px;
-  opacity: 0.88;
-}
-button.status-action-btn {
-  min-height: 0;
-  height: auto;
-  padding: 0 2px;
-  border: 0;
-  background: transparent;
-  font-size: 12px;
+button.status-pill-btn:hover,
+button.status-pill-btn:focus-visible {
+  filter: brightness(0.97);
+  border-color: var(--line-strong);
 }
 </style>

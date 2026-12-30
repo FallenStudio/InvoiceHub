@@ -49,7 +49,7 @@ await runBrowserScenario({name:"voucher-pipeline", fixture:"voucher_pipeline_fix
         }
       }
       await page.locator('.rail a[href*="/bookkeeping"]').click();
-      await page.locator(".ws-sidebar button.ws-node",{hasText:"测试甲乙建材贸易有限公司"}).first().click();
+      await page.locator(".company-trigger",{hasText:"测试甲乙建材贸易有限公司"}).waitFor();
       if (skin==="light") {
         await page.locator(".voucher-coverage").waitFor();
         await button("生成草稿…").click();
@@ -89,8 +89,9 @@ await runBrowserScenario({name:"voucher-pipeline", fixture:"voucher_pipeline_fix
       await inventory.waitFor({state:"hidden"});
       if (skin === "light") {
         await page.locator(".voucher-coverage button").first().click();
-        await page.locator(".month-review:visible").getByText("进项发票",{exact:true}).first().waitFor();
-        await page.keyboard.press("Escape");
+        await page.getByRole("region",{name:"2026-07 进项发票 核对明细"}).waitFor();
+        await button("← 返回凭证草稿").click();
+        await page.locator(".voucher-list button[aria-pressed=true]",{hasText:"1,130.00"}).waitFor();
       }
       for (const width of [1440,390]) {
         await page.setViewportSize({width,height:width===390?844:900});
@@ -135,7 +136,7 @@ await runBrowserScenario({name:"voucher-pipeline", fixture:"voucher_pipeline_fix
         const lookup = page.getByLabel("查找业务",{exact:true});
         await lookup.waitFor();
         assert.equal(await lookup.inputValue(),"00000000000000000001");
-        await page.keyboard.press("Escape");
+        await button("← 返回凭证草稿").click();
         await button("解除标记").click();
         await page.getByLabel("核对结果").fill("核对原票，数量为 10 吨");
         await button("确认解除标记").click();

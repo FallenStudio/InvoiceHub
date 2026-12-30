@@ -1,5 +1,13 @@
 # 迁移与公开缺口清单
 
+2026-12-30 [首次录入与票面核对](USER_GUIDE.md#folder-guide)增加六类资料、格式缺口、仅一侧有汇总、已绑定但无完整汇总、未提交或失败查询的隔离回归。保留[逐文件追溯](PRODUCT_BACKLOG.md#ws-23)和[首次练习](PRODUCT_BACKLOG.md#ws-24)缺口。未在真实公司登记、重绑或过账，未替代双平台原生选择器、网络盘及成品验收。
+
+2026-12-30 [公司资料夹预览](architecture/INTERFACES_AND_FLOWS.md#folder-preview)补充已登记映射、内部底稿排除、空表与零笔、单月证据冲突及五种外观窄屏操作回归。隔离样本覆盖本机目录检测和映射草稿。未进行真实公司登记、真实迁移、默认配置启动、网络盘、正式 Windows BAT、浏览器前台拉起、原生选择器或双平台成品验收。历史来源引用与副本检查列入 [WS-22](PRODUCT_BACKLOG.md#ws-22)。
+
+2026-12-30 [候选版三方走查](PRODUCT_BACKLOG.md#ux-review-120)补充跨期提醒、窄屏输入、总览与独立月度核对、目录和银行资料状态、离线电税异常清单回归。合成 Chrome 与隔离测试不勾选真实业务、原生选择器、正式 BAT、前台启动、外部客户端、税务实站、实机扫码或成品验收。[WS-19](PRODUCT_BACKLOG.md#ws-19) 的用户签收与双平台重新构建仍待完成。OFD 源码指纹依赖工作树中原已删除的预览源文件，未纳入本轮验证。
+
+2026-12-29 [WS-18](SPONSOR_DONATION_DESIGN.md) 的本地迁回保留四张收款码的 SHA-256 基准。已核对五种外观的 HTTP 资源，待浏览器实测 390px 与桌面显示、双平台成品离线走查及实机扫码确认收款人、预填金额和备注。
+
 2026-12-24 [三轮余项执行表](release/RELEASE_READINESS.md#open-22)逐行列出未勾选的 3 + 12 + 7 项。隔离副本的核心跨版本演练和合成样本测试单列，不改变历史勾选。
 
 2026-12-24 [新版验收矩阵与回退步骤](release/RELEASE_READINESS.md)分别记录全新安装、从 v1.0.0 升级和旧状态复读。临时副本模拟升版只验证工程文件，不能勾选真实资料、默认配置或成品。
@@ -390,7 +398,7 @@ WS-01—07 登记这份清单时仅有合成资料验证。验收后逐项勾选
 
 2026-09-09 Windows alpha.2 加固候选继承 main PR #24 的响应分帧和浏览器兜底，补充 PYTHONHOME 隔离、spawn 系统错误诊断及真实 Winsock 回归。公测原机与 macOS 新包仍需独立验证；本轮 Windows 成品范围见 CHANGELOG。
 
-2026-09-08：[`v0.3.0-alpha.2` 双平台预览](https://github.com/lyc1126/InvoiceHub/releases/tag/v0.3.0-alpha.2) 已按所有者确认的验收范围发布。Windows x64 portable ZIP 与 macOS arm64 preview DMG 同源，包含校验和、收据和平台 Python SBOM；Mac 离线核验与实际默认配置验收通过，隔离 HOME 自动烟测仍未通过，未启用安装 updater 或更新 Feed。精确发布身份和限制见[分支与发布记录](BRANCH_STATUS.md)。
+2026-09-08：[`v0.3.0-alpha.2` 双平台预览](https://github.com/FallenStudio/InvoiceHub/releases/tag/v0.3.0-alpha.2) 已按所有者确认的验收范围发布。Windows x64 portable ZIP 与 macOS arm64 preview DMG 同源，包含校验和、收据和平台 Python SBOM；Mac 离线核验与实际默认配置验收通过，隔离 HOME 自动烟测仍未通过，未启用安装 updater 或更新 Feed。精确发布身份和限制见[分支与发布记录](BRANCH_STATUS.md)。
 
 
 

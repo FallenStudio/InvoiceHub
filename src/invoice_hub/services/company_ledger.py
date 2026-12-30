@@ -18,7 +18,9 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections import defaultdict
+from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
+from pathlib import PureWindowsPath
 
 from invoice_hub.services.invoice_selection import (
     selection_family_key,
@@ -28,6 +30,7 @@ from invoice_hub.targets.companies import taxpayer_type_for
 
 GRANULARITIES = ("month", "quarter", "year")
 DIRECTIONS = {"input": "进项", "output": "销项"}
+LEDGER_DIRECTORIES = {"cost_invoice_dir": "input", "issued_invoice_dir": "output"}
 CENT = Decimal("0.01")
 TOLERANCE = Decimal("0.01")
 _DATE_PATTERN = re.compile(r"(\d{4})\s*[-/.年]\s*(\d{1,2})\s*[-/.月]\s*(\d{1,2})")
@@ -118,6 +121,62 @@ def _families(items: list[dict]) -> dict[str, list[dict]]:
     return grouped
 
 
+def validate_period(start: str, end: str) -> None:
+    for label, value in (("start", start), ("end", end)):
+        if value and not _MONTH_PATTERN.fullmatch(value):
+            raise ValueError(f"{label} 须为 YYYY-MM。")
+    if start and end and start > end:
+        raise ValueError("开始月份不能晚于结束月份。")
+
+
+@dataclass(frozen=True)
+class FamilyDecision:
+    month: str | None
+    amounts: dict | None
+    status: str
+    included: bool
+    amount_error: str = ""
+
+
+def classify_family(family: list[dict], start: str, end: str) -> FamilyDecision:
+    months = {month for item in family if (month := invoice_month(item.get("invoice_date")))}
+    month = next(iter(months)) if len(months) == 1 else None
+    amounts, error = _family_amounts(family)
+    # 期间外不进金额异常清单。日期冲突和缺日期都归入未定期，只有不限期间时进合计。
+    if month is not None and ((start and month < start) or (end and month > end)):
+        return FamilyDecision(month, amounts, "outside_period", False)
+    if error:
+        return FamilyDecision(month, None, "amount_review", False, error)
+    if month is None:
+        return FamilyDecision(None, amounts, "needs_review" if months else "undated", not (start or end))
+    return FamilyDecision(month, amounts, "included", True)
+
+
+def trace_family(family: list[dict], key: str, start: str, end: str) -> dict:
+    decision = classify_family(family, start, end)
+    direction = LEDGER_DIRECTORIES.get(key)
+    status = decision.status if direction else "independent_directory"
+    reason = None
+    if status == "independent_directory":
+        reason = "独立目录不计入公司的进销项账簿。"
+    elif status == "outside_period":
+        reason = "开票月份不在所选期间内。"
+    elif status == "amount_review":
+        reason = REASON_MESSAGES[decision.amount_error]
+    elif status in {"needs_review", "undated"}:
+        date_issue = "同票不同格式的开票月份不一致" if status == "needs_review" else "未识别开票日期"
+        reason = date_issue + ("，无期间限制时计入合计。" if decision.included else "，限定期间时不计入合计。")
+    # 家族键可能直接来自绝对路径。只返回跨平台文件名，不能透传账簿内部记录。
+    names = {PureWindowsPath(str(item.get("source_file") or item.get("file_name") or "")).name for item in family}
+    return {
+        "direction": direction, "status": status, "invoice_month": decision.month,
+        "included": direction is not None and decision.included, "family_size": len(family),
+        "source_files": sorted(names - {""}), "reason": reason,
+        "amounts": {field: _money(decision.amounts[field]) if decision.amounts else None
+                    for field in ("pretax", "tax", "total")},
+    }
+
+
 def build_invoice_ledger(
     input_items: list[dict],
     output_items: list[dict],
@@ -130,11 +189,7 @@ def build_invoice_ledger(
 ) -> dict:
     if granularity not in GRANULARITIES:
         raise ValueError("汇总粒度只能是 month、quarter 或 year。")
-    for label, value in (("start", start), ("end", end)):
-        if value and not _MONTH_PATTERN.match(value):
-            raise ValueError(f"{label} 须为 YYYY-MM。")
-    if start and end and start > end:
-        raise ValueError("开始月份不能晚于结束月份。")
+    validate_period(start, end)
 
     periods: dict[str, dict[str, dict]] = defaultdict(lambda: {key: _empty_totals() for key in DIRECTIONS})
     totals = {key: _empty_totals() for key in DIRECTIONS}
@@ -162,14 +217,11 @@ def build_invoice_ledger(
             if own_name:
                 entry = party_counts[direction].setdefault(normalize_party(own_name), {"name": own_name, "count": 0})
                 entry["count"] += 1
-            months = {month for item in family if (month := invoice_month(item.get("invoice_date")))}
-            month, date_conflict = _single(months)
-            # The period filter comes first: an invoice outside the chosen months is neither
-            # counted nor listed as excluded. Undated invoices cannot be placed in any period.
-            if month is not None and ((start and month < start) or (end and month > end)):
+            decision = classify_family(family, start, end)
+            if decision.status == "outside_period":
                 out_of_range[direction] += 1
                 continue
-            amounts, reason = _family_amounts(family)
+            month, amounts, reason = decision.month, decision.amounts, decision.amount_error
             record = {
                 "direction": direction,
                 "family_key": family_key,
@@ -183,15 +235,15 @@ def build_invoice_ledger(
                                  "values": sorted({str(item.get(field) or "") for item in family
                                                    for field in ("pretax_amount", "tax_amount", "amount")} - {""})})
                 continue
-            if date_conflict:
+            assert amounts is not None
+            if decision.status == "needs_review":
                 date_conflicts.append(record)
             if month is None:
                 _add(undated[direction], amounts)
-                if not ranged:
-                    _add(totals[direction], amounts)
-                continue
-            _add(periods[period_of(month, granularity)][direction], amounts)
-            _add(totals[direction], amounts)
+            else:
+                _add(periods[period_of(month, granularity)][direction], amounts)
+            if decision.included:
+                _add(totals[direction], amounts)
 
     period_rows = []
     for key in sorted(periods):

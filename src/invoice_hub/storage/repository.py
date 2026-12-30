@@ -3,10 +3,25 @@ from __future__ import annotations
 import json
 import sqlite3
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from invoice_hub.domain.models import utc_now_text
+
+FIRST_OPENED_AT = "app.first_opened_at"
+
+
+def valid_opened_at(raw: str, now: datetime) -> datetime | None:
+    """Only timezone-aware instants can be compared with the local clock safely."""
+    try:
+        stamp = datetime.fromisoformat(raw)
+        if stamp.tzinfo is None:
+            return None
+        stamp = stamp.astimezone(UTC)
+        return stamp if stamp <= now else None
+    except (TypeError, ValueError, OverflowError):
+        return None
 
 
 class SQLiteRepository:
@@ -102,6 +117,31 @@ class SQLiteRepository:
             return json.loads(raw)
         except json.JSONDecodeError:
             return default
+
+    def ensure_first_opened_at(self) -> str | None:
+        """Backfill once, before this launch adds its own events."""
+        with self.session() as conn:
+            query = "SELECT value FROM settings WHERE key = ?"
+            saved = conn.execute(query, (FIRST_OPENED_AT,)).fetchone()
+            if saved is None:
+                now = datetime.now(UTC)
+                # Compare instants, not ISO strings with different offsets. Only upgrades scan history.
+                events = conn.execute("SELECT created_at FROM events")
+                earliest = min(
+                    ((stamp, row["created_at"]) for row in events
+                     if (stamp := valid_opened_at(row["created_at"], now)) is not None),
+                    default=None,
+                )
+                candidate = earliest[1] if earliest else now.isoformat()
+                conn.execute(
+                    "INSERT OR IGNORE INTO settings(key, value, updated_at) VALUES(?, ?, ?)",
+                    (FIRST_OPENED_AT, candidate, utc_now_text()),
+                )
+                # Another process may have won the insert. Never overwrite or return our losing value.
+                saved = conn.execute(query, (FIRST_OPENED_AT,)).fetchone()
+            if saved and valid_opened_at(saved["value"], datetime.now(UTC)) is not None:
+                return saved["value"]
+            return None
 
     def create_task(self, task_id: str, task_type: str, status: str, detail: dict | None = None) -> dict:
         with self.session() as conn:

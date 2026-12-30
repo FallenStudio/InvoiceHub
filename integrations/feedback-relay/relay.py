@@ -21,7 +21,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-REPOSITORY = "lyc1126/InvoiceHub"
+REPOSITORY = "FallenStudio/InvoiceHub"
 KINDS = {"bug": "问题报告", "feature": "功能建议", "other": "其他反馈"}
 MAX_BYTES = 32 * 1024
 

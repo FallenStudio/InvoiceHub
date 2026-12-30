@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { ApiError, request } from "../api/client";
 import type { BridgeRebuildPayload, Company, CompanyDirectory, CompanySubdir, DirectoriesPayload, SubdirCreateResult, SubdirPlan } from "../api/types";
 import { FRESHNESS_LABELS, SUBDIR_STATUS_LABELS, errorText } from "../format";
-import { REFRESHABLE_ROLES, effectiveFolderRole } from "../relations";
+import { INVOICE_DIRS, REFRESHABLE_ROLES, effectiveFolderRole } from "../relations";
 import { toast } from "../toast";
 import { companySourceKey, useCompaniesStore } from "../stores/companies";
 import { useSourcesStore } from "../stores/sources";
@@ -11,6 +11,7 @@ import { useWorkspaceStore } from "../stores/workspace";
 import CompanyFolderCreateModal from "./CompanyFolderCreateModal.vue";
 import CompanyFolderDeleteModal from "./CompanyFolderDeleteModal.vue";
 import CompanyFolderEditModal from "./CompanyFolderEditModal.vue";
+import FolderGuide from "./FolderGuide.vue";
 import WatchSwitchConfirm from "./WatchSwitchConfirm.vue";
 
 const props = defineProps<{ company: Company }>();
@@ -35,6 +36,57 @@ const activeRebuildMode = ref<"incremental" | "full">("incremental");
 const createModalMode = ref<"create" | "import" | "restore" | null>(null);
 const editTarget = ref<CompanySubdir | null>(null);
 const deleteTarget = ref<CompanySubdir | null>(null);
+const actionMenu = ref<{ item: CompanyDirectory; top: number; left: number } | null>(null);
+const actionMenuEl = ref<HTMLElement | null>(null);
+
+function hasRowOverflowActions(item: CompanyDirectory): boolean {
+  return item.source_kind !== "server_source"
+    || (item.status === "present" && !item.active && isRefreshable(item));
+}
+
+function closeActionMenu(): void {
+  actionMenu.value = null;
+}
+
+async function openActionMenu(item: CompanyDirectory, event: MouseEvent): Promise<void> {
+  if (actionMenu.value?.item.key === item.key) {
+    closeActionMenu();
+    return;
+  }
+  const anchor = (event.currentTarget as HTMLElement | null)?.getBoundingClientRect();
+  actionMenu.value = {
+    item,
+    top: anchor ? Math.round(anchor.bottom + 4) : event.clientY + 4,
+    left: anchor ? Math.round(anchor.right - 168) : event.clientX - 168,
+  };
+  await nextTick();
+  const menu = actionMenuEl.value;
+  if (menu && anchor) {
+    const w = menu.offsetWidth || 168;
+    const h = menu.offsetHeight || 120;
+    const left = Math.max(8, Math.min(anchor.right - w, window.innerWidth - w - 8));
+    const top = anchor.bottom + h + 8 <= window.innerHeight
+      ? anchor.bottom + 4
+      : Math.max(8, anchor.top - h - 4);
+    actionMenu.value = { item, top: Math.round(top), left: Math.round(left) };
+    menu.querySelector<HTMLButtonElement>("button")?.focus();
+  }
+}
+
+function onDocumentPointerDown(event: MouseEvent): void {
+  if (!actionMenu.value) return;
+  const target = event.target as Node | null;
+  if (target && actionMenuEl.value?.contains(target)) return;
+  if ((target as HTMLElement | null)?.closest?.(".row-actions__more")) return;
+  closeActionMenu();
+}
+
+function onDocumentKeydown(event: KeyboardEvent): void {
+  if (actionMenu.value && event.key === "Escape") {
+    event.preventDefault();
+    closeActionMenu();
+  }
+}
 
 function isRefreshable(item: CompanyDirectory): boolean {
   return item.source_kind !== "server_source" && REFRESHABLE_ROLES.includes(effectiveFolderRole(item));
@@ -42,12 +94,23 @@ function isRefreshable(item: CompanyDirectory): boolean {
 
 function openActionLabel(item: CompanyDirectory): string {
   const role = effectiveFolderRole(item);
-  return role === "bank_flow_dir" || role === "payroll_social_dir" || role === "general" ? "打开" : "查看发票";
+  if (role === "input_deduction_dir") return "查看抵扣资料";
+  return INVOICE_DIRS.includes(role) ? "查看发票" : "打开";
+}
+
+function materialAction(item: CompanyDirectory): string {
+  if (item.status !== "present") return "—";
+  switch (effectiveFolderRole(item)) {
+    case "bank_flow_dir": return "打开核对对账单";
+    case "input_deduction_dir": return "打开核对清单属期";
+    case "payroll_social_dir": return item.kind === "custom" ? "打开预览社保" : "到做账核对工资社保";
+    default: return "打开查看文件";
+  }
 }
 
 function sourceBadge(item: CompanyDirectory): string {
   if (item.source_kind === "server_source") return "服务器 · 只读";
-  if (item.kind !== "custom") return "默认槽位";
+  if (item.kind !== "custom") return "主目录";
   return item.location === "external" ? "外部导入" : "自定义";
 }
 
@@ -134,12 +197,9 @@ function openDirectory(item: CompanyDirectory): void {
   workspace.open({ kind: "directory", companyId: props.company.id, dirKey: item.key });
 }
 
-function readDirectory(item?: CompanyDirectory): void {
-  if (item) {
-    void companies.refreshData(props.company.id, { keys: [item.key], force: item.freshness.state !== "never_built" });
-  } else {
-    void companies.refreshData(props.company.id);
-  }
+function openGuideDirectory(key: string): void {
+  const item = visibleDirectories.value.find((dir) => dir.key === key);
+  if (item?.status === "present" && item.source_kind !== "server_source") openDirectory(item);
 }
 
 async function rebuildActive(mode: "incremental" | "full" = "full"): Promise<void> {
@@ -189,6 +249,9 @@ function onInvoicesUpdated(): void {
 onMounted(() => {
   window.addEventListener("workspace:company-refreshed", onCompanyRefreshed);
   window.addEventListener("workspace:invoices-updated", onInvoicesUpdated);
+  document.addEventListener("mousedown", onDocumentPointerDown);
+  document.addEventListener("keydown", onDocumentKeydown);
+  window.addEventListener("resize", closeActionMenu);
 });
 onBeforeUnmount(() => {
   ++loadGeneration;
@@ -196,6 +259,9 @@ onBeforeUnmount(() => {
   rebuildingActive.value = false;
   window.removeEventListener("workspace:company-refreshed", onCompanyRefreshed);
   window.removeEventListener("workspace:invoices-updated", onInvoicesUpdated);
+  document.removeEventListener("mousedown", onDocumentPointerDown);
+  document.removeEventListener("keydown", onDocumentKeydown);
+  window.removeEventListener("resize", closeActionMenu);
 });
 
 watch(
@@ -221,17 +287,19 @@ watch(() => serverSources.revisionTick, () => {
 
 <template>
   <section aria-label="子目录">
-    <div class="toolbar">
+    <div class="toolbar" data-guide-anchor="data-toolbar">
       <button type="button" :disabled="loading" :aria-busy="loading" @click="loadDirectories">{{ loading ? "检查中…" : "检查变动" }}</button>
       <button v-if="company.missing_subdir_count" type="button" :disabled="planBusy" @click="previewSubdirs()">
         补建缺失子目录（{{ company.missing_subdir_count }}）
       </button>
-      <button type="button" :disabled="refreshing" :aria-busy="refreshing" @click="readDirectory()">{{ refreshing ? "读取中…" : "读取全部发票" }}</button>
+      <button type="button" :disabled="refreshing" :aria-busy="refreshing" @click="companies.refreshData(company.id)">{{ refreshing ? "读取中…" : "读取全部发票" }}</button>
       <button type="button" class="primary" @click="createModalMode = 'create'">+ 新建 / 导入文件夹</button>
       <button v-if="hiddenDirectories.length" type="button" @click="createModalMode = 'restore'">
         已隐藏默认目录（{{ hiddenDirectories.length }}）
       </button>
     </div>
+    <FolderGuide :folders="directories" :bound="company.bound_source_roles" :allow-open="!loading && !error" @open="openGuideDirectory" />
+    <p class="muted">「已有」只表示路径存在。「检查变动」不更新金额。「读取全部发票」处理可见的本地进项、销项和报销目录，当前监控目录请单独点「增量更新」。</p>
     <p v-if="refreshing" class="banner banner--note" role="status" aria-busy="true">{{ refreshState?.message || "正在后台读取发票数据…" }}</p>
     <p v-if="error" class="banner banner--error" role="alert">{{ error }}</p>
 
@@ -259,10 +327,10 @@ watch(() => serverSources.revisionTick, () => {
 
     <WatchSwitchConfirm v-if="switchTarget" :path="switchTarget.path" @done="switched" @cancel="switchTarget = null" />
 
-    <div class="overview-table-wrap">
+    <div class="overview-table-wrap" data-guide-anchor="data-table">
     <table class="grid">
       <thead>
-        <tr><th>名称与功能指向</th><th>子目录路径</th><th>状态</th><th>上次汇总</th><th>是否最新</th><th>操作</th></tr>
+        <tr><th>名称与用途</th><th>子目录路径</th><th>路径状态</th><th>上次发票汇总</th><th>数据状态与核对方式</th><th>操作</th></tr>
       </thead>
       <tbody>
         <tr v-for="item in visibleDirectories" :key="item.key" :class="{ 'row--active': item.active }">
@@ -275,20 +343,27 @@ watch(() => serverSources.revisionTick, () => {
           </td>
           <td class="path" :title="item.path">{{ item.source_name || item.relative_path }}</td>
           <td>{{ SUBDIR_STATUS_LABELS[item.status] }}</td>
-          <td class="nowrap">{{ item.projection.summary_updated_at || "—" }}</td>
-          <td :class="`fresh fresh--${item.freshness.state}`" :title="item.freshness.message">
-            {{ FRESHNESS_LABELS[item.freshness.state] }}
+          <td class="nowrap">{{ isRefreshable(item) || item.source_kind === 'server_source' ? item.projection.summary_updated_at || "—" : "—" }}</td>
+          <td v-if="isRefreshable(item) || item.source_kind === 'server_source'" :class="`fresh fresh--${item.freshness.state}`" :title="item.freshness.message">
+            {{ item.active && !item.projection.summary_exists ? "当前监控目录，尚无汇总" : FRESHNESS_LABELS[item.freshness.state] }}
             <span v-if="item.source_kind === 'server_source'" class="muted">{{ item.freshness.message }}</span>
             <span v-else-if="item.freshness.state === 'stale'" class="muted">{{ item.freshness.parser_stale && !(item.freshness.added || item.freshness.updated || item.freshness.deleted) ? "（识别规则已更新）" : `（新增 ${item.freshness.added}、改动 ${item.freshness.updated}、删除 ${item.freshness.deleted}）` }}</span>
           </td>
+          <td v-else>{{ materialAction(item) }}</td>
           <td class="row-actions">
             <button v-if="item.status === 'present'" type="button" @click="openDirectory(item)">{{ openActionLabel(item) }}</button>
             <button v-if="item.status === 'present' && isRefreshable(item)" type="button" :disabled="rebuildingActive || refreshing" :aria-busy="item.active && rebuildingActive && activeRebuildMode === 'incremental'" @click="runRowSync(item, 'incremental')">{{ item.active && rebuildingActive && activeRebuildMode === "incremental" ? "更新中…" : "增量更新" }}</button>
             <button v-if="item.status === 'present' && isRefreshable(item)" type="button" :disabled="rebuildingActive || refreshing" :aria-busy="item.active && rebuildingActive && activeRebuildMode === 'full'" @click="runRowSync(item, 'full')">{{ item.active && rebuildingActive && activeRebuildMode === "full" ? "汇总中…" : "重新汇总" }}</button>
-            <button v-if="item.status === 'present' && !item.active && item.source_kind !== 'server_source'" type="button" @click="switchTarget = item">设为监控目录</button>
             <button v-if="item.status === 'missing' && item.kind !== 'custom'" type="button" :disabled="planBusy" @click="previewSubdirs([item.key])">创建文件夹</button>
-            <button v-if="item.source_kind !== 'server_source'" type="button" class="ghost" @click="editTarget = item">重命名 / 指向</button>
-            <button v-if="item.source_kind !== 'server_source'" type="button" class="ghost" @click="deleteTarget = item">移除 / 删除</button>
+            <button
+              v-if="hasRowOverflowActions(item)"
+              type="button"
+              class="ghost row-actions__more"
+              aria-haspopup="menu"
+              :aria-expanded="actionMenu?.item.key === item.key"
+              :aria-label="`${item.label} 更多操作`"
+              @click="openActionMenu(item, $event)"
+            >⋯</button>
           </td>
         </tr>
       </tbody>
@@ -316,11 +391,42 @@ watch(() => serverSources.revisionTick, () => {
       @close="deleteTarget = null"
       @done="onFolderDeleted"
     />
+    <Teleport to="body">
+      <div
+        v-if="actionMenu"
+        ref="actionMenuEl"
+        class="dir-row-menu"
+        role="menu"
+        :aria-label="`${actionMenu.item.label} 更多操作`"
+        :style="{ top: `${actionMenu.top}px`, left: `${actionMenu.left}px` }"
+      >
+        <button
+          v-if="actionMenu.item.status === 'present' && !actionMenu.item.active && isRefreshable(actionMenu.item)"
+          type="button"
+          role="menuitem"
+          @click="switchTarget = actionMenu.item; closeActionMenu()"
+        >设为监控目录</button>
+        <button
+          v-if="actionMenu.item.source_kind !== 'server_source'"
+          type="button"
+          role="menuitem"
+          @click="editTarget = actionMenu.item; closeActionMenu()"
+        >重命名 / 指向</button>
+        <button
+          v-if="actionMenu.item.source_kind !== 'server_source'"
+          type="button"
+          role="menuitem"
+          class="dir-row-menu__danger"
+          @click="deleteTarget = actionMenu.item; closeActionMenu()"
+        >移除 / 删除</button>
+      </div>
+    </Teleport>
   </section>
 </template>
 
 <style scoped>
 .dir-meta-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
-.row-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.row-actions button { padding: 0 10px; }
+.row-actions { display: flex; flex-wrap: nowrap; gap: 6px; align-items: center; white-space: nowrap; }
+.row-actions button { padding: 0 10px; flex: none; }
+.row-actions__more { padding: 0 8px !important; min-width: 30px; font-weight: 600; }
 </style>

@@ -8,7 +8,7 @@ BUNDLE_ID="com.invoicehub.mac"
 PACKAGE_ID="com.invoicehub.macos.arm64.dmg"
 SPARKLE_PACKAGE_ID="com.invoicehub.macos.arm64.sparkle"
 SPARKLE_KEYCHAIN_ACCOUNT="com.invoicehub.release"
-FEED_URL="https://lyc1126.github.io/InvoiceHub/updates/stable/appcast.xml"
+FEED_URL="https://fallenstudio.github.io/InvoiceHub/updates/stable/appcast.xml"
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 REPO_ROOT="$(cd "$ROOT_DIR/../.." && pwd)"

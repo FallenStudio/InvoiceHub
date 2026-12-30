@@ -1457,10 +1457,10 @@ final class BackendPathResolverTests: XCTestCase {
             "python_version": "3.14.6",
             "dependency_lock_sha256": String(repeating: "c", count: 64),
             "update_channel": "beta",
-            "update_feed_url": "https://lyc1126.github.io/InvoiceHub/updates/alpha/latest.json",
+            "update_feed_url": "https://fallenstudio.github.io/InvoiceHub/updates/alpha/latest.json",
             "allowed_update_hosts": [
                 "github.com",
-                "lyc1126.github.io",
+                "fallenstudio.github.io",
                 "objects.githubusercontent.com",
                 "release-assets.githubusercontent.com"
             ],

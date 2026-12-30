@@ -24,7 +24,7 @@ def test_folder_names_only_hint_a_period():
     assert folder_period("2026年7月") == (2026, 7)
     assert folder_period("6月") == (None, 6)
     assert folder_period("10月份属期抵扣项") == (None, 10)
-    assert folder_period("博凯哲资料") is None and folder_period("银行回单") is None
+    assert folder_period("示例公司资料") is None and folder_period("银行回单") is None
 
 
 def _deduction(root: Path) -> Path:

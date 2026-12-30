@@ -21,6 +21,12 @@ import tempfile
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+_SRC = str(Path(__file__).resolve().parents[2] / "src")
+if _SRC not in sys.path:
+    sys.path.insert(0, _SRC)
+
+from invoice_hub.release.content_scan import ReleaseContentError, scan_release_binaries  # noqa: E402
+
 RECEIPT_SCHEMA_VERSION = 4
 RECEIPT_VERIFIER = "verify_tauri_alpha.py/v1"
 HOST_MANIFEST_NAME = "invoicehub-desktop-host.json"
@@ -214,6 +220,10 @@ def _verify_dmg(dmg: Path, app: Path) -> None:
 
 def _verify_app_layout(app: Path, expected_core_build_id: str | None) -> dict[str, Any]:
     resources = _resource_root(app)
+    try:
+        scan_release_binaries(app)
+    except ReleaseContentError as exc:
+        raise AlphaVerificationError(str(exc)) from exc
     _scan_platform_boundary(resources)
     host_path = resources / HOST_MANIFEST_NAME
     launcher = resources / LAUNCHER_NAME

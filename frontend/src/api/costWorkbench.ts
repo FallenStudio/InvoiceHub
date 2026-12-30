@@ -22,6 +22,8 @@ export interface Reference extends StockInvoicingRow {
   display_issued_quantity: Amount; display_remaining_quantity: Amount; display_source: StockInvoicingRow["effective_source"];
   reference_net_price: Amount; reference_gross_price: Amount; markup_percent: Amount;
   below_cost: boolean | null; below_latest: boolean | null; latest_purchase_unit_cost: Amount;
+  issued_gross?: Amount; remaining_gross?: Amount; actual_gross?: Amount;
+  estimated_gross?: Amount; estimated_gross_unit_price?: Amount;
   history: { net_average: Amount; gross_average: Amount; actual_markup_percent: Amount; invoices: HistoryInvoice[];
     red_invoice_count: number; needs_review: boolean; ranges: { net: PriceRange; gross: PriceRange } };
 }
@@ -30,7 +32,8 @@ export interface Ledger {
   source_revision: string; profile_revision: number; remote: boolean; complete: boolean;
   total: number; page: number; page_size: number; items: (Reference | Record<string, unknown>)[];
   summary: null | { item_count: number; issued_count: number; unissued_count: number; purchase_gross: Amount;
-    issued_gross: Amount; remaining_gross: Amount; unknown_count: number; danger_count: number; source_counts: Record<string, number> };
+    issued_gross: Amount; remaining_gross: Amount; unknown_count: number; danger_count: number; source_counts: Record<string, number>;
+    issued_actual_gross?: Amount; issued_estimated_gross?: Amount };
 }
 export interface Mapping { tax_code: string; official_short_cat: string; tax_rate: string }
 export interface Buyer { buyer_name: string; buyer_tax_id: Amount; invoice_count: number }

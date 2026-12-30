@@ -287,3 +287,50 @@ def test_selected_standard_folders_only_and_read_only_coverage(context):
     data = client.post(url, json={**body, "key": "input_deduction_dir", "candidate": "进项抵扣"}).json()
     assert data["pdf"] == 1 and data["months"] == {}
     assert app.state.invoice_hub.active_profile.id == profile
+
+
+def test_bank_coverage_distinguishes_statements_receipts_and_unrecognized_files(context):
+    from test_bank_workpaper import (
+        ROWS_JULY,
+        statement_text,
+        write_receipts_pdf,
+        write_statement_pdf,
+    )
+
+    _app, client, root = context
+    folder = root / "银行对账单"
+    folder.mkdir()
+    write_statement_pdf(folder / "对账单.pdf", statement_text())
+    write_receipts_pdf(folder / "回单.pdf")
+    (folder / "未知.pdf").write_bytes(b"invalid")
+    (folder / "~$锁.xlsx").touch()
+    result = client.post("/api/v1/companies/source-coverage", json={
+        "root_dir": str(root), "key": "bank_flow_dir", "candidate": folder.name,
+    }).json()
+    assert result["files"] == 3 and result["statements"] == result["receipts"] == result["unrecognized"] == 1
+    assert result["months"] == {"2026-07": len(ROWS_JULY)}
+    assert not client.get("/api/v1/companies").json()["companies"]
+
+
+def test_candidate_coverage_keeps_empty_unreadable_and_statistics_separate(context, monkeypatch):
+    from test_company_deduction import row, write_list
+    from test_company_month_review import _statistics
+
+    _app, client, root = context
+    folder = root / "本年勾选"
+    folder.mkdir()
+    write_list(folder / "清单.xlsx", [row("1", 1, 0)], period="202502")
+    write_list(folder / "零行.xlsx", [], period="202503")
+    write_list(folder / "空表.xlsx", [], empty=True)
+    (folder / "无法打开.xlsx").write_bytes(b"invalid")
+    (folder / "旁证.csv").touch()
+    _statistics(folder / "统计.pdf", ["抵扣类勾选统计结果\n所属月份：2025年04月"])
+    before = {f.name: f.read_bytes() for f in folder.iterdir()}
+    monkeypatch.setattr("invoice_hub.services.company_detection._file_preview", lambda _: pytest.fail("unexpected recursive scan"))
+    result = client.post("/api/v1/companies/source-coverage", json={
+        "root_dir": str(root), "key": "input_deduction_dir", "candidate": folder.name,
+    }).json()
+    assert result["files"] == 5 and result["empty"] == result["unrecognized"] == result["pdf"] == 1
+    assert result["months"] == {"2025-02": 1, "2025-03": 0}
+    assert result["statistics"] == [{"file": "统计.pdf", "period": "2025-04"}]
+    assert {f.name: f.read_bytes() for f in folder.iterdir()} == before

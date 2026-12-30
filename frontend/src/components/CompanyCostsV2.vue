@@ -107,7 +107,7 @@ const sourceNotes = computed(() => Object.entries(snapshot.value?.sources ?? {})
 
 <template>
   <section class="panel cost-v2" :aria-label="`${company.name} 成本分析`">
-    <div class="tabs cost-v2__groups" role="tablist" aria-label="成本分析工作台">
+    <div class="tabs cost-v2__groups" role="tablist" aria-label="成本分析工作台" data-guide-anchor="cost-views">
       <button v-for="(label, id) in views" :key="id" role="tab" :aria-selected="view === id" @click="navigate(id)">{{ label }}</button>
     </div>
     <p v-if="remote" class="overview-notice overview-notice--warn">只读服务器来源 · 可查台账与经营分析，编辑、导出及占位已关闭。</p>
@@ -115,7 +115,7 @@ const sourceNotes = computed(() => Object.entries(snapshot.value?.sources ?? {})
     <p v-if="error" class="banner banner--error" role="alert">{{ error }}</p>
     <template v-if="snapshot">
       <p v-if="!snapshot.complete" class="overview-notice overview-notice--warn">来源投影不完整，结存成本待核对。请先更新进销发票。</p>
-      <ul v-if="sourceNotes.length || snapshot.warnings.length" class="warnings"><li v-for="note in [...sourceNotes, ...snapshot.warnings.map(warningText)]" :key="note">{{ note }}</li></ul>
+      <ul v-if="sourceNotes.length || (snapshot.warnings?.length ?? 0)" class="warnings"><li v-for="note in [...sourceNotes, ...(snapshot.warnings ?? []).map(warningText)]" :key="note">{{ note }}</li></ul>
     </template>
     <CostLedgers :key="identity" :company="company" :active="active" :view="view" :snapshot="snapshot" :date="pricingDate"
       :saved="saved" @changed="changed" @source="sourceChanged">
@@ -123,7 +123,7 @@ const sourceNotes = computed(() => Object.entries(snapshot.value?.sources ?? {})
       <button v-if="remote === false" :disabled="refreshing || !companies" :aria-busy="refreshing" @click="refreshSources">{{ refreshing ? "读取中…" : "更新进销发票" }}</button>
       <button :disabled="loading" :aria-busy="loading" @click="changed">{{ loading ? "刷新中…" : "刷新页面" }}</button>
     </CostLedgers>
-    <div v-if="business" class="tabs" role="tablist" aria-label="经营分析与规则">
+    <div v-if="business" class="tabs cost-v2__subtabs" role="tablist" aria-label="经营分析与规则">
       <template v-for="(label, id) in tools" :key="id">
         <button v-if="available(id)" :id="`cost-v2-tab-${id}`" role="tab" :aria-selected="tab === id" @click="select(id)">{{ label }}</button>
       </template>
@@ -155,6 +155,8 @@ const sourceNotes = computed(() => Object.entries(snapshot.value?.sources ?? {})
   </section>
 </template>
 <style scoped>
-.cost-v2 :deep(.tabs) { flex-wrap: wrap; }
-.cost-v2 :deep(.tabs [role="tab"]) { white-space: nowrap; }
+.cost-v2__groups { flex-wrap: nowrap; overflow-x: auto; gap: 4px; margin-bottom: 10px; }
+.cost-v2__groups [role="tab"] { white-space: nowrap; flex: none; font-size: 14.5px; }
+.cost-v2__subtabs { flex-wrap: nowrap; overflow-x: auto; gap: 2px; margin: 10px 0 6px; }
+.cost-v2__subtabs [role="tab"] { white-space: nowrap; flex: none; font-size: 13px; padding: 6px 10px; }
 </style>

@@ -1,3 +1,16 @@
+import type { Company, CompanySubdir } from "./api/types";
+
+// The sidebar and overview must open the same bound source even if the local
+// directory it shadows is hidden or missing. A binding never supplies a local path.
+export function visibleSubdirs(company: Company): CompanySubdir[] {
+  const bound = company.bound_source_roles ?? [];
+  return company.subdirs
+    .filter((item) => !item.hidden || bound.includes(item.key))
+    .map((item) => bound.includes(item.key)
+      ? { ...item, source_kind: "server_source", status: "present", path: "", relative_path: "", hidden: false }
+      : item);
+}
+
 // Folder pairs of one company with a reconciliation relation (WS-07 step 4). The backend
 // refuses any other pair; the sidebar and the compare page use this list only to offer
 // the pairs it will accept, never to compute anything.

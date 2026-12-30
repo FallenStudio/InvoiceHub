@@ -46,5 +46,6 @@
 
 - 发布变更必须分别覆盖 Windows 真机手册与 macOS 正式发布手册；共享单测、静态契约、模拟 runtime、开发 `.app`、ad-hoc 签名和替代端口都不能冒充对应成品证据。
 - 发布包不得把本机 `config/app.local.json` 原样打入或递归复制整个 `config/`；必须只生成脱敏默认配置，并扫描本机业务路径、真实发票/投影、运行态、日志、PID、SQLite、cache、秘密和开发工具。构建 provenance 必须覆盖全部实际包输入。
+- **二进制与字节码宿主路径脱敏门禁（2026-12-30）**：正式 macOS 与 Windows 发布构建必须通过 `CARGO_ENCODED_RUSTFLAGS` 注入 `--remap-path-prefix` 重映射宿主主目录、工具链、仓库与 staging 路径，并显式传 `-B` 禁止生成内嵌 Python 字节码；成品验包器须对项目自有可执行文件（含 UTF-16LE）与任何 `.pyc`/`.pyo` 缓存执行 fail closed（即便字节码本身不含私路径亦禁止打包入成品），对锁定第三方依赖二进制在允许无关上游 wheel 构建路径的同时仍严禁出现当前构建宿主路径或 staging 路径。`src/invoice_hub/version.py`、`NOTICE` 及所有公开托管与更新白名单统一指向 `FallenStudio/InvoiceHub` 与 `fallenstudio.github.io`。
 
 macOS 隔离 HOME 烟测在启动前检查固定端口及单实例套接字；存在套接字即停止，保留残留项供诊断。启动器退出码 0 也可能伴随 Gatekeeper 拒绝，验收必须取得本次隔离 health。

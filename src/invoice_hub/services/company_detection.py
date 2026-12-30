@@ -6,6 +6,7 @@ import json
 import os
 import re
 import time
+from collections import Counter
 from pathlib import Path
 
 from invoice_hub.services.company_directory_guard import (
@@ -14,7 +15,6 @@ from invoice_hub.services.company_directory_guard import (
     subdir_snapshot,
 )
 from invoice_hub.services.company_folders import (
-    _DISCOVERY_SKIP_NAMES,
     MAX_CUSTOM_FOLDERS,
     CompanyFolderService,
     clean_folder_label,
@@ -25,16 +25,21 @@ from invoice_hub.services.company_registry import (
     CompanyRegistryError,
     detect_subdir_options,
 )
+from invoice_hub.services.dossier import INTERNAL_DOSSIER_DIRS
 from invoice_hub.storage import atomic_write_json
+from invoice_hub.targets.companies import path_key
 
 
 def _error(message: str, code: str = "COMPANY_DETECT_INVALID", status: int = 422):
     return CompanyRegistryError(code, message, status_code=status)
 
 
-def _file_count(root: Path) -> int | None:
+def _file_preview(root: Path) -> dict:
+    """Count visible formats in one bounded pass. No document parsing during detection."""
     pending = [root]
-    count = visited = 0
+    formats: Counter[str] = Counter()
+    visited = 0
+    unknown: dict = {"file_count": None, "formats": {}}
     deadline = time.monotonic() + 2
     try:
         while pending:
@@ -42,16 +47,21 @@ def _file_count(root: Path) -> int | None:
                 for entry in entries:
                     visited += 1
                     if visited > 20000 or time.monotonic() > deadline:
-                        return None
-                    if entry.is_symlink() or (hasattr(Path(entry.path), "is_junction") and Path(entry.path).is_junction()):
+                        return unknown
+                    if entry.name.startswith((".", "~$")) or entry.is_symlink() or Path(entry.path).is_junction():
                         continue
                     if entry.is_dir(follow_symlinks=False):
                         pending.append(Path(entry.path))
                     elif entry.is_file(follow_symlinks=False):
-                        count += 1
+                        suffix = Path(entry.name).suffix[1:].upper()
+                        if suffix in {"JPG", "PNG", "JPEG", "WEBP", "BMP", "TIFF", "TIF"}:
+                            suffix = "图片"
+                        elif suffix not in {"PDF", "OFD", "XML", "XLS", "XLSX", "XLSM", "CSV"}:
+                            suffix = "其他"
+                        formats[suffix] += 1
     except OSError:
-        return None
-    return count
+        return unknown
+    return {"file_count": formats.total(), "formats": dict(sorted(formats.items()))}
 
 
 class CompanyDetectionService:
@@ -59,7 +69,7 @@ class CompanyDetectionService:
         self.registry = registry
         self.directory = registry.registry_path.parent / "company-registrations"
 
-    def _inspect(self, payload: object) -> tuple[dict, dict]:
+    def _inspect(self, payload: object, *, include_counts: bool = False) -> tuple[dict, dict]:
         if not isinstance(payload, dict) or not isinstance(payload.get("root_dir"), str) or not payload["root_dir"].strip():
             raise _error("请选择已存在的公司资料夹。")
         root = self.registry._registered_root(payload["root_dir"].strip().strip('"').strip("'"))
@@ -79,31 +89,41 @@ class CompanyDetectionService:
         # Discover additional direct subfolders not claimed by the six standard slots so the
         # import wizard can register them as custom folders in one pass without moving files.
         extra_names: list[str] = []
+        internal: list[str] = []
         if root_status == "present":
             mapped_folded = [rel.casefold() for rel in mappings.values()]
             try:
                 for entry in sorted(root.iterdir(), key=lambda item: item.name.casefold()):
                     name = entry.name
-                    if name.startswith(".") or name in _DISCOVERY_SKIP_NAMES:
+                    if name.startswith(".") or (len(extra_names) >= MAX_CUSTOM_FOLDERS and name not in INTERNAL_DOSSIER_DIRS):
                         continue
                     if directory_entry(entry)[0] != "present":
+                        continue
+                    if name in INTERNAL_DOSSIER_DIRS:
+                        internal.append(name)
                         continue
                     folded = name.casefold()
                     if any(folded == other or folded.startswith(other + "/") or other.startswith(folded + "/") for other in mapped_folded):
                         continue
                     extra_names.append(name)
-                    if len(extra_names) >= MAX_CUSTOM_FOLDERS:
-                        break
             except OSError:
                 extra_names = []
         extra_identities = {name: subdir_snapshot(root, name) for name in extra_names}
+
+        # 只有检测页展示格式统计。比较一个候选或确认登记时仅复核各目录身份，
+        # 避免每次都重新递归枚举无关资料；计数从不参与登记授权。
+        def preview_files(relative: str, present: bool = True) -> dict:
+            if present and include_counts:
+                return _file_preview(root / relative)
+            return {"file_count": None, "formats": {}}
+
         subdirs = []
         for key, (label, _) in STANDARD_SUBDIRS.items():
             relative = detected[key][0]
             status = next(reversed(snapshots[key].values()))[0]
-            count = _file_count(root / relative) if status == "present" else None
+            preview = preview_files(relative, status == "present")
             subdirs.append({"key": key, "label": label, "relative_path": relative, "path": str(root / relative),
-                            "status": status, "file_count": count, "candidates": candidates.get(key, []),
+                            "status": status, **preview, "candidates": candidates.get(key, []),
                             "selection_required": len(candidates.get(key, [])) > 1 and detected[key][1] == "default",
                             "suggested_action": {"present": "keep", "missing": "create"}.get(status, "blocked")})
         extra_folders = [
@@ -112,7 +132,7 @@ class CompanyDetectionService:
                 "path": str(root / name),
                 "label": name,
                 "suggested_role": CompanyFolderService._suggest_role(name),
-                "file_count": _file_count(root / name),
+                **preview_files(name),
             }
             for name in extra_names
         ]
@@ -135,13 +155,24 @@ class CompanyDetectionService:
             "ok": True,
             "root_status": root_status,
             "subdirs": subdirs,
+            "internal_folders": internal,
             "extra_folders": extra_folders,
             "plan_hash": plan_hash,
         }, binding
 
     def detect(self, payload: object) -> dict:
         with self.registry._lock:
-            return self._inspect(payload)[0]
+            preview, binding = self._inspect(payload, include_counts=True)
+            if preview["root_status"] != "present":
+                return preview
+            # 清单保存规范路径。仅规范化本次输入（如 macOS 的 /var 别名），不遍历其它公司磁盘。
+            # 命中时展示用户已保存的映射，不能用本次名称推断覆盖。
+            target = path_key(Path(binding["root"]))
+            for company in self.registry._load()["companies"]:
+                if str(self.registry._registered_root(company["root_dir"])).casefold() == target:
+                    preview["registered_company"] = {"name": company["name"], "subdirs": company["subdirs"]}
+                    break
+            return preview
 
     def coverage(self, payload: object) -> dict:
         """Read a single offered candidate. Never accept an arbitrary child path."""
@@ -168,7 +199,8 @@ class CompanyDetectionService:
         before = choices[name]
         if not before or any(entry[0] != "present" for entry in before.values()):
             raise _error("候选目录不可用。")
-        files, complete = list_files(folder, (".pdf", ".xlsx", ".csv"))
+        suffixes = (".pdf", ".xlsx", ".csv") if key == "bank_flow_dir" else (".pdf", ".xlsx")
+        files, complete = list_files(folder, suffixes)
         if not complete:
             raise _error("目录读取不完整，请缩小检查范围。")
         result: dict = {"files": len(files), "months": {}, "names": []}
@@ -182,6 +214,8 @@ class CompanyDetectionService:
             book = build_bank_ledger(read.data)
             result.update(names=sorted({a["account_name"] for a in book["accounts"] if a["account_name"]}),
                           months={p["period"]: p["rows"] for p in book["periods"] if p["opening"] is not None or p["rows"]},
+                          statements=book["sources"]["statements"],
+                          unrecognized=len(book["sources"]["unrecognized"]),
                           balanced=book["checks_ok"] if book["accounts"] else None,
                           receipts=book["sources"]["receipts"], issues=[i["message"] for i in book["issues"]][:5])
         else:
@@ -190,12 +224,13 @@ class CompanyDetectionService:
                 raise _error("抵扣清单读取不完整。")
             result["statistics"] = statistics_pdfs(folder, [Path(path) for path in sorted(files)])
             result.update(names=sorted({x.taxpayer_name for x in lists.data.lists if x.taxpayer_name}),
-                          empty=sum(x.empty for x in lists.data.lists),
+                          empty=sum(not x.period for x in lists.data.lists),
+                          unrecognized=len(lists.data.unrecognized),
                           pdf=sum(path.lower().endswith(".pdf") for path in files))
             for item in lists.data.lists:
                 if item.period:
                     result["months"][item.period] = result["months"].get(item.period, 0) + len(item.rows)
-        if subdir_snapshot(root, name) != before or list_files(folder, (".pdf", ".xlsx", ".csv")) != (files, True):
+        if subdir_snapshot(root, name) != before or list_files(folder, suffixes) != (files, True):
             raise _error("核对期间目录变化，请重新检查。", "COMPANY_PLAN_STALE", 409)
         return result
 
@@ -309,7 +344,7 @@ class CompanyDetectionService:
                     os.fsync(stream.fileno())
             except FileExistsError:
                 return self.get(plan_hash)
-            job = {"plan_hash": plan_hash, "request_hash": request_hash, "state": "creating", "created": [], "message": "", "in_progress": ""}
+            job: dict = {"plan_hash": plan_hash, "request_hash": request_hash, "state": "creating", "created": [], "message": "", "in_progress": ""}
             self._save(job)
             root = Path(binding["root"])
             observed = {}

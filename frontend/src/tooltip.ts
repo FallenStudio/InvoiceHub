@@ -82,18 +82,32 @@ function showTooltipFor(el: HTMLElement, text: string): void {
   const vw = window.innerWidth || 1280;
   const vh = window.innerHeight || 800;
 
-  let placement: "top" | "bottom" = "top";
-  let top = anchor.top - tipH - 8;
-  if (top < 8) {
-    const bottomTop = anchor.bottom + 8;
-    if (bottomTop + tipH <= vh - 8 || anchor.top < vh / 2) {
-      top = bottomTop;
-      placement = "bottom";
+  let placement: "top" | "bottom" | "right" = "top";
+  let left: number;
+  let top: number;
+
+  // Vertical left-edge .rail buttons (desktop >640px) open tooltips to the right of the rail
+  // so floating descriptions never cover the adjacent rail icon above or below.
+  const rail = el.closest(".rail");
+  if (rail && vw > 640) {
+    const railRight = rail.getBoundingClientRect().right;
+    const baseRight = Math.max(anchor.right, railRight);
+    placement = "right";
+    left = Math.max(8, Math.min(baseRight + 10, vw - tipW - 8));
+    top = Math.max(8, Math.min(anchor.top + anchor.height / 2 - tipH / 2, vh - tipH - 8));
+  } else {
+    top = anchor.top - tipH - 8;
+    if (top < 8) {
+      const bottomTop = anchor.bottom + 8;
+      if (bottomTop + tipH <= vh - 8 || anchor.top < vh / 2) {
+        top = bottomTop;
+        placement = "bottom";
+      }
     }
+    top = Math.max(8, Math.min(top, vh - tipH - 8));
+    const centeredLeft = anchor.left + anchor.width / 2 - tipW / 2;
+    left = Math.max(8, Math.min(centeredLeft, vw - tipW - 8));
   }
-  top = Math.max(8, Math.min(top, vh - tipH - 8));
-  const centeredLeft = anchor.left + anchor.width / 2 - tipW / 2;
-  const left = Math.max(8, Math.min(centeredLeft, vw - tipW - 8));
 
   node.setAttribute("data-placement", placement);
   node.style.left = `${Math.round(left)}px`;

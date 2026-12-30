@@ -61,7 +61,7 @@ def _package(platform: str = "windows", package_type: str = "portable") -> dict:
 
 
 def _feed(version: str = NEXT_VERSION) -> dict:
-    release_root = "https://github.com/lyc1126/InvoiceHub/releases"
+    release_root = "https://github.com/FallenStudio/InvoiceHub/releases"
     return {
         "schema_version": 1,
         "channel": "stable",
@@ -71,14 +71,14 @@ def _feed(version: str = NEXT_VERSION) -> dict:
         "release_notes_url": f"{release_root}/tag/v{version}",
         "source": {
             "tag": f"v{version}",
-            "url": "https://github.com/lyc1126/InvoiceHub",
+            "url": "https://github.com/FallenStudio/InvoiceHub",
             "sha256": SHA,
             "source_commit": SOURCE_COMMIT,
             "core_build_id": SHA,
         },
         "artifacts": {
             "windows-x86_64-portable": {
-                "url": f"https://github.com/lyc1126/InvoiceHub/releases/download/v{version}/InvoiceHub.zip",
+                "url": f"https://github.com/FallenStudio/InvoiceHub/releases/download/v{version}/InvoiceHub.zip",
                 "size_bytes": 123,
                 "sha256": SHA,
                 "package_id": WINDOWS_PACKAGE_ID,
@@ -86,7 +86,7 @@ def _feed(version: str = NEXT_VERSION) -> dict:
                 "source_commit": SOURCE_COMMIT,
             },
             "macos-arm64-dmg": {
-                "url": f"https://github.com/lyc1126/InvoiceHub/releases/download/v{version}/InvoiceHub.dmg",
+                "url": f"https://github.com/FallenStudio/InvoiceHub/releases/download/v{version}/InvoiceHub.dmg",
                 "size_bytes": 456,
                 "sha256": SHA,
                 "package_id": MACOS_DMG_PACKAGE_ID,
@@ -94,7 +94,7 @@ def _feed(version: str = NEXT_VERSION) -> dict:
                 "source_commit": SOURCE_COMMIT,
             },
             "macos-arm64-sparkle": {
-                "url": f"https://github.com/lyc1126/InvoiceHub/releases/download/v{version}/InvoiceHub.zip",
+                "url": f"https://github.com/FallenStudio/InvoiceHub/releases/download/v{version}/InvoiceHub.zip",
                 "size_bytes": 456,
                 "sha256": SHA,
                 "package_id": MACOS_SPARKLE_PACKAGE_ID,
@@ -219,9 +219,9 @@ def test_macos_update_requires_sparkle_artifact(tmp_path: Path) -> None:
 def test_update_urls_reject_http_credentials_ports_and_unknown_hosts() -> None:
     assert _validate_https_url(UPDATE_FEED_URL, UPDATE_ALLOWED_HOSTS) == UPDATE_FEED_URL
     for value in (
-        "http://lyc1126.github.io/feed.json",
-        "https://user@lyc1126.github.io/feed.json",
-        "https://lyc1126.github.io:444/feed.json",
+        "http://fallenstudio.github.io/feed.json",
+        "https://user@fallenstudio.github.io/feed.json",
+        "https://fallenstudio.github.io:444/feed.json",
         "https://example.com/feed.json",
     ):
         with pytest.raises(UpdateCheckError) as caught:
@@ -271,7 +271,7 @@ def test_update_redirect_uses_the_remaining_total_budget() -> None:
         302,
         "Found",
         None,
-        "https://github.com/lyc1126/InvoiceHub",
+        "https://github.com/FallenStudio/InvoiceHub",
     )
 
     assert redirected is not None
@@ -284,7 +284,7 @@ def test_update_redirect_uses_the_remaining_total_budget() -> None:
             302,
             "Found",
             None,
-            "https://github.com/lyc1126/InvoiceHub",
+            "https://github.com/FallenStudio/InvoiceHub",
         )
 
 
@@ -458,13 +458,13 @@ def test_update_redirect_closes_instead_of_draining_a_streaming_body() -> None:
     parent = RedirectParent()
     handler.parent = parent
     headers = Message()
-    headers["Location"] = "https://github.com/lyc1126/InvoiceHub"
+    headers["Location"] = "https://github.com/FallenStudio/InvoiceHub"
     body = RedirectBody()
 
     assert handler.http_error_302(Request(UPDATE_FEED_URL), body, 302, "Found", headers) == "redirected"
     assert body.closed is True
     assert parent.request is not None
-    assert parent.request.full_url == "https://github.com/lyc1126/InvoiceHub"
+    assert parent.request.full_url == "https://github.com/FallenStudio/InvoiceHub"
     assert parent.timeout == pytest.approx(3.0)
 
 

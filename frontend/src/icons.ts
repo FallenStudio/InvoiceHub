@@ -35,5 +35,7 @@ export const WORKSPACE_ICONS: Record<string, string> = {
   auto:'<path d="M13 2 4 14h7l-1 8 10-12h-7z"/>',
   agent:'<rect x="4" y="6" width="16" height="12" rx="3"/><path d="M9 11h.01M15 11h.01M9 15h6M12 2v4M2 12h2M20 12h2"/>',
   activity:'<path d="M3 12h4l2.5-6 4 12 2.5-6H21"/>',
+  coffee:'<path d="M17 8h1a4 4 0 1 1 0 8h-1"/><path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4Z"/><path d="M6 2v3M10 2v3M14 2v3"/>',
+  guide:'<path d="M14.11 5.55a2 2 0 0 0 1.78 0l3.66-1.83A1 1 0 0 1 21 4.62v12.76a1 1 0 0 1-.55.9l-4.56 2.28a2 2 0 0 1-1.78 0l-4.22-2.11a2 2 0 0 0-1.78 0l-3.66 1.83A1 1 0 0 1 3 19.38V6.62a1 1 0 0 1 .55-.9l4.56-2.28a2 2 0 0 1 1.78 0z"/><path d="M9 3.24v15M15 5.76v15"/>',
   help:'<circle cx="12" cy="12" r="9.5"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><circle cx="12" cy="17" r="0.9" fill="currentColor" stroke="none"/>'
 };

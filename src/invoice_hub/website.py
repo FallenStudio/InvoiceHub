@@ -14,6 +14,13 @@ WEBSITE_ASSETS = (
     "assets/OFL-DelaGothicOne.txt",
     "assets/icons.js",
     "assets/LICENSE-lucide",
+    "assets/sponsor-coffee-americano.webp",
+    "assets/sponsor-coffee-latte.webp",
+    "assets/sponsor-coffee-mocha.webp",
+    "assets/sponsor-qr-wechat.png",
+    "assets/sponsor-qr-alipay-9_9.png",
+    "assets/sponsor-qr-alipay-19_9.png",
+    "assets/sponsor-qr-alipay-39_9.png",
 )
 WEBSITE_BUILD_INPUTS = tuple(f"website/{name}" for name in WEBSITE_ASSETS)
 

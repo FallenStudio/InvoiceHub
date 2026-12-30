@@ -11,6 +11,15 @@ import {
 } from "../settingsHelpers";
 import { SIDEBAR_DEFAULT, useWorkspaceStore } from "../stores/workspace";
 import { toast } from "../toast";
+import {
+  BODY_FONT_PRESETS,
+  BODY_FONT_SIZES,
+  loadTypographyPreferences,
+  saveTypographyPreferences,
+  type BodyFontPreset,
+  type BodyFontSize,
+  type TypographyPreferences,
+} from "../typography";
 import WsInfoTip from "./WsInfoTip.vue";
 
 const props = defineProps<{
@@ -29,6 +38,38 @@ const desktopAvailable = computed(() => Boolean(props.preferencesPayload?.allowe
 
 const busy = ref("");
 const actionError = ref("");
+const typography = ref<TypographyPreferences>(loadTypographyPreferences());
+const customFontDraft = ref(typography.value.customFont);
+
+const typographyCustomized = computed(
+  () => typography.value.preset !== "default" || typography.value.size !== 14 || Boolean(typography.value.customFont),
+);
+
+function setBodyFontPreset(preset: BodyFontPreset): void {
+  if (typography.value.preset === preset) return;
+  typography.value = saveTypographyPreferences({ ...typography.value, preset });
+  const label = BODY_FONT_PRESETS.find((item) => item.id === preset)?.label ?? preset;
+  toast(`系统正文字体已切换为：${label}`);
+}
+
+function setBodyFontSize(size: BodyFontSize): void {
+  if (typography.value.size === size) return;
+  typography.value = saveTypographyPreferences({ ...typography.value, size });
+  toast(`系统正文字号已设为 ${size}px`);
+}
+
+function applyCustomFont(): void {
+  const next = saveTypographyPreferences({ ...typography.value, customFont: customFontDraft.value });
+  typography.value = next;
+  customFontDraft.value = next.customFont;
+  toast(next.customFont ? `已优先使用本机字体「${next.customFont}」` : "已清除自定义字体，恢复所选预设");
+}
+
+function resetTypography(): void {
+  typography.value = saveTypographyPreferences({ preset: "default", customFont: "", size: 14 });
+  customFontDraft.value = "";
+  toast("已恢复系统默认正文字体与 14px 标准字号");
+}
 
 watch(
   () => prefs.value.long_path_display,
@@ -110,6 +151,71 @@ function resetSidebar(): void {
 
     <p v-if="error" class="banner banner--error" role="alert">读取偏好失败：{{ error }}</p>
     <p v-if="actionError" class="banner banner--error" role="alert">{{ actionError }}</p>
+
+    <article class="settings-card" aria-label="系统正文字体与字号">
+      <div class="settings-card__head settings-card__head--split">
+        <div>
+          <h4>系统正文字体与字号 <WsInfoTip text="仅调整当前浏览器的正文阅读字体与基准字号，不影响原始票据预览、导出报表或皮肤装饰标题。" label="系统正文字体说明" /></h4>
+          <p>支持在所有皮肤下实时生效，数字列始终保持等宽对齐。</p>
+        </div>
+        <button type="button" class="ghost" :disabled="!typographyCustomized" @click="resetTypography">恢复默认字体</button>
+      </div>
+
+      <div class="settings-inline-pref">
+        <div>
+          <strong>正文字体预设</strong>
+          <small class="muted">{{ BODY_FONT_PRESETS.find((item) => item.id === typography.preset)?.description }}</small>
+        </div>
+        <div class="period-segment" role="group" aria-label="系统正文字体预设">
+          <button
+            v-for="item in BODY_FONT_PRESETS"
+            :key="item.id"
+            type="button"
+            :aria-pressed="typography.preset === item.id"
+            @click="setBodyFontPreset(item.id)"
+          >{{ item.label }}</button>
+        </div>
+      </div>
+
+      <div class="settings-inline-pref">
+        <div>
+          <strong>正文字号</strong>
+          <small class="muted">同步调节正文、侧栏与工作区主要内容阅读大小。</small>
+        </div>
+        <div class="period-segment" role="group" aria-label="系统正文字号">
+          <button
+            v-for="item in BODY_FONT_SIZES"
+            :key="item.value"
+            type="button"
+            :aria-pressed="typography.size === item.value"
+            @click="setBodyFontSize(item.value)"
+          >{{ item.label }}</button>
+        </div>
+      </div>
+
+      <div class="settings-inline-pref settings-inline-pref--stack">
+        <div class="settings-inline-pref__row">
+          <div>
+            <strong>自定义本机字体（可选）</strong>
+            <small class="muted">填写本机已安装的字体名（如 MiSans、HarmonyOS Sans SC、霞鹜文楷），留空则使用上方预设。</small>
+          </div>
+          <div class="settings-font-custom">
+            <input
+              v-model="customFontDraft"
+              type="text"
+              aria-label="自定义本机字体名称"
+              placeholder="例如：PingFang SC 或 MiSans"
+              @keydown.enter.prevent="applyCustomFont"
+            >
+            <button type="button" @click="applyCustomFont">应用</button>
+          </div>
+        </div>
+        <div class="settings-font-preview" aria-label="字体实时预览">
+          <span>预览示例：示例贸易有限公司 · 销项票面不含税金额</span>
+          <strong>¥128,450.00</strong>
+        </div>
+      </div>
+    </article>
 
     <article class="settings-card">
       <div class="settings-card__head">

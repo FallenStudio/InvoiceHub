@@ -507,6 +507,11 @@ def move_to_month_end(vouchers: list[DraftVoucher]) -> None:
 
 def tax_template(data: WorkpaperInput, analysis: Analysis, months: list[str]) -> dict:
     """缴款不证明申报金额或状态。税费回单只进入资金凭证。"""
+    return build_tax_template(months)
+
+
+def build_tax_template(months: list[str]) -> dict:
+    """独立初始化尚未指定凭证期间，保留空的月度和季度映射。"""
     monthly = {m: {"状态": "请填写：已申报/未申报", "应纳增值税": None, **{name: None for name in SURCHARGES},
                    "来源": "请按申报表填写，零申报填 0，未申报留空则按发票测算"} for m in months}
     quarters = sorted({f"{m[:4]}-Q{(int(m[5:7]) - 1) // 3 + 1}" for m in months})

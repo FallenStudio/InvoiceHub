@@ -21,6 +21,7 @@ export class ApiError extends Error {
 export interface RequestOptions {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   body?: unknown;
+  headers?: Record<string, string>;
   timeoutMs?: number;
   signal?: AbortSignal;
   // Return a 2xx body even when it says ok:false, for endpoints whose partial failure
@@ -35,9 +36,12 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
   options.signal?.addEventListener("abort", () => controller.abort(), { once: true });
   try {
+    const mergedHeaders = options.body === undefined
+      ? (options.headers && Object.keys(options.headers).length ? options.headers : undefined)
+      : { "Content-Type": "application/json", ...options.headers };
     const response = await fetch(path, {
       method: options.method ?? "GET",
-      headers: options.body === undefined ? undefined : { "Content-Type": "application/json" },
+      headers: mergedHeaders,
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
       signal: controller.signal,
       credentials: "same-origin",

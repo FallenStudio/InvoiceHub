@@ -11,6 +11,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+$env:PYTHONDONTWRITEBYTECODE = "1"
 $root = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot "..\.."))
 . (Join-Path $PSScriptRoot "windows_release_config.ps1")
 $releaseConfig = Get-IHWindowsReleaseConfig -Root $root
@@ -76,6 +77,10 @@ if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($sourceTimestamp)) {
 }
 $runtimePython = Join-Path $runtimeDir "python.exe"
 $env:PYTHONPATH = Join-Path $sourceRoot "src"
+# This legacy BAT package has no Cargo build. Scan even a reused runtime
+# before build_core can omit cache files from the ZIP member list.
+$null = & $runtimePython -B -m invoice_hub.release.content_scan --binary --root $runtimeDir
+if ($LASTEXITCODE -ne 0) { throw "Windows runtime binary privacy check failed." }
 $buildArgs = @(
     # Suppress bytecode writes when invoking the prepared runtime itself so
     # repeated portable builds never recreate __pycache__/.pyc in $runtimeDir.

@@ -48,6 +48,7 @@ from invoice_hub.api.routes import workspace_files as workspace_files_routes
 from invoice_hub.api.routes import workspace_search as workspace_search_routes
 from invoice_hub.api.routes.agents import router as agents_router
 from invoice_hub.api.routes.feedback import router as feedback_router
+from invoice_hub.api.routes.home_tasks import router as home_tasks_router
 from invoice_hub.api.routes.sources import router as sources_router
 from invoice_hub.api.routes.tax_kb import router as tax_kb_router
 from invoice_hub.api.temporary_recognition import router as temporary_router
@@ -67,6 +68,7 @@ from invoice_hub.services.agent_gateway import AgentGateway
 from invoice_hub.services.app_icons import DEFAULT_APP_ICON_ID, AppIconService
 from invoice_hub.services.feedback import FeedbackService
 from invoice_hub.services.file_preview import FilePreviewService
+from invoice_hub.services.home_tasks import HomeTaskService
 from invoice_hub.services.notifications import NotificationService
 from invoice_hub.services.sources import SourceService
 from invoice_hub.services.tax_kb import TaxKnowledgeService
@@ -168,6 +170,7 @@ def create_app(
         try:
             yield
         finally:
+            await run_in_threadpool(home_tasks.close)
             await run_in_threadpool(gateway.close)
             await run_in_threadpool(tax_kb.close)
             await run_in_threadpool(state.company_views.refresh.close)
@@ -180,6 +183,9 @@ def create_app(
     app.include_router(sources_router(sources, _require_same_origin_write, _require_native_picker_origin))
     feedback = FeedbackService(state.layout.runtime_dir / "local_state" / "feedback.sqlite3", os.environ.get("INVOICE_HUB_FEEDBACK_URL", ""), state.about.about)
     app.include_router(feedback_router(feedback))
+    # 待办随本机运行目录保存，切换公司或监控档案时继续使用同一份清单。
+    home_tasks = HomeTaskService(state.layout.runtime_dir / "local_state" / "home_tasks.sqlite3")
+    app.include_router(home_tasks_router(home_tasks, _require_same_origin_write))
     # Independent subsystem: the registry is read only for the outbound no-PII guard and local matching;
     # company_views enforces the local-source-only write boundary for company-scoped notes.
     tax_kb = TaxKnowledgeService(
@@ -196,6 +202,7 @@ def create_app(
     app.state.agent_gateway = gateway
     app.state.agent_adapters = adapters
     app.state.feedback = feedback
+    app.state.home_tasks = home_tasks
     app.state.tax_kb = tax_kb
     app.state.tax_notes = gateway.tax_notes
     app.state.notifications = notifications
@@ -214,7 +221,7 @@ def create_app(
         response = await call_next(request)
         version = str(request.query_params.get("v") or "").strip()
         path = request.url.path
-        if path.startswith(("/api/v1/temporary-recognition/", "/api/v1/sources", "/api/v1/invoices/trash-jobs", "/api/v1/tax-kb/", "/api/v1/agents")) or request.query_params.get("workspace_embed") == "1":
+        if path.startswith(("/api/v1/temporary-recognition/", "/api/v1/sources", "/api/v1/invoices/trash-jobs", "/api/v1/tax-kb/", "/api/v1/agents", "/api/v1/workspace/tasks")) or request.query_params.get("workspace_embed") == "1":
             response.headers["Cache-Control"] = "private, no-store"
         is_static_asset = path.startswith("/static/")
         is_skin_asset = path.startswith("/api/v1/skins/") and "/files/" in path

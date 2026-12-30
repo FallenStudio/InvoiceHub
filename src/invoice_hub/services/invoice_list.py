@@ -593,17 +593,32 @@ class InvoiceListService:
             "snapshot": invoice_payload["snapshot"],
         }
 
+    def projection_key(self, path: Path) -> list:
+        return [self.active_profile.id, str(path), file_signature(path), file_signature(self.manual_overrides_path())]
+
+    @staticmethod
+    def projection_revision(key: list) -> str:
+        return hashlib.sha256(json.dumps(key).encode()).hexdigest()[:20]
+
+    def projection_payload(self, path: Path, *, expected_target: str | None = None) -> dict:
+        """Only finalized rows, using the same cache and override revision as the paged list."""
+        with self._lock:
+            key = self.projection_key(path)
+            if expected_target is not None and key[0] != expected_target:
+                raise ValueError("活动档案已切换。")
+            if self._invoice_payload is None or key != self._invoice_payload_key:
+                self._invoice_payload = self._build_invoice_payload(rows=self._summary_rows(path), source_path=path)
+                self._invoice_payload_key = key
+            payload = dict(self._invoice_payload)
+            payload["snapshot"] = dict(payload["snapshot"], revision=self.projection_revision(key), provisional=False)
+            return payload
+
     def list_invoices(self, filters: dict | None = None) -> dict:
         filters = filters or {}
         with self._lock:
             path = self.invoice_summary_csv()
-            key = [self.active_profile.id, str(path), file_signature(path),
-                   file_signature(self.manual_overrides_path())]
-            if key != self._invoice_payload_key:
-                self._invoice_payload = self._build_invoice_payload(rows=self._summary_rows(path), source_path=path)
-                self._invoice_payload_key = key
-            payload = dict(self._invoice_payload)
-            snapshot = dict(payload["snapshot"], revision=hashlib.sha256(json.dumps(key).encode()).hexdigest()[:20], provisional=False)
+            payload = self.projection_payload(path)
+            snapshot = payload["snapshot"]
             # Only the paged browsing surface may consume unfinished rows. Selection,
             # detail, print and export continue to use the finalized CSV identities.
             if "page" in filters and not path.exists():

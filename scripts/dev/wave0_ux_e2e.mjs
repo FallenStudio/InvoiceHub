@@ -32,14 +32,16 @@ await runBrowserScenario({
     await badge.waitFor({ state: 'hidden' });
     await page.keyboard.press('Escape');
 
-    // 2. Open monitored directory -> verify 增量更新 / 重新汇总 buttons & preview zoom stage + backdrop.
+    // 2. Open monitored directory -> verify unified 更新 ▾ dropdown (增量更新 / 重新汇总) & preview zoom stage + backdrop.
     const expander = page.getByRole('button', { name: '展开 UX 合成公司', exact: true });
     if ((await expander.getAttribute('aria-expanded')) !== 'true') await expander.click();
     await page.getByRole('button', { name: /成本发票（当前监控目录）/ }).click();
 
     const dirSection = page.locator('section.directory-panel');
-    await dirSection.getByRole('button', { name: '增量更新', exact: true }).waitFor();
-    await dirSection.getByRole('button', { name: '重新汇总', exact: true }).waitFor();
+    await dirSection.getByRole('button', { name: '更新 ▾', exact: true }).click();
+    await dirSection.getByRole('menuitem', { name: '增量更新', exact: true }).waitFor();
+    await dirSection.getByRole('menuitem', { name: '重新汇总', exact: true }).waitFor();
+    await page.keyboard.press('Escape');
 
     const pdfCheckbox = dirSection.locator('tbody tr input[type="checkbox"][aria-label*="25322000000043426002"]');
     await pdfCheckbox.waitFor();

@@ -355,6 +355,48 @@ def test_detect_is_read_only_and_registration_only_creates_selected(client, tmp_
     assert client.get(f"/api/v1/companies/registration-jobs/{detected['plan_hash']}").json()['state'] == 'completed'
 
 
+def test_detect_separates_workpapers_and_counts_visible_formats_without_reading_content(app, client, tmp_path):
+    root = tmp_path / "合成检测"
+    for folder in ("凭证", "做账草稿", "银行流水整理", "费用报销", "成本发票", "普通资料"):
+        (root / folder).mkdir(parents=True)
+    (root / "银行流水整理" / "底稿.xlsx").write_bytes(b"workpaper")
+    (root / "费用报销" / ".DS_Store").touch()
+    for name in ("附件.PDF", "文件.xml", "附件.ofd", "汇总.xlsx", "~$锁.xlsx", "说明.txt", "截图.PNG"):
+        (root / "成本发票" / name).touch()
+    (root / "普通资料" / "留存.csv").touch()
+    body = {"root_dir": str(root)}
+    url = "/api/v1/companies/detect"
+    preview = client.post(url, json=body).json()
+    assert set(preview["internal_folders"]) == {"凭证", "做账草稿", "银行流水整理"}
+    assert preview["extra_folders"][0]["formats"] == {"CSV": 1} and len(preview["extra_folders"]) == 1
+    rows = {i["key"]: i for i in preview["subdirs"]}
+    assert rows["bank_flow_dir"]["status"] == "missing" and not rows["bank_flow_dir"]["candidates"]
+    assert rows["expense_reimbursement_dir"]["file_count"] == 0
+    assert rows["cost_invoice_dir"]["file_count"] == 6
+    assert rows["cost_invoice_dir"]["formats"] == {"PDF": 1, "XML": 1, "OFD": 1, "XLSX": 1, "其他": 1, "图片": 1}
+    assert "bank_flow_dir" not in app.state.invoice_hub.dossier._scan_business_dossier(root)["child_dirs"]
+    (root / "银行原始对账单").mkdir()
+    bank = next(i for i in client.post(url, json=body).json()["subdirs"] if i["key"] == "bank_flow_dir")
+    assert bank["relative_path"] == "银行原始对账单" and not bank["selection_required"]
+    assert bank["candidates"] == ["银行原始对账单"]
+    assert client.post("/api/v1/companies/source-coverage", json={
+        **body, "key": "bank_flow_dir", "candidate": "银行流水整理",
+    }).status_code == 422
+    assert client.get("/api/v1/companies").json()["companies"] == []
+
+
+def test_detect_existing_registration_returns_saved_mapping_without_reassigning_it(app, client, tmp_path):
+    root = tmp_path / "已登记合成公司"
+    (root / "进项抵扣").mkdir(parents=True)
+    (root / "财务" / "本期").mkdir(parents=True)
+    _create(client, root, subdirs={"input_deduction_dir": "财务/本期"})
+    before = _registry_path(app).read_bytes()
+    preview = client.post("/api/v1/companies/detect", json={"root_dir": str(root)}).json()
+    assert preview["registered_company"]["subdirs"]["input_deduction_dir"] == "财务/本期"
+    assert preview["registered_company"]["name"] == "甲公司"
+    assert _registry_path(app).read_bytes() == before
+
+
 def test_detect_candidates_require_explicit_choice_and_bind_every_candidate(client, tmp_path):
     root = tmp_path / '多候选公司'
     for name in ('进项发票2025', '进项发票2026', '工资2025', '工资2026', '开票资料与抵扣'):

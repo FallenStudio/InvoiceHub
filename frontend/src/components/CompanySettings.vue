@@ -5,6 +5,7 @@ import { errorText } from "../format";
 import { useCompaniesStore } from "../stores/companies";
 import { toast } from "../toast";
 import CompanyDeleteModal from "./CompanyDeleteModal.vue";
+import FolderGuide from "./FolderGuide.vue";
 import SourceCoverage from "./SourceCoverage.vue";
 import MonthPicker from "./MonthPicker.vue";
 
@@ -215,7 +216,7 @@ watch(
           >
           <span>同时重命名硬盘上的公司根文件夹（同一上级目录内）</span>
         </label>
-        <p v-if="company.monitored" class="muted">该公司下有目录正在监控，如需重命名硬盘公司文件夹请先切换监控目录。</p>
+        <p v-if="company.monitored" class="muted">当前监控目录属于这家公司，如需重命名硬盘公司文件夹请先切换监控目录。</p>
         <p v-else-if="rootDirChanged" class="muted">已修改上方根目录路径，如需重命名硬盘文件夹请先保存新路径后再单独改名。</p>
         <label v-if="renameRootOnDisk" class="field">
           <span>新的公司文件夹名</span>
@@ -234,9 +235,11 @@ watch(
 
     <fieldset class="field">
       <legend>资料目录映射</legend>
+      <p class="muted">例如原件放在「示例公司/财务/采购」，这里只填「财务/采购」。保存后按新路径查找，原文件留在原处。缺少的目录可在「资料」里预览补建。</p>
+      <FolderGuide :folders="standardSubdirs" :paths="subdirs" :bound="company.bound_source_roles" draft />
       <SourceCoverage v-if="!company.bound_source_roles?.length && rootDir===company.root_path"
-        :key="company.id+company.root_path" :root="company.root_path" :current="company.subdirs" />
-      <p class="muted">填写公司资料夹内的相对路径。保存只改变资料类型指向，不移动或重命名文件；缺少的目录可在“目录”里另行预览补建。</p>
+        :key="company.id+company.root_path" :root="company.root_path" :current="company.subdirs"
+        :draft="subdirs" :disabled="busy || picking || renameRootOnDisk" @choose="(key, candidate) => subdirs[key] = candidate" />
       <label v-for="item in standardSubdirs" :key="item.key" class="field-row company-subdir-field">
         <span>{{ item.default_label || item.label }}</span><input v-model="subdirs[item.key]" :aria-label="`${item.default_label || item.label} 映射`" required autocomplete="off" :disabled="busy">
       </label>
@@ -256,7 +259,7 @@ watch(
       <button type="button" @click="periods.push({ effective_from: '', taxpayer_type: 'general' })">添加一条</button>
     </fieldset>
     <fieldset class="field">
-      <legend>公司税务画像（用于「本公司适用政策」匹配）</legend>
+      <legend>公司税务画像（用于「本公司政策候选」匹配）</legend>
       <p class="muted">均为可选；留空即未知，系统不会猜测。这些字段只参与本机缓存匹配，不会发送到公网。</p>
       <div class="field-row">
         <label class="field">

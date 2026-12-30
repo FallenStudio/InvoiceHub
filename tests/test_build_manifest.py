@@ -399,7 +399,7 @@ def _run_macos_verify_payloads(
         "python_version": "3.14.6",
         "dependency_lock_sha256": "c" * 64,
         "update_channel": "alpha",
-        "update_feed_url": "https://lyc1126.github.io/InvoiceHub/updates/alpha/latest.json",
+        "update_feed_url": "https://fallenstudio.github.io/InvoiceHub/updates/alpha/latest.json",
         "allowed_update_hosts": [],
         "core_build_id": manifest["build_id"],
         "source_commit": "b" * 40,

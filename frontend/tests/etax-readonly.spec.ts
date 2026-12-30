@@ -182,8 +182,9 @@ describe("BE-P4-06 / AUTO-04 local e-tax readonly frontend workbench", () => {
     await flushPromises();
     expect(view.text()).toContain("本模块永久不做自动正式申报");
     expect(view.text()).toContain("请从左侧选择一家本地公司");
-    expect(view.text()).toContain("绿区 · 防御性只读白名单");
-    expect(view.text()).toContain("后端实时护栏规则");
+    expect(view.text()).toContain("只读安全护栏说明");
+    expect(view.text()).not.toContain("BE-P4-06");
+    expect(view.text()).not.toContain("本地后端已接入");
 
     // Remote server-bound company never touches /etax/state.
     await view.setProps({ company: { ...localCompany("co_remote", "远程公司"), bound_source_roles: ["cost_invoice_dir"] } });
@@ -292,6 +293,10 @@ describe("BE-P4-06 / AUTO-04 local e-tax readonly frontend workbench", () => {
     });
     await flushPromises();
 
+    const abnormalKpi = () => wrapper.get(".etax-kpis").findAll(".overview-kpi")[2]!;
+    expect(abnormalKpi().get("strong").text()).toBe("—");
+    expect(abnormalKpi().text()).toContain("异常清单未暂存，待核对");
+
     // 1. Bind subject fingerprint through WsModal confirmation.
     await wrapper.get('input[placeholder*="64 位小写 hex"]').setValue(FP_A);
     await wrapper.findAll("button").find((b) => b.text() === "绑定主体指纹…")!.trigger("click");
@@ -302,6 +307,13 @@ describe("BE-P4-06 / AUTO-04 local e-tax readonly frontend workbench", () => {
     await flushPromises();
     expect(wrapper.text()).toContain("已绑定 · 版本 1");
 
+    // An explicitly staged empty list is evidence only about this snapshot.
+    await wrapper.get('textarea[aria-label="离线只读快照 JSON"]').setValue('{"abnormal_invoices":[]}');
+    await wrapper.findAll("button").find((b) => b.text() === "暂存离线快照")!.trigger("click");
+    await flushPromises();
+    expect(abnormalKpi().get("strong").text()).toBe("0");
+    expect(abnormalKpi().text()).toContain("暂存清单中无未解除记录");
+
     // 2. Stage offline snapshots JSON.
     await wrapper.get('textarea[aria-label="离线只读快照 JSON"]').setValue(JSON.stringify(sampleSnapshots()));
     await flushPromises();
@@ -310,6 +322,8 @@ describe("BE-P4-06 / AUTO-04 local e-tax readonly frontend workbench", () => {
     await flushPromises();
     expect(wrapper.text()).toContain("5 / 7");
     expect(wrapper.text()).toContain("未解除红灯 1 条");
+    expect(abnormalKpi().get("strong").text()).toBe("1");
+    expect(abnormalKpi().text()).toContain("阻断抵扣");
 
     // 3. Switch to Pre-filing tab and execute comparison.
     await wrapper.findAll('[role="tab"]').find((b) => b.text().includes("申报前逐栏分差"))!.trigger("click");
@@ -438,9 +452,9 @@ describe("BE-P4-06 / AUTO-04 local e-tax readonly frontend workbench", () => {
     // Go to Writeback tab, preview, check refund disclaimer, and confirm.
     await wrapper.findAll('[role="tab"]').find((b) => b.text().includes("申报后回执回写"))!.trigger("click");
     await flushPromises();
-    expect(wrapper.text()).toContain("不会自动冲减本地 B8 已缴税额");
+    expect(wrapper.text()).toContain("不会自动冲减本机记录的已缴税额");
 
-    await wrapper.findAll("button").find((b) => b.text() === "零写预演回写计划")!.trigger("click");
+    await wrapper.findAll("button").find((b) => b.text() === "预览本机回写变更")!.trigger("click");
     await flushPromises();
     expect(wrapper.text()).not.toContain(PREVIEW_HASH);
     expect(wrapper.text()).toContain("税费记录 · 2026-06 · 增值税 · 已申报税额");
@@ -469,7 +483,7 @@ describe("BE-P4-06 / AUTO-04 local e-tax readonly frontend workbench", () => {
     // Pure-social preview discloses that 税费记录.json is untouched, then 409 conflict locks writes and reports unapplied hash.
     socialOnlyPreview = true;
     confirmMode = "conflict_unapplied";
-    await wrapper.findAll("button").find((b) => b.text() === "零写预演回写计划")!.trigger("click");
+    await wrapper.findAll("button").find((b) => b.text() === "预览本机回写变更")!.trigger("click");
     await flushPromises();
     expect(wrapper.text()).toContain("不会创建或改写税费记录.json");
 
@@ -485,7 +499,7 @@ describe("BE-P4-06 / AUTO-04 local e-tax readonly frontend workbench", () => {
     await flushPromises();
 
     // Preview then stage new snapshot -> old preview must be invalidated immediately.
-    await wrapper.findAll("button").find((b) => b.text() === "零写预演回写计划")!.trigger("click");
+    await wrapper.findAll("button").find((b) => b.text() === "预览本机回写变更")!.trigger("click");
     await flushPromises();
     expect(wrapper.find('table[aria-label="电税回写变更预演表"]').exists()).toBe(true);
 
@@ -505,7 +519,7 @@ describe("BE-P4-06 / AUTO-04 local e-tax readonly frontend workbench", () => {
     expect(wrapper.text()).toContain("检测到上次电税回写中断残留（已锁定全部写入）");
     expect(wrapper.text()).toContain("做账草稿/.电税回写中.json");
     expect(wrapper.text()).toContain(".电税原税费记录.bak");
-    const previewBtn = wrapper.findAll("button").find((b) => b.text() === "零写预演回写计划")!;
+    const previewBtn = wrapper.findAll("button").find((b) => b.text() === "预览本机回写变更")!;
     expect((previewBtn.element as HTMLButtonElement).disabled).toBe(true);
     wrapper.unmount();
   });

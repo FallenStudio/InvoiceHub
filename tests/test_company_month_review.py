@@ -63,6 +63,31 @@ def test_statistics_are_not_deduction_lists(client, tmp_path):  # noqa: F811
     assert client.post(base + f"/period-folders/moves/{preview['job_id']}/confirm", json={"confirmed": True}).json()["moved_count"] == 1
 
 
+def test_statistics_month_requires_the_result_heading_and_one_unambiguous_period(tmp_path):
+    folder = tmp_path / "进项抵扣"
+    folder.mkdir()
+    heading = "抵扣类勾选统计结果\n"
+    month = "所属月份：2025年02月"
+    examples = {
+        "合成统计.pdf": [heading + month + "\n打印日期：2025年03月", month],
+        "同名字段.pdf": ["工资明细\n" + month],
+        "缺月份.pdf": [heading + "打印日期：2025年02月"],
+        "月份冲突.pdf": [heading + month, "所属月份：2025年03月"],
+        "标签冲突.pdf": [heading + month, "税款所属期：202503"],
+        "跨月.pdf": [heading + month + "至2025年03月"],
+        "换行区间.pdf": [heading + month + "\n至2025年03月"],
+        "跨页区间.pdf": [heading + month, "～2025年03月"],
+        "其他字段.pdf": [heading + "入账" + month],
+        "不完整.pdf": [heading + month, "所属月份："],
+    }
+    for name, labels in examples.items():
+        _statistics(folder / name, labels)
+    result = period_folder_check(folder, "input_deduction_dir")
+    assert {i["file"]: i["target"] for i in result["items"]} == {
+        name: "2025-02" if name == "合成统计.pdf" else "" for name in examples
+    }
+
+
 def test_approved_bank_tables_use_content_and_recheck_mapping(client, tmp_path):  # noqa: F811
     root = tmp_path / "企业"
     folder = root / "银行流水"

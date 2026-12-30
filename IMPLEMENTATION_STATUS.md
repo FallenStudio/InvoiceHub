@@ -1,6 +1,22 @@
 # InvoiceHub 实现状态
 
+**2026-12-30 打包二进制路径脱敏门禁、全仓迁至 `FallenStudio` 与 README/13 图刷新**　在[候选分支](docs/BRANCH_STATUS.md)按所有者授权协同 Codex 完成 [REL-PRIVACY-01](docs/PRODUCT_BACKLOG.md#rel-privacy-01) 核心代码收口：① 扩展 `src/invoice_hub/release/content_scan.py` 支持 `CARGO_ENCODED_RUSTFLAGS` 路径重映射与项目可执行文件（含 UTF-16LE）/字节码/ZIP 二进制宿主路径扫描，接入 macOS 与 Windows 打包、验包脚本及双端 Workflows，强制 `-B` 禁止生成内嵌 Python `.pyc` 并在验包期 fail closed；② 将全部 42 个活跃源码、更新白名单、反馈中继、官网、前端、macOS、测试及 `NOTICE` 迁至 `FallenStudio/InvoiceHub` 与 `fallenstudio.github.io` 并重建 `web/static/app/`，确认保留 `WS-18` 自愿赞赏离线资源；③ 重写 `README.md` 并刷新/新增共 13 张 `2880×1800` 零元数据脱敏截图，随后清理本地 staging 并净化未推送重构历史。全新双平台成品重打与真机验收仍待执行，候选继续冻结。
+
+**2026-12-30 全系统三层可视化导览、多标签独立滚动与三方走查协同增强**　在[候选分支](docs/BRANCH_STATUS.md)与 Codex `gpt-6.3-astra (high)` 并行完成：① 全系统可视化交互导览（侧栏顶栏专属三折图谱 `guide` 图标按钮与 `?` 快捷键唤起覆盖 9 大模块的 `VisualAtlas` 业务流图与定制 SVG 交互热点、`FolderRouteMap`、`LedgerFormula` 及带弹窗/草稿安全降级与 `Esc` 优先退出的 `SpotlightTour` 实景气泡导览，并瘦身内联 `FolderGuide` / `LedgerGuide` 去除重复路径与零值噪音）；② 根治多标签页与公司子页签滚动位置串扰（各自独立记忆并恢复滚动位置），将 `CompanyDirectories` 行操作收口为单行 + `⋯` 菜单；③ 落地 `BK-02` 工资社保模板独立预览与无覆盖初始化及受影响月份重生成引导、`COST-10` 成本参考金额实票/预填十进制拆分与品类期初依据、`WS-23` 稳定投影单票账簿去向只读查询、`WS-20` 逾期/即将截止独立加载更多分页、`WS-21/22` 按公司隔离的跨模块返回条与隐藏公司路由隔离，以及 `AGENT-05` 设置作用域标注与 Agent 三步就绪状态条。保持五套外观原色与接口契约版本不变，未触碰真实资料夹，`TAX-07/08`、历史引用全扫描与独立文件录入练习态继续留待下版本。候选继续冻结。
+
+**2026-12-30 首次录入与票面核对**　在[候选分支](docs/BRANCH_STATUS.md)补齐[六类资料放置说明](docs/USER_GUIDE.md#folder-guide)，按主目录、设置草稿、自定义及只读绑定区分后续操作。总览和账簿说明金额来源、期间与副本。缺来源时保留可用侧，待核对与核对失败分开显示。账簿期间说明跟随成功查询。没有改变后端计算和接口版本。[逐文件追溯](docs/PRODUCT_BACKLOG.md#ws-23)与[首次练习](docs/PRODUCT_BACKLOG.md#ws-24)待评估。
+
+**2026-12-30 公司资料夹录入**　在[本地候选分支](docs/BRANCH_STATUS.md)完成[六类目录预览](docs/architecture/INTERFACES_AND_FLOWS.md#folder-preview)。内部底稿不参与匹配，已有公司显示已存映射。银行与抵扣候选可比较月份，公司设置支持显式填入草稿后单独保存。未新增真实迁移或跨目录合并功能。历史引用检查见 [WS-22](docs/PRODUCT_BACKLOG.md#ws-22)。
+
+**2026-12-30 候选版三方走查**　在[本地工作区重构分支](docs/BRANCH_STATUS.md)上，首页跨期提醒按原清单定位，日历默认地区跟随当前公司。总览按所选期间末月打开独立月度核对，抵扣情况直达清单。一致性页分列错放文件、待核实目录和银行提示，缺资料不显示通过。电税区分缺少清单和明确零异常，回执说明本机影响，知识库显示政策候选。五种外观原色、接口版本与业务计算不变。见[三方评审及后续验收](docs/PRODUCT_BACKLOG.md#ux-review-120)。候选继续冻结。
+
 **开发线版本**　[版本源](src/invoice_hub/version.py)已于 2026-12-29 独立升版至 `1.2.0 / stable`。公开下载仍为 v1.0.0，双端成品、手工更新源与 Pages 状态见[发版准备](docs/release/RELEASE_READINESS.md)。
+
+**2026-12-30 视觉去 AI 味升级、脱敏收口、银行回单分页/409 全锁与首页多布局日程/截止工作台**　在 `codex/v1.2-ux-redesign`（精确提交见[分支与提交](docs/BRANCH_STATUS.md)）继续落地：① 保持 5 套皮肤原色不变，重构公司总览与银行摘要为极简细线台账，新增「设置 › 界面与偏好」系统正文字体/字号调节、重设计左下角硬件风格电源开关、全站显式属性动效与桌面左栏 `v-tooltip` 右侧防遮挡定位；② 彻底清除已跟踪源码/测试/构建产物中的真实示例字样（旧未推送历史提交与忽略暂存目录待授权净化），补齐银行回单服务端分页（支持超 100/200 条与按月独立计数）、`409 BANK_SNAPSHOT_STALE` 全入口锁死及 `390px/786px` 窄屏容器边界；③ 上线左上角 `hi.` 单击清空标签页（带 7 秒撤销）与双击刷新协同，移除旧公司启动卡并重构首页工作台——支持空标签顶栏 4 款单实例保草稿布局（`待办在左 / 日历在左 / 上下排列 / 周历嵌入`）、可拖拽 12px 分割条，以及协同 Codex `gpt-6.3-astra (max)` 落地的独立 SQLite（`home_tasks.sqlite3`）日/周/月/年 Notion 风格 Markdown 待办、渐进式日程确认与截止日期/时刻、精确本地划去时刻、跨周期「截止提醒」细线区、一键「延至明天」、`restore_token` 原记录撤销及 12366 办税日历三态标记与多行征期自动清洗。已通过 `vue-tsc`、45 组 339 项 Vitest、169 项后端/契约/文档 pytest、Ruff、隔离实机 Chrome E2E 与 `18769` 多轮实屏走查；下一步交由 Codex Desktop 开展多角色产品/财税评审，确认并授权历史净化后推进合入 `main` 与双平台重打包。
+
+**2026-12-29 v1.2.0 冻结发版与工作区体验重构（M0a / M0b / M1 / M2 / M3）**　在本地重构分支 `codex/v1.2-ux-redesign` 上已冻结 `v1.2.0` 发布（旧候选包取消放行资格，稳定 `main` 与公开下载仍为 `v1.0.0`，精确提交见[分支与提交](docs/BRANCH_STATUS.md)），并完成全阶段产品体验重构：迁回 [WS-18](docs/SPONSOR_DONATION_DESIGN.md)（M0b）、修复发票目录工具栏与单胶囊状态列（M0a/M1-B）、收敛五大业务柱导航/唯一公司上下文/公司独立标签组/单业务宿主（M1-A）、新增银行逐笔只读接口 + 受控对账单 PDF 预览 + 四页签银行工作台（M2），以及公司总览瘦身 + 独立 `/review/monthly` 全宽月度核对与凭证往返保活（M3）。隔离合成自动化与 4 组实机 Chrome E2E（5 外观 × 3 视口）已通过；待用户真机交互走查、实机扫码与全新双平台成品重打验收通过后再决定放行。
+
+**2026-12-29 M0b**　[WS-18](docs/SPONSOR_DONATION_DESIGN.md) 已迁回 `codex/v1.2-ux-redesign` 工作区。导航和关于页共享本地弹窗，官网增加三档支持区。待实机扫码及双平台成品验收，未发布。
 
 **2026-12-28 发版合流与 7/7 远端 CI 全绿**　主工作区 `codex/n3-unified-integration` 已正式合入 `codex/release-readiness` 与无签名双平台手工下载更新/GitHub Pages 门禁（精确提交见[分支与提交](docs/BRANCH_STATUS.md)），并补齐收据终验校验、Pages 输出目录误删与 JSON 非对象阻断、REL-02 许可与 `animal-island` OFL 1.1 原文、隔离 `HOME` 原生 OFD 字体边界及全套跨平台 CI 修复（已通过 6 类 7 项远端 CI）；`WS-18` 开源打赏方案单独保存在纯本地分支，不纳入本发版候选。未合入 `main`、未发布。
 

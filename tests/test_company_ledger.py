@@ -12,6 +12,8 @@ from invoice_hub.api.app import create_app
 from invoice_hub.services.company_ledger import build_invoice_ledger
 from invoice_hub.targets import target_profile_for
 from test_company_views import _company, _sync
+from test_source_bindings import _bind
+from test_source_bindings import bound_env as bound_env
 from test_summary_and_costs import _xml_invoice
 
 
@@ -191,3 +193,62 @@ def test_ledger_api_reads_both_folders_and_respects_manual_overrides(app, client
     assert client.get(f"/api/v1/companies/{company_id}/ledger?start=2026-13").status_code == 422
     bad_range = client.get(f"/api/v1/companies/{company_id}/ledger?start=2026-06&end=2026-01")
     assert bad_range.status_code == 422 and bad_range.json()["error"]["code"] == "COMPANY_LEDGER_INVALID"
+
+
+@pytest.mark.parametrize(("rows", "status", "included"), [
+    ([_item("1", source="a.pdf"), _item("1", source="a.xml")], "included", True),
+    ([_item("1", total="")], "amount_review", False),
+    ([_item("1"), _item("1", pretax="99.99")], "amount_review", False),
+    ([_item("1", tax="12.98")], "amount_review", False),
+    ([_item("1", date="")], "undated", True),
+    ([_item("1", date=""), _item("1", date="2026-06-02")], "included", True),
+    ([_item("1"), _item("1", date="2026-07-01")], "needs_review", True),
+    ([_item("1", tax="***", total="100.00", rate="免税")], "included", True),
+])
+def test_trace_agrees_with_ledger_for_each_period(rows, status, included):
+    from invoice_hub.services.company_ledger import trace_family
+
+    for start, end in [("", ""), ("2026-06", "2026-06"), ("2026-07", ""), ("", "2026-05")]:
+        trace = trace_family(rows, "cost_invoice_dir", start, end)
+        ledger = _ok(build_invoice_ledger(rows, [], start=start, end=end))
+        assert trace["included"] == bool(ledger["totals"]["input"]["count"])
+        if trace["included"]:
+            assert trace["amounts"] == {k: ledger["totals"]["input"][k] for k in ("total", "pretax", "tax")}
+        if not (start or end):
+            assert (trace["status"], trace["included"]) == (status, included)
+        if ledger["out_of_range"]["input"]:
+            assert trace["status"] == "outside_period"
+        if ledger["excluded"]:
+            assert trace["reason"] == ledger["excluded"][0]["message"]
+        if status in {"undated", "needs_review"}:
+            assert trace["invoice_month"] is None and trace["status"] == status
+            assert ("无期间限制时计入合计" in trace["reason"]) == trace["included"]
+
+
+def test_remote_trace_only_uses_the_bound_complete_generation(bound_env, monkeypatch):
+    app, api, service, root, share, cid, sid, _, scopes = bound_env
+    url = f"/api/v1/companies/{cid}/directories/cost_invoice_dir/invoices"
+    local_revision = api.get(url).json()["snapshot"]["revision"]
+    _bind(api, service, sid, cid, "cost_invoice_dir", scope=scopes[sid]["成本发票"])
+    listed = api.get(url).json()
+    key = listed["items"][0]["invoice_key"]
+    revision = listed["snapshot"]["revision"]
+    endpoint = f"{url}/{key}/ledger-trace"
+    params = {"snapshot_revision": revision}
+    active = app.state.invoice_hub.active_profile.id
+    monkeypatch.setattr(app.state.invoice_hub.company_views, "_local_trace_items", lambda *_: pytest.fail("local fallback"))
+    response = api.get(endpoint, params=params)
+    assert response.status_code == 200, response.text
+    trace = response.json()
+    assert trace["invoice_key"] == key and trace["status"] == "included"
+    assert trace["source_files"] == ["合成同名.xml"] and trace["amounts"]["total"] == "1130.00"
+    assert str(root) not in response.text and str(share) not in response.text
+    assert api.get(endpoint, params={"snapshot_revision": local_revision}).status_code == 409
+    assert api.get(url + "/0/ledger-trace", params=params).status_code == 404
+    service.cancel(sid, disconnect=True)
+    assert api.get(endpoint, params=params).json() == trace
+    view = service.root / sid / "summary-generations" / revision / "view.json"
+    view.write_bytes(b"{")
+    stale = api.get(endpoint, params=params)
+    assert stale.status_code == 409 and stale.json()["error"]["code"] == "INVOICE_TRACE_STALE"
+    assert app.state.invoice_hub.active_profile.id == active and view.read_bytes() == b"{"

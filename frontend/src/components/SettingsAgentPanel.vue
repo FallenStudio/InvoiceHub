@@ -104,6 +104,9 @@ const gatewayStatusTone = computed(() =>
   gatewayStatus.value === "running" ? "pill-ok" : gatewayStatus.value === "unavailable" ? "pill-danger" : "pill-warn",
 );
 const activeUnrevokedAgents = computed(() => store.activeAgents.filter((item) => !item.revoked));
+const configuredClientCount = computed(
+  () => orderedAdapters.value.filter((item) => item.binding === "current" || item.binding === "manual").length,
+);
 
 const bindingLabels = {
   missing: "尚未配置 InvoiceHub", current: "InvoiceHub 入口与当前版本一致",
@@ -519,6 +522,22 @@ onBeforeUnmount(() => {
           {{ store.stateLoading ? "刷新中…" : "刷新状态" }}
         </button>
         <button type="button" class="primary" :disabled="busy" @click="openPairWizard">新建 Agent 配对</button>
+      </div>
+    </div>
+
+    <!-- AGENT-05: 3-step honest readiness indicator (config written !== client connected). -->
+    <div class="agent-readiness-strip" aria-label="Agent 接入就绪状态">
+      <div class="agent-readiness-step">
+        <span class="agent-readiness-step__k">1. 本机 L0 网关</span>
+        <strong :class="gatewayStatus === 'running' ? 'text-ok' : ''">{{ agentGatewayStatusLabel(gatewayStatus) }}</strong>
+      </div>
+      <div class="agent-readiness-step">
+        <span class="agent-readiness-step__k">2. 已配对 Agent</span>
+        <strong>{{ activeUnrevokedAgents.length }} 个生效</strong>
+      </div>
+      <div class="agent-readiness-step">
+        <span class="agent-readiness-step__k">3. 客户端配置</span>
+        <strong>{{ configuredClientCount }} 个已写入 · 连通以活动审计为准</strong>
       </div>
     </div>
 

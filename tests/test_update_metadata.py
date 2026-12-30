@@ -106,7 +106,7 @@ def test_update_metadata_is_generated_from_artifacts_and_appcast_is_in_lockstep(
     assert parity["core_build_id"] == CORE_BUILD_ID
     assert json.loads(latest_path.read_text(encoding="utf-8")) == feed
     assert appcast_path.read_bytes() == appcast
-    assert INVOICEHUB_NAMESPACE == "https://lyc1126.github.io/InvoiceHub/ns/update/1"
+    assert INVOICEHUB_NAMESPACE == "https://fallenstudio.github.io/InvoiceHub/ns/update/1"
     assert b"invoicehub.example" not in appcast
 
 

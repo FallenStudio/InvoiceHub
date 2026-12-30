@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
-from pathlib import Path, PurePosixPath
-from typing import Literal, Sequence
+import zipfile
+from pathlib import Path, PurePosixPath, PureWindowsPath
+from typing import BinaryIO, Literal, Mapping, Sequence
 
 TEXT_SUFFIXES = {
     ".bat",
@@ -101,16 +103,247 @@ def scan_release_tree(root: Path, *, dependency_prefixes: Sequence[str] = ()) ->
     return scanned
 
 
+def _path_aliases(value: str) -> set[str]:
+    # Cargo and rustc may disagree on the spelling of a symlinked checkout.
+    if PureWindowsPath(value).drive:
+        paths = {str(PureWindowsPath(value))}
+        if os.name == "nt":
+            paths.add(str(Path(value).resolve()))
+        return paths | {path.replace("\\", "/") for path in paths}
+    path = Path(value).absolute()
+    paths = {str(path), str(path.resolve())}
+    for prefix in ("/tmp", "/var"):
+        if str(path).startswith("/private" + prefix + "/"):
+            paths.add(str(path).removeprefix("/private"))
+    return paths
+
+
+def _home_paths(env: Mapping[str, str]) -> set[str]:
+    return {
+        value
+        for value in (env.get("HOME"), env.get("USERPROFILE"), str(Path.home()))
+        if value
+    }
+
+
+def release_build_env(
+    root: Path,
+    staging: Path,
+    *,
+    env: Mapping[str, str] | None = None,
+) -> dict[str, str]:
+    """Return a child environment with one encoded argument per rustc flag."""
+    result = dict(os.environ if env is None else env)
+    plain = result.pop("RUSTFLAGS", "")
+    encoded = result.get("CARGO_ENCODED_RUSTFLAGS", "")
+    # Match Cargo's precedence and whitespace splitting. Never split encoded
+    # arguments (including paths with spaces) on anything but unit separator.
+    flags = encoded.split("\x1f") if encoded else plain.split()
+    mappings: dict[str, str] = {}
+
+    def add(value: str, destination: str) -> None:
+        for alias in _path_aliases(value):
+            if "\x1f" in alias:
+                raise ValueError("unit separator in release build path")
+            mappings[alias] = destination
+
+    homes = _home_paths(result)
+    for home in homes:
+        add(home, "/home/builder")
+    for key, directory in (("CARGO_HOME", "cargo"), ("RUSTUP_HOME", "rustup")):
+        if value := result.get(key):
+            add(value, "/" + directory)
+        else:
+            for home in homes:
+                add(f"{home}/.{directory}", "/" + directory)
+    add(str(root), "/workspace")
+    add(str(staging), "/staging")
+    # rustc uses the last matching prefix. Staging is nested under the repo,
+    # which can itself live under HOME, as can both toolchain directories.
+    for source in sorted(mappings, key=lambda path: (len(path), path)):
+        flags.append(f"--remap-path-prefix={source}={mappings[source]}")
+    result["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join(flags)
+    result["PYTHONDONTWRITEBYTECODE"] = "1"
+    return result
+
+
+_STAGING_MARKERS = (
+    b".public-preview-staging",
+    b".alpha-staging",
+    b".windows-portable-staging",
+    b".windows-preview-staging",
+)
+_USER_PATH = re.compile(rb"/(?:users/|home/(?!builder/))[^/\x00-\x1f]{1,1024}/")
+# A UTF-16 username may contain control-valued bytes inside non-ASCII
+# code units. Match pairs even when the path starts at an odd file offset.
+_WIDE_USER_PATH = re.compile(
+    rb"/\0(?:u\0s\0e\0r\0s\0/\0|h\0o\0m\0e\0/\0(?!b\0u\0i\0l\0d\0e\0r\0/\0))"
+    rb"(?:(?![/\x00-\x1f]\0)..){1,512}/\0",
+    re.DOTALL,
+)
+_BYTECODE = (".pyc", ".pyo")
+_NATIVE = (".exe", ".dll", ".pyd", ".so", ".dylib")
+_MAGIC = (
+    b"MZ",
+    b"\xfe\xed\xfa\xce",
+    b"\xce\xfa\xed\xfe",
+    b"\xfe\xed\xfa\xcf",
+    b"\xcf\xfa\xed\xfe",
+    b"\xca\xfe\xba\xbe",
+    b"\xca\xfe\xba\xbf",
+)
+
+
+def _binary_needles(extra: Sequence[bytes]) -> tuple[bytes, ...]:
+    local = _home_paths(os.environ) | {str(Path(__file__).resolve().parents[3])}
+    local.update(
+        os.environ[key] for key in ("CARGO_HOME", "RUSTUP_HOME") if os.environ.get(key)
+    )
+    forbidden = [
+        alias.encode()
+        for value in local
+        for alias in _path_aliases(value)
+        if len(alias) > 3 and alias != "/home/builder"
+    ]
+
+    needles = set()
+    for value in (*_STAGING_MARKERS, *forbidden, *extra):
+        if not value:
+            continue
+        normalized = value.lower().replace(b"\\", b"/")
+        needles.add(normalized)
+        try:
+            needles.add(
+                normalized.decode().encode("utf-16le").lower().replace(b"\\", b"/")
+            )
+        except UnicodeDecodeError:
+            pass  # A caller can supply an arbitrary byte marker.
+    return tuple(needles)
+
+
+def scan_release_binary_paths(
+    name: str, content: bytes, *, extra_forbidden: Sequence[bytes] = ()
+) -> None:
+    """Inspect native/bytecode bytes without executing or unmarshalling them."""
+    _check_binary(name, content, _binary_needles(extra_forbidden))
+
+
+def _check_binary(name: str, content: bytes, needles: Sequence[bytes]) -> None:
+    path = PurePosixPath(name.replace("\\", "/").casefold())
+    # Locked runtimes and wheels can retain unrelated upstream builder names.
+    # Never extend that allowance to our host, bytecode, staging or local roots.
+    dependency = (
+        (
+            path.parts[:1] == ("python",)
+            or path.parts[:3] == ("contents", "resources", "python")
+            or "site-packages" in path.parts[:-1]
+        )
+        and not path.name.startswith("invoicehub")
+        and not path.name.endswith(_BYTECODE)
+    )
+    data = content.lower().replace(b"\\", b"/")
+    if any(needle in data for needle in needles):
+        raise ReleaseContentError(f"build host or staging path found in {name}")
+    if dependency:
+        return
+    if _USER_PATH.search(data) or _WIDE_USER_PATH.search(data):
+        raise ReleaseContentError(f"local user path found in {name}")
+
+
+def scan_release_binaries(root: Path, *, extra_forbidden: Sequence[bytes] = ()) -> int:
+    """Gate a staged tree, executable or finished ZIP, including empty cache directories."""
+    root = Path(root)
+    needles = _binary_needles(extra_forbidden)
+
+    def check_name(name: str) -> None:
+        if "__pycache__" in PurePosixPath(name.replace("\\", "/").casefold()).parts:
+            raise ReleaseContentError(f"Python bytecode cache is forbidden in {name}")
+
+    def inspect(name: str, stream: BinaryIO) -> int:
+        lower = name.casefold().replace("\\", "/")
+        header = stream.read(4)
+        if not (
+            lower.endswith((*_NATIVE, *_BYTECODE, "invoicehub-desktop", "invoicehub"))
+            or lower.startswith("contents/macos/")
+            or header.startswith(_MAGIC)
+        ):
+            return 0
+        _check_binary(name, header + stream.read(), needles)
+        if lower.endswith(_BYTECODE):
+            raise ReleaseContentError(f"Python bytecode is forbidden in {name}")
+        return 1
+
+    def fail_walk(error: OSError) -> None:
+        raise error
+
+    scanned = 0
+    if root.is_symlink():
+        raise ReleaseContentError("symlink as release scan root")
+    if root.is_file() and root.suffix.casefold() == ".zip":
+        with zipfile.ZipFile(root) as archive:
+            for info in archive.infolist():
+                check_name(info.filename)
+                if not info.is_dir():
+                    with archive.open(info) as member:
+                        scanned += inspect(info.filename, member)
+    elif root.is_file():
+        check_name(root.name)
+        with root.open("rb") as stream:
+            scanned = inspect(root.name, stream)
+    elif root.is_dir():
+        # Unlike rglob, walk with on_error cannot silently skip an unreadable subtree.
+        for directory, subdirs, files in root.walk(on_error=fail_walk):
+            for leaf in subdirs + files:
+                path = directory / leaf
+                name = path.relative_to(root).as_posix()
+                check_name(name)
+                if path.is_symlink():
+                    raise ReleaseContentError(f"symlink in release product: {name}")
+                if not path.is_dir():
+                    with path.open("rb") as stream:
+                        scanned += inspect(name, stream)
+    else:
+        raise ReleaseContentError("missing release binary scan input")
+    return scanned
+
+
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Scan release content for credentials and local machine paths")
+    parser = argparse.ArgumentParser(
+        description="Scan release content for credentials and local machine paths"
+    )
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--dependency-prefix", action="append", default=[])
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--binary", action="store_true")
+    mode.add_argument("--cargo-staging", type=Path)
     args = parser.parse_args(argv)
     try:
-        scanned = scan_release_tree(args.root, dependency_prefixes=args.dependency_prefix)
-    except (ReleaseContentError, ValueError) as exc:
+        if args.cargo_staging:
+            env = release_build_env(args.root, args.cargo_staging)
+            print(json.dumps(env["CARGO_ENCODED_RUSTFLAGS"]))
+            return 0
+        if args.binary:
+            print(
+                json.dumps(
+                    {"ok": True, "scanned_binaries": scan_release_binaries(args.root)}
+                )
+            )
+            return 0
+        scanned = scan_release_tree(
+            args.root, dependency_prefixes=args.dependency_prefix
+        )
+    except (ValueError, OSError, zipfile.BadZipFile) as exc:
         parser.exit(1, f"release content scan failed: {exc}\n")
-    print(json.dumps({"ok": True, "root": str(args.root.resolve()), "scanned_text_files": scanned}, sort_keys=True))
+    print(
+        json.dumps(
+            {
+                "ok": True,
+                "root": str(args.root.resolve()),
+                "scanned_text_files": scanned,
+            },
+            sort_keys=True,
+        )
+    )
     return 0
 
 

@@ -751,7 +751,7 @@ def test_public_history_sanitization_governance_is_consistent() -> None:
     for path in PUBLIC_RELEASE_FILES:
         assert path.is_file(), path.relative_to(ROOT)
     assert "AGPL-3.0-or-later" in (ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8")
-    assert "Copyright (c) 2026 lyc1126 and contributors" in (ROOT / "NOTICE").read_text(encoding="utf-8")
+    assert "Copyright (c) 2026 FallenStudio and contributors" in (ROOT / "NOTICE").read_text(encoding="utf-8")
     assert "Signed-off-by" in (ROOT / ".github" / "workflows" / "dco.yml").read_text(encoding="utf-8")
 
 

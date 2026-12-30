@@ -4,9 +4,12 @@
 
 > **当前状态总览**（按日期的历史阶段演进已统一收拢至 [CHANGELOG.md](../CHANGELOG.md)，本页只描述当前架构与有效边界）
 >
+> - **工作区候选分支**　`codex/v1.2-ux-redesign` 从 N3 分出，尚未合入主线。首页个人待办在本机共享，日历与税费入口消费当前公司，独立监控归属由活动档案决定。总览将所选期间末月交给独立月度核对。一致性和电税界面分别依据资料完整性及暂存情况说明结果。详见[页面衔接](architecture/INTERFACES_AND_FLOWS.md#workspace-evidence)。
 > - **版本与基线**　[版本源](../src/invoice_hub/version.py)为 `1.2.0 / stable`，公开下载仍为 v1.0.0。公开 main 源自脱敏根提交。本地开发主集成线为 `codex/n3-unified-integration`，由 N2 继续集成月度核对、银行凭证和税务 MCP。独立[发版准备](release/RELEASE_READINESS.md)只使用已提交快照。N2 为此前集成线（含 N0/N1/BE-P4-05/COST-09/BE-P4-06 前后端及 v1.2 收口），税务三源、TAX-02 联动及 TAX-03/04/05 已于 2026-12-18 本地合流，当前分支已合流抵扣维度修复与 Agent 预制任务。精确提交与未提交范围见[分支状态](BRANCH_STATUS.md)。
 > - **共享业务核心**：Python/FastAPI `/api/v1` + 独立 monitor daemon + Vue 3 工作区（`frontend/` → `web/static/app/`，桌面默认进入 `/workspace/`，与经典 `/` 互切）+ 经典页面（单据、成本 v1、做账、OCR、一致性、设置）+ 独立产品官网（`/website/`）。
 > - **已落地核心能力**：
+>   - **资料放置与核对引导**　[工作区引导](architecture/INTERFACES_AND_FLOWS.md#folder-guide)复用公司映射、只读来源状态及账簿响应。前端说明读取范围与结果，不另行扫描或计算票面金额。
+>   - **公司资料夹录入**　[登记预览](architecture/INTERFACES_AND_FLOWS.md#folder-preview)分开显示新目录匹配与已存映射。名称检测只统计可见格式，用户可按候选核对银行与抵扣月份。登记和设置保存仍由公司清单服务校验。
 >   - **发票与提取底座**：PDF/OFD/XML 提取与成品油/电费等特定业务分类、同票家族纠偏、解析器版本感知自动重算、OFD 专用 Java 21 / OFDRW 渲染预览（[OFD 预览说明](OFD_PREVIEW.md)）、渐进分页读取（`storage/read_views.py`）、临时识别弹窗与勾选批量操作/原生回收站（[勾选工作流](architecture/AGENT_TASK_MAP.md#task-selection-workflow)）。
 >   - **增量缓存、服务器只读来源与容量治理（WS-08/09、ENG-09）**：逐文件 SQLite 原始解析缓存（`storage/parse_cache.py`）、完整投影代际与兼容导出回执（`storage/generations.py`）、已挂载 SMB 共享与 SSH-Agent SFTP 只读来源（`services/sources.py` + `source_worker.py`）、以及代际/解析缓存/来源副本的 LRU 与活动租约安全回收（[设计文档](SERVER_CONNECTION_AND_CACHE_DESIGN.md) · [任务入口](architecture/AGENT_TASK_MAP.md#task-source-cache)）。
 >   - **多公司工作区与做账（WS-01—07/10、BK-01、BUG-06）**：公司登记与六类标准子目录补建、项目全量人工归属与重命名、监控/非监控批量标签、进销存/往来/抵扣/同号勾稽与原始凭证缩略图墙、银行通用版式引擎（`bank/layouts.py`）、工资/社保确认计提与可编辑凭证草稿（服务品目与库存隔离）、默认软件无关的「通用凭证表」标准导出（`bank/export_profiles.py`）。

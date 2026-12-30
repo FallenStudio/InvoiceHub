@@ -74,7 +74,6 @@ const BANK_CATEGORY_LABELS: Record<string, string> = {
 };
 
 const BANK_STATE_LABELS: Record<string, string> = {
-  ok: "已核对对账单",
   no_statements: "尚未识别到对账单",
   missing_dir: "银行流水目录未连接",
   unreadable: "银行流水暂不可读",
@@ -105,6 +104,7 @@ function freshnessLabel(state?: string): string {
 
 function pickDefaultTab(payload: CompanyConsistencyPayload): "pending" | "bank" | "formats" | "directories" {
   const s = payload.summary;
+  if (!s) return "pending";
   if (s.pending_invoice_count > 0) return "pending";
   if (s.bank_error_count > 0 || s.bank_warning_count > 0 || s.bank_unrecognized_count > 0) return "bank";
   if (s.format_mismatch_count > 0) return "formats";
@@ -145,6 +145,21 @@ const filteredBankIssues = computed(() => {
   const issues = report.value?.bank_consistency?.issues ?? [];
   return onlyMismatch.value ? issues.filter((item) => item.level !== "提示") : issues;
 });
+
+// checks_ok 只覆盖已解析的资料。筛选掉提示、尚未识别完或没有对账单时不能给出整组通过的结论。
+const bankStatus = computed(() => {
+  const bank = report.value?.bank_consistency;
+  if (!bank) return { ok: false, label: "待核对" };
+  if (bank.state !== "ok") return { ok: false, label: BANK_STATE_LABELS[bank.state] || "银行资料待核对" };
+  if (bank.stats.error_count) return { ok: false, label: "校验未通过" };
+  if (!bank.recognition_complete || bank.unavailable_files.length) return { ok: false, label: "部分文件待识别" };
+  if (!bank.checks_ok || bank.stats.warning_count) return { ok: false, label: "存在待核对项" };
+  if (bank.stats.notice_count) return { ok: false, label: `有 ${bank.stats.notice_count} 条提示` };
+  return { ok: true, label: "已识别对账单校验一致" };
+});
+
+// 顶部与页签统计完整问题清单（含提示），不把未识别文件再加到已经包含它的警告数上。
+const bankIssueCount = computed(() => report.value?.summary.bank_issue_count ?? 0);
 
 function toInvoiceRow(item: CompanyPendingInvoice): InvoiceRow {
   return {
@@ -238,8 +253,13 @@ async function onReviewSaved(detail?: { next?: boolean; reset?: boolean }): Prom
 
 function openCompanyDirectory(dirKey: string): void {
   if (!props.company) return;
+  workspace.setReturnContext({
+    companyId: props.company.id,
+    path: "/consistency",
+    label: "异常与一致性",
+  });
   workspace.open({ kind: "directory", companyId: props.company.id, dirKey });
-  emit("navigate", "/");
+  emit("navigate", "/data");
 }
 
 async function load(): Promise<void> {
@@ -338,6 +358,10 @@ watch(onlyMismatch, () => {
 watch(
   () => props.company?.id,
   () => {
+    // 新公司的请求可能失败，在发出请求前移除上家公司的报告和原票入口。
+    report.value = null;
+    detailItem.value = null;
+    detailRecord.value = null;
     userPickedTab.value = false;
     pendingDirFilter.value = "";
     reviewTarget.value = null;
@@ -382,6 +406,7 @@ onBeforeUnmount(() => {
           type="button"
           class="overview-kpi consistency-kpi-btn"
           :class="{ 'is-active': activeTab === 'pending', 'is-alert': report.summary.pending_invoice_count > 0 }"
+          :aria-pressed="activeTab === 'pending'"
           @click="selectTab('pending')"
         >
           <span>待核对发票</span>
@@ -395,22 +420,17 @@ onBeforeUnmount(() => {
         <button
           type="button"
           class="overview-kpi consistency-kpi-btn"
-          :class="{ 'is-active': activeTab === 'bank', 'is-alert': report.summary.bank_error_count > 0 || report.summary.bank_unrecognized_count > 0 }"
+          :class="{ 'is-active': activeTab === 'bank', 'is-alert': report.summary.bank_error_count > 0 || report.summary.bank_warning_count > 0 || !report.bank_consistency.recognition_complete }"
+          :aria-pressed="activeTab === 'bank'"
           @click="selectTab('bank')"
         >
           <span>银行流水一致性</span>
-          <strong>{{ report.summary.bank_error_count + report.summary.bank_warning_count }}</strong>
+          <strong>{{ bankIssueCount || (bankStatus.ok ? 0 : "—") }}</strong>
           <small>
-            <template v-if="report.bank_consistency.state === 'ok' && report.bank_consistency.checks_ok">
-              ✓ {{ report.bank_consistency.stats.account_count }} 个账户校验一致
+            <template v-if="report.summary.bank_error_count || report.summary.bank_warning_count">
+              错误 {{ report.summary.bank_error_count }} · 警告 {{ report.summary.bank_warning_count }} · 提示 {{ report.bank_consistency.stats.notice_count }}
             </template>
-            <template v-else-if="report.bank_consistency.state !== 'ok'">
-              {{ BANK_STATE_LABELS[report.bank_consistency.state] || report.bank_consistency.state }}
-            </template>
-            <template v-else>
-              错误 {{ report.summary.bank_error_count }} · 警告 {{ report.summary.bank_warning_count }}
-              <template v-if="report.summary.bank_unrecognized_count"> · 未识别 {{ report.summary.bank_unrecognized_count }}</template>
-            </template>
+            <template v-else>{{ bankStatus.label }}</template>
           </small>
         </button>
 
@@ -418,6 +438,7 @@ onBeforeUnmount(() => {
           type="button"
           class="overview-kpi consistency-kpi-btn"
           :class="{ 'is-active': activeTab === 'formats', 'is-alert': report.summary.format_mismatch_count > 0 }"
+          :aria-pressed="activeTab === 'formats'"
           @click="selectTab('formats')"
         >
           <span>同票多格式差异</span>
@@ -428,12 +449,15 @@ onBeforeUnmount(() => {
         <button
           type="button"
           class="overview-kpi consistency-kpi-btn"
-          :class="{ 'is-active': activeTab === 'directories', 'is-alert': report.summary.misfiled_period_count > 0 }"
+          :class="{ 'is-active': activeTab === 'directories', 'is-alert': report.summary.misfiled_period_count > 0 || report.summary.stale_directory_count > 0 }"
+          :aria-pressed="activeTab === 'directories'"
           @click="selectTab('directories')"
         >
           <span>属期与目录状态</span>
-          <strong>{{ report.summary.misfiled_period_count }}</strong>
-          <small>放错属期 {{ report.summary.misfiled_period_count }} 个 · 待更新目录 {{ report.summary.stale_directory_count }} 个</small>
+          <span class="consistency-dir-counts">
+            <span><strong>{{ report.summary.misfiled_period_count }}</strong>错放属期文件</span>
+            <span><strong>{{ report.summary.stale_directory_count }}</strong>待核实目录</span>
+          </span>
         </button>
       </section>
 
@@ -442,7 +466,7 @@ onBeforeUnmount(() => {
           待核对发票（{{ report.summary.pending_invoice_count }}）
         </button>
         <button type="button" role="tab" :aria-selected="activeTab === 'bank'" @click="selectTab('bank')">
-          银行流水一致性（{{ report.summary.bank_error_count + report.summary.bank_warning_count }}）
+          银行流水一致性（{{ bankIssueCount || (bankStatus.ok ? 0 : "待核对") }}）
         </button>
         <button type="button" role="tab" :aria-selected="activeTab === 'formats'" @click="selectTab('formats')">
           同票多格式（{{ report.summary.format_group_total }}）
@@ -543,8 +567,8 @@ onBeforeUnmount(() => {
               </p>
             </div>
             <div class="actions">
-              <span class="tag" :class="report.bank_consistency.checks_ok ? 'pill-ok' : 'pill-warn'">
-                {{ report.bank_consistency.checks_ok ? "校验一致" : (BANK_STATE_LABELS[report.bank_consistency.state] || "存在待核对项") }}
+              <span class="tag" :class="bankStatus.ok ? 'pill-ok' : 'pill-warn'">
+                {{ bankStatus.label }}
               </span>
               <button type="button" class="ghost" @click="openCompanyDirectory('bank_flow_dir')">打开银行流水目录</button>
             </div>
@@ -593,8 +617,11 @@ onBeforeUnmount(() => {
               </tbody>
             </table>
           </div>
-          <p v-else-if="report.bank_consistency.state === 'ok'" class="banner banner--ok" role="status">
-            ✓ 全部已识别银行对账单的逐笔余额链、页脚合计、跨月连续性与防重校验均已通过。
+          <p v-else-if="bankStatus.ok" class="banner banner--ok" role="status">
+            已识别对账单未发现校验异常。
+          </p>
+          <p v-else-if="onlyMismatch && report.bank_consistency.stats.notice_count" class="banner banner--note">
+            取消“仅看异常与差异”可查看提示。
           </p>
 
           <!-- Unrecognized / broken-chain bank files -->
@@ -757,7 +784,8 @@ onBeforeUnmount(() => {
                     <span class="tag" :class="dir.freshness.state === 'fresh' || dir.freshness.state === 'monitored' ? 'pill-ok' : 'pill-warn'">
                       {{ freshnessLabel(dir.freshness.state) }}
                     </span>
-                    <small v-if="dir.freshness.message" class="muted"> {{ dir.freshness.message }}</small>
+                    <small v-if="dir.freshness.state === 'monitored'" class="muted"> 请在设置中查看后台监控是否运行。</small>
+                    <small v-else-if="dir.freshness.message && (dir.remote || dir.freshness.state !== 'fresh')" class="muted"> {{ dir.freshness.message }}</small>
                   </td>
                   <td class="num">{{ dir.total }}</td>
                   <td class="num">{{ dir.needs_review }}</td>
@@ -781,9 +809,10 @@ onBeforeUnmount(() => {
           <div v-for="pc in report.period_checks" :key="pc.dir_key" class="consistency-subblock">
             <div class="ws-row-actions">
               <strong>{{ pc.dir_label }}</strong>
-              <span class="tag" :class="pc.mismatched > 0 ? 'pill-warn' : 'pill-ok'">
+              <span v-if="pc.error || pc.mismatched || !pc.outside" class="tag" :class="pc.error || pc.mismatched > 0 ? 'pill-warn' : 'pill-ok'">
                 {{ pc.error ? `读取异常：${pc.error}` : pc.mismatched > 0 ? `${pc.mismatched} 个文件可能放错属期` : "未发现放错属期文件" }}
               </span>
+              <span v-if="pc.outside" class="tag">{{ pc.outside }} 个文件所在目录未标明属期</span>
               <button type="button" class="link" @click="openCompanyDirectory(pc.dir_key)">前往目录核对</button>
             </div>
             <ul v-if="pc.items.length" class="ws-mismatch-list">
@@ -923,25 +952,34 @@ button.consistency-kpi-btn {
   text-align: left;
   cursor: pointer;
   min-height: 0;
-  padding: 8px 12px;
-  border: 1px solid var(--line);
-  border-left: 3px solid var(--line-strong);
-  border-radius: 6px;
-  background: var(--surface);
-  transition: border-color 140ms ease, background 140ms ease;
+  padding: 10px 14px;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  border-left: 2px solid var(--line-strong);
+  border-radius: 0;
+  background: transparent;
+  transition: border-color 150ms var(--ws-ease), background-color 150ms var(--ws-ease);
+}
+button.consistency-kpi-btn strong {
+  font-variant-numeric: tabular-nums;
+}
+.overview-kpi .consistency-dir-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 16px;
 }
 button.consistency-kpi-btn:hover,
 button.consistency-kpi-btn:focus-visible {
-  border-color: var(--ws-active-line, var(--accent));
-  border-left-color: var(--ws-active-line, var(--accent));
+  background: var(--surface-2);
+  border-left-color: var(--ws-lime-deep);
 }
 button.consistency-kpi-btn.is-active {
   background: var(--ws-selected);
-  border-color: var(--ws-active-line, var(--accent));
-  border-left-color: var(--ws-active-line, var(--accent));
+  border-left-color: var(--ws-lime-deep);
 }
 button.consistency-kpi-btn.is-alert strong {
-  color: var(--warn, #d97706);
+  color: var(--amber);
 }
 .consistency-tabs {
   margin-top: 2px;

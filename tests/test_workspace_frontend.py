@@ -23,7 +23,7 @@ def _client(tmp_path: Path, monkeypatch) -> TestClient:
 
 def test_company_cost_workspace_is_native_and_classic_page_remains_standalone() -> None:
     components = FRONTEND / "src" / "components"
-    shell = (components / "WorkspaceModule.vue").read_text(encoding="utf-8")
+    shell = (components / "CompanyBusinessHost.vue").read_text(encoding="utf-8")
     assert "<CompanyCostsV2" in shell
     assert "ClassicModuleView" not in shell and "costSection" not in shell
     assert (components / "ClassicModuleView.vue").is_file()
@@ -43,7 +43,7 @@ def test_workspace_shell_serves_every_client_route_uncached(tmp_path: Path, monk
     )
     expected = workspace_appearance_policy(shell).replace("</head>", link + "</head>")
 
-    for url in ("/workspace", "/workspace/", "/workspace/directory", "/workspace/a/b", "/workspace/temporary", "/workspace/costs", "/workspace/settings"):
+    for url in ("/workspace", "/workspace/", "/workspace/directory", "/workspace/a/b", "/workspace/data", "/workspace/review", "/workspace/business", "/workspace/temporary", "/workspace/costs", "/workspace/settings"):
         response = client.get(url)
         assert response.status_code == 200, url
         assert response.headers["cache-control"] == "no-store"

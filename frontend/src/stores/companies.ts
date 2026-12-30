@@ -1,5 +1,5 @@
 import { defineStore } from "pinia";
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { ApiError, request } from "../api/client";
 import type {
   Company,
@@ -67,6 +67,64 @@ export const useCompaniesStore = defineStore("companies", () => {
   const companies = computed<Company[]>(() => list.value?.companies ?? []);
   const selected = computed(() => companies.value.find((item) => item.id === selectedId.value) ?? null);
 
+  const contextKey = "invoicehub.workspace.context.v2";
+  const contextGeneration = ref(0);
+  const contextInitialized = ref(false);
+  const favoriteCompanyIds = ref<string[]>([]);
+  const recentCompanyIds = ref<string[]>([]);
+  const favoritesCollapsed = ref(false);
+  const lastExplicitCompanyId = ref<string | null>(null);
+  const exists = (id: unknown): id is string => companies.value.some(item => item.id === id);
+
+  function selectCompany(id: string): boolean {
+    if (!id || (list.value && !exists(id))) return false;
+    selectedId.value = id;
+    lastExplicitCompanyId.value = id;
+    recentCompanyIds.value = [id, ...recentCompanyIds.value.filter(item => item !== id)].slice(0, 5);
+    return true;
+  }
+  function clearSelection() {
+    selectedId.value = null;
+    lastExplicitCompanyId.value = null;
+  }
+  function toggleFavoriteCompany(id: string) {
+    if (!exists(id)) return;
+    favoriteCompanyIds.value = favoriteCompanyIds.value.includes(id)
+      ? favoriteCompanyIds.value.filter(item => item !== id) : [...favoriteCompanyIds.value, id];
+  }
+  watch(selectedId, () => { contextGeneration.value++; }, { flush: "sync" });
+  function reconcileContext() {
+    if (!contextInitialized.value) {
+      let saved;
+      try { saved = JSON.parse(localStorage.getItem(contextKey) || "null"); } catch { /* optional preference */ }
+      const ids = (items: unknown) => Array.isArray(items) ? [...new Set(items.filter(exists))] : [];
+      if (saved?.version === 2) {
+        favoriteCompanyIds.value = ids(saved.favoriteCompanyIds);
+        recentCompanyIds.value = ids(saved.recentCompanyIds).slice(0, 5);
+        favoritesCollapsed.value = saved.favoritesCollapsed === true;
+        if (exists(saved.lastExplicitCompanyId)) lastExplicitCompanyId.value = saved.lastExplicitCompanyId;
+      }
+      // Only bootstrap may infer a sole company. SSE/list refresh must never assign a new writer.
+      if (exists(selectedId.value)) selectCompany(selectedId.value);
+      else selectedId.value = lastExplicitCompanyId.value ?? (companies.value.length === 1 ? companies.value[0]!.id : null);
+      contextInitialized.value = true;
+    } else {
+      if (!exists(selectedId.value)) clearSelection();
+      favoriteCompanyIds.value = favoriteCompanyIds.value.filter(exists);
+      recentCompanyIds.value = recentCompanyIds.value.filter(exists);
+    }
+  }
+  watch([contextInitialized, lastExplicitCompanyId, favoriteCompanyIds, recentCompanyIds, favoritesCollapsed], () => {
+    if (!contextInitialized.value) return;
+    try {
+      localStorage.setItem(contextKey, JSON.stringify({
+        version: 2, lastExplicitCompanyId: lastExplicitCompanyId.value,
+        favoriteCompanyIds: favoriteCompanyIds.value, recentCompanyIds: recentCompanyIds.value,
+        favoritesCollapsed: favoritesCollapsed.value,
+      }));
+    } catch { /* Private mode keeps context in memory. */ }
+  }, { deep: true });
+
   async function load(): Promise<void> {
     const turn = ++generation;
     loading.value = true;
@@ -75,8 +133,7 @@ export const useCompaniesStore = defineStore("companies", () => {
       const next = await request<CompanyListPayload>("/api/v1/companies");
       if (turn !== generation) return;
       list.value = next;
-      if (selectedId.value && !companies.value.some((item) => item.id === selectedId.value)) selectedId.value = null;
-      if (!selectedId.value) selectedId.value = list.value.monitored_company_id ?? companies.value[0]?.id ?? null;
+      reconcileContext();
     } catch (cause) {
       // Keep the last good list visible; only the banner changes.
       if (turn === generation) error.value = cause instanceof Error ? cause.message : String(cause);
@@ -103,8 +160,8 @@ export const useCompaniesStore = defineStore("companies", () => {
       request<CompanyPayload>("/api/v1/companies", { method: "POST", body: { ...input, revision } }),
     );
     if (!result.company) throw new Error("登记结果待核对，请读取执行结果。");
-    selectedId.value = result.company.id;
     await load();
+    selectCompany(result.company.id);
     return result;
   }
 
@@ -120,7 +177,7 @@ export const useCompaniesStore = defineStore("companies", () => {
     const result = await write((revision) =>
       request<CompanyDeletePayload>(`/api/v1/companies/${encodeURIComponent(id)}?revision=${revision}`, { method: "DELETE" }),
     );
-    if (selectedId.value === id) selectedId.value = null;
+    if (selectedId.value === id) clearSelection();
     await load();
     return result;
   }
@@ -142,7 +199,7 @@ export const useCompaniesStore = defineStore("companies", () => {
         timeoutMs: 60_000,
       }),
     );
-    if (selectedId.value === id) selectedId.value = null;
+    if (selectedId.value === id) clearSelection();
     await load();
     return result;
   }
@@ -196,8 +253,8 @@ export const useCompaniesStore = defineStore("companies", () => {
 
   async function acceptSetup(job: CompanySetupJob): Promise<void> {
     if (job.state !== "completed" || !job.company) return;
-    selectedId.value = job.company.id;
     await load();
+    selectCompany(job.company.id);
   }
 
   function discoverFolders(companyId: string): Promise<CompanyFolderDiscoverPayload> {
@@ -323,7 +380,7 @@ export const useCompaniesStore = defineStore("companies", () => {
       { method: "POST", body: {} },
     );
     await load();
-    if (result.company?.id) selectedId.value = result.company.id;
+    if (result.company?.id) selectCompany(result.company.id);
     return result;
   }
 
@@ -410,6 +467,7 @@ export const useCompaniesStore = defineStore("companies", () => {
 
   return {
     planSetup, getSetup, confirmSetup, acceptSetup,
+    contextInitialized, contextGeneration, favoriteCompanyIds, recentCompanyIds, favoritesCollapsed, selectCompany, clearSelection, toggleFavoriteCompany,
     list, companies, selected, selectedId, loading, error, refreshStates,
     load, create, update, remove, previewTrashCompany, trashCompany, restoreTrashedCompany,
     openCompanyRoot, openFolder, subdirPlan, createSubdirs, refreshData,

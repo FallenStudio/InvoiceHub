@@ -69,36 +69,38 @@ if [[ ! -x "$RUNTIME_DIR/bin/python3" ]]; then
   rm -rf "$RUNTIME_DIR"
   /usr/bin/tar -xzf "$ARCHIVE" -C "$OUTPUT_ROOT"
 fi
+# -I ignores PYTHON* variables. Use -B too, including after the final cleanup.
+export PYTHONDONTWRITEBYTECODE=1
 PYTHON="$RUNTIME_DIR/bin/python3"
 [[ -x "$PYTHON" ]] || { echo "Extracted runtime Python is missing: $PYTHON" >&2; exit 1; }
-[[ "$("$PYTHON" -I -c 'import platform; print(platform.python_version())')" == "$PYTHON_VERSION" ]] || {
+[[ "$("$PYTHON" -I -B -c 'import platform; print(platform.python_version())')" == "$PYTHON_VERSION" ]] || {
   echo "Embedded Python version mismatch." >&2
   exit 1
 }
-[[ "$("$PYTHON" -I -c 'import platform; print(platform.machine())')" == "arm64" ]] || {
+[[ "$("$PYTHON" -I -B -c 'import platform; print(platform.machine())')" == "arm64" ]] || {
   echo "Embedded Python architecture mismatch." >&2
   exit 1
 }
 
 if [[ "$OFFLINE" == "false" ]]; then
-  "$PYTHON" -I -m pip download \
+  "$PYTHON" -I -B -m pip download \
     --requirement "$LOCK" \
     --require-hashes \
     --only-binary=:all: \
     --dest "$WHEELHOUSE"
 fi
 compgen -G "$WHEELHOUSE/*.whl" >/dev/null || { echo "macOS wheelhouse is empty: $WHEELHOUSE" >&2; exit 1; }
-"$PYTHON" -I -m pip install \
+"$PYTHON" -I -B -m pip install --no-compile \
   --requirement "$LOCK" \
   --require-hashes \
   --only-binary=:all: \
   --no-index \
   --find-links "$WHEELHOUSE"
-"$PYTHON" -I -m pip check
-"$PYTHON" -I -c 'import tkinter, ssl, sqlite3, fitz, PIL; print("macos-runtime-smoke-ok")'
+"$PYTHON" -I -B -m pip check
+"$PYTHON" -I -B -c 'import tkinter, ssl, sqlite3, fitz, PIL; print("macos-runtime-smoke-ok")'
 
-find "$RUNTIME_DIR" -type d -name '__pycache__' -prune -exec rm -rf {} +
-find "$RUNTIME_DIR" -type f \( -name '*.pyc' -o -name '*.pyo' -o -name '.DS_Store' \) -delete
+find "$RUNTIME_DIR" -type d -iname '__pycache__' -prune -exec rm -rf {} +
+find "$RUNTIME_DIR" -type f \( -iname '*.pyc' -o -iname '*.pyo' -o -name '.DS_Store' \) -delete
 WINDOWS_SHELL_FILES=(
   "$RUNTIME_DIR/lib/python3.14/ctypes/macholib/fetch_macholib.bat"
   "$RUNTIME_DIR/lib/python3.14/idlelib/idle.bat"
@@ -132,7 +134,7 @@ REMAINING_WINDOWS_BINARY_FILES="$(
   echo "macOS runtime still contains Windows binaries: $REMAINING_WINDOWS_BINARY_FILES" >&2
   exit 1
 }
-PYTHONPATH="$REPO_ROOT/src" "$PYTHON" -m invoice_hub.release.runtime_manifest write \
+PYTHONPATH="$REPO_ROOT/src" "$PYTHON" -B -m invoice_hub.release.runtime_manifest write \
   --runtime-dir "$RUNTIME_DIR" \
   --dependency-lock "$LOCK" \
   --platform macos \
@@ -141,4 +143,6 @@ PYTHONPATH="$REPO_ROOT/src" "$PYTHON" -m invoice_hub.release.runtime_manifest wr
   --python-executable bin/python3 \
   --source "python-build-standalone ${PBS_RELEASE} ${PBS_ASSET} sha256:${PBS_SHA256}"
 
+CACHE="$(find "$RUNTIME_DIR" \( -iname '__pycache__' -o -iname '*.pyc' -o -iname '*.pyo' \) -print -quit)"
+[[ -z "$CACHE" ]] || { echo "Unexpected Python bytecode after runtime manifest: $CACHE" >&2; exit 1; }
 echo "$RUNTIME_DIR"

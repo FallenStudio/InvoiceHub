@@ -13,6 +13,35 @@
 
 历史参考包括 [macOS 内测记录](../release/L11_A_INTERNAL_ALPHA_PLAN.md)和 [Windows 旧预览手册](../release/WINDOWS_PUBLIC_PREVIEW_RUNBOOK.md)。[外部账套页面边界](../jierui/view-voucher-page.selectors.md)说明公开资料的范围。
 
+## 2026-12-30 全系统三层可视化导览、多标签独立滚动与三方走查协同增强（BK-02 / COST-10 / WS-20~23 / AGENT-05）
+
+- **全系统可视化导览与瘦身内联引导**：新增 `frontend/src/guides/guideRegistry.ts`（9 大模块定义、四大常用主链路 `总览 → 资料 → 经营 → 做账` 与共享 6 类资料规则）、`frontend/src/guides/guideContext.ts`（只读路由与目录状态投影、弹窗/草稿安全门禁）、`frontend/src/guides/guide.css`、`frontend/src/composables/useGuideTour.ts`（图谱与实景导览单例控制、多公司/来源变动自动撤回），以及 `frontend/src/components/guide/VisualAtlas.vue`、`frontend/src/components/guide/GuideDiagram.vue`、`frontend/src/components/guide/FolderRouteMap.vue`、`frontend/src/components/guide/LedgerFormula.vue`、`frontend/src/components/guide/SpotlightTour.vue`；主壳接入 `frontend/src/App.vue`（`?` 快捷键、导航锚点）与 `frontend/src/components/WorkspaceSidebar.vue`（使用 `frontend/src/icons.ts` 专属 `guide` 三折图谱图标的顶栏入口），瘦身 `FolderGuide.vue` 与 `LedgerGuide.vue` 消除目录名重复与零值噪音。回归见 `frontend/tests/guide-and-ux-wave.spec.ts`。
+- **打包二进制/字节码隐私门禁与命名空间迁移（REL-PRIVACY-01）**：扩展 `src/invoice_hub/release/content_scan.py` 新增 `CARGO_ENCODED_RUSTFLAGS` 路径重映射及可执行文件/字节码/ZIP 二进制宿主路径扫描（含 UTF-16LE）；接入 macOS/Windows 构建与验包脚本（`tauri_alpha_release.py`、`tauri_public_preview.py`、`tauri_windows_portable.py`、`verify_tauri_{alpha,public_preview}.py`、`{build,verify}_windows_portable.ps1`、`macos/InvoiceHubMac/script/prepare_release_runtime.sh` 与 Windows Workflows）并新增回归测试 `tests/test_release_binary_privacy.py`；全仓活跃仓库链接、白名单、官网与 `NOTICE` 迁移至 `FallenStudio/InvoiceHub` 与 `fallenstudio.github.io`。
+- **多标签独立滚动与目录单行操作**：`frontend/src/views/HomeView.vue` 与 `frontend/src/components/CompanyPanel.vue` 按标签与公司子页签隔离记忆并恢复 `.ws-content` 滚动位置；`frontend/src/components/CompanyDirectories.vue` 收口行操作为单行 + `⋯` Teleport 菜单；`frontend/src/stores/workspace.ts`、`WorkspaceConsistency.vue`、`DirectoryPanel.vue`、`MonthReview.vue` 接入公司隔离的 `WS-21/22` 跨模块返回条与隐藏公司路由隔离。
+- **后端协同增强（BK-02 / COST-10 / WS-23）与前端消费**：新建 `src/invoice_hub/services/company_payroll_template.py` 与 `tests/test_company_payroll_template.py`，修改 `api/routes/{company_workspace,companies}.py`、`bank/vouchers.py`、`services/{company_files,company_payroll,company_ledger,company_views,cost_ledgers,invoice_list}.py`、`storage/generations.py`（补齐 `BK-02` 独立工资社保模板预览与无覆盖初始化、`COST-10` 成本参考金额实票/预填十进制拆分、`WS-23` 稳定投影单票去向只读查询）；前端同步更新 `CompanyPayroll.vue`、`CompanySalary.vue`、`api/{costV2,costWorkbench}.ts`、`CostLedgers.vue`、`DirectoryInvoices.vue`、`stores/homeTasks.ts`、`HomeTaskBoard.vue`（`WS-20` 两组独立加载更多）、`WorkspaceSettings.vue` 与 `SettingsAgentPanel.vue`（`AGENT-05` 作用域与三步就绪条）。回归见 `tests/test_company_payroll_template.py`、`tests/test_cost_workbench.py`、`tests/test_company_{ledger,views}.py` 与 `frontend/tests/guide-and-ux-wave.spec.ts`。
+
+## 2026-12-29 工作区产品体验重构（M0a / M1 / M2 / M3）
+
+- **M1 五模块导航、唯一公司上下文与单业务宿主**：`frontend/src/modules.ts` 与 `frontend/src/router.ts` 编排一级导览为总览 `/`、临时识别 `/temporary`、资料 `/data`、经营 `/business`、做账 `/bookkeeping`、核对 `/review` 加全局「工具」菜单（OCR / 电税只读核对 / Agent 与 MCP）与「设置」（侧栏顶部保留全局搜索发票、服务器链接与税务知识库 · 办税日历），新增独立月度核对路由 `/review/monthly` 与 `/review/monthly/:month/:kind`；`frontend/src/stores/companies.ts` 建立 `invoicehub.workspace.context.v2` 唯一公司真值，`frontend/src/stores/workspace.ts` 维护每公司独立标签组；新建 `frontend/src/components/CompanyBusinessHost.vue` 统一挂载凭证/工资/成本/核对/税费/单据唯一实例，退场公司右上角 `.company-tools` 隐藏齿轮与顶级「自动化」下拉；`DirectoryPanel.vue` 与 `DirectoryInvoices.vue` 完成工具栏分组、单主操作 +「更新 ▾」下拉、状态列单胶囊（恢复原生 `table-cell`）与长路径折叠。回归见 `frontend/tests/workspace-company-context.spec.ts`、`frontend/tests/workspace-route-compat.spec.ts` 与 `frontend/tests/business-host-singleton.spec.ts`。
+- **M2 银行流水独立只读接口、受控对账单预览与四页签工作台**：新建 `src/invoice_hub/services/company_bank_transactions.py`（直接读取 `StatementRow` 原始收支、全快照 `match_receipts()`、快照头 `X-InvoiceHub-Bank-Snapshot` 409 隔离与独立完整性标记）与 `src/invoice_hub/services/company_bank_previews.py`（HMAC 签名、PDF-only、全路径防篡改对账单预览任务），并修复 `src/invoice_hub/services/company_bank_layouts.py` 显式目录绑定；路由接入 `src/invoice_hub/api/routes/companies.py` 与 `services/company_views.py`（纳入 OpenAPI，保持 `API_CONTRACT_VERSION` 不变）。前端新建 `frontend/src/components/BankWorkspace.vue`、`frontend/src/components/BankAccountSummary.vue`、`frontend/src/components/BankSourceIssues.vue`、`frontend/src/components/BankTransactionTable.vue`、`frontend/src/components/BankReceiptList.vue`、`frontend/src/components/BankTransactionDrawer.vue`，并接入 `DirectoryPanel.vue`、`frontend/src/api/client.ts`、`frontend/src/api/types.ts`、`frontend/src/api/preview.ts` 与 `SourcePreview.vue`。回归见 `tests/test_company_bank_transactions.py`、`tests/test_company_bank_previews.py`、`frontend/tests/bank-workspace.spec.ts` 与 `frontend/tests/bank-preview.spec.ts`。
+- **M3 公司总览瘦身与独立全宽月度核对**：瘦身 `frontend/src/components/CompanyOverview.vue`（迁出嵌入式核对矩阵、完整月表、完整项目表与缩略图墙，新增最近银行摘要卡与前 5 条优先待办及直达 `/review/monthly` 入口）；拆分 `frontend/src/composables/useMonthReview.ts`、`frontend/src/components/MonthReviewMatrix.vue`、`frontend/src/components/MonthReviewDetail.vue`、`frontend/src/components/MonthReviewBankDetail.vue`、`frontend/src/components/MonthReviewInvoiceDetail.vue`、`frontend/src/components/MonthReviewDeductionDetail.vue` 与 `frontend/src/components/MonthReviewEvidence.vue`，重构 `MonthReview.vue` 并解除 `CompanyVouchers.vue` 内嵌核对弹窗。回归见 `frontend/tests/month-review-navigation.spec.ts` 与 `scripts/dev/month_review_e2e.mjs`、`scripts/dev/wave0_ux_e2e.mjs`、`scripts/dev/n1_automation_agent_e2e.mjs`、`scripts/dev/wave4_native_skins_e2e.mjs`。
+
+## 2026-12-29 自愿开源支持（WS-18）
+
+[设计规格](../SPONSOR_DONATION_DESIGN.md)（`docs/SPONSOR_DONATION_DESIGN.md`）和 `.github/FUNDING.yml` 对应官网 `#sponsor`。工作区由 `frontend/src/App.vue` 托管唯一的 `frontend/src/components/SponsorModal.vue`，导航和关于页复用 `frontend/src/components/HotCoffeeCup.vue`。交互见 `frontend/tests/sponsor-modal.spec.ts`，资源校验见 `tests/test_website.py`。
+
+本机静态资源包括 `web/static/sponsor/coffee-iced-americano.webp`、`web/static/sponsor/coffee-latte.webp`、`web/static/sponsor/coffee-mocha.webp`、`web/static/sponsor/hot-cup-crimson.webp`、`web/static/sponsor/hot-cup-obsidian.webp`、`web/static/sponsor/hot-cup-watercolor.webp`、`web/static/sponsor/qr-alipay-19_9.png`、`web/static/sponsor/qr-alipay-39_9.png`、`web/static/sponsor/qr-alipay-9_9.png`、`web/static/sponsor/qr-wechat-reward.png`。
+
+| 官网文件 | 内容 | 边界 |
+|---|---|---|
+| `website/assets/sponsor-coffee-americano.webp` | 官网 `#sponsor` 冰美式柔和立体透明底插画。 | 纳入 `website.py` 白名单，与 `web/static/sponsor/` 同源。 |
+| `website/assets/sponsor-coffee-latte.webp` | 官网 `#sponsor` 暖白陶瓷拿铁柔和立体透明底插画。 | 纳入 `website.py` 白名单，与 `web/static/sponsor/` 同源。 |
+| `website/assets/sponsor-coffee-mocha.webp` | 官网 `#sponsor` 深焙曜黑陶瓷摩卡柔和立体透明底插画。 | 纳入 `website.py` 白名单，与 `web/static/sponsor/` 同源。 |
+| `website/assets/sponsor-qr-wechat.png` | 官网 `#sponsor` 微信赞赏码（已脱敏裁切并清除 EXIF）。 | 纳入 `website.py` 白名单，离线可读。 |
+| `website/assets/sponsor-qr-alipay-9_9.png` | 官网 `#sponsor` 支付宝 ¥9.9 固定金额收钱码。 | 纳入 `website.py` 白名单，离线可读。 |
+| `website/assets/sponsor-qr-alipay-19_9.png` | 官网 `#sponsor` 支付宝 ¥19.9 固定金额收钱码。 | 纳入 `website.py` 白名单，离线可读。 |
+| `website/assets/sponsor-qr-alipay-39_9.png` | 官网 `#sponsor` 支付宝 ¥39.9 固定金额收钱码。 | 纳入 `website.py` 白名单，离线可读。 |
+
 ## 2026-12-22 捷锐导出与序时账隔离核对
 
 `scripts/dev/voucher_import_check.py` 是离线开发验收脚本，只读工作区捷锐格式 XLSX、同目录导出快照及指定序时账副本。`tests/test_voucher_import_check.py` 复用凭证流水线的临时公司，以独立合成序时账核对。脚本不接入产品 API、外部导入 runner 或批次回写。
@@ -75,6 +104,11 @@
 - `src/invoice_hub/mcp/tools.py`、`services/agent_gateway.py`、`services/agent_redaction.py` 与 `frontend/src/stores/agents.ts` 接入 bank 模块，`frontend/src/components/BankLayouts.vue` 展示核对结果和建议。构建产物在 `web/static/app/`。
 - `tests/test_bank_pdf.py` 生成跨页、倒序、非标准标签与回单样本，`tests/test_agent_gateway.py`、`tests/test_mcp_stdio.py`、`frontend/tests/workspace-p3.spec.ts` 和 `scripts/dev/workspace_p3_fixture.py`、`scripts/dev/workspace_p3_e2e.mjs` 覆盖只读边界及页面。
 
+## 2026-12-30 公司资料放置与账簿说明
+
+- `frontend/src/components/FolderGuide.vue` 由公司向导、设置、目录表和本地目录详情共用。按六类主用途或当前自定义目录显示格式、路径、读取步骤与核对入口。与 `frontend/src/relations.ts` 共享目录用途及来源规则。
+- `frontend/src/components/LedgerGuide.vue` 在总览、发票账簿展示两侧来源、期间规则、合并副本与未计入原因。来源缺口提示由 `frontend/src/format.ts` 提供。前端回归见 `frontend/tests/company-setup.spec.ts`、`frontend/tests/companies.spec.ts`。浏览器场景见[专项说明](../BROWSER_E2E.md)。
+
 ## 2026-12-19 月度核对、收付款分摊与凭证追溯
 
 - `src/invoice_hub/services/company_month_review.py` 读取各类资料、校验本地确认和分摊请求，并为选定的审核表建立凭证索引。入口在 `src/invoice_hub/api/routes/companies.py`，往来计算仍由 `src/invoice_hub/services/company_settlement.py` 负责。
@@ -84,7 +118,7 @@
 ## 2026-12-18 月度资料核对与开票衔接
 
 - `frontend/src/components/MonthReview.vue` 在公司总览按月显示资料缺口、待办与业务明细，复用 CompareSources 和 CompareGallery 查看原件。
-- `frontend/src/components/SourceCoverage.vue` 为登记、设置和总览提供只读候选目录对照。
+- `frontend/src/components/SourceCoverage.vue` 为登记、设置和月度核对提供只读候选目录对照。`CompanyCreateForm.vue` 展示六类对应关系，已登记根目录显示清单原值。仅 `CompanySettings.vue` 接收用户选择并填入映射草稿。
 - `scripts/dev/month_review_e2e.mjs` 用隔离的 Wave4 公司验证历史核对、批量导入、缩放拖选和经典预览。
 
 ## 2026-12-18 月底核对体验评估
@@ -292,7 +326,7 @@
 | `scripts/dev/wave0_sources_taxkb_fixture.py` | 独立合成 FastAPI E2E 夹具：小规模公司档案、挂载/SFTP 双来源及 SHA-256 签名种子包（不触碰本机默认配置）。 |
 | `scripts/dev/wave0_sources_taxkb_e2e.mjs` | Wave 0 W0-2/W0-3 真实 Chrome E2E：设置 14 项 `#sources` 与 `#tax-kb`、阅读器双栏与条款高亮、做账「税费」三标签切换、浅/深/`?no_skin=1`/390px 零溢出与零报错。 |
 
-联动修改：`frontend/src/api/client.ts`（`ApiError.data` 保留结构化 `detail` 字典字段 `reasons`/`revision`）、`frontend/src/settingsHelpers.ts`（`tax-kb` 哈希解析）、`WorkspaceSettings.vue`、`WorkspaceModule.vue`（做账「税费」保留默认 `CompanyTax` 并挂接「公开税法知识库 / 本公司适用政策」）、`modules.ts`、`router.ts`、`App.vue`、`.tax-kb-*` 与 `.pill-danger` 样式（`prototype.css`）、`settings.spec.ts`（14 项设置与 `#tax-kb` 面板回归）及构建产物 `web/static/app/`。
+联动修改：`frontend/src/api/client.ts`（`ApiError.data` 保留结构化 `detail` 字典字段 `reasons`/`revision`）、`frontend/src/settingsHelpers.ts`（`tax-kb` 哈希解析）、`WorkspaceSettings.vue`、`WorkspaceModule.vue`（做账「税费」保留默认 `CompanyTax` 并挂接「公开税法知识库 / 本公司政策候选」）、`modules.ts`、`router.ts`、`App.vue`、`.tax-kb-*` 与 `.pill-danger` 样式（`prototype.css`）、`settings.spec.ts`（14 项设置与 `#tax-kb` 面板回归）及构建产物 `web/static/app/`。
 
 ## BE-P4-02 Agent 事件与审计文件
 
@@ -337,6 +371,14 @@
 | `src/invoice_hub/services/tax_kb.py` | `TaxKnowledgeService`：联网优先检索与 `cache_fresh` / `offline_cache` / `local_cache` 降级、详情写穿与 304 续期、过期缓存诚实降级、`TAX_KB_OFFLINE_UNCACHED`、本地公司抽象标签匹配、设置 revision CAS、钉选/清理/种子导入；公司清单只读，不可读时停止联网。 |
 | `src/invoice_hub/api/routes/tax_kb.py` | 8 条 `/api/v1/tax-kb/*` 路由；写端点同源校验、JSON 415/413/400 边界与 `TaxKnowledgeError` → `{code,message}`；由 app 工厂挂到 `app.state.tax_kb`。 |
 | `tests/test_tax_kb.py` | 合成官方页面与进程内 HTTP mock（真实 socket/DNS 被阻断）：白名单/重定向/内网解析、出站 PII、XSS 清洗、写穿→断网降级、LRU 保留钉选、修订置顶、`clause_ref` 伪造、种子校验与 HTTP 契约。 |
+
+## 2026-12-29 首页周期 Markdown 待办与日历联动（`home_tasks`）
+
+| 文件 | 职责与联动 |
+|---|---|
+| `src/invoice_hub/services/home_tasks.py` | `HomeTaskService`：`runtime/local_state/home_tasks.sqlite3`（WAL、进程打开锁 + RLock + `BEGIN IMMEDIATE`）独立存储首页日/周/月/年 Markdown 待办、关联日与完成日，支持批量 Markdown 导入（上限 50 条）、办税日历来源幂等去重、按月日历统计与单日联动活动记录；不存发票主数据，不改 `AppState`。 |
+| `src/invoice_hub/api/routes/home_tasks.py` | 5 条 `/api/v1/workspace/tasks*` 路由（列表/创建与批量导入/清空已完成/更新/删除）；写端点同源校验、JSON 415/413/400 重复键与大小边界；由 `api/app.py` 挂到 `app.state.home_tasks` 并配置 `private, no-store` 与 lifespan 关闭。 |
+| `tests/test_home_tasks.py` | 15 项合成数据测试：日/周/月/年校验与跨年 ISO 周、批量导入与上限、办税日历幂等去重、完成日期与按月日历统计、删除返回恢复载荷、清理已完成、同源写保护与重启持久化。 |
 
 ## 2026-12-13 开票草稿、精确读回与核销（AUTO-02 / BE-P4-05 第 2 部分）
 
@@ -615,7 +657,7 @@
 
 | 文件 | 职责与守护 |
 |---|---|
-| `src/invoice_hub/services/company_detection.py` | 只读资料夹检测、目录身份哈希、勾选空目录补建和持久登记回执；registry持有、companies routes调用，`tests/test_api_companies.py`覆盖。 |
+| `src/invoice_hub/services/company_detection.py` | 资料夹检测、格式预览、已登记映射、流水及抵扣月份检查、目录身份哈希、勾选空目录补建和持久登记回执。与 `company_registry.py`、`company_folders.py` 共用 `dossier.py` 的内部目录清单。见 `tests/test_api_companies.py`、`tests/test_company_setup.py`。 |
 | `src/invoice_hub/services/company_export_jobs.py` | 正式导出前意图落盘与按request_id查询；不重放未知结果，预览无副作用；`tests/test_company_vouchers.py`覆盖。 |
 | `frontend/tests/workspace-p1.spec.ts` | B2登记中断、B4选月/导出中断只查询、B6嵌入只读与回退显示。 |
 
@@ -748,7 +790,7 @@
 
 生成物 `runtime/components/ofd-preview/`、`runtime/ofd-preview-qa/`、`runtime/ofd-build-cache/` 与 Maven `tools/ofd-preview/target/` 均 ignored。分发时组件位于内嵌 Python 的 `components/ofd-preview/` 并纳入外层 runtime tree/制品哈希；不得将任一平台 runtime 作为源码提交。
 
-2026-09-08：[`v0.3.0-alpha.2` 双平台预览](https://github.com/lyc1126/InvoiceHub/releases/tag/v0.3.0-alpha.2) 已按所有者确认的验收范围发布。Windows x64 portable ZIP 与 macOS arm64 preview DMG 同源，包含校验和、收据和平台 Python SBOM；Mac 离线核验与实际默认配置验收通过，隔离 HOME 自动烟测仍未通过，未启用安装 updater 或更新 Feed。精确发布身份和限制见[分支与发布记录](../BRANCH_STATUS.md)。
+2026-09-08：[`v0.3.0-alpha.2` 双平台预览](https://github.com/FallenStudio/InvoiceHub/releases/tag/v0.3.0-alpha.2) 已按所有者确认的验收范围发布。Windows x64 portable ZIP 与 macOS arm64 preview DMG 同源，包含校验和、收据和平台 Python SBOM；Mac 离线核验与实际默认配置验收通过，隔离 HOME 自动烟测仍未通过，未启用安装 updater 或更新 Feed。精确发布身份和限制见[分支与发布记录](../BRANCH_STATUS.md)。
 
 
 - `docs/BRANCH_STATUS.md` 记录[分支与集成基线](../BRANCH_STATUS.md)，区分提交与本地工作树。
@@ -1392,6 +1434,14 @@
 | `frontend/index.html` | 开发与构建的 HTML 入口。 | 构建后成为 `web/static/app/index.html`。 |
 | `frontend/src/main.ts` | 创建 Vue 应用并挂载 Pinia 与路由。 | 全局插件入口。 |
 | `frontend/src/appearance.ts` | 共享恢复参数判断、首屏皮肤身份补齐与受控 CSS 预加载；CSS 加载有超时和取消，只接受同源皮肤 API 资源。 | `AppearanceToggle.vue`、模块列与侧栏恢复导航；不另存外观设置。 |
+| `frontend/src/typography.ts` | 工作区系统正文字体预设（默认系统体 / 苹方雅黑 / 柔和圆体 / 清晰宋体）、正文字号挡位（13/14/15/16px）与可选自定义本机字体名清洗及 `localStorage`（`invoicehub.typography.v1`）持久化；首屏挂载前同步写入 `:root` 变量 `--ws-font-family` / `--ws-font-size`，不影响原始票面与导出数据。 | `main.ts`、`SettingsPreferencesPanel.vue`、`prototype.css` 与各装饰皮肤。 |
+| `frontend/tests/typography-and-overview.spec.ts` | 系统正文字体预设/字号/自定义字体与新版单主按钮公司总览（含近 6 月票面节奏条跳转）前端单元测试。 | 覆盖 `typography.ts`、`SettingsPreferencesPanel.vue`、`CompanyOverview.vue`。 |
+| `frontend/src/homeTasksMarkdown.ts` | 首页待办安全零 `v-html` 行内 Markdown 解析（加粗/斜体/代码/删除线/HTTPS 链接）、ISO-8601 周一首日周次与日/周/月/年周期换算及 Markdown 清单导出纯函数模块。 | `stores/homeTasks.ts`、`HomeMarkdownText.vue`、`HomeTaskBoard.vue`、`TaxFilingCalendarCard.vue`。 |
+| `frontend/src/homeLayout.ts` | 首页多布局（`tasks-left` / `calendar-left` / `stacked` / `embedded`）与可拖拽分割条比例夹紧几何计算（`MIN_TASK_WIDTH=400`、`MIN_CAL_WIDTH=344`、`SPLITTER_WIDTH=12`）及 `localStorage`（`invoicehub.home.layout.v1`）纯 UI 偏好持久化。 | `HomeView.vue`、`frontend/tests/home-tasks.spec.ts`。 |
+| `frontend/src/stores/homeTasks.ts` | 首页日/周/月/年 Markdown 待办 Pinia 状态仓：消费 `/api/v1/workspace/tasks*`，维护共享锚点日期、日历月打卡汇总、单日联动记录、批量 Markdown 导入、删除撤销恢复与征期一键转待办。 | `HomeView.vue`、`HomeTaskBoard.vue`、`TaxFilingCalendarCard.vue`。 |
+| `frontend/src/components/HomeMarkdownText.vue` | 首页待办行内 Markdown 安全 AST 渲染组件（零 `v-html`）。 | `HomeTaskBoard.vue`、`TaxFilingCalendarCard.vue`。 |
+| `frontend/src/components/HomeTaskBoard.vue` | 首页 Notion 风格日/周/月/年 Markdown 任务清单面板：四维度分段切换、原地勾选划掉、内联编辑与备注、多行 `- [ ]` 粘贴批量导入、复制 Markdown 与清理已完成（7 秒撤销）。 | `HomeView.vue`、`stores/homeTasks.ts`。 |
+| `frontend/tests/home-tasks.spec.ts` | 首页安全 Markdown 解析、ISO 周期运算、日/周/月/年待办全生命周期、多行粘贴导入、撤销删除及与办税日历双向联动的前端单元测试。 | 覆盖 `homeTasksMarkdown.ts`、`stores/homeTasks.ts`、`HomeTaskBoard.vue`、`HomeView.vue`。 |
 | `frontend/src/components/AppearanceToggle.vue` | 模块列明暗切换：先加载后保存并核对身份，成功才替换样式；失败保留当前外观，卸载丢弃迟到结果，恢复模式不请求 / 不保存。 | 消费既有 skins / enable / reset API，保留业务组件、草稿与勾选。 |
 | `frontend/tests/appearance.spec.ts` | CSS 与保存失败、重复点击、取消 / 迟到、恢复只读的外观交接测试。 | App 草稿 / 恢复导航测试及工作区 HTTP / 真实浏览器验收相邻覆盖。 |
 | `frontend/src/App.vue` | 工作区外框（WS-01）：首页、临时识别和六个经典模块的最左模块列，所有已访问视图用 `v-show` 常驻；仅首页显示侧栏与标签，更新进设置 › 关于。单一外壳 SSE 更新系统 / 公司快照，双击 `hi.` 只刷新当前首页标签或当前模块，模块切换保留滚动；外观 / 导航交接与恢复参数同步。 | `stores/workspace.ts::refreshActive`、`stores/modules.ts`、`ClassicModuleView.vue`。 |
@@ -1409,8 +1459,8 @@
 | `frontend/src/stores/system.ts` | health/settings 只读快照；刷新失败保留上次结果并给出错误。 | Pinia 全局状态。 |
 | `frontend/src/stores/companies.ts` | 公司清单状态（WS-07）：读取、新建、修改、移除都带清单 revision，`COMPANY_REVISION_CONFLICT` 时重新读取再提示重试；子目录补建预览与按 `plan_hash` 确认；新建 setup 计划 / 确认 / 查询；`companySourceKey` 只按根与相对映射生成稳定来源键。 | 消费 `/api/v1/companies*`。 |
 | `frontend/src/format.ts` | 纳税人类型、子目录状态与是否最新的中文标签；金额在十进制字符串上分组千分位，不经过浮点。 | 公司模块各组件共用。 |
-| `frontend/src/views/HomeView.vue` | 首页模块（WS-01）：工作区侧栏 + 顶部标签（公司、目录、项目、⇄ 比较、添加公司、发票标签）；每个打开的标签以 `v-show` 常驻（筛选、结果、滚动保留），关闭即丢弃；全部关闭显示起始页（版本、后台状态、当前监控目录）；首次进入自动打开监控中的公司一次；公司被删除时其标签自动关闭；窄屏侧栏改为抽屉。 | 路由 `/workspace/`；`stores/workspace.ts`。 |
-| `frontend/src/stores/workspace.ts` | 首页的标签、置顶、展开的公司、侧栏宽度、按目录类型记忆的发票列表隐藏列（`hiddenInvoiceColumns`，至少保留 1 列）与“选择以进行比较”的目录；标签 id 由类型 + 对象组成（同一对象只开一个）；`refresh` 计数让双击 `hi.` 只重建当前标签；置顶、展开、宽度与隐藏列存本机 `localStorage`（`invoicehub.workspace.v1`，仅界面偏好）；`clampSidebar` 限制 220—460px 且内容区至少 620px。 | `HomeView.vue`、`WorkspaceSidebar.vue`、`DirectoryInvoices.vue`、`App.vue`。 |
+| `frontend/src/views/HomeView.vue` | 首页模块（WS-01）：工作区侧栏 + 顶部标签（含右侧「清空标签」按钮与 7 秒撤销恢复）；每个打开的标签以 `v-show` 常驻，关闭或清空标签即展示去 AI 味双栏起始工作台（左侧 Notion 风格日/周/月/年 Markdown 待办清单 + 右侧重设计 12366 月度办税日历与日历联动记录，移除旧版公司启动卡片，空公司首次启动仅在底部保留精简提示）；公司被删除时其标签自动关闭；窄屏侧栏改为抽屉。 | 路由 `/workspace/`；`stores/workspace.ts`、`stores/homeTasks.ts`、`HomeTaskBoard.vue`、`TaxFilingCalendarCard.vue`。 |
+| `frontend/src/stores/workspace.ts` | 首页的标签、置顶、展开的公司、侧栏宽度、按目录类型记忆的发票列表隐藏列（`hiddenInvoiceColumns`，至少保留 1 列）与“选择以进行比较”的目录；标签 id 由类型 + 对象组成（同一对象只开一个）；`clearTabs` / `restoreTabs` / `suppressNextAutoOpen` 支持单击左上角 `hi.` 或标签栏「清空标签」安全回到首页起始工作台并撤销恢复；`refresh` 计数让双击 `hi.` 只重建当前标签；置顶、展开、宽度与隐藏列存本机 `localStorage`（`invoicehub.workspace.v1`，仅界面偏好）；`clampSidebar` 限制 220—460px 且内容区至少 620px。 | `HomeView.vue`、`WorkspaceSidebar.vue`、`DirectoryInvoices.vue`、`App.vue`。 |
 | `frontend/src/components/WorkspaceSidebar.vue` | 工作区侧栏：`InvoiceHub ⌄` 菜单（刷新公司清单、发票标签、返回经典界面）、添加公司资料夹、置顶区、公司 › 项目 / 六类目录树（项目在展开时才读取；监控中目录带绿点；缺失目录灰显）、右键 / 行尾 ⋯ / Shift+F10 菜单（打开、置顶、选择以进行比较、与已选项进行比较，无勾稽关系或不同公司时禁用并说明）、已选时可比较的行直接显示“⇄ 比较”、悬停名片（全名与路径）、可拖动调宽的分隔条（键盘左右键、Home/双击复位、到限位提示）与底部监控状态。 | `relations.ts`；`/api/v1/companies/{id}/projects`。 |
 | `frontend/src/relations.ts` | 同一公司可勾稽的四组目录（抵扣、进销存、应付、应收）与 `relationFor`，以及可做同号检查的发票目录 `INVOICE_DIRS` 与 `SAME_NUMBER`；只用于提供后端接受的组合，不做任何计算。 | `CompanyCompare.vue`、`WorkspaceSidebar.vue`。 |
 | `frontend/src/components/CompanyPanel.vue` | 公司标签：名称、纳税人身份与资料夹路径，页头快捷操作（打开文件夹、公司设置、移除/删除公司）与失效根目录提示，目录 / 发票账簿 / 项目 / 勾稽 / 凭证草稿 / 工资社保 / 设置七个分区；`v-show` 保留各分区状态，账簿、项目、勾稽、凭证草稿与工资社保首次打开才加载。 | 由 `HomeView.vue` 渲染；复用 `CompanyDeleteModal.vue`。 |
@@ -1447,7 +1497,7 @@
 | `frontend/src/components/SettingsRuntimePanel.vue` | 设置 › 运行与监控：本地服务与独立监控中文状态、监控启停/重建/打开日志与运行目录、外部宿主只读保护、复用 `ShutdownDialog.vue` 的独立关闭入口，以及默认折叠的进程 PID/锁文件/心跳详情。 | `/api/v1/bridge/*`、`ShutdownDialog.vue`；由 `WorkspaceSettings.vue` 挂载。 |
 | `frontend/src/components/SettingsDocumentsPanel.vue` | 设置 › 单据设置：出库发票目录草稿保护/选择器/保存/历史，以及入/出库默认信息分块独立草稿保存（无顶部路径墙）。 | `/api/v1/documents/*`；由 `WorkspaceSettings.vue` 挂载。 |
 | `frontend/src/components/SettingsAppearancePanel.vue` | 设置 › 外观与图标：4 款内置应用图标切换与 favicon 更新、皮肤列表与工作区隔离标注、预加载校验后启用/重置、无代码标签恢复提示及 `WsModal` 原生 ZIP 皮肤导入/替换弹窗。 | `/api/v1/app-icon`、`/api/v1/skins*`、`appearance.ts`、`WsModal.vue`；由 `WorkspaceSettings.vue` 挂载。 |
-| `frontend/src/components/SettingsPreferencesPanel.vue` | 设置 › 界面与偏好：底部常驻横向滚动条开关、长路径显示、成本页行数、工作区隐藏列与侧栏布局一键恢复、单据重复策略、关闭方式、启动方式平台守卫、打印弹窗许可与自动检查更新。 | `/api/v1/preferences`、`stores/workspace.ts`；由 `WorkspaceSettings.vue` 挂载。 |
+| `frontend/src/components/SettingsPreferencesPanel.vue` | 设置 › 界面与偏好：系统正文字体预设/字号/自定义本机字体实时预览与一键恢复、底部常驻横向滚动条开关、长路径显示、成本页行数、工作区隐藏列与侧栏布局一键恢复、单据重复策略、关闭方式、启动方式平台守卫、打印弹窗许可与自动检查更新。 | `/api/v1/preferences`、`stores/workspace.ts`、`typography.ts`；由 `WorkspaceSettings.vue` 挂载。 |
 | `frontend/src/components/SettingsTemporaryPanel.vue` | 设置 › 临时识别：每批上限（1–50）与自动打开结果草稿保护及保存。 | `/api/v1/temporary-recognition/settings`；由 `WorkspaceSettings.vue` 挂载。 |
 | `frontend/src/components/SettingsCompaniesPanel.vue` | 设置 › 公司配置总览：遵守多公司隔离红线的只读状态索引（监控身份、纳税人身份、文件夹可用性与目录就绪度），提供添加公司与一键直达单公司档案/成本 V2/做账凭证入口。 | `stores/companies.ts`、`stores/workspace.ts`、`stores/modules.ts`；由 `WorkspaceSettings.vue` 挂载。 |
 | `frontend/src/components/SettingsOcrPanel.vue` | 设置 › OCR 识别：原生完整编辑 PaddleOCR 官方 API / 自建服务 / 停用模式、服务地址、超时（3—120 秒）、Access Token 录入与清除、云端隐私确认、按公司勾选启用云端 OCR，以及从偏好归位的 OCR 默认候选目录。 | `/api/v1/ocr/settings\|pick-folder\|open-log-dir`、`/api/v1/preferences`、`stores/companies.ts`；由 `WorkspaceSettings.vue` 挂载。 |
@@ -1567,13 +1617,19 @@
 | 文件 | 职责与约束 |
 |---|---|
 | `docs/USER_GUIDE.md` | 面向使用者的目录、汇总、成本、单据、监控及外观恢复说明；README 的详细操作入口。 |
-| `docs/screenshots/README.md` | 七张 `v1.0.0` 脱敏合成示例截图的来源、覆盖模块与脱敏核查说明；不保存原始业务 DOM。 |
-| `docs/screenshots/invoicehub-workspace-home.png` | `v1.0.0` 多公司工作区首页与监控目录发票列表脱敏示例截图。 |
-| `docs/screenshots/invoicehub-original-preview.png` | `v1.0.0` 原始电子发票侧滑高清预览脱敏示例截图（合成带水印电子专票 PDF）。 |
-| `docs/screenshots/invoicehub-global-search.png` | `v1.0.0` 跨公司全局检索（`⌘K / Ctrl+K`，WS-11）脱敏示例截图。 |
-| `docs/screenshots/invoicehub-file-browser.png` | `v1.0.0` 通用文件浏览与无覆盖导入（WS-12）脱敏示例截图。 |
-| `docs/screenshots/invoicehub-cost-v2.png` | `v1.0.0` 成本分析 V2 按品类单位毛利分析脱敏示例截图。 |
-| `docs/screenshots/invoicehub-reconciliation.png` | `v1.0.0` 成本发票与开具发票进销存账目核对脱敏示例截图。 |
-| `docs/screenshots/invoicehub-vouchers.png` | `v1.0.0` 凭证草稿审核、借贷平衡校验与导出脱敏示例截图。 |
+| `docs/screenshots/README.md` | 十三张 `v1.2.0` 候选版脱敏合成示例截图（7 张更新 + 6 张新增）的来源、覆盖模块与脱敏核查说明；不保存原始业务 DOM。 |
+| `docs/screenshots/invoicehub-workspace-home.png` | `v1.2.0` 极简细线台账「公司总览」与五柱工作区导航脱敏示例截图。 |
+| `docs/screenshots/invoicehub-home-workbench.png` | `v1.2.0` 首页双栏工作台（Markdown 日程待办、截止提醒与 12366 办税日历联动）脱敏示例截图。 |
+| `docs/screenshots/invoicehub-visual-guide.png` | `v1.2.0` 全系统可视化交互导览弹窗（`VisualAtlas` 9 模块业务流图与热点图解）脱敏示例截图。 |
+| `docs/screenshots/invoicehub-original-preview.png` | `v1.2.0` 新版发票目录与原始电子发票侧滑高清预览脱敏示例截图（合成带水印电子专票 PDF）。 |
+| `docs/screenshots/invoicehub-global-search.png` | `v1.2.0` 跨公司全局检索（`⌘K / Ctrl+K`，WS-11）双公司命中脱敏示例截图。 |
+| `docs/screenshots/invoicehub-file-browser.png` | `v1.2.0` 通用文件浏览与无覆盖导入（WS-12）脱敏示例截图。 |
+| `docs/screenshots/invoicehub-bank-workspace.png` | `v1.2.0` 独立银行流水四页签工作台与余额链校验脱敏示例截图。 |
+| `docs/screenshots/invoicehub-month-review.png` | `v1.2.0` 独立全宽「月度资料核对」多月完整度矩阵脱敏示例截图。 |
+| `docs/screenshots/invoicehub-reconciliation.png` | `v1.2.0` 成本发票与开具发票进销存账目核对脱敏示例截图。 |
+| `docs/screenshots/invoicehub-cost-v2.png` | `v1.2.0` 成本分析 V2 统一台账与核对脱敏示例截图。 |
+| `docs/screenshots/invoicehub-vouchers.png` | `v1.2.0` 凭证草稿审核、借贷平衡校验与导出脱敏示例截图。 |
+| `docs/screenshots/invoicehub-tax-kb.png` | `v1.2.0` 免登录税务知识库双栏阅读器与结构化导读脱敏示例截图。 |
+| `docs/screenshots/invoicehub-agent-mcp.png` | `v1.2.0` 本机只读 Agent 与 MCP 设置中心脱敏示例截图。 |
 
 以上只用于 GitHub 文档展示，不增加包内业务资源或改变当前 Release 输入。

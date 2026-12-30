@@ -347,6 +347,45 @@
     catch { const selection = window.getSelection(); const range = document.createRange(); range.selectNodeContents($('#copy-clone').previousElementSibling); selection.removeAllRanges(); selection.addRange(range); copyFeedback.textContent = '命令已选中，可使用系统复制'; }
   });
 
+  const sponsorTiers = {
+    luckin: { label: '请喝杯瑞幸', price: '¥9.9', value: '9.90', note: '提神续命，今晚再压几个边界用例！', qr: 'assets/sponsor-qr-alipay-9_9.png' },
+    manner: { label: '请喝杯 Manner', price: '¥19.9', value: '19.90', note: '奶泡满格，继续打磨对账与凭证体验！', qr: 'assets/sponsor-qr-alipay-19_9.png' },
+    peets: { label: '请喝杯皮爷', price: '¥39.9', value: '39.90', note: '满血复活，下一版大功能立刻安排上！', qr: 'assets/sponsor-qr-alipay-39_9.png' },
+  };
+  function watchSponsorQr(img) {
+    const showMissing = () => {
+      if (!img.isConnected) return;
+      img.hidden = true;
+      img.nextElementSibling.hidden = false;
+    };
+    img.addEventListener('error', showMissing, { once: true });
+    if (img.complete && !img.naturalWidth) showMissing();
+  }
+  $$('.sponsor-qr-box img').forEach(watchSponsorQr);
+  $$('[data-sponsor-tier]').forEach(button => button.addEventListener('click', () => {
+    const tier = sponsorTiers[button.dataset.sponsorTier];
+    if (!tier) return;
+    $$('[data-sponsor-tier]').forEach(candidate => {
+      const active = candidate === button;
+      candidate.classList.toggle('is-active', active);
+      candidate.setAttribute('aria-pressed', String(active));
+    });
+    const cheer = $('#sponsor-cheer'); if (cheer) cheer.textContent = tier.note;
+    const alipayLabel = $('#sponsor-alipay-label'); if (alipayLabel) alipayLabel.textContent = `支付宝 · 已设 ${tier.price}`;
+    // A reused img can retain the previous amount while its replacement is loading.
+    const previous = $('#sponsor-alipay-img');
+    if (previous) {
+      const img = new Image(180, 180);
+      img.id = previous.id;
+      img.alt = `支付宝收钱码 ${tier.price}（${tier.label}）`;
+      previous.nextElementSibling.hidden = true;
+      previous.replaceWith(img);
+      img.src = tier.qr;
+      watchSponsorQr(img);
+    }
+    const alipayCaption = $('#sponsor-alipay-caption'); if (alipayCaption) alipayCaption.textContent = `支付宝扫一扫 · 已预填 ¥${tier.value}（${tier.label}）`;
+  }));
+
   if ('IntersectionObserver' in window) {
     const observer = new IntersectionObserver(entries => entries.forEach(entry => { if (entry.isIntersecting) { entry.target.classList.add('is-visible'); observer.unobserve(entry.target); } }), { threshold: 0.08 });
     $$('.section-heading, .workflow-step, .paperwork-feature, .principle-list article, .start-layout').forEach(element => { element.classList.add('reveal'); observer.observe(element); });

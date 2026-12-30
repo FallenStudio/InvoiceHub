@@ -163,7 +163,12 @@ export interface AboutUpdatePayload {
   sparkle_artifact?: Record<string, unknown> | null;
 }
 
-export type AboutLinkKey = "github" | "changelog" | "releases" | "download" | "developer" | "website_online" | "privacy" | "notices";
+export type AboutLinkKey = "github" | "changelog" | "releases" | "download" | "developer" | "website_online" | "sponsor" | "privacy" | "notices";
+
+export interface AboutCompanionPayload {
+  days: number;
+  first_opened_date?: string;
+}
 
 export interface AboutPayload {
   ok: boolean;
@@ -189,9 +194,11 @@ export interface AboutPayload {
     name?: string;
     url?: string;
   };
+  companion?: AboutCompanionPayload | null;
   links?: {
     website?: string;
     website_online?: string;
+    sponsor?: string;
     developer?: string;
     github?: string;
     release_notes?: string;
@@ -555,6 +562,7 @@ export interface CompanyExtraFolderCandidate {
   label: string;
   suggested_role: FolderRole;
   file_count: number | null;
+  formats?: Record<string, number>;
 }
 
 export interface CompanySetupCustomFolderInput {
@@ -744,12 +752,17 @@ export interface LedgerTotals {
   total: string;
 }
 
-export interface LedgerPeriod {
+// A bound source without a complete snapshot returns null only on its side and the difference.
+export type InvoiceLedgerTotals = { [K in keyof LedgerTotals]: LedgerTotals[K] | null };
+interface LedgerPair {
+  input: InvoiceLedgerTotals;
+  output: InvoiceLedgerTotals;
+  face_difference_pretax: string | null;
+  face_difference_tax: string | null;
+}
+
+export interface LedgerPeriod extends LedgerPair {
   period: string;
-  input: LedgerTotals;
-  output: LedgerTotals;
-  face_difference_pretax: string;
-  face_difference_tax: string;
   taxpayer_types: (TaxpayerType | null)[];
 }
 
@@ -767,15 +780,17 @@ export interface LedgerPayload {
   ok: boolean;
   basis_label: string;
   granularity: "month" | "quarter" | "year";
+  start: string;
+  end: string;
   periods: LedgerPeriod[];
-  totals: { input: LedgerTotals; output: LedgerTotals; face_difference_pretax: string; face_difference_tax: string };
-  undated: { input: LedgerTotals; output: LedgerTotals };
+  totals: LedgerPair;
+  undated: Pick<LedgerPair, "input" | "output">;
   excluded: LedgerExcluded[];
-  merged_copies: { input: number; output: number };
-  out_of_range: { input: number; output: number };
+  merged_copies: { input: number | null; output: number | null };
+  out_of_range: { input: number | null; output: number | null };
   warnings: { code: string; message: string }[];
-  checks: { code: string; ok: boolean; message: string }[];
-  checks_ok: boolean;
+  checks: { code: string; ok: boolean | null; message: string }[];
+  checks_ok: boolean | null;
   sources: { input: CompanyDirectory; output: CompanyDirectory };
   bank: BankLedger | null;
   accounts?: { state: string; source: string; month: string; message: string; items: {
@@ -948,6 +963,15 @@ export interface InvoicePreviewRef {
 export interface ReceiptPreviewRef {
   kind: "receipt"; company_id: string; receipt_id: string; token: string; page: number;
 }
+export interface BankStatementPreviewRef {
+  kind: "bank_statement";
+  company_id: string;
+  dir_key: string;
+  source_ref: string;
+  snapshot_id: string;
+  token: string;
+  page: number;
+}
 export interface DirectoryPreviewRef {
   kind: "directory";
   company_id: string;
@@ -955,7 +979,202 @@ export interface DirectoryPreviewRef {
   target_id: string;
   items: { invoice_key: string; source_path: string }[];
 }
-export type PreviewRef = InvoicePreviewRef | ReceiptPreviewRef | DirectoryPreviewRef;
+export type PreviewRef = InvoicePreviewRef | ReceiptPreviewRef | BankStatementPreviewRef | DirectoryPreviewRef;
+
+export interface BankAccountView {
+  account_ref: string;
+  label: string;
+  account_name: string;
+  bank_name: string;
+  account_tail: string;
+  currency: string;
+  first_month: string;
+  last_month: string;
+  missing_months: string[];
+  statement_count: number;
+  row_count: number;
+  balance_chain_ok: boolean;
+  period_coverage_ok: boolean;
+  month_controls_verified: boolean;
+  source_conflict: boolean;
+  ok: boolean;
+}
+
+export interface BankMonthView {
+  account_ref: string;
+  account_label: string;
+  currency: string;
+  month: string;
+  opening: string | null;
+  inflow: string | null;
+  outflow: string | null;
+  closing: string | null;
+  rows: number;
+  missing: boolean;
+  balance_chain_ok: boolean;
+  period_coverage_ok: boolean;
+  month_controls_verified: boolean;
+  source_conflict: boolean;
+  ok: boolean;
+  matched_rows: number;
+  unmatched_rows: number;
+  ambiguous_rows: number;
+}
+
+export interface BankTransactionRow {
+  id: string;
+  account_ref: string;
+  source_ref: string;
+  source_display_name: string;
+  month: string;
+  booking_date: string;
+  value_date: string | null;
+  direction: "in" | "out";
+  inflow: string;
+  outflow: string;
+  balance: string | null;
+  currency: string;
+  counterparty: string;
+  counterparty_tail: string | null;
+  counterparty_bank: string;
+  txn_type: string;
+  details: string;
+  reference: string;
+  flow_no: string;
+  page: number | null;
+  source_row: number | null;
+  match: {
+    status: "matched" | "unmatched" | "ambiguous" | "unavailable";
+    method: string | null;
+    receipt_ref: string | null;
+  };
+  preview: BankStatementPreviewRef | null;
+  issue_codes: string[];
+}
+
+export interface BankReceiptView {
+  id: string;
+  receipt_id: string;
+  source_ref: string;
+  source_display_name: string;
+  txn_date: string | null;
+  month: string | null;
+  amount: string | null;
+  direction: "in" | "out" | "unknown";
+  payer_name: string;
+  payer_tail: string | null;
+  payee_name: string;
+  payee_tail: string | null;
+  title: string;
+  purpose: string;
+  flow_no: string;
+  receipt_no: string;
+  page: number | null;
+  matched_flow_ids: string[];
+  match_status: "matched" | "standalone";
+  account_refs: string[];
+  preview: ReceiptPreviewRef | BankStatementPreviewRef | null;
+}
+
+export interface BankSourceView {
+  source_ref: string;
+  display_name: string;
+  file_name: string;
+  kind: "statement" | "receipt" | "unrecognized";
+  kind_label: string;
+  status: string;
+  adapter: string;
+  period_start: string | null;
+  period_end: string | null;
+  row_count: number;
+  receipt_count: number;
+  previewable: boolean;
+  preview: BankStatementPreviewRef | null;
+  note: string;
+}
+
+export interface BankIssueView {
+  level: string;
+  code: string;
+  message: string;
+  account_ref: string | null;
+  source_ref: string | null;
+  row_id: string | null;
+  action: string;
+}
+
+export interface BankSummaryView {
+  scope_totals: {
+    opening: string | null;
+    inflow: string | null;
+    outflow: string | null;
+    closing: string | null;
+    row_count: number;
+    currencies: string[];
+    multi_currency: boolean;
+    complete: boolean;
+    trusted: boolean;
+  };
+  filtered_totals: {
+    inflow: string | null;
+    outflow: string | null;
+    row_count: number;
+    currencies: string[];
+    multi_currency: boolean;
+  };
+}
+
+export interface BankReceiptCoverage {
+  total_flows: number;
+  matched: number;
+  unmatched: number;
+  ambiguous: number;
+  standalone_receipts: number;
+  undated_receipts: number;
+  complete: boolean;
+}
+
+export interface BankReceiptCounts {
+  all: number;
+  matched: number;
+  standalone: number;
+  undated: number;
+}
+
+export interface BankTransactionsPayload {
+  ok: true;
+  company_id: string;
+  dir_key: string;
+  snapshot_id: string;
+  state: "ok" | "empty" | "partial" | "unrecognized";
+  scope: {
+    start: string | null;
+    end: string | null;
+    latest_month: string | null;
+    complete: boolean;
+    balance_chain_ok: boolean;
+    period_coverage_ok: boolean;
+    month_controls_verified: boolean;
+    receipt_read_complete: boolean;
+    source_conflict: boolean;
+  };
+  accounts: BankAccountView[];
+  periods: BankMonthView[];
+  summary: BankSummaryView;
+  coverage: BankReceiptCoverage;
+  receipt_counts?: BankReceiptCounts;
+  standalone_receipts_by_month?: Record<string, number>;
+  rows: BankTransactionRow[];
+  receipts: BankReceiptView[];
+  sources: BankSourceView[];
+  issues: BankIssueView[];
+  pagination: {
+    page: number;
+    page_size: number;
+    total: number;
+    has_next: boolean;
+  };
+}
 
 export interface CompareRecord {
   flow_match?: "matched" | "partial" | "unmatched" | null;
@@ -1173,7 +1392,13 @@ export interface SkinsPayload {
 
 export interface CompanyDetection {
   root_status: SubdirStatus;
-  subdirs: { key: string; label: string; relative_path: string; status: SubdirStatus; path: string; file_count: number | null; suggested_action: string; candidates?: string[]; selection_required?: boolean }[];
+  subdirs: {
+    key: string; label: string; relative_path: string; status: SubdirStatus; path: string;
+    file_count: number | null; formats?: Record<string, number>; suggested_action: string;
+    candidates?: string[]; selection_required?: boolean;
+  }[];
+  registered_company?: { name: string; subdirs: Record<string, string> };
+  internal_folders?: string[];
   extra_folders?: CompanyExtraFolderCandidate[];
   plan_hash: string;
 }

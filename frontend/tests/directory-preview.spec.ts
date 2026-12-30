@@ -296,7 +296,8 @@ describe("directory invoice list and shared source preview", () => {
     expect(protoCss).toMatch(/\.directory-invoices-table\s+:is\(th,\s*td\)\s*\{[^}]*text-align:\s*center/);
     expect(protoCss).toMatch(/\.directory-invoices-table\s+\.num\s*\{[^}]*text-align:\s*center/);
     expect(protoCss).toMatch(/\.directory-invoices-table\s+\.tag-cell\s*\{[^}]*width:\s*1%/);
-    expect(protoCss).toMatch(/\.directory-toolbar\s+button:first-of-type\s*\{\s*margin-left:\s*auto/);
+    expect(protoCss).not.toMatch(/\.directory-toolbar\s+button:first-of-type\s*\{/);
+    expect(protoCss).toMatch(/\.directory-toolbar__actions\s*\{[^}]*margin-inline-start:\s*auto/);
     expect(stylesCss).toMatch(/\.tag-cell\s+\.tag-dot\s*\{[^}]*width:\s*14px[^}]*height:\s*14px/);
     expect(stylesCss).toMatch(/\.directory-invoices-table\s+\.invoice-party__text\s*\{[^}]*max-width:\s*196px/);
     expect(stylesCss).toMatch(/\.directory-invoices-table\s+\.invoice-party__text\s*\{[^}]*text-overflow:\s*ellipsis/);

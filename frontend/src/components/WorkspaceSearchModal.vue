@@ -220,7 +220,7 @@ onBeforeUnmount(() => {
               >
                 <strong>{{ dir.dir_label }}</strong>
                 <span class="muted">{{ dir.company_name }}</span>
-                <span v-if="dir.monitored" class="tag">监控中</span>
+                <span v-if="dir.monitored" class="tag">当前监控目录</span>
               </button>
             </div>
           </div>

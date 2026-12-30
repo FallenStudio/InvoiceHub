@@ -221,8 +221,8 @@ async function runReconcile() {
       <article class="settings-card">
         <div class="settings-card__head">
           <div>
-            <h4>逐栏分差明细（电税预填 vs 本地账面）</h4>
-            <p>金额均取后端精确 Decimal 文本；任一侧为空时显示「未知 / 待核对」，绝不折算为 0。</p>
+            <h4>逐栏分差明细（电税预填与本地账面）</h4>
+            <p>任一侧缺少金额时显示「未知 / 待核对」，不按零元计算差异。</p>
           </div>
         </div>
 

@@ -11,7 +11,9 @@ approval never reaches the Web API.
 
 from __future__ import annotations
 
+import sqlite3
 import threading
+from datetime import UTC, datetime
 from pathlib import PurePosixPath
 from typing import Callable
 from urllib.parse import urlsplit
@@ -24,6 +26,7 @@ from invoice_hub.about_documents import (
 from invoice_hub.platform import host_rpc, open_external_url
 from invoice_hub.services.update_service import UpdateService, _validate_https_url
 from invoice_hub.storage import SQLiteRepository
+from invoice_hub.storage.repository import FIRST_OPENED_AT, valid_opened_at
 from invoice_hub.version import (
     CHANGELOG_URL,
     DEVELOPER_NAME,
@@ -35,6 +38,7 @@ from invoice_hub.version import (
     PRODUCT_NAME,
     PUBLIC_SOURCE_URL,
     RELEASES_URL,
+    SPONSOR_URL,
     UPDATE_ALLOWED_HOSTS,
     WEBSITE_URL,
 )
@@ -44,6 +48,7 @@ ABOUT_EXTERNAL_LINKS = {
     "changelog": CHANGELOG_URL,
     "developer": DEVELOPER_URL,
     "website_online": WEBSITE_URL,
+    "sponsor": SPONSOR_URL,
     "privacy": PRIVACY_URL,
     "notices": NOTICES_URL,
 }
@@ -80,6 +85,20 @@ class AboutService:
     def append_event(self, event_type: str, payload: dict | None = None, error: dict | None = None, task_id: str | None = None) -> dict:
         return self.repo.append_event(event_type, payload=payload, error=error, task_id=task_id)
 
+    def _companion_summary(self) -> dict[str, int | str] | None:
+        # About also feeds feedback configuration. Never initialize settings or report a made-up day.
+        try:
+            raw = self.repo.get_setting(FIRST_OPENED_AT)
+            now = datetime.now(UTC)
+            first = valid_opened_at(raw, now)
+            if first is None:
+                return None
+            first_date = first.astimezone().date()
+            days = (now.astimezone().date() - first_date).days + 1
+            return {"days": days, "first_opened_date": first_date.isoformat()} if days > 0 else None
+        except (sqlite3.Error, OSError, ValueError, OverflowError):
+            return None
+
     def about(self) -> dict:
         package = self._package_manifest
         build = self._build_manifest
@@ -107,9 +126,11 @@ class AboutService:
                 "name": DEVELOPER_NAME,
                 "url": DEVELOPER_URL,
             },
+            "companion": self._companion_summary(),
             "links": {
                 "website": LOCAL_WEBSITE_PATH,
                 "website_online": WEBSITE_URL,
+                "sponsor": SPONSOR_URL,
                 "developer": DEVELOPER_URL,
                 "github": PUBLIC_SOURCE_URL,
                 "release_notes": CHANGELOG_URL,

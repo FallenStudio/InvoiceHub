@@ -402,7 +402,7 @@ function snapshotSummary(kind: EtaxSnapshotKind): string {
             maxlength="64"
             autocomplete="off"
             spellcheck="false"
-            placeholder="与已绑定指纹一致；不一致将被后端 409 熔断"
+            placeholder="须与已绑定指纹一致，否则将停止核对"
             :disabled="controlsDisabled"
             @input="onActiveFingerprintChange"
           />
@@ -426,14 +426,14 @@ function snapshotSummary(kind: EtaxSnapshotKind): string {
           :disabled="controlsDisabled"
           @change="onIdentitySwitchChange"
         />
-        <span>浏览器已弹出“您的身份已切换”提示（开启后将向后端提交身份切换标志，立即触发 409 熔断保护）</span>
+        <span>浏览器已提示“您的身份已切换”（勾选后会阻止本次操作，请先核对主体）</span>
       </label>
     </article>
 
     <article class="settings-card">
       <div class="settings-card__head settings-card__head--split">
         <div>
-          <h4>已暂存七类只读快照（本公司隔离）</h4>
+          <h4>本公司只读快照</h4>
           <p>按种类增量暂存；更换主体指纹会自动清空旧快照，避免跨公司混数。</p>
         </div>
         <span class="tag">{{ Object.keys(state.data?.snapshots ?? {}).length }} / 7 类已暂存</span>
@@ -446,7 +446,7 @@ function snapshotSummary(kind: EtaxSnapshotKind): string {
               <th>快照类别</th>
               <th>状态</th>
               <th>属期</th>
-              <th>最新暂存摘要（后端原值）</th>
+              <th>最新暂存摘要</th>
             </tr>
           </thead>
           <tbody>
@@ -712,7 +712,7 @@ function snapshotSummary(kind: EtaxSnapshotKind): string {
           <span class="etax-mono">{{ normalizedBindFp }}</span>
         </div>
         <p v-if="isRebinding" class="overview-notice overview-notice--warn">
-          更换主体指纹后，后端将立即清空本公司现有的全部 7 类电税暂存快照（不会删除源发票、税费记录或已回写的申报数据），以防止跨主体混数。
+          更换主体指纹会立即清空本公司当前已暂存的所有电税快照。源发票、税费记录和已回写的申报数据会保留。
         </p>
         <label v-if="isRebinding" class="etax-inline-check">
           <input v-model="rebindConfirmed" type="checkbox" />

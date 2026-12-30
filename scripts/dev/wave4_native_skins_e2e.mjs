@@ -1,6 +1,6 @@
 /** Real Chromium + isolated FastAPI regression for Wave 4 (W4-1 native modules + W4-2 skins/projects/classic index). */
 import assert from 'node:assert/strict';
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { runBrowserScenario } from './browser_e2e_support.mjs';
 
@@ -10,7 +10,7 @@ await runBrowserScenario({
   name: 'wave4-native-skins',
   fixture: 'wave4_native_skins_fixture.py',
   prefix: 'WAVE4_E2E',
-  run: async ({ page, base, output, repo }) => {
+  run: async ({ page, base, output, repo, dataRoot }) => {
     page.on('pageerror', (error) => issues.push(`pageerror: ${error.message}`));
     page.on('console', (message) => {
       if (message.type() === 'error') {
@@ -46,8 +46,20 @@ await runBrowserScenario({
     // Home -> select monitored company -> check invoice -> batch inbound handoff into native WorkspaceDocuments.
     await page.goto(`${base}/workspace/`);
     await page.locator('.ws-sidebar button.ws-node', { hasText: 'Wave4 测试公司' }).first().click();
+    const figures = page.locator('.company-overview:visible .overview-figure__val');
+    await page.locator('.company-overview:visible .ledger-guide summary').click();
+    const detail = page.locator('.company-overview:visible .ledger-guide');
+    assert.match(await detail.innerText(), /本次合计 2 张/);
+    // The fixture only builds the input side. A folder's presence cannot establish zero sales.
+    assert.match(await detail.innerText(), /尚无汇总/);
+    assert.deepEqual(await figures.allInnerTexts(), ['—', '300.00', '—']);
     await page.locator('.ws-sidebar .ws-toggle').first().click();
     await page.locator('.ws-sidebar button.ws-node', { hasText: '成本发票' }).first().click();
+    const localGuide = page.locator('.folder-guide:visible');
+    await localGuide.locator('summary').click();
+    await localGuide.getByText(/按开票日期归月/).waitFor();
+    assert.match(await localGuide.innerText(), /当前筛选合计.*含税金额/);
+    await localGuide.locator('summary').click();
     await page.locator('.directory-invoices-table tbody input[type="checkbox"]').first().check();
     await page.locator('.selection-bar').getByRole('button', { name: '更多操作' }).click().catch(async () => {
       await page.locator('.selection-bar').getByRole('button', { name: /入库单/ }).click();
@@ -64,28 +76,23 @@ await runBrowserScenario({
 
     // Consistency native view
     await page.goto(`${base}/workspace/consistency`);
-    await page.locator('.ws-sidebar button.ws-node', { hasText: 'Wave4 测试公司' }).first().click();
     await page.locator('[aria-label="一致性报告"]').waitFor({ state: 'visible' });
     await assertZeroIframes('consistency');
     await assertNoOverflow('consistency-1280');
 
-    // Bookkeeping mapping & setup native views
+    // Bookkeeping mapping & setup native views (M1 pillar-menu navigation)
     await page.goto(`${base}/workspace/bookkeeping`);
-    await page.locator('.ws-sidebar button.ws-node', { hasText: 'Wave4 测试公司' }).first().click();
     await page.locator('.bookkeeping-workspace').waitFor({ state: 'visible' });
-    await page.getByRole('tab', { name: '映射规则', exact: true }).click();
+    await page.locator('.pillar-menu button', { hasText: '映射规则' }).click();
     await page.locator('[aria-label="做账映射规则"]').waitFor({ state: 'visible' });
     await assertZeroIframes('bookkeeping-mapping');
-    await page.getByRole('tab', { name: '账套设置', exact: true }).click();
+    await page.locator('.pillar-menu button', { hasText: '账套设置' }).click();
     await page.locator('[aria-label="做账账套设置"]').waitFor({ state: 'visible' });
     await assertZeroIframes('bookkeeping-setup');
     await assertNoOverflow('bookkeeping-setup-1280');
 
     // 2. Project rename -> rename history & alias removal modal (W4-2A).
-    await page.goto(`${base}/workspace/`);
-    await page.locator('.ws-sidebar button.ws-node', { hasText: 'Wave4 测试公司' }).first().click();
-    await page.locator('.company-tools summary[aria-label="公司工具"]').click();
-    await page.locator('#company-tab-projects').click();
+    await page.goto(`${base}/workspace/business?view=projects`);
     const projectsSection = page.locator('section[aria-label="项目"]');
     await projectsSection.getByRole('button', { name: '重命名 旧项目' }).click();
     const renameModal = page.locator('.ws-modal');
@@ -130,6 +137,12 @@ await runBrowserScenario({
     await page.getByText('经典批量项目').first().waitFor({ state: 'visible' });
 
     // 4. Five appearances (default light, website-dark, ink-pulse, animal-island, ?no_skin=1) at 1440x900, 1280x800 & 390x844.
+    const sampleRoot = resolve(dataRoot, '合成目录录入');
+    for (const name of ['银行流水整理', '银行对账单', '成本发票', '勾选甲', '勾选乙', '费用报销']) {
+      await mkdir(resolve(sampleRoot, name), { recursive: true });
+    }
+    await writeFile(resolve(sampleRoot, '成本发票', '示例.xml'), '<synthetic/>');
+    await writeFile(resolve(sampleRoot, '费用报销', '.DS_Store'), '');
     const skinChecks = [
       { name: 'light', enable: 'reset', url: `${base}/workspace/` },
       { name: 'website-dark', enable: 'website-dark', url: `${base}/workspace/` },
@@ -155,11 +168,16 @@ await runBrowserScenario({
           assert.equal(await page.locator('#activeSkinStylesheet').count(), 0);
           assert.equal(await page.evaluate(() => document.documentElement.dataset.activeSkin ?? ''), '');
         }
+        const amounts = page.locator('.company-overview:visible .ledger-guide');
+        await amounts.locator('summary').click();
+        assert.match(await amounts.innerText(), /票面差额 = 销项不含税金额/);
+        assert(await amounts.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'ledger guide overflow');
+        if (vp.width !== 1280) await amounts.screenshot({ path: resolve(output, `amounts-${check.name}-${vp.width}.png`) });
         // Home opens the monitored company once per visit. Exercise its real close
         // action before checking the artwork that only appears with no tabs.
         await page.locator('.ws-tab__close').click();
-        const welcome = page.locator('.ws-start-welcome');
-        await welcome.waitFor();
+        const workbench = page.locator('.home-workbench');
+        await workbench.waitFor();
         await page.evaluate(() => document.fonts.ready);
         if (check.name === 'ink-pulse' || check.name === 'animal-island') {
           const href = await page.locator('#activeSkinStylesheet').getAttribute('href');
@@ -169,7 +187,7 @@ await runBrowserScenario({
           assert.equal(url.pathname, '/api/v1/skins/' + check.name + '/files/skin.css');
           const response = await page.request.get(url.href);
           assert.deepEqual(await response.body(), await readFile(resolve(repo, 'web/static/skins', check.name, 'skin.css')));
-          const art = await welcome.evaluate(el => {
+          const art = await workbench.evaluate(el => {
             const style = getComputedStyle(el, '::before');
             return { mask: style.maskImage, hit: style.pointerEvents, animation: style.animationName,
               width: document.querySelector('.rail .brand').getBoundingClientRect().width };
@@ -178,8 +196,8 @@ await runBrowserScenario({
           assert.equal(art.hit, 'none');
           assert.equal(art.animation, 'none');
           assert.equal(art.width, vp.width === 390 ? 40 : 44);
-          await welcome.screenshot({ path: resolve(output, `welcome-${check.name}-${vp.width}.png`) });
-          // Open the teleported 临时识别 WsModal to verify skin texture & corner mask overlays.
+          await workbench.screenshot({ path: resolve(output, `welcome-${check.name}-${vp.width}.png`) });
+          // Open the teleported 临时识别 WsModal via rail link to verify skin texture & corner mask overlays.
           await page.getByRole('link', { name: '临时识别', exact: true }).click();
           const tempModal = page.getByRole('dialog', { name: '临时识别' });
           await tempModal.waitFor({ state: 'visible' });
@@ -204,10 +222,59 @@ await runBrowserScenario({
           await tempModal.waitFor({ state: 'hidden' });
           await page.locator('.ws-content').evaluate(el => el.scrollTop = 0);
         } else {
-          assert.equal(await welcome.evaluate(el => getComputedStyle(el, '::before').maskImage), 'none');
+          assert.equal(await workbench.evaluate(el => getComputedStyle(el, '::before').maskImage), 'none');
         }
         await page.screenshot({ path: resolve(output, `home-${check.name}-${vp.width}.png`) });
         await assertNoOverflow(`${check.name}-${vp.width}`);
+        if (vp.width === 1280) continue;
+        if (vp.width === 390) await page.locator('.ws-sidebar-toggle:visible').first().click();
+        await page.locator('.company-trigger').click();
+        await page.locator('.company-popover .ws-add').click();
+        const wizard = page.locator('form[aria-label="新建公司"]');
+        const path = wizard.getByLabel('公司资料夹', { exact: true });
+        await path.fill(sampleRoot);
+        const picker = wizard.getByLabel('进项抵扣 候选目录');
+        await picker.waitFor();
+        assert.equal(await picker.inputValue(), '');
+        const mapping = await wizard.locator('.wz-mapping').innerText();
+        assert.match(mapping, /银行对账单/);
+        assert.doesNotMatch(mapping, /银行流水整理/);
+        assert.match(mapping, /XML 1/);
+        assert.match(mapping, /空目录/);
+        const guide = wizard.locator('.folder-guide');
+        await guide.locator('summary').click();
+        const material = guide.getByLabel('选择手里的资料');
+        await material.selectOption('bank_flow_dir');
+        assert.match(await guide.innerText(), /银行对账单/);
+        assert.match(await guide.innerText(), /回单用于匹配/);
+        await material.selectOption('input_deduction_dir');
+        assert.match(await guide.innerText(), /有多个候选/);
+        assert.equal(await wizard.getByLabel('创建空文件夹 工资社保').isDisabled(), true);
+        assert.equal(await wizard.locator('button[type=submit]').isDisabled(), true);
+        await wizard.getByRole('button', { name: '检查 勾选乙' }).click();
+        await wizard.getByText('未识别到有效月份').waitFor();
+        await picker.selectOption('勾选甲');
+        await wizard.getByLabel('一并导入 勾选乙').waitFor();
+        assert.equal(await picker.inputValue(), '勾选甲');
+        assert.match(await guide.innerText(), /勾选甲/);
+        assert.match(await guide.innerText(), /不能证明已申报/);
+        assert(await guide.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'folder guide overflow');
+        await guide.screenshot({ path: resolve(output, `guide-${check.name}-${vp.width}.png`) });
+        await guide.locator('summary').click();
+        assert.equal(await wizard.getByLabel('创建空文件夹 工资社保').isEnabled(), true);
+        await wizard.getByLabel('一并导入 勾选乙').check();
+        await wizard.locator('.wz-preview-head').scrollIntoViewIfNeeded();
+        assert(await wizard.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'wizard overflow');
+        assert(await wizard.locator('.wz-preview .overview-table-wrap').evaluateAll(
+          tables => tables.length === 2 && tables.every(t => t.scrollWidth <= t.clientWidth + 1)
+        ), 'folder mapping actions require horizontal scrolling');
+        await page.screenshot({ path: resolve(output, `company-${check.name}-${vp.width}.png`) });
+        await path.fill(resolve(dataRoot, 'Wave4 测试公司'));
+        await wizard.getByText('已保存的目录映射').waitFor();
+        assert(await wizard.locator('.wz-preview .overview-table-wrap').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+        assert.equal(await wizard.locator('button[type=submit]').count(), 0);
+        await wizard.getByRole('button', { name: '关闭', exact: true }).click();
+        await wizard.waitFor({ state: 'hidden' });
       }
     }
 

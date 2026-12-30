@@ -5,6 +5,22 @@
 - **数据来源**　[真值层级](#sources) · [文件格式](#file-formats) · [SQLite](#sqlite) · [票头提取](#extraction) · [成本均价](#costs)
 - **Agent 与 MCP**　[授权与过滤](#agent-data) · [税务提案](#tax-proposals) · [任务回执](#agent-receipts) · [重连标识](#agent-generation)
 
+## 2026-12-30 BK-02 无覆盖模板、COST-10 十进制拆分与 WS-23 同源单票判定
+
+- **BK-02 无覆盖创建**：`company_payroll_template.py` 复用 `bank/vouchers.py` 纯模板构造，只写出空白 `做账草稿/申报数据.json`（不产生凭证审核表），在锁内通过临时文件与原子硬链接/独占检查防止并发或外部覆盖；若已有有效文件则返回 `created=false` 并保持原字节不变。
+- **COST-10 金额口径互斥累计**：`cost_ledgers.py` 在 `view=reference` 使用 `Decimal` 计算行级 `actual_gross` / `estimated_gross` / `estimated_gross_unit_price` 与汇总级 `issued_actual_gross` / `issued_estimated_gross`，按当前 `display_source` 互斥累计（智能核销下实票接管预填不重复计入），未知金额一律保留 `null`；前端严禁使用浮点重算或向规格分摊品类期初。
+- **WS-23 同源家族分类**：`company_ledger.py` 抽离单票家族分类与期间/金额判定纯函数，账簿聚合与 `/ledger-trace` 共用同一套同票多格式合并（`family_size`）、金额冲突（`amount_review`）、月份冲突（`needs_review`）、日期未识别（`undated`）与期间外（`outside_period`）规则；`generations.py` 对只读追溯禁用 `touch` 避免改动缓存目录 mtime。
+
+## 2026-12-29 银行快照完整性、唯一公司上下文与月度核对状态恢复（M1 / M2 / M3）
+
+- **银行逐笔快照与完整性口径（M2）**：`CompanyBankTransactionsService` 直接以 `Decimal` 汇总 `StatementRow` 原始收入/支出与账面余额，并独立输出五项完整性标记（`balance_chain_ok`、`period_coverage_ok`、`month_controls_verified`、`receipt_read_complete`、`source_conflict`）。账户身份结合账号、银行名与币种消歧同尾号多户；多币种查询 `multi_currency=true` 且拒绝对跨币种金额求和（返回 `null`）；缺月、重叠或余额链失败时相关期初/期末或可信合计置 `null`（绝不填 `0`）；范围总计 `scope_totals` 与筛选总计 `filtered_totals` 严格分离。
+- **唯一公司上下文与每公司独立标签组（M1）**：`stores/companies.ts` 使用 `invoicehub.workspace.context.v2` 持久化全局唯一选中公司 `selectedId`（单公司自动选中；多公司首次访问进入 `.company-wall` 显式选公司，绝不自动切换活动监控目录）；`stores/workspace.ts` 按 `companyId` 分组维护标签页与当前激活标签，切换公司不丢各公司已开目录/项目标签。
+- **结构化月度回单统计与返回状态恢复（M3）**：`useMonthReview.ts::aggregateBankMonthStats` 直接消费 `/bank/transactions?view=months` 返回的 `periods` 与精确按月独立回单计数 `standalone_receipts_by_month`（彻底消除 200 条分页截断），聚合逐月 `rows`/`matched`/`unmatched`/`ambiguous`/`standaloneReceipts` 结构化字段，解除银行与回单格对发票 `/compare` 的依赖并废弃对 `"12/12 笔"` 展示文案的正则解析；回单列表由后端在范围/关键词过滤后、状态切片分页前统一统计 `receipt_counts` 并执行 `page/page_size` 分页；「确认无发生」继续严格受后端 `review.sources[kind]` 与当前银行快照有效性约束（有流水月份不得因缺回单而允许确认无发生，409 过期锁定期间禁写）。每公司运行时 `MonthReviewViewState` 保留 `until`、`scrollTop`、`scrollLeft`、`focusCell`、`keyword`、`draftRef` 与 `sourceRevision`，从全宽明细返回矩阵时还原滚动位置与单元格焦点。
+
+## 2026-12-29 本地陪伴天数（WS-18）
+
+`settings` 中的 `app.first_opened_at` 缺失时，按 UTC 时刻取最早的有效带时区且非未来的 `events.created_at`，无历史时用当前时间。`INSERT OR IGNORE` 后读回。About 只读，按本地自然日差加一。无值、异常或未来时间隐藏，不修写旧值。
+
 ## 2026-12-22 完整票号与供应商明细核对
 
 独立明细按记字号、同月日期、摘要、科目编码、借贷方向与分金额定位到本批九列读回。候选必须恰好一行且只使用一次，再与导出快照逐行比较供应商。重复、缺项或矛盾不能判定一致。
@@ -212,6 +228,13 @@
 ## 2026-12-06 税务公开知识库有界缓存（TAX-01 / BE-P4-03）
 
 - **存储**：`runtime/local_state/tax_kb/cache.sqlite`（WAL），表结构按[设计 §3](../TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md)，实现差异：`tax_kb_documents.doc_key`（外部键 SHA-256 前 24 位，作公开 id）、`tax_kb_relations.to_external_key`（目标未缓存时保存，目标入库后回填 `to_doc_id`）、新增 `tax_kb_candidates`（检索返回的候选 URL，最多 5000 行），`tax_kb_fts` 采用 `trigram` 分词（`unicode61` 会把连续汉字当一个词）；不足 3 字的检索词改用 `LIKE`。`tax_kb_meta` 保存 `schema_version`、`budget_bytes`、`online_enabled`、`default_region_code`、`settings_revision`。
+
+## 2026-12-29 / 2026-12-30 首页周期 Markdown 待办、日程与截止提醒存储（`home_tasks`）
+
+- **回到任务所属周期**　`taskScopeDate` 依次尝试日程日、截止日和选中日，只有按任务维度计算的周期键匹配才使用。均不匹配时取归档周期首日，ISO 周以该周年 1 月 4 日所在周的周一加整周偏移求得。完成日与截止日都可跨期。
+- **截止分组重读**　工作台共享时钟在跨日或本机最早的即将截止项变为逾期时重新读取两组数据。截止触发的自动重读每分钟至多一次，读写忙时等下一次时钟检查。服务端分别计数和分页，展开上限为每组 50 条，页面显示合计可见数与总数。存储、排序与日程校验保持原样。
+- **存储隔离与无损迁移**：独立数据库 `runtime/local_state/home_tasks.sqlite3`（WAL、`busy_timeout=5000`、进程级打开锁 + 实例 `RLock` + `BEGIN IMMEDIATE`），与 `state.repo` 物理隔离，切换活动监控目录或公司不丢待办，绝不存发票主数据。打开旧 14 列表库时在显式 `BEGIN IMMEDIATE` 事务内通过 `PRAGMA table_info(home_tasks)` 按白名单逐条 `execute()` 执行 `ALTER TABLE ADD COLUMN` 无损补齐 `scheduled_time`、`deadline_date`、`deadline_time` 三列（避免 `executescript()` 提前提交），并建立局部表达式索引 `home_tasks_open_deadline(deadline_date, COALESCE(deadline_time, '23:59'), id) WHERE completed = 0 AND deadline_date IS NOT NULL`。
+- **周期、日程、截止与联动语义**：`home_tasks` 表以 `(scope, period_key)` 归档 `day`（`YYYY-MM-DD`）、`week`（ISO-8601 周一首日 `YYYY-Www`，跨年周统一按 `date.isocalendar()` 计算）、`month`（`YYYY-MM`）、`year`（`YYYY`）；`day` 维度强制 `linked_date == period_key`，周/月/年维度允许可选 `linked_date` 落在当期内；`scheduled_time`（`HH:MM`）依赖有效 `linked_date`，`deadline_time`（`HH:MM`）依赖有效 `deadline_date`，且 `deadline` 不得早于日程日期/时刻（跨周期截止合法）；表级 `CHECK` 约束确保 `completed = 1` 必有 `completed_date` 与服务端 UTC `completed_at`、`completed = 0` 两者必为 `NULL`；全局未完成截止提醒按本机时间实时划分 `overdue`（带时刻项在次分钟逾期、全天截止项在次日零点逾期）与 `upcoming`；按月日历汇总分别聚合 `linked_date`（含 `scheduled_pending`）、未完成 `deadline_date`（`deadline_pending`）与跨维度 `completed_date`（`completed_on_day`）；短期删除快照（上限 64 份、5 分钟 TTL）保存在服务实例内存中，支持 `restore_token` 单事务原样恢复原 ID、排序与原完成时刻。
 - **容量算法**：`byte_size = 256 + 外部键/文号/标题/标签/发文机关/正文/链接 UTF-8 字节 + 关系 JSON 字节`；上限按 `SUM(byte_size)` 计（不是文件大小）。每次写入后按 `last_accessed_at ASC, id ASC` 删除未钉选行直到不超上限，刚写入的行不参与本轮回收；钉选总量不得超过上限（钉选 409、调低上限 409）。搜索 TTL 表 30 分钟过期且最多 500 行。
 - **新鲜度**：联网文档 `expires_at = fetched_at + 7 天`，种子 `NULL`（不自动刷新）；过期后带 `If-None-Match` 复核，304 只续期。`content_hash = SHA-256(issuer NUL title NUL content_md)` 变化时，同文 `tax_kb_insights` 置 `stale`；`linked_rules[].stale = last_checked_hash ≠ content_hash`。
 - **权威分级**：12366 主机 → `B_OFFICIAL_QA/FAQ`；其余白名单主机只有提取到文号且标题不含“解读/答记者问”才为 `A_STATUTE/REGULATION`，否则 `B_INTERPRETATION/INTERPRETATION`。效力状态与修订关系不从网页文字推断，默认 `UNKNOWN`、无关系；只有种子或未来索引显式提供。
@@ -733,6 +756,12 @@ Lifecycle lease 是 host 运行态授权快照，不是可持久化业务状态�
 - 读取到非 JSON、`schema_version != 1`、revision/列表结构错误或缺少 `id/name/root_dir/subdirs/taxpayer_periods`（或可选文件夹扩展字段损坏）的条目时返回 `COMPANY_REGISTRY_CORRUPT`，保留原文件并拒绝写入。
 - 子目录补建的 `plan_hash = SHA256(company_id, registry revision, 根路径键, [key, 路径键, action]..., directory_identities)`；`directory_identities` 对根和每级前缀保存 lstat 状态及设备 / inode，不含文件内容或目录 mtime（新增普通源文件不会误伤计划）。apply 在同一锁内重算并比对，逐层 mkdir 前复核现有 / 本次已建父路径身份，共享上级只建一次；链接 / junction（即使指向根内）与父路径文件阻断，同名替换使旧计划失效。执行中变化保留已建目录并列入 `failed`，不触碰既有文件；OS syscall 级并发及 Windows / 网络盘语义仍须平台实测。
 
+登记已有资料夹（WS-02，`services/company_detection.py`）
+
+- 六类名称匹配、额外目录发现和经典导航共用 `INTERNAL_DOSSIER_DIRS` 排除一级内部底稿。规范化当前输入路径，与清单保存的根路径忽略大小写比较。命中时沿用原相对路径。其他公司目录无需逐个访问。
+- 每个预览目录一次递归统计可见普通文件，按后缀合并图片及其他格式。跳过点开头的条目、Office 临时文件、符号链接和 junction。超过 20,000 项、2 秒或发生读取错误时返回 `file_count=null` 与空格式表。完整扫描无文件才返回零。确认登记和检查单个候选复核目录身份，跳过全量计数。
+- 流水候选范围为 PDF、XLSX、CSV，抵扣为 XLSX 与 PDF。仅标题的清单属期未知，有属期的零行清单保留月份和零笔。统计 PDF 沿用明确的税款或税收所属期，另支持「抵扣类勾选统计结果」下独立一行的「所属月份」年月。格式不全、区间或多页标签冲突时不建议移动。统计表可作月份线索，不能贡献清单行。
+
 按公司只读目录（WS-07 第 2 步，`services/company_views.py`）：
 
 - 每个子目录的投影身份就是它作为 `watch_dir` 时的 `target_profile_for(config, 子目录)`，因此曾经监控过该目录留下的 `runtime/targets/<id>/workspace/发票汇总.csv` 与目录内 `成本发票明细.csv` 会被找到。`target_profile_for` 是纯函数，读取不建任何目录。
@@ -761,6 +790,8 @@ WS-02 新建工作区（`company_setup.py`）沿用 schema v1 公司清单；独
 提示   进项购买方 / 销项销售方超过一个名称（NFKC、去空白、大小写折叠后比较）、两者无交集、
        同一发票号同时出现在进项与销项、格式间日期不一致；来源目录过期/未汇总/不可用
 ```
+
+展示规则见[资料与票面引导](INTERFACES_AND_FLOWS.md#folder-guide)。`merged_copies` 在筛选前按方向统计，不能从文件数直接减出当前期间的计入张数。无完整汇总的绑定来源返回该侧数值与差额为空，未能执行的校验为 `null`。本地路径不可用或尚无汇总时，即使空集合算术校验通过，页面仍用「—」标出缺口。已汇总且本期确实没有计入记录时保留服务端零值。
 
 公司账簿的银行流水（WS-07 第 3 步银行部分，`services/company_bank.py`）：
 

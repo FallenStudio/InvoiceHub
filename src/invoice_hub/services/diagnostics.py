@@ -56,6 +56,14 @@ _CN_PHONE_RE = re.compile(r"(?<![A-Za-z0-9_.-])1[3-9]\d{9}(?![A-Za-z0-9_.-])")
 # Uppercase 18-char tax IDs (digits at pos 3-8) never collide with lowercase sha256/target_id hex.
 _TAX_ID_RE = re.compile(r"(?<![A-Za-z0-9])[0-9A-Z]{2}\d{6}[0-9A-Z]{10}(?![A-Za-z0-9])")
 _BANK_ACCT_RE = re.compile(r"(?<![A-Za-z0-9_.-])\d{16,19}(?![A-Za-z0-9_.-])")
+# Uvicorn access logs can reveal a selected amount even without a sponsor event.
+# Exclude matching lines only from exported copies, leaving local diagnostics intact.
+_SUPPORT_PRIVATE_FIELDS = {"app.first_opened_at", "first_opened_at", "first_opened_date", "companion", "sponsor"}
+_SUPPORT_PRIVATE_LINE = re.compile(
+    r"/static/sponsor/|/website/assets/sponsor-|/about/links/sponsor|#sponsor|"
+    r"\b(?:first_opened_at|first_opened_date|companion|sponsor)\b[\"']?\s*[:=]",
+    re.IGNORECASE,
+)
 _RESERVED_USER_NAMES = {
     "", "root", "admin", "administrator", "user", "users", "home", "tmp", "var", "opt", "etc", "dev", "app", "test",
 }
@@ -167,6 +175,8 @@ class SupportPackageRedactor:
             for key, item in value.items():
                 key_text = str(key)
                 lowered = key_text.casefold()
+                if lowered in _SUPPORT_PRIVATE_FIELDS:
+                    continue
                 if any(
                     secret_word in lowered
                     for secret_word in ("token", "secret", "password", "passwd", "cookie", "receipt", "api_key", "apikey", "authorization")
@@ -517,7 +527,8 @@ class DiagnosticsService:
             archive.writestr("events_tail.json", json.dumps({"bounds": bounds, "events": events}, ensure_ascii=False, indent=2))
             for name, payload in logs.items():
                 redacted_path = redactor.redact_text(str(payload.get("path", "")))
-                redacted_tail = redactor.redact_text(str(payload.get("tail") or ""))
+                lines = str(payload.get("tail") or "").splitlines(keepends=True)
+                redacted_tail = redactor.redact_text("".join(line for line in lines if not _SUPPORT_PRIVATE_LINE.search(line)))
                 header = f"path={redacted_path}\nexists={payload.get('exists')}\nmodified_at={payload.get('modified_at', '')}\n\n"
                 archive.writestr(f"logs/{name}.txt", header + redacted_tail)
         package_info = self._file_info(package_path)

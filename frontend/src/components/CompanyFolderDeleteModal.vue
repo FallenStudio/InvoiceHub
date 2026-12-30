@@ -143,7 +143,7 @@ async function submitTrash(): Promise<void> {
           <input v-model="mode" type="radio" value="trash" :disabled="busy || subdir.status !== 'present'">
           <div>
             <strong>将硬盘上的文件夹移入系统回收站 / 废纸篓</strong>
-            <p class="muted">调用系统原生回收站/废纸篓移动整个文件夹（绝不永久删除，可在回收站恢复）；正在监控的目录需先切换监控。</p>
+            <p class="muted">整个文件夹将移入系统回收站或废纸篓，可从中恢复。若与当前监控目录重叠，请先切换监控目录。</p>
           </div>
         </label>
       </div>

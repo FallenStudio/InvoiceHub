@@ -3,6 +3,19 @@ import { computed, onMounted, onUnmounted, ref, useId, watch } from "vue";
 import { ApiError } from "../api/client";
 import { errorText } from "../format";
 import {
+  type HomeTaskCalendarDaySummary,
+  type HomeTaskItem,
+  type HomeTaskScope,
+  formatCompletedTimestamp,
+  formatLocalDate,
+  isoWeekRangeForDate,
+  parseLocalDate,
+  scopeShortLabel,
+  shiftAnchorDate,
+  shortMonthDay,
+  taskScopeDate,
+} from "../homeTasksMarkdown";
+import {
   TAX_KB_REGIONS,
   normalizeTaxKbProvinceCode,
   regionLabel,
@@ -11,11 +24,12 @@ import {
 } from "../stores/taxKb";
 import { sanitizeHttpsUrl } from "../taxKbMarkdown";
 import { toast } from "../toast";
+import HomeMarkdownText from "./HomeMarkdownText.vue";
 import WorkspaceIcon from "./WorkspaceIcon.vue";
 
-// Reusable 12366 login-free monthly tax filing calendar card (TAX-01).
-// Mounted both at the top of the workspace start page (compact mode) and inside
-// the Tax Knowledge Base "月度办税日历" tab (full mode).
+// Reusable 12366 login-free monthly tax filing calendar (TAX-01).
+// Mounted both on the redesigned Home Start workbench (home-linked interactive mode)
+// and inside the Tax Knowledge Base "月度办税日历" tab (full mode).
 const props = withDefaults(
   defineProps<{
     defaultRegionCode?: string;
@@ -23,6 +37,14 @@ const props = withDefaults(
     showShortcuts?: boolean;
     localOnly?: boolean;
     companyName?: string | null;
+    interactiveDays?: boolean;
+    selectedDate?: string;
+    todayDate?: string;
+    nowDate?: Date;
+    taskDays?: Record<string, HomeTaskCalendarDaySummary>;
+    dateActivity?: HomeTaskItem[];
+    embedded?: boolean;
+    embeddedExpanded?: boolean;
   }>(),
   {
     defaultRegionCode: "",
@@ -30,6 +52,14 @@ const props = withDefaults(
     showShortcuts: false,
     localOnly: false,
     companyName: null,
+    interactiveDays: false,
+    selectedDate: "",
+    todayDate: "",
+    nowDate: undefined,
+    taskDays: () => ({}),
+    dateActivity: () => [],
+    embedded: false,
+    embeddedExpanded: false,
   },
 );
 
@@ -38,6 +68,13 @@ const emit = defineEmits<{
   openCompanyTax: [];
   openSettings: [];
   enableOnline: [];
+  selectDate: [date: string];
+  monthChange: [month: string];
+  needMonthSummary: [month: string];
+  "update:embeddedExpanded": [expanded: boolean];
+  addDeadlineTask: [payload: { date: string; item: TaxKbCalendarItem }];
+  toggleActivityTask: [task: HomeTaskItem];
+  focusTaskScope: [payload: { scope: HomeTaskScope; date: string }];
 }>();
 
 const store = useTaxKbStore();
@@ -55,10 +92,19 @@ function shiftYearMonth(ym: string, delta: number): string {
   return formatYearMonth(date);
 }
 
-const today = new Date();
-const currentMonth = formatYearMonth(today);
-const todayKey = `${currentMonth}-${String(today.getDate()).padStart(2, "0")}`;
-const selectedMonth = ref(currentMonth);
+const fallbackNow = new Date();
+const effectiveNow = computed(() => props.nowDate ?? fallbackNow);
+const todayKey = computed(() =>
+  props.todayDate && /^\d{4}-\d{2}-\d{2}$/.test(props.todayDate)
+    ? props.todayDate
+    : formatLocalDate(effectiveNow.value),
+);
+const currentMonth = computed(() => todayKey.value.slice(0, 7));
+const selectedMonth = ref(
+  props.selectedDate && /^\d{4}-\d{2}-\d{2}$/.test(props.selectedDate)
+    ? props.selectedDate.slice(0, 7)
+    : todayKey.value.slice(0, 7),
+);
 const selectedRegion = ref(
   normalizeTaxKbProvinceCode(props.defaultRegionCode || store.status?.settings?.default_region_code || "000000"),
 );
@@ -69,6 +115,8 @@ const detailsId = useId();
 const weekdays = ["一", "二", "三", "四", "五", "六", "日"];
 const openDate = ref("");
 const pinned = ref(false);
+const agendaDeadlinesExpanded = ref(false);
+const AGENDA_DEADLINE_LIMIT = 4;
 const floatingStyle = ref<Record<string, string>>({});
 let anchor: HTMLButtonElement | null = null;
 let hoverTimer: ReturnType<typeof setTimeout> | undefined;
@@ -92,7 +140,85 @@ const monthLabel = computed(() => {
   return `${y} 年 ${Number(m)} 月`;
 });
 
-const items = computed(() => isOffline.value ? [] : activeCalendar.value?.items ?? []);
+const items = computed(() => (isOffline.value ? [] : activeCalendar.value?.items ?? []));
+
+// Cache fetched month items by "region:YYYY-MM" so cross-month embedded week strips
+// (e.g. Dec 28 - Jan 3) preserve official deadlines from both adjacent months cleanly.
+const cachedMonthItems = ref<Record<string, TaxKbCalendarItem[]>>({});
+watch(
+  () => store.calendarData,
+  (data) => {
+    if (!data || data.status === "offline") return;
+    const key = `${normalizeTaxKbProvinceCode(data.region_code)}:${data.month}`;
+    cachedMonthItems.value = {
+      ...cachedMonthItems.value,
+      [key]: data.items ?? [],
+    };
+  },
+  { immediate: true },
+);
+
+const isEmbeddedCompact = computed(() => props.embedded && !props.embeddedExpanded);
+const anchorDateKey = computed(() =>
+  props.selectedDate && /^\d{4}-\d{2}-\d{2}$/.test(props.selectedDate) ? props.selectedDate : todayKey.value,
+);
+const embeddedWeekDays = computed(() => {
+  const range = isoWeekRangeForDate(anchorDateKey.value);
+  const start = parseLocalDate(range.start) ?? new Date();
+  const reg = selectedRegion.value;
+  return Array.from({ length: 7 }, (_, idx) => {
+    const dt = new Date(start.getFullYear(), start.getMonth(), start.getDate() + idx);
+    const key = formatLocalDate(dt);
+    const ym = key.slice(0, 7);
+    const monthEntries = isOffline.value ? [] : (cachedMonthItems.value[`${reg}:${ym}`] ?? (ym === selectedMonth.value ? items.value : []));
+    const dayItems = monthEntries.filter((item) => item.end_date === key);
+    const monthLoaded = isOffline.value ? false : Boolean(cachedMonthItems.value[`${reg}:${ym}`] || (ym === selectedMonth.value && activeCalendar.value));
+    return {
+      day: dt.getDate(),
+      month: dt.getMonth() + 1,
+      ym,
+      key,
+      weekday: weekdays[idx]!,
+      items: dayItems,
+      monthLoaded,
+    };
+  });
+});
+const embeddedWeekRangeLabel = computed(() => {
+  const list = embeddedWeekDays.value;
+  if (!list.length) return monthLabel.value;
+  const first = list[0]!;
+  const last = list[list.length - 1]!;
+  if (first.ym === last.ym) {
+    return `${first.ym.slice(0, 4)} 年 ${first.month} 月 ${first.day} 日 – ${last.day} 日`;
+  }
+  return `${shortMonthDay(first.key)} – ${shortMonthDay(last.key)}`;
+});
+const embeddedCrossMonthUnloaded = computed(() => {
+  if (isOffline.value || !isEmbeddedCompact.value) return false;
+  return embeddedWeekDays.value.some((day) => day.ym !== selectedMonth.value && !day.monthLoaded);
+});
+
+watch(
+  embeddedWeekDays,
+  (days) => {
+    if (!props.embedded) return;
+    const months = new Set(days.map((day) => day.ym));
+    for (const ym of months) {
+      if (ym !== selectedMonth.value) emit("needMonthSummary", ym);
+    }
+  },
+  { immediate: true },
+);
+
+function stepEmbeddedWeek(delta: number): void {
+  const next = shiftAnchorDate("week", anchorDateKey.value, delta);
+  emit("selectDate", next);
+}
+
+function toggleEmbeddedExpanded(): void {
+  emit("update:embeddedExpanded", !props.embeddedExpanded);
+}
 const calendar = computed(() => {
   const year = Number(selectedMonth.value.slice(0, 4));
   const month = Number(selectedMonth.value.slice(5));
@@ -118,14 +244,72 @@ const calendar = computed(() => {
 });
 const monthlyDeadlineCount = computed(() => items.value.length - calendar.value.supplementary.length);
 const nextDeadline = computed(() => {
-  const upcoming = [...calendar.value.byDate].find(([date, entries]) => date >= todayKey && entries.length);
+  const upcoming = [...calendar.value.byDate].find(([date, entries]) => date >= todayKey.value && entries.length);
   if (!upcoming) return "";
   const [date, entries] = upcoming;
-  const day = date === todayKey ? "今天" : Number(date.slice(-2)) + "日";
+  const day = date === todayKey.value ? "今天" : Number(date.slice(-2)) + "日";
   return `${day}截止 · ${entries.length} 项`;
 });
 const region = computed(() => activeCalendar.value?.region_label || regionLabel(selectedRegion.value));
-const openItems = computed(() => calendar.value.byDate.get(openDate.value) ?? []);
+const openItems = computed(() => {
+  if (!openDate.value) return [];
+  const primary = calendar.value.byDate.get(openDate.value);
+  if (primary?.length) return primary;
+  const fromWeek = embeddedWeekDays.value.find((day) => day.key === openDate.value);
+  return fromWeek?.items ?? [];
+});
+const selectedDateDeadlines = computed(() =>
+  props.selectedDate ? calendar.value.byDate.get(props.selectedDate) ?? [] : [],
+);
+const showAgendaDeadlines = computed(
+  () => selectedDateDeadlines.value.length > 0 && !(pinned.value && openDate.value === props.selectedDate),
+);
+const visibleAgendaDeadlines = computed(() =>
+  agendaDeadlinesExpanded.value
+    ? selectedDateDeadlines.value
+    : selectedDateDeadlines.value.slice(0, AGENDA_DEADLINE_LIMIT),
+);
+const selectedDateHeading = computed(() => {
+  if (!props.selectedDate) return "";
+  const short = shortMonthDay(props.selectedDate);
+  return props.selectedDate === todayKey.value ? `${short} · 今天` : short;
+});
+
+function dayTaskSummary(dateKey: string): HomeTaskCalendarDaySummary | null {
+  return props.taskDays?.[dateKey] ?? null;
+}
+
+function hasDayMarkers(dateKey: string): boolean {
+  const s = dayTaskSummary(dateKey);
+  if (!s) return false;
+  return (
+    s.pending > 0 ||
+    (s.deadline_pending ?? 0) > 0 ||
+    s.completed_on_day > 0 ||
+    s.completed > 0
+  );
+}
+
+function dayAriaLabel(date: { key: string; items: TaxKbCalendarItem[] }): string {
+  const parts = [date.key];
+  if (date.items.length) parts.push(`${date.items.length} 项申报截止`);
+  const summary = dayTaskSummary(date.key);
+  if (summary && hasDayMarkers(date.key)) {
+    if (summary.pending > 0) parts.push(`${summary.pending} 项待办`);
+    if ((summary.scheduled_pending ?? 0) > 0) parts.push(`${summary.scheduled_pending} 项定时日程`);
+    if ((summary.deadline_pending ?? 0) > 0) parts.push(`${summary.deadline_pending} 项截止`);
+    if (summary.completed_on_day > 0) parts.push(`当日完成 ${summary.completed_on_day} 项`);
+  }
+  return parts.join("，");
+}
+
+function agendaCompletedLabel(task: HomeTaskItem): string {
+  const info = formatCompletedTimestamp(task.completed_at, task.completed_date, effectiveNow.value);
+  if (task.completed_date === props.selectedDate) {
+    return info.shortLabel.includes(":") ? `当日 ${info.shortLabel}` : "当日完成";
+  }
+  return `完成于 ${info.shortLabel.replace(/ 完成$/, "")}`;
+}
 
 function clearHoverTimers(): void {
   clearTimeout(hoverTimer);
@@ -192,7 +376,14 @@ function onDateFocus(date: string, event: FocusEvent): void {
   if (button.matches(":focus-visible")) showDetails(date, button);
 }
 
-function onDateClick(date: string, event: MouseEvent): void {
+function onDateClick(date: string, event: MouseEvent, hasDeadlines: boolean): void {
+  if (props.interactiveDays) {
+    emit("selectDate", date);
+  }
+  if (!hasDeadlines) {
+    closeDetails();
+    return;
+  }
   if (pinned.value && openDate.value === date) closeDetails();
   else showDetails(date, event.currentTarget as HTMLButtonElement, true);
 }
@@ -205,31 +396,64 @@ function onDetailsEscape(event: KeyboardEvent): void {
 }
 
 watch([selectedMonth, selectedRegion, activeCalendar, isOffline], closeDetails);
-watch(() => props.localOnly, (localOnly) => {
-  if (!localOnly && store.status?.settings.online_enabled) void fetchCalendar();
+watch(selectedMonth, (ym) => {
+  emit("monthChange", ym);
 });
+watch(
+  () => props.selectedDate,
+  (nextDate) => {
+    agendaDeadlinesExpanded.value = false;
+    if (!nextDate || !/^\d{4}-\d{2}-\d{2}$/.test(nextDate)) return;
+    const nextMonth = nextDate.slice(0, 7);
+    if (nextMonth !== selectedMonth.value) {
+      selectedMonth.value = nextMonth;
+      if (!isOffline.value) void fetchCalendar(true);
+    }
+  },
+);
+watch(
+  () => store.status,
+  (loaded) => {
+    if (!loaded) return;
+    if (localError.value) localError.value = "";
+    if (!regionTouched.value) {
+      selectedRegion.value = normalizeTaxKbProvinceCode(
+        props.defaultRegionCode || loaded.settings.default_region_code || "000000",
+      );
+    }
+    if (loaded.settings.online_enabled && !props.localOnly && !activeCalendar.value) {
+      void fetchCalendar(false);
+    }
+  },
+);
+watch(
+  () => props.localOnly,
+  (localOnly) => {
+    if (!localOnly && store.status?.settings.online_enabled) void fetchCalendar();
+  },
+);
 
 const safeSourceUrl = computed(() =>
   sanitizeHttpsUrl(activeCalendar.value?.source_url || "https://12366.chinatax.gov.cn/bsfw/calendar/main"),
 );
 
-const statusBadge = computed<{ text: string; tone: "pill-ok" | "pill-warn" | "pill-danger" | "" }>(() => {
-  if (isOffline.value) return { text: "本地缓存", tone: "" };
-  if (store.calendarLoading) return { text: "正在查询 12366…", tone: "" };
+const statusSummary = computed<{ text: string; tone: "ok" | "warn" | "muted" }>(() => {
+  if (isOffline.value) return { text: "本地缓存", tone: "muted" };
+  if (store.calendarLoading) return { text: "正在查询 12366…", tone: "muted" };
   if (store.calendarError || activeCalendar.value?.status === "offline") {
-    return { text: "12366 暂不可达", tone: "pill-warn" };
+    return { text: "12366 暂不可达", tone: "warn" };
   }
   if (activeCalendar.value?.status === "available") {
-    if (nextDeadline.value) return { text: nextDeadline.value, tone: "pill-ok" };
+    if (nextDeadline.value) return { text: nextDeadline.value, tone: "ok" };
     if (monthlyDeadlineCount.value > 0) {
-      return { text: `本月已列截止日均已过`, tone: "pill-ok" };
+      return { text: "本月已列截止日均已过", tone: "ok" };
     }
-    return { text: `参考事项 ${items.value.length} 项`, tone: "pill-ok" };
+    return { text: `参考事项 ${items.value.length} 项`, tone: "ok" };
   }
   if (activeCalendar.value?.status === "unannounced") {
-    return { text: "本月暂未公布", tone: "pill-warn" };
+    return { text: "本月暂未公布", tone: "warn" };
   }
-  return { text: store.statusError ? "设置读取失败" : "按需联网读取", tone: "" };
+  return { text: store.statusError ? "设置读取失败" : "按需联网读取", tone: "muted" };
 });
 
 function formatRange(item: TaxKbCalendarItem): string {
@@ -252,8 +476,8 @@ function stepMonth(delta: number): void {
 }
 
 function resetToCurrentMonth(): void {
-  if (selectedMonth.value === currentMonth) return;
-  selectedMonth.value = currentMonth;
+  if (selectedMonth.value === currentMonth.value) return;
+  selectedMonth.value = currentMonth.value;
   if (!isOffline.value) void fetchCalendar(true);
 }
 
@@ -303,14 +527,21 @@ watch(
   },
 );
 
+function onExternalRefresh(): void {
+  if (!isOffline.value) void fetchCalendar(true);
+}
+
 onMounted(async () => {
   window.addEventListener("resize", positionDetails);
   window.addEventListener("scroll", positionDetails, true);
-  // Defensively load Tax KB status first; if a test stub returns a non-TaxKB shape,
-  // stay quiet without issuing unguarded requests or throwing.
-  const loaded = store.status ?? (await store.loadStatus(false));
+  window.addEventListener("workspace:home-start-refresh", onExternalRefresh);
+  // Defensively load Tax KB status first; if a concurrent loadStatus superseded ours,
+  // reuse store.status so switching views never flashes a spurious load-error banner.
+  const loaded = store.status ?? (await store.loadStatus(false)) ?? store.status;
   if (!loaded) {
-    localError.value = "无法读取联网设置，请在联网与缓存设置中重试。";
+    if (!store.statusLoading) {
+      localError.value = "无法读取联网设置，请在联网与缓存设置中重试。";
+    }
     return;
   }
   if (!regionTouched.value) {
@@ -327,30 +558,131 @@ onUnmounted(() => {
   closeDetails();
   window.removeEventListener("resize", positionDetails);
   window.removeEventListener("scroll", positionDetails, true);
+  window.removeEventListener("workspace:home-start-refresh", onExternalRefresh);
 });
 </script>
 
 <template>
   <section
     class="tax-cal-card"
-    :class="{ 'tax-cal-card--compact': compact }"
+    :class="{
+      'tax-cal-card--compact': compact,
+      'tax-cal-card--linked': interactiveDays,
+      'tax-cal-card--embedded': embedded,
+      'tax-cal-card--embedded-compact': isEmbeddedCompact,
+    }"
     aria-label="月度办税日历"
   >
-    <header class="tax-cal-card__head">
-      <div class="tax-cal-card__title-wrap">
-        <span class="tax-cal-card__icon" aria-hidden="true">
-          <WorkspaceIcon name="cal" />
-        </span>
-        <div class="tax-cal-card__heading">
-          <div class="tax-cal-card__title-row">
-            <h2>月度办税日历</h2>
-            <span class="tag" :class="statusBadge.tone">{{ statusBadge.text }}</span>
-          </div>
-          <p class="muted">
-            12366 · {{ region }}<template v-if="activeCalendar?.mode === 'cache_fresh' && !isOffline"> · 近期缓存</template>
-            <template v-if="monthlyDeadlineCount"> · {{ monthlyDeadlineCount }} 项，点日期查看</template>
-          </p>
+    <template v-if="isEmbeddedCompact">
+      <header class="tax-cal-embed__head">
+        <div class="tax-cal-embed__nav">
+          <button
+            type="button"
+            class="home-quiet-btn"
+            aria-label="上一周"
+            @click="stepEmbeddedWeek(-1)"
+          >‹</button>
+          <strong class="tax-cal-embed__range">{{ embeddedWeekRangeLabel }}</strong>
+          <button
+            type="button"
+            class="home-quiet-btn"
+            aria-label="下一周"
+            @click="stepEmbeddedWeek(1)"
+          >›</button>
+          <span class="tax-cal-status" :class="`tax-cal-status--${statusSummary.tone}`">{{ statusSummary.text }}</span>
         </div>
+
+        <div class="tax-cal-embed__actions">
+          <button
+            v-if="isOffline"
+            type="button"
+            class="home-text-action"
+            :disabled="toggleBusy || store.settingsSaving"
+            @click="enableOnlineAndLoad"
+          >{{ toggleBusy ? "开启中…" : "开启联网查看办税日历" }}</button>
+          <button
+            type="button"
+            class="home-text-action tax-cal-embed__toggle"
+            :aria-expanded="false"
+            @click="toggleEmbeddedExpanded"
+          >展开月历 ⌄</button>
+        </div>
+      </header>
+
+      <div class="tax-cal-week-strip" role="grid" :aria-label="`${embeddedWeekRangeLabel} 周历导航`" @keydown.esc="onDetailsEscape">
+        <button
+          v-for="day in embeddedWeekDays"
+          :key="day.key"
+          type="button"
+          class="tax-cal-day tax-cal-day--selectable tax-cal-week-cell"
+          :class="{
+            'tax-cal-day--due': day.items.length > 0,
+            'is-selected': selectedDate === day.key,
+            'is-open': openDate === day.key,
+            'is-other-month': day.ym !== selectedMonth,
+          }"
+          :aria-current="day.key === todayKey ? 'date' : undefined"
+          :aria-pressed="selectedDate === day.key"
+          :aria-label="dayAriaLabel(day)"
+          :aria-expanded="day.items.length ? openDate === day.key : undefined"
+          :aria-controls="day.items.length && openDate === day.key ? detailsId : undefined"
+          @pointerenter="day.items.length ? onDateEnter(day.key, $event) : undefined"
+          @pointerleave="day.items.length ? onDateLeave() : undefined"
+          @focus="day.items.length ? onDateFocus(day.key, $event) : undefined"
+          @blur="day.items.length && !pinned ? closeDetails() : undefined"
+          @click="onDateClick(day.key, $event, day.items.length > 0)"
+        >
+          <span class="tax-cal-week-cell__wd">周{{ day.weekday }}</span>
+          <span class="tax-cal-day__num">
+            <span><template v-if="day.day === 1">{{ day.month }}/</template>{{ day.day }}</span>
+            <small v-if="day.items.length" class="tax-cal-day__count" aria-hidden="true">{{ day.items.length }}</small>
+          </span>
+          <span
+            v-if="hasDayMarkers(day.key)"
+            class="tax-cal-day__dots"
+            aria-hidden="true"
+          >
+            <span
+              v-if="(dayTaskSummary(day.key)?.pending ?? 0) > 0"
+              class="tax-cal-dot tax-cal-dot--pending"
+              :class="{ 'tax-cal-dot--scheduled': (dayTaskSummary(day.key)?.scheduled_pending ?? 0) > 0 }"
+            />
+            <span
+              v-if="(dayTaskSummary(day.key)?.deadline_pending ?? 0) > 0"
+              class="tax-cal-dot tax-cal-dot--deadline"
+            />
+            <span
+              v-if="(dayTaskSummary(day.key)?.completed_on_day ?? 0) > 0 || (dayTaskSummary(day.key)?.completed ?? 0) > 0"
+              class="tax-cal-dot tax-cal-dot--done"
+              :class="{ 'tax-cal-dot--done-other': (dayTaskSummary(day.key)?.completed_on_day ?? 0) === 0 }"
+            />
+          </span>
+        </button>
+      </div>
+
+      <p v-if="embeddedCrossMonthUnloaded" class="tax-cal-embed__note muted">
+        跨月日期的 12366 征期可点选该日或展开月历查看。
+      </p>
+    </template>
+
+    <template v-else>
+    <header class="tax-cal-card__head">
+      <div class="tax-cal-card__heading">
+        <div class="tax-cal-card__title-row">
+          <h2>月度办税日历</h2>
+          <span class="tax-cal-status" :class="`tax-cal-status--${statusSummary.tone}`">{{ statusSummary.text }}</span>
+          <button
+            v-if="embedded"
+            type="button"
+            class="home-text-action tax-cal-embed__toggle"
+            :aria-expanded="true"
+            @click="toggleEmbeddedExpanded"
+          >收起为周历 ⌃</button>
+        </div>
+        <p class="muted">
+          12366 · {{ region }}<template v-if="activeCalendar?.mode === 'cache_fresh' && !isOffline"> · 近期缓存</template>
+          <template v-if="monthlyDeadlineCount"> · 本月 {{ monthlyDeadlineCount }} 项征期</template>
+        </p>
       </div>
 
       <div class="tax-cal-card__controls">
@@ -408,7 +740,7 @@ onUnmounted(() => {
     <div v-if="isOffline" class="tax-cal-card__offline" role="status">
       <div>
         <strong>联网后可查看 {{ region }} 的申报截止日</strong>
-        <p class="muted">仅向 12366 查询所选地区和月份。</p>
+        <p class="muted">仅向 12366 查询所选地区和月份，不影响本地待办记录。</p>
       </div>
       <div class="actions">
         <button
@@ -440,22 +772,50 @@ onUnmounted(() => {
         <tr v-for="(week, row) in calendar.weeks" :key="row">
           <td v-for="(date, column) in week" :key="column">
             <button
-              v-if="date?.items.length"
+              v-if="date && (date.items.length || interactiveDays)"
               type="button"
-              class="tax-cal-day tax-cal-day--due"
-              :class="{ 'is-open': openDate === date.key }"
+              class="tax-cal-day"
+              :class="{
+                'tax-cal-day--due': date.items.length > 0,
+                'tax-cal-day--selectable': interactiveDays,
+                'is-selected': interactiveDays && selectedDate === date.key,
+                'is-open': openDate === date.key,
+              }"
               :aria-current="date.key === todayKey ? 'date' : undefined"
-              :aria-label="`${date.key}，${date.items.length} 项申报截止`"
-              :aria-expanded="openDate === date.key"
-              :aria-controls="openDate === date.key ? detailsId : undefined"
-              @pointerenter="onDateEnter(date.key, $event)"
-              @pointerleave="onDateLeave"
-              @focus="onDateFocus(date.key, $event)"
-              @blur="!pinned && closeDetails()"
-              @click="onDateClick(date.key, $event)"
+              :aria-pressed="interactiveDays ? selectedDate === date.key : undefined"
+              :aria-label="dayAriaLabel(date)"
+              :aria-expanded="date.items.length ? openDate === date.key : undefined"
+              :aria-controls="date.items.length && openDate === date.key ? detailsId : undefined"
+              @pointerenter="date.items.length ? onDateEnter(date.key, $event) : undefined"
+              @pointerleave="date.items.length ? onDateLeave() : undefined"
+              @focus="date.items.length ? onDateFocus(date.key, $event) : undefined"
+              @blur="date.items.length && !pinned ? closeDetails() : undefined"
+              @click="onDateClick(date.key, $event, date.items.length > 0)"
             >
-              <span>{{ date.day }}</span>
-              <small class="tax-cal-day__count" aria-hidden="true">{{ date.items.length }}</small>
+              <span class="tax-cal-day__num">
+                <span>{{ date.day }}</span>
+                <small v-if="date.items.length" class="tax-cal-day__count" aria-hidden="true">{{ date.items.length }}</small>
+              </span>
+              <span
+                v-if="interactiveDays && hasDayMarkers(date.key)"
+                class="tax-cal-day__dots"
+                aria-hidden="true"
+              >
+                <span
+                  v-if="(dayTaskSummary(date.key)?.pending ?? 0) > 0"
+                  class="tax-cal-dot tax-cal-dot--pending"
+                  :class="{ 'tax-cal-dot--scheduled': (dayTaskSummary(date.key)?.scheduled_pending ?? 0) > 0 }"
+                />
+                <span
+                  v-if="(dayTaskSummary(date.key)?.deadline_pending ?? 0) > 0"
+                  class="tax-cal-dot tax-cal-dot--deadline"
+                />
+                <span
+                  v-if="(dayTaskSummary(date.key)?.completed_on_day ?? 0) > 0 || (dayTaskSummary(date.key)?.completed ?? 0) > 0"
+                  class="tax-cal-dot tax-cal-dot--done"
+                  :class="{ 'tax-cal-dot--done-other': (dayTaskSummary(date.key)?.completed_on_day ?? 0) === 0 }"
+                />
+              </span>
             </button>
             <span v-else-if="date" class="tax-cal-day" :aria-current="date.key === todayKey ? 'date' : undefined">
               {{ date.day }}
@@ -464,6 +824,14 @@ onUnmounted(() => {
         </tr>
       </tbody>
     </table>
+
+    <div v-if="interactiveDays" class="tax-cal-legend" aria-hidden="true">
+      <span><i class="tax-cal-legend__swatch tax-cal-legend__swatch--due" />征期截止</span>
+      <span><i class="tax-cal-dot tax-cal-dot--pending tax-cal-dot--scheduled" />定时/待办</span>
+      <span><i class="tax-cal-dot tax-cal-dot--deadline" />截止提醒</span>
+      <span><i class="tax-cal-dot tax-cal-dot--done" />完成记录</span>
+    </div>
+    </template>
 
     <section
       v-if="openItems.length"
@@ -483,7 +851,15 @@ onUnmounted(() => {
       </header>
       <ul>
         <li v-for="(item, index) in openItems" :key="index">
-          <strong>{{ item.tax_item }}</strong>
+          <div class="tax-cal-details__row">
+            <strong>{{ item.tax_item }}</strong>
+            <button
+              v-if="interactiveDays"
+              type="button"
+              class="home-text-action"
+              @click.stop="emit('addDeadlineTask', { date: openDate, item })"
+            >+ 转为待办</button>
+          </div>
           <span v-if="item.start_date" class="muted">{{ formatRange(item) }}</span>
           <span v-if="item.authority_name" class="muted">{{ item.authority_name }}</span>
           <span v-if="item.note" class="muted">{{ item.note }}</span>
@@ -491,7 +867,80 @@ onUnmounted(() => {
       </ul>
     </section>
 
-    <details v-if="calendar.supplementary.length" class="tax-cal-supplement">
+    <section
+      v-if="interactiveDays && selectedDate && !isEmbeddedCompact"
+      class="tax-cal-agenda"
+      :aria-label="`${selectedDate} 日历联动记录`"
+    >
+      <header class="tax-cal-agenda__head">
+        <h3>{{ selectedDateHeading }} · 日历联动记录</h3>
+        <span class="muted">{{ selectedDate }}</span>
+      </header>
+
+      <ul v-if="showAgendaDeadlines" class="tax-cal-agenda__deadlines">
+        <li v-for="(item, idx) in visibleAgendaDeadlines" :key="`dl-${idx}`">
+          <div class="tax-cal-agenda__item-main">
+            <span class="tax-cal-agenda__kind tax-cal-agenda__kind--tax">征期</span>
+            <span class="tax-cal-agenda__title">{{ item.tax_item }}</span>
+          </div>
+          <button
+            type="button"
+            class="home-text-action"
+            @click="emit('addDeadlineTask', { date: selectedDate, item })"
+          >+ 加入待办</button>
+        </li>
+      </ul>
+      <button
+        v-if="showAgendaDeadlines && selectedDateDeadlines.length > AGENDA_DEADLINE_LIMIT"
+        type="button"
+        class="home-text-action tax-cal-agenda__more"
+        @click="agendaDeadlinesExpanded = !agendaDeadlinesExpanded"
+      >{{ agendaDeadlinesExpanded ? "收起征期列表" : `展开全部 ${selectedDateDeadlines.length} 项征期` }}</button>
+
+      <ul v-if="dateActivity.length" class="tax-cal-agenda__tasks">
+        <li
+          v-for="task in dateActivity"
+          :key="task.id"
+          :class="{ 'is-done': task.completed }"
+        >
+          <button
+            type="button"
+            role="checkbox"
+            class="home-task-check home-task-check--sm"
+            :class="{ 'is-checked': task.completed }"
+            :aria-checked="task.completed"
+            :aria-label="task.completed ? `取消完成：${task.content_md}` : `完成：${task.content_md}`"
+            @click="emit('toggleActivityTask', task)"
+          >
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M3.5 8.3 6.6 11.4 12.6 4.8" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="tax-cal-agenda__task-btn"
+            @click="emit('focusTaskScope', { scope: task.scope, date: taskScopeDate(task, selectedDate) })"
+          >
+            <span v-if="task.linked_date === selectedDate && task.scheduled_time" class="tax-cal-agenda__time">{{ task.scheduled_time }}</span>
+            <HomeMarkdownText :text="task.content_md" />
+          </button>
+          <span class="tax-cal-agenda__meta">
+            <span
+              v-if="!task.completed && task.deadline_date === selectedDate"
+              class="tax-cal-agenda__deadline"
+            >{{ task.deadline_time ? `${task.deadline_time} 截止` : selectedDate === todayKey ? "今日截止" : "当日截止" }}</span>
+            <span>{{ scopeShortLabel(task.scope) }}</span>
+            <template v-if="task.completed"> · {{ agendaCompletedLabel(task) }}</template>
+          </span>
+        </li>
+      </ul>
+
+      <p v-if="!selectedDateDeadlines.length && !dateActivity.length" class="tax-cal-agenda__empty muted">
+        当日未列出待办，可在待办清单中直接新建。
+      </p>
+    </section>
+
+    <details v-if="!isEmbeddedCompact && calendar.supplementary.length" class="tax-cal-supplement">
       <summary>常年与其他参考事项（{{ calendar.supplementary.length }} 项）</summary>
       <ul>
         <li v-for="(item, index) in calendar.supplementary" :key="index">
@@ -501,20 +950,20 @@ onUnmounted(() => {
       </ul>
     </details>
 
-    <footer v-if="showShortcuts || safeSourceUrl" class="tax-cal-card__foot">
+    <footer v-if="!isEmbeddedCompact && (showShortcuts || safeSourceUrl)" class="tax-cal-card__foot">
       <div v-if="showShortcuts" class="tax-cal-card__shortcuts">
-        <button type="button" class="primary" @click="emit('openTaxKb')">
-          <WorkspaceIcon name="book" />打开税费知识库 →
+        <button type="button" class="home-text-action" @click="emit('openTaxKb')">
+          <WorkspaceIcon name="book" />税费知识库 →
         </button>
-        <button v-if="companyName" type="button" class="ghost" @click="emit('openCompanyTax')">
-          查看 {{ companyName }} 税费
+        <button v-if="companyName" type="button" class="home-text-action" @click="emit('openCompanyTax')">
+          {{ companyName }} 税费
         </button>
-        <button type="button" class="ghost" @click="emit('openSettings')">
-          联网与缓存设置
+        <button type="button" class="home-text-action" @click="emit('openSettings')">
+          联网设置
         </button>
       </div>
       <div class="tax-cal-card__source">
-        <span class="muted">征期仅供参考，以主管税务机关公告为准</span>
+        <span class="muted">征期仅供参考</span>
         <a
           v-if="safeSourceUrl"
           class="tax-cal-card__ext"

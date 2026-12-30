@@ -244,13 +244,25 @@ class BankLayoutService:
             write_state(root, LAYOUT_FILE, state, expected_identity=plan["root_identity"])
             return {"ok": True, **state}
 
+    def layout_revision_for_root(self, root: Path) -> str:
+        """Read layout state digest strictly from the explicit company root (never scans other companies)."""
+        layout_path = root / LAYOUT_FILE
+        raw = read_relative(root, LAYOUT_FILE) if layout_path.exists() else b""
+        return hashlib.sha256(raw).hexdigest()
+
+    def discover_for_root(self, root: Path, paths: list[Path], *, parse_receipts: bool = False):
+        """Parse bank files using layouts loaded strictly from the explicit company root."""
+        if not paths:
+            return discover([], parse_receipts=parse_receipts)
+        profiles = self._state(root)["layouts"]
+        return discover(paths, profiles=profiles, parse_receipts=parse_receipts)
+
     def cache_revision(self, directory: Path) -> str:
         for company in self.registry.list_companies()["companies"]:
             if company["root_status"] != "present":
                 continue
             if any((item.get("role") or item["key"]) == "bank_flow_dir" and Path(item["path"]) == directory for item in company["subdirs"]):
-                raw = read_relative(Path(company["root_path"]), LAYOUT_FILE) if (Path(company["root_path"]) / LAYOUT_FILE).exists() else b""
-                return hashlib.sha256(raw).hexdigest()
+                return self.layout_revision_for_root(Path(company["root_path"]))
         return ""
 
     def discover(self, paths: list[Path], *, parse_receipts: bool = False):

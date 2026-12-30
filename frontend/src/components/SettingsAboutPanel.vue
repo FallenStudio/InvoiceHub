@@ -16,6 +16,7 @@ import { errorText } from "../format";
 import { copyTextToClipboard, formatBytes, macBridge } from "../settingsHelpers";
 import { useSystemStore } from "../stores/system";
 import { toast } from "../toast";
+import HotCoffeeCup from "./HotCoffeeCup.vue";
 import WorkspaceIcon from "./WorkspaceIcon.vue";
 import WsModal from "./WsModal.vue";
 
@@ -63,6 +64,13 @@ const checking = ref(false);
 const localUpdateOverride = ref<AboutUpdatePayload | null>(null);
 const actionError = ref("");
 const exportedPackageName = ref("");
+
+const sponsorBtnHovered = ref(false);
+
+// Bubble through the cached workspace modules to the single dialog owned by App.
+function requestSponsor(event: MouseEvent): void {
+  event.currentTarget?.dispatchEvent(new CustomEvent("open-sponsor", { bubbles: true }));
+}
 
 const activeModal = ref<"" | "notes" | "privacy" | "ack">("");
 const releaseNotes = ref<AboutReleaseNotesPayload | null>(null);
@@ -393,7 +401,7 @@ async function openOfflineModal(kind: "notes" | "privacy" | "ack"): Promise<void
       <div class="settings-inline-pref">
         <div>
           <strong>产品官网</strong>
-          <small class="muted">内置离线站点免联网可用 · 在线域名 lyc1126.github.io/InvoiceHub</small>
+          <small class="muted">内置离线站点免联网可用 · 在线域名 fallenstudio.github.io/InvoiceHub</small>
         </div>
         <div class="actions">
           <button type="button" :disabled="Boolean(busy)" :aria-busy="busy === 'website'" @click="openLocalWebsite">
@@ -418,6 +426,32 @@ async function openOfflineModal(kind: "notes" | "privacy" | "ack"): Promise<void
             {{ busy === "github" ? "打开中…" : "GitHub 仓库 ↗" }}
           </button>
         </div>
+      </div>
+
+      <div class="settings-inline-pref settings-inline-pref--sponsor">
+        <div>
+          <strong>支持开源维护</strong>
+          <small class="muted">全部功能永久免费、纯属自愿心意；本地离线双码，零遥测零抽成</small>
+        </div>
+        <button
+          type="button"
+          class="sponsor-cta-btn"
+          :disabled="Boolean(busy)"
+          @mouseenter="sponsorBtnHovered = true"
+          @mouseleave="sponsorBtnHovered = false"
+          @focus="sponsorBtnHovered = true"
+          @blur="sponsorBtnHovered = false"
+          aria-haspopup="dialog"
+          @click="requestSponsor"
+        >
+          <span class="sponsor-cta-btn__cup" aria-hidden="true">
+            <HotCoffeeCup size="button" :paused="sponsorBtnHovered" />
+          </span>
+          <span class="sponsor-cta-btn__label">请作者喝杯咖啡</span>
+          <span class="sponsor-cta-btn__dot" aria-hidden="true">·</span>
+          <span class="sponsor-cta-btn__price" aria-hidden="true">¥9.9 起</span>
+          <span class="sponsor-cta-btn__arrow" aria-hidden="true">→</span>
+        </button>
       </div>
     </article>
 

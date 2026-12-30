@@ -96,7 +96,6 @@ for (const skin of ["light", "website-dark", "no-skin"]) {
       async function openDesk() {
         await page.setViewportSize({ width: 1440, height: 900 });
         await page.goto(url);
-        await page.getByRole("button", { name: /成本V2合成公司（/ }).click();
         await desk.waitFor({ state: "visible" });
         if (skin === "website-dark") {
           await page.waitForFunction(() => document.documentElement.dataset.activeSkin === "website-dark");
@@ -128,6 +127,7 @@ for (const skin of ["light", "website-dark", "no-skin"]) {
       }
 
       await openDesk();
+      await desk.getByText("异常清单未暂存，待核对").waitFor();
 
       // Verify content-hashed production bundle matches repo build byte-for-byte.
       const script = await page.locator('script[type="module"]').first().getAttribute("src");
@@ -178,8 +178,8 @@ for (const skin of ["light", "website-dark", "no-skin"]) {
 
       // 5. Writeback preview -> WsModal confirmation -> atomic commit -> verify B8 tax record.
       await desk.getByRole("tab", { name: /申报后回执回写/ }).click();
-      await desk.getByText(/不会自动冲减本地 B8 已缴税额/).waitFor();
-      await button("零写预演回写计划");
+      await desk.getByText(/不会自动冲减本机记录的已缴税额/).waitFor();
+      await button("预览本机回写变更");
       await desk.locator('table[aria-label="电税回写变更预演表"]').waitFor({ state: "visible" });
       await capture("preview", 'table[aria-label="电税回写变更预演表"]');
 
@@ -193,9 +193,9 @@ for (const skin of ["light", "website-dark", "no-skin"]) {
       await capture("confirmed");
 
       // Jump to B8 tax workbench and confirm VAT declared value persisted.
-      await button("前往税费记录（B8）核对");
-      await page.locator(".company-tax, .tax-view, [aria-label='自动化工作区']").first().waitFor();
-      await page.getByText("5.10").first().waitFor();
+      await button("核对本机税费记录");
+      const records = page.getByRole("region", { name: "税费记录", exact: true });
+      await records.getByText("5.10", { exact: true }).first().waitFor();
 
       assert.deepEqual(errors, []);
       console.log(skin, "passed");

@@ -2,6 +2,20 @@
 
 [开工](#task-start) · [按问题查找](#quick-lookup) · [收尾与补漏](#task-closeout) · [跨线程接手](#task-handoff) · [开发架构](../DEVELOPMENT_ARCHITECTURE.md) · [文档导航](../README.md)
 
+## 2026-12-30 全系统可视化导览、多标签独立滚动与走查增强（BK-02 / COST-10 / WS-20~23 / AGENT-05）
+
+先读[设计标准](../design/WORKSPACE_UI_STANDARD.md)、[页面规则](rules/WEB_UI.md)、[做账规则](rules/BOOKKEEPING.md)与[成本规则](rules/COST_ANALYSIS.md)。后端从 `src/invoice_hub/services/company_payroll_template.py`、`src/invoice_hub/services/cost_ledgers.py`、`src/invoice_hub/services/company_ledger.py`、`src/invoice_hub/services/company_views.py` 与 `src/invoice_hub/api/routes/{company_workspace,companies}.py` 进入；前端从 `frontend/src/guides/{guideRegistry,guideContext,guide.css}`、`frontend/src/composables/useGuideTour.ts`、`frontend/src/components/guide/*`、`frontend/src/views/HomeView.vue`、`frontend/src/components/{CompanyPanel,CompanyDirectories,FolderGuide,LedgerGuide,CompanyPayroll,CompanySalary,CostLedgers,DirectoryInvoices,WorkspaceSettings,SettingsAgentPanel}.vue` 进入。最低回归：`vue-tsc --noEmit`、全量 Vitest（含 `guide-and-ux-wave.spec.ts`、`company-setup.spec.ts`、`companies.spec.ts`、`home-tasks.spec.ts`、`cost-workbench.spec.ts`、`settings.spec.ts`）、`vite build`、`tests/test_company_payroll_template.py`、`tests/test_cost_workbench.py`、`tests/test_company_{ledger,views}.py`、`tests/test_{workspace_frontend,frontend_contract,api_contract,development_documentation}.py`、`ruff check` 及隔离 Chrome E2E（`wave4_native_skins_e2e.mjs`、`month_review_e2e.mjs`、`wave0_ux_e2e.mjs`）。
+
+## 2026-12-29/30 首页清空标签页、多布局日历与日程/截止待办（`home_tasks`）
+
+先读[设计标准](../design/WORKSPACE_UI_STANDARD.md)、[页面规则](rules/WEB_UI.md)、[接口与流程](INTERFACES_AND_FLOWS.md)与[数据与算法](DATA_AND_ALGORITHMS.md)。后端独立库与接口从 `src/invoice_hub/services/home_tasks.py`、`src/invoice_hub/api/routes/home_tasks.py`、`src/invoice_hub/api/app.py` 进入；前端从 `frontend/src/homeTasksMarkdown.ts`、`frontend/src/homeLayout.ts`、`frontend/src/stores/homeTasks.ts`、`frontend/src/stores/workspace.ts`、`frontend/src/components/{HomeTaskBoard,HomeMarkdownText,TaxFilingCalendarCard}.vue`、`frontend/src/views/HomeView.vue`、`frontend/src/App.vue`、`frontend/src/prototype.css` 及 `web/static/skins/{ink-pulse,animal-island}/skin.css` 进入。最低回归：`vue-tsc --noEmit`、全量 Vitest（含 `home-tasks.spec.ts`、`app.spec.ts`、`tax-kb.spec.ts`、`toast-snackbar-tooltip.spec.ts`）、`vite build`、`tests/test_home_tasks.py`、`test_api_contract.py`、`test_workspace_frontend.py`、`test_frontend_contract.py`、`test_development_documentation.py`、`ruff check`，以及隔离 Chrome E2E（`wave4_native_skins_e2e.mjs`、`wave0_ux_e2e.mjs`）。
+
+## 2026-12-29 工作区导航、银行工作台与独立月度核对（M0a–M3）
+
+跨公司、跨期与核对结果的展示见[页面衔接](INTERFACES_AND_FLOWS.md#workspace-evidence)。同时核查 `WorkspaceConsistency.vue`、`company_views.py`、`EtaxDesk.vue`。回归补跑 `frontend/tests/{typography-and-overview,wave4-native-modules,etax-readonly,home-tasks}.spec.ts`、`tests/test_{company_views,company_bank,invoice_review_and_consistency,etax_readonly}.py` 与[浏览器专项](../BROWSER_E2E.md)。运行完整 pytest 时按 CI 将项目的 `src` 绝对路径传入 `PYTHONPATH`，使临时识别的独立子进程也能导入业务包。
+
+先读[设计标准](../design/WORKSPACE_UI_STANDARD.md)与[页面规则](rules/WEB_UI.md)。导航与单宿主改动从 `modules.ts`、`router.ts`、`App.vue`、`WorkspaceSidebar.vue`、`CompanyBusinessHost.vue`、`stores/{companies,workspace}.ts` 进入；银行工作台改动从 `services/company_bank_{transactions,previews,layouts}.py`、`api/routes/companies.py`、`api/preview.ts`、`SourcePreview.vue` 与 `Bank*.vue` 进入；总览与月度核对从 `CompanyOverview.vue`、`composables/useMonthReview.ts`、`MonthReview*.vue` 与 `CompanyVouchers.vue` 进入。最低回归：`vue-tsc --noEmit`、全量 Vitest（含 `workspace-company-context`、`workspace-route-compat`、`business-host-singleton`、`bank-workspace`、`bank-preview`、`month-review`、`month-review-navigation`）、`vite build`、`tests/test_company_bank_{transactions,previews}.py`、`test_company_bank.py`、`test_company_receipts.py`、`test_workspace_frontend.py`、`test_frontend_contract.py`、`test_api_contract.py`、`test_tauri_lifecycle_contract.py`，以及隔离 Chrome E2E（`month_review_e2e.mjs`、`wave0_ux_e2e.mjs`、`n1_automation_agent_e2e.mjs`、`wave4_native_skins_e2e.mjs`）。
+
 <a id="task-auto-03c"></a>
 
 ## 2026-12-22 完整票号与供应商明细核对
@@ -109,6 +123,7 @@
 |---|---|---|
 | 电税只读、预填分差、异常凭证与回写（AUTO-04） | [税务](rules/TAX_WORKBENCH.md)、[做账](rules/BOOKKEEPING.md) | [电税只读前后端](#task-etax) |
 | Agent MCP、CLI、配对/吊销、访问规则、授权等待、脱敏、客户端适配器、预制任务与回执、事件等待/订阅、审计与 Vue 管理/审批界面（BE-P4-01/02 + N1-2） | [Agent 接入](rules/AGENT_ACCESS.md)、[做账](rules/BOOKKEEPING.md)、[页面/API](rules/WEB_UI.md)、[发行](rules/RELEASE.md) | [本机 Agent 网关](#task-agent-access) |
+| 开源支持、陪伴天数与二维码（WS-18） | [页面](rules/WEB_UI.md)、[设计](../SPONSOR_DONATION_DESIGN.md) | [设置](#task-settings)、[官网](#task-website)、[工作区](#task-workspace-frontend) |
 | 建议与反馈、Issue、中转、About 技术详情、关于页升级/隐私/致谢/诊断脱敏（`WS-14`） | [页面](rules/WEB_UI.md)、[反馈设计](../FEEDBACK_DESIGN.md)、[设置与关于架构设计](../SETTINGS_ARCHITECTURE_DESIGN.md#ws-14-about-design) | 本页“2026-11-19 应用内建议与反馈”、[8. 设置、偏好、诊断与 WebUI 关闭](#task-settings)、[13.1 About、更新 Feed 与平台安装](#task-release) |
 | 税务法规/笔记/画像 MCP 与人工确认提案（BE-P4-04 / TAX-02） | [税务](rules/TAX_WORKBENCH.md)、[Agent 接入](rules/AGENT_ACCESS.md)、[页面/API](rules/WEB_UI.md) | [TAX-02 MCP 工具组](#task-tax-mcp) |
 | 公开税务知识库、12366 问答、全局解读笔记、阅读器 | [税务](rules/TAX_WORKBENCH.md)、[页面](rules/WEB_UI.md) | [知识库与笔记](#task-tax-kb) |
@@ -130,7 +145,7 @@
 | 凭证、科目映射、审批、迁移、导出、批次、捷锐 | [做账](rules/BOOKKEEPING.md) | [10.2 业务资料夹与做账 W8/W9](#task-bookkeeping) |
 | 网银文字 PDF、整月核对、回单字段、Agent 映射 | [做账](rules/BOOKKEEPING.md)、[页面](rules/WEB_UI.md)、[Agent](rules/AGENT_ACCESS.md)、[发行](rules/RELEASE.md) | [银行版式](#task-bank)、[只读网关](#task-agent-access) |
 | 银行对账单、电子回单、余额勾稽、回单匹配、建议分录、脱敏底稿、参考凭证草稿、捷锐导入文件、做账习惯 | [做账](rules/BOOKKEEPING.md) | [10.3 银行流水底稿与凭证草稿](#task-bank) |
-| 公司清单、原生公司目录选择 / 新建向导 / 映射（WS-02）、多公司工作区后端（WS-07）、标准子目录检测与补建、纳税人身份生效期 | [做账（公司清单）](rules/BOOKKEEPING.md#company-registry)、[监控与关闭](rules/MONITORING.md)、[页面/API](rules/WEB_UI.md) | [10.4 公司清单（WS-07）](#task-companies) |
+| 公司清单、原生公司目录选择 / 新建向导 / 映射（WS-02）、多公司工作区后端（WS-07）、资料放置与票面引导、标准子目录检测与补建、纳税人身份生效期 | [做账（公司清单）](rules/BOOKKEEPING.md#company-registry)、[监控与关闭](rules/MONITORING.md)、[页面/API](rules/WEB_UI.md) | [10.4 公司清单（WS-07）](#task-companies) |
 | 明暗切换、no_skin、皮肤 ZIP 与字体资源 | [页面/单据/预览/皮肤](rules/WEB_UI.md) | [11. 皮肤系统](#task-skins) |
 | BAT/PS1、PowerShell、端口、中文路径、Tk | [Windows](rules/WINDOWS.md)、[监控与关闭](rules/MONITORING.md) | [12. Windows 正式入口与平台交互](#task-windows) |
 | NSOpenPanel、WKWebView、TCC、SwiftUI/Sparkle | [macOS 参考壳](rules/MACOS.md)、[监控与关闭](rules/MONITORING.md) | [12.1 macOS 壳、构建握手与原生桥接](#task-macos) |
@@ -224,7 +239,7 @@ D1 补充入口位置偏好：约 20px 图标、32px 可见按钮、44px 有效�
 
 D1 紧凑布局验收增加常见短窗口下 20 键无需下划、背面长解释不撑高正面、结果独立滚动与低高度横屏排列；自定义税率覆盖 0/100 边界、四位小数、空白/负数/指数/超精度、预设切换、假设标记与重算失效，生产算法仍在后端。
 
-2026-09-08：[`v0.3.0-alpha.2` 双平台预览](https://github.com/lyc1126/InvoiceHub/releases/tag/v0.3.0-alpha.2) 已按所有者确认的验收范围发布。Windows x64 portable ZIP 与 macOS arm64 preview DMG 同源，包含校验和、收据和平台 Python SBOM；Mac 离线核验与实际默认配置验收通过，隔离 HOME 自动烟测仍未通过，未启用安装 updater 或更新 Feed。精确发布身份和限制见[分支与发布记录](../BRANCH_STATUS.md)。
+2026-09-08：[`v0.3.0-alpha.2` 双平台预览](https://github.com/FallenStudio/InvoiceHub/releases/tag/v0.3.0-alpha.2) 已按所有者确认的验收范围发布。Windows x64 portable ZIP 与 macOS arm64 preview DMG 同源，包含校验和、收据和平台 Python SBOM；Mac 离线核验与实际默认配置验收通过，隔离 HOME 自动烟测仍未通过，未启用安装 updater 或更新 Feed。精确发布身份和限制见[分支与发布记录](../BRANCH_STATUS.md)。
 
 
 大列表/单据缓存入口：`services/document_index.py`、`DocumentService.document_state/document_outbound_preview`、documents index API、`page-documents.js/page-index.js`、`large-lists.css`。最低验收 `tests/test_document_index.py`、`tests/test_documents.py`、前端/Node 及 7,003 条浏览器场景：停止/恢复、变更/删除、目录隔离、旧任务拒绝、健康接口、两款皮肤和恢复入口。解析字段语义变化需递增缓存版本。
@@ -334,6 +349,8 @@ D1 紧凑布局验收增加常见短窗口下 20 键无需下划、背面长解�
 <a id="task-settings"></a>
 
 ## 8. 设置、偏好、诊断与 WebUI 关闭
+
+WS-18 从 `AppState`、`SQLiteRepository.ensure_first_opened_at`、`AboutService` 到 `App.vue` 和官网 `#sponsor`。回归 WS-14、`test_website.py`、`sponsor-modal.spec.ts` 和官网 Node 测试，走查五外观、390px、双入口单实例和切档缺图。
 
 2026-12-03 `WS-14` 关于页升级与支持包脱敏：同时定位 `src/invoice_hub/about_documents.py`、`version.py`、`services/about.py`、`services/diagnostics.py::SupportPackageRedactor`、`SettingsAboutPanel.vue`（4 组卡片 + 离线更新日志/隐私/致谢弹窗 + 反馈 `bug`/`feature` 分流）、`FeedbackDialog.vue`（`initialKind`）及 `release/build_core.py`（`PRIVACY.md` / `NOTICE` 打包白名单）；最低增加 `tests/test_ws14_about_and_redaction.py` 与 `frontend/tests/settings.spec.ts`。
 
@@ -480,6 +497,10 @@ OFD 专用入口为 `services/ofd_rendering.py`（含共享 `verify_ofd_componen
 抵扣导出表漏行或属期未知时，从 `company_deduction.py::parse_deduction_workbook` 核对实际行列，再查 `source_move.py::period_folder_check`。同时跑 `test_company_deduction.py` 和 `test_source_move.py`，区分范围错误、真实空表与缺列。
 
 WS-02 目录保护另读 `services/company_directory_guard.py`，最低增加 `tests/test_company_directory_guards.py`（同名替换、根 / 前缀链接、junction、文件父路径、共享上级与嵌套清单损坏）；`test_company_setup.py` 同时覆盖任务 binding / 签名损坏和登记前目录替换。只读发现不写目录；POSIX 句柄创建与 Windows / 网络盘真实语义分别验收。
+
+已有资料夹[登记预览](INTERFACES_AND_FLOWS.md#folder-preview)从 `CompanyCreateForm`、`SourceCoverage` 和 `CompanySettings` 进入。核对 `company_detection`、`company_registry`、`company_folders`、`dossier` 的候选边界与 `company_deduction.statistics_period`。在下表基础上增加 `test_company_month_review.py`、`wave4_native_skins_e2e.mjs` 与 `month_review_e2e.mjs`。覆盖内部目录、已有映射、无属期空表与零笔、换公司迟到响应和窄屏勾选。
+
+[资料放置与票面引导](INTERFACES_AND_FLOWS.md#folder-guide)从 `FolderGuide`、`LedgerGuide`、`CompanyDirectories`、`CompanyOverview`、`CompanyLedger` 与 `format.ts` 进入。联动 `App.vue` 登记反馈、`relations.ts` 只读绑定与 `company_refresh` 默认范围。加测 `company-setup.spec.ts`、`companies.spec.ts`、`test_source_bindings.py`、`wave4_native_skins_e2e.mjs` 与 `month_review_e2e.mjs`。区分路径存在、尚无汇总、零张、旧汇总、单侧待核和实际校验失败。
 
 必读功能规则：[做账（公司清单）](rules/BOOKKEEPING.md#company-registry)、[监控与关闭](rules/MONITORING.md)、[页面/API](rules/WEB_UI.md)；方案与后续步骤见[未来工作总览 WS-07](../PRODUCT_BACKLOG.md#ws-07)。
 

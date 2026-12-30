@@ -608,7 +608,7 @@ def test_about_api_is_local_only_and_update_check_payload_is_strict(tmp_path: Pa
     assert client.post("/api/v1/about/links/changelog", json={}).json() == {"ok": True, "link_key": "changelog"}
     assert client.post("/api/v1/about/links/releases", json={}).json() == {"ok": True, "link_key": "releases"}
     assert opened_urls[:2] == [PUBLIC_SOURCE_URL, CHANGELOG_URL]
-    assert opened_urls[2].startswith("https://github.com/lyc1126/InvoiceHub/releases")
+    assert opened_urls[2].startswith("https://github.com/FallenStudio/InvoiceHub/releases")
     assert client.post("/api/v1/about/links/website", json={}).status_code == 400
     monkeypatch.setenv("INVOICE_HUB_DISABLE_OPEN", "1")
     website_open = client.post("/api/v1/settings/open-local-page", json={"page": "website"})

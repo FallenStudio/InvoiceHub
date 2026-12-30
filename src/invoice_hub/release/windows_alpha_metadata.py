@@ -37,7 +37,7 @@ from invoice_hub.version import (
 WINDOWS_ALPHA_FEED_SCHEMA_VERSION = 1
 WINDOWS_ALPHA_FEED_SCOPE = "windows-only"
 WINDOWS_ALPHA_ARTIFACT_KEY = "windows-x86_64-portable"
-RELEASES_ROOT = "https://github.com/lyc1126/InvoiceHub"
+RELEASES_ROOT = "https://github.com/FallenStudio/InvoiceHub"
 _COMMIT_PATTERN = re.compile(r"^[0-9a-f]{40}$")
 
 

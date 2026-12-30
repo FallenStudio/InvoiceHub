@@ -29,8 +29,12 @@ await runBrowserScenario({ name: 'cost-v2', fixture: 'cost_v2_fixture.py', prefi
   const state = await get('/__cost_v2_fixture__/state');
   const api = `/api/v1/companies/${state.company_id}/cost-analysis/v2`;
   await page.goto(`${base}/workspace/`);
-  await page.getByRole('link', { name: '成本分析', exact: true }).click();
-  await page.getByRole('button', { name: /成本V2合成公司（/ }).click();
+  async function openCosts() {
+    await page.locator('.company-trigger', { hasText: '成本V2合成公司' }).waitFor();
+    await page.locator('.rail').getByRole('link', { name: '经营', exact: true }).click();
+    await page.locator('.pillar-menu').getByRole('button', { name: '成本分析', exact: true }).click();
+  }
+  await openCosts();
   const bench = page.locator('section.cost-v2:visible');
   await bench.getByLabel('计划开票日', { exact: true }).fill('2026-07-31');
   await bench.getByLabel('计划开票日', { exact: true }).press('Tab');
@@ -55,6 +59,12 @@ await runBrowserScenario({ name: 'cost-v2', fixture: 'cost_v2_fixture.py', prefi
     return (l1 + .05) / (l2 + .05);
   };
   async function assertDecorativeSkinSemantics(skin) {
+    // 从总览切到经营后等导航色过渡结束，避免把半途的插值当作皮肤的静止色。
+    await page.locator('.rail').evaluate(async rail => {
+      await document.fonts.ready;
+      const transitions = rail.getAnimations({ subtree: true }).filter(animation => animation instanceof CSSTransition);
+      await Promise.allSettled(transitions.map(animation => animation.finished));
+    });
     const styles = await page.locator(".workspace-module:visible .module-context h2").evaluate(heading => {
       const read = selector => {
         const el = document.querySelector(selector);
@@ -325,8 +335,7 @@ w.close()`, output], { cwd: repo });
   assert.equal(createHash('sha256').update(served.js).digest('hex'), sourceHash);
   assert.match(served.src, /\?v=/);
   await page.goto(`${base}/workspace/?no_skin=1`);
-  await page.getByRole('link', { name: '成本分析', exact: true }).click();
-  await page.getByRole('button', { name: /成本V2合成公司（/ }).click();
+  await openCosts();
   await bench.getByRole('tab', { name: '经营分析与规则', exact: true }).click();
   await bench.getByRole('tab', { name: '服务成本', exact: true }).click();
   await service.getByRole('button', { name: '品目类型与服务收入…', exact: true }).click();
@@ -343,8 +352,7 @@ w.close()`, output], { cwd: repo });
     if (skin !== "no-skin") await page.evaluate(id => fetch(id === 'light' ? '/api/v1/skins/reset' : '/api/v1/skins/'+id+'/enable', {method:'POST'}), skin);
     await page.setViewportSize({width:1440,height:900});
     await page.goto(base+"/workspace/"+(skin === "no-skin" ? "?no_skin=1" : ""));
-    await page.getByRole("link",{name:"成本分析",exact:true}).click();
-    await page.getByRole("button",{name:/成本V2合成公司（/}).click();
+    await openCosts();
     if (!["no-skin","light"].includes(skin)) await page.waitForFunction(id => document.documentElement.dataset.activeSkin === id,skin);
     await checkWidth();
     if (skin === "ink-pulse" || skin === "animal-island") await assertDecorativeSkinSemantics(skin);

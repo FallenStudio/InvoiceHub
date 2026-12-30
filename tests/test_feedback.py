@@ -207,7 +207,7 @@ def test_unconfigured_feedback_exposes_github_issue_fallback(tmp_path):
     service = FeedbackService(tmp_path / "state.sqlite3", "", about, lambda *args: pytest.fail("must not send"))
     cfg = service.configuration()
     assert cfg["enabled"] is False
-    assert cfg["issue_tracker_url"] == "https://github.com/lyc1126/InvoiceHub/issues/new"
+    assert cfg["issue_tracker_url"] == "https://github.com/FallenStudio/InvoiceHub/issues/new"
     assert "GitHub Issue" in cfg["message"]
     assert set(cfg["environment"]) == {"version", "platform", "architecture", "package_type"}
     assert "must-not-upload" not in json.dumps(cfg)

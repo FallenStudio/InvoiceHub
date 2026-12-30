@@ -2,6 +2,7 @@ import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory } from "vue-router";
+import App from "../src/App.vue";
 import WorkspaceSettings from "../src/components/WorkspaceSettings.vue";
 import { createAppRouter } from "../src/router";
 import { useCompaniesStore } from "../src/stores/companies";
@@ -216,9 +217,10 @@ function makeFixtures() {
     about: {
       ok: true,
       product: { name: "InvoiceHub", display_name: "InvoiceHub", version: "1.0.0" },
+      companion: { days: 651 },
       package: { id: "pkg-mac", platform: "macos", architecture: "arm64", type: "preview-dmg" },
       build: { id: "build-1234", api_contract_version: "1.0" },
-      links: { website: "/website/", github: "https://github.com/lyc1126/InvoiceHub", release_notes: "https://github.com/lyc1126/InvoiceHub/blob/main/CHANGELOG.md" },
+      links: { website: "/website/", github: "https://github.com/FallenStudio/InvoiceHub", release_notes: "https://github.com/FallenStudio/InvoiceHub/blob/main/CHANGELOG.md" },
       update: { status: "idle", message: "尚未检查更新。" },
     },
     temporary: { ok: true, settings: { batch_limit: 20, auto_open: true } },
@@ -268,7 +270,7 @@ function makeFixtures() {
   };
 }
 
-async function mountSettings(initialHash = "", customHandler?: (req: RecordedRequest) => Response | Promise<Response> | undefined) {
+function stubSettings(customHandler?: (req: RecordedRequest) => Response | Promise<Response> | undefined) {
   const fixtures = makeFixtures();
   const requests: RecordedRequest[] = [];
   vi.stubGlobal(
@@ -442,6 +444,11 @@ async function mountSettings(initialHash = "", customHandler?: (req: RecordedReq
     }),
   );
 
+  return { fixtures, requests };
+}
+
+async function mountSettings(initialHash = "", customHandler?: Parameters<typeof stubSettings>[0]) {
+  const { fixtures, requests } = stubSettings(customHandler);
   const pinia = createPinia();
   setActivePinia(pinia);
   const router = createAppRouter(createMemoryHistory());
@@ -637,11 +644,11 @@ describe("native Vue WorkspaceSettings (WS-13)", () => {
             status: "available",
             latest_version: "1.2.0",
             published_at: "2026-12-01",
-            release_notes_url: "https://github.com/lyc1126/InvoiceHub/releases/tag/v1.2.0",
+            release_notes_url: "https://github.com/FallenStudio/InvoiceHub/releases/tag/v1.2.0",
             can_direct_download: true,
             can_auto_install: false,
             artifact: {
-              url: "https://github.com/lyc1126/InvoiceHub/releases/download/v1.2.0/InvoiceHub-v1.2.0-macos-arm64-preview.dmg",
+              url: "https://github.com/FallenStudio/InvoiceHub/releases/download/v1.2.0/InvoiceHub-v1.2.0-macos-arm64-preview.dmg",
               size_bytes: 2 * 1024 * 1024,
               sha256: "abc123",
             },
@@ -768,6 +775,36 @@ describe("native Vue WorkspaceSettings (WS-13)", () => {
     expect(requests.some((req) => req.url === "/api/v1/about/links/releases")).toBe(true);
   });
 
+  it("opens one App-owned sponsor dialog from either entry without sending a request", async () => {
+    const { requests } = stubSettings(({ url }) => url === "/api/v1/companies"
+      ? Response.json({ ok: true, revision: 1, companies: [], monitored_company_id: null })
+      : undefined);
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const router = createAppRouter(createMemoryHistory());
+    await router.push("/settings#about");
+    const app = mount(App, { global: { plugins: [pinia, router] }, attachTo: document.body });
+    try {
+      await flushPromises();
+      expect(document.querySelector(".sponsor-modal")).toBeNull();
+      expect(app.find(".rail-sponsor + .appearance-toggle").exists()).toBe(true);
+      expect(app.findAll(".sponsor-cta-btn")).toHaveLength(1);
+      const before = requests.length;
+      for (const selector of [".rail-sponsor", ".sponsor-cta-btn"]) {
+        await app.get(selector).trigger("click");
+        await flushPromises();
+        expect(document.querySelectorAll(".sponsor-modal")).toHaveLength(1);
+        expect(document.querySelector(".sponsor-companion")?.textContent).toContain("651 天");
+        document.querySelector<HTMLButtonElement>(".sponsor-close-btn")!.click();
+        await flushPromises();
+        expect(document.querySelector(".sponsor-modal")).toBeNull();
+      }
+      expect(requests).toHaveLength(before);
+    } finally {
+      app.unmount();
+    }
+  });
+
   it("consolidates full OCR editing, server source cache controls, workspace UI resets, and company overview navigation", async () => {
     const { wrapper, requests } = await mountSettings("#ocr");
     const workspace = useWorkspaceStore();
@@ -867,7 +904,7 @@ describe("native Vue WorkspaceSettings (WS-13)", () => {
     expect(wrapper.emitted("navigate")?.some((args) => args[0] === "/")).toBe(true);
 
     await companiesPanel.findAll("button").find((b) => b.text() === "成本 V2 规则")!.trigger("click");
-    expect(modules.selections.costs?.companyId).toBe("comp_a");
+    expect(useCompaniesStore().selectedId).toBe("comp_a");
     expect(wrapper.emitted("navigate")?.some((args) => args[0] === "/costs")).toBe(true);
   });
 
@@ -1120,11 +1157,11 @@ describe("native Vue WorkspaceSettings (WS-13)", () => {
             status: "available",
             latest_version: "1.2.0",
             published_at: "2026-12-01T00:00:00Z",
-            release_notes_url: "https://github.com/lyc1126/InvoiceHub/releases/tag/v1.2.0",
+            release_notes_url: "https://github.com/FallenStudio/InvoiceHub/releases/tag/v1.2.0",
             can_direct_download: true,
             can_auto_install: true,
             artifact: {
-              url: "https://github.com/lyc1126/InvoiceHub/releases/download/v1.2.0/InvoiceHub-v1.2.0-macos-arm64.dmg",
+              url: "https://github.com/FallenStudio/InvoiceHub/releases/download/v1.2.0/InvoiceHub-v1.2.0-macos-arm64.dmg",
               size_bytes: 2 * 1024 * 1024,
               sha256: "abc123",
             },

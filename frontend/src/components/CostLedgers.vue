@@ -48,6 +48,38 @@ const edit = ref<{ row: Reference; kind: "alias" | "estimate" | "markup"; value:
 const pending = ref(false);
 const applied = computed(() => props.snapshot && props.snapshot.revision === data.value?.source_revision &&
   props.snapshot.pricing_date === props.date ? lineRules(props.snapshot) : undefined);
+
+// COST-10: only attach opening inventory basis when snapshot revision & pricing_date match ledger.
+const openingContext = computed(() => {
+  const snap = props.snapshot;
+  const ledger = data.value;
+  if (!snap || !ledger || snap.revision !== ledger.source_revision || snap.pricing_date !== props.date) {
+    return null;
+  }
+  const opening = snap.inventory?.opening;
+  const source = opening?.source ?? "";
+  const month = opening?.month || snap.inventory?.first_month || "";
+  const label = source === "ledger"
+    ? `账套读回${month ? ` · ${month}` : ""}`
+    : source === "confirmed_snapshot"
+      ? `人工确认期初${month ? ` · ${month}` : ""}`
+      : source === "zero"
+        ? "期初按 0 起算"
+        : "期初来源待核";
+  const byCategory = new Map((snap.inventory?.items ?? []).map((item) => [item.key, item]));
+  const categoryByItemKey = new Map((snap.items ?? []).map((item) => [item.key, item.category_key]));
+  return { label, source, month, byCategory, categoryByItemKey };
+});
+
+function rowOpeningSummary(row: Reference): string {
+  const ctx = openingContext.value;
+  if (!ctx) return "";
+  const catKey = ctx.categoryByItemKey.get(row.key);
+  if (!catKey) return "";
+  const inv = ctx.byCategory.get(catKey);
+  if (!inv || (inv.open_qty == null && inv.open_amount == null)) return "";
+  return `品类期初 ${inv.open_qty ?? "—"} ${inv.unit || row.unit}${inv.open_amount != null ? ` / ¥${money(inv.open_amount)}` : ""}（品类共用）`;
+}
 function parameter(row: Reference) {
   const rule = applied.value?.get(row.key)?.[1];
   return rule?.kind === "markup" ? rule.value : undefined;
@@ -130,7 +162,7 @@ onBeforeUnmount(() => { sequence++; clearTimeout(timer); });
 <template>
   <div class="cost-tools">
     <template v-if="view !== 'business'">
-      <div class="period-segment" aria-label="已开数量口径">
+      <div class="period-segment" aria-label="已开数量口径" data-guide-anchor="cost-basis">
         <button v-for="(label, id) in modes" :key="id" :aria-pressed="basis === id" @click="basis = id">{{ label }}</button>
       </div>
       <input v-model="search" type="search" aria-label="检索台账" maxlength="240" placeholder="品名、别名、规格 · 空格分词" @keydown.enter="query = search.trim()">
@@ -144,14 +176,19 @@ onBeforeUnmount(() => { sequence++; clearTimeout(timer); });
     <p v-if="busy" role="status">正在读取台账…</p>
     <template v-else-if="data && !error && data.view === view && date === data.pricing_date">
       <template v-if="view === 'reference'">
-        <div class="cost-metrics" aria-label="台账统计">
+        <div class="cost-metrics" aria-label="台账统计" data-guide-anchor="cost-metrics">
           <div class="overview-kpi"><span>货物品目数</span><strong>{{ summary?.item_count ?? data.total }}</strong><small>未开 {{ summary?.unissued_count ?? "—" }} · 已开 {{ summary?.issued_count ?? "—" }}</small></div>
-          <div class="overview-kpi"><span>进项价税合计（元）</span><strong :title="money(summary?.purchase_gross)">{{ wan(summary?.purchase_gross) }}</strong><small>按购入原票统计</small></div>
-          <div class="overview-kpi"><span>已开库存合计金额</span><strong :title="money(summary?.issued_gross)">{{ wan(summary?.issued_gross) }}</strong><small v-if="summary">实票 {{ summary.source_counts.sales_invoices ?? 0 }} 项 · 预填 {{ summary.source_counts.manual_estimate ?? 0 }} 项</small></div>
-          <div class="overview-kpi"><span>未开库存合计金额</span><strong :title="money(summary?.remaining_gross)">{{ wan(summary?.remaining_gross) }}</strong><small>含税参考 · 待核对 {{ summary?.unknown_count ?? "—" }} 项</small></div>
+          <div class="overview-kpi"><span>进项价税合计（元）</span><strong :title="money(summary?.purchase_gross)">{{ wan(summary?.purchase_gross) }}</strong><small>按购入原票统计<template v-if="openingContext"> · {{ openingContext.label }}</template></small></div>
+          <div class="overview-kpi"><span>已开库存合计金额</span><strong :title="money(summary?.issued_gross)">{{ wan(summary?.issued_gross) }}</strong>
+            <small v-if="summary && (summary.issued_actual_gross != null || summary.issued_estimated_gross != null)">
+              实票 {{ summary.issued_actual_gross != null ? wan(summary.issued_actual_gross) : "—" }}（{{ summary.source_counts.sales_invoices ?? 0 }} 项）· 预填估 {{ summary.issued_estimated_gross != null ? wan(summary.issued_estimated_gross) : "—" }}（{{ summary.source_counts.manual_estimate ?? 0 }} 项）
+            </small>
+            <small v-else-if="summary">实票 {{ summary.source_counts.sales_invoices ?? 0 }} 项 · 预填 {{ summary.source_counts.manual_estimate ?? 0 }} 项</small>
+          </div>
+          <div class="overview-kpi"><span>未开库存合计金额</span><strong :title="money(summary?.remaining_gross)">{{ wan(summary?.remaining_gross) }}</strong><small>含税参考估算 · 待核对 {{ summary?.unknown_count ?? "—" }} 项</small></div>
           <div class="overview-kpi"><span>销项核对状态</span><strong :class="{ 'cost-danger': summary?.danger_count }">{{ !summary ? "待更新" : summary.danger_count ? "异常警示" : summary.unknown_count || summary.source_counts.manual_estimate ? "待更新" : "一致" }}</strong>
             <button v-if="alerts.length && writable" class="cost-link" @click="showAlerts = true">未阅差异 {{ alerts.length }} 项</button><small v-else>异常 {{ summary?.danger_count ?? "—" }} 项</small></div>
-          <button class="overview-kpi cost-cart-open" :disabled="!writable" @click="cartOpen = true"><span>待开票清单 →</span><strong>已选 {{ cart.length }} 项</strong><small>{{ data.remote ? "只读来源" : ticketCount === null ? "预计拆票待预检" : "预计拆 " + ticketCount + " 张" }}</small></button>
+          <button class="overview-kpi cost-cart-open" data-guide-anchor="cost-cart" :disabled="!writable" @click="cartOpen = true"><span>待开票清单 →</span><strong>已选 {{ cart.length }} 项</strong><small>{{ data.remote ? "只读来源" : ticketCount === null ? "预计拆票待预检" : "预计拆 " + ticketCount + " 张" }}</small></button>
         </div>
         <div class="overview-table-wrap cost-reference-wrap">
           <table class="grid cost-reference" aria-label="开票参考">
@@ -164,17 +201,20 @@ onBeforeUnmount(() => { sequence++; clearTimeout(timer); });
                   <div><span v-if="r.search_alias" class="tag">{{ r.search_alias }}</span>
                     <button v-if="writable" class="cost-link" @click="start(r, 'alias')">编辑别名</button>
                     <button class="cost-link" @click="origin = { row:r, history:false }">{{ r.sources.length }} 张来源</button></div>
+                  <small v-if="rowOpeningSummary(r)" class="muted">{{ rowOpeningSummary(r) }}</small>
                 </td>
                 <td class="num">{{ money(r.purchase_quantity) }}</td>
                 <td class="num"><b>{{ money(r.display_issued_quantity) }}</b>
                   <div><span class="tag" :class="r.highlight_danger ? 'tag--danger' : r.display_source === 'sales_invoices' ? 'pill-ok' : r.display_source === 'manual_estimate' ? 'pill-warn' : ''">{{ r.highlight_danger ? '差异·卖超' : r.display_source === 'sales_invoices' ? '实票' : r.display_source === 'manual_estimate' ? '预填' : r.state === 'needs_review' ? '待核对' : '未开' }}</span></div>
                   <small v-if="r.highlight_danger" class="cost-danger">{{ r.state_label }} {{ r.alert_acknowledged ? '已阅标红' : '' }}</small>
-                  <small v-if="r.has_sales_invoices">实开 {{ r.actual_issued_quantity ?? "待核" }}</small>
-                  <small v-if="r.estimated_quantity != null">累计预填 {{ r.estimated_quantity }}</small>
+                  <small v-if="r.has_sales_invoices">实开 {{ r.actual_issued_quantity ?? "待核" }}<template v-if="r.actual_gross != null"> · ¥{{ money(r.actual_gross) }}</template></small>
+                  <small v-if="r.estimated_quantity != null" :title="r.estimated_gross_unit_price != null ? `预填含税估算单价 ¥${unitCost(r.estimated_gross_unit_price)}` : undefined">累计预填 {{ r.estimated_quantity }}<template v-if="r.estimated_gross != null"> · 估 ¥{{ money(r.estimated_gross) }}</template></small>
                   <small v-if="r.batch_pending || r.draft_confirmed">待核销</small>
                   <button v-else-if="writable" class="cost-link" @click="start(r,'estimate')">编辑预填</button>
                 </td>
-                <td class="num"><b>{{ money(r.display_remaining_quantity) }}</b></td>
+                <td class="num"><b>{{ money(r.display_remaining_quantity) }}</b>
+                  <small v-if="r.remaining_gross != null" title="按当前含税参考价估算">含税估 ¥{{ money(r.remaining_gross) }}</small>
+                </td>
                 <td class="num"><span :title="r.closing_weighted_unit_cost ?? ''">结存 {{ unitCost(r.closing_weighted_unit_cost) }}</span>
                   <template v-if="r.history.invoices.length">
                     <div><button class="cost-link" @click="origin = { row:r, history:true }">历史均价 {{ unitCost(r.history.net_average) }}</button></div>

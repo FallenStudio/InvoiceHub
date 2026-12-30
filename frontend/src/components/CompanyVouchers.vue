@@ -10,10 +10,9 @@ import { toast } from "../toast";
 import VoucherBackups from "./VoucherBackups.vue";
 import VoucherVersions from "./VoucherVersions.vue";
 import VoucherReview, { type Action, type Command, type Review } from "./VoucherReview.vue";
-import MonthReview from "./MonthReview.vue";
 import MonthClose, {type CloseTarget} from "./MonthClose.vue";
 import { companySourceKey } from "../stores/companies";
-import type { Company, LedgerPayload } from "../api/types";
+import type { Company } from "../api/types";
 import { errorText, money } from "../format";
 import MonthPicker from "./MonthPicker.vue";
 
@@ -195,31 +194,25 @@ type Coverage = { today:string; empty:Record<string,string>; sources:Record<Kind
 const coverage = ref<Coverage>();
 const available = computed(() => Object.values(coverage.value?.sources ?? {}).flatMap(s => s.months ?? []).filter(m => m <= coverage.value!.today));
 const suggested = computed(() => [...available.value].sort().at(-1));
-const ledger = ref<LedgerPayload>();
 const closing = ref(false);
 const checkPeriod = computed(()=>month.value || draft.value?.months?.at(-1)?.month || draft.value?.vouchers.at(-1)?.month
   || suggested.value || inputs.value?.current_month || new Date().toISOString().slice(0,7));
 function locateSource(kind:Kind,period:string,term:string) {
   closing.value = false;
-  void review(kind,period,term);
+  review(kind,period,term);
 }
-const checking = ref(false);
-const checkKind = ref<Kind>();
-const checkMonth = ref("");
-const checkNumber = ref("");
 function checkOriginal(v: DraftVoucher) {
   const doc = v.source_documents?.[0];
   if (doc?.kind === "进项发票" || doc?.kind === "销项发票") {
-    void review(doc.kind === "进项发票" ? "input" : "output", doc.issue_date.slice(0,7) || v.month, doc.number);
+    review(doc.kind === "进项发票" ? "input" : "output", doc.issue_date.slice(0,7) || v.month, doc.number);
   } else {
     const kind = v.source?.startsWith("银行流水") ? "bank" : v.evidence?.some(d => ["工资明细","社保明细"].includes(d.kind)) ? "payroll" : undefined;
-    void review(kind, v.month);
+    review(kind, v.month);
   }
 }
 const trace = ref<Trace>();
 const editing = ref("");
 let coverageId = 0;
-let checkId = 0;
 async function refreshCoverage() {
   if (props.layout !== "split" || props.company.bound_source_roles?.length || !props.active) return;
   const id = ++coverageId;
@@ -239,17 +232,18 @@ function status(kind:Kind) {
     return src.months?.includes(m) ? "确认冲突" : "已确认无发生";
   return m && src?.months?.includes(m) ? "有资料" : "未见资料";
 }
-async function review(kind?:Kind, period = "", number = "") {
-  const id = ++checkId;
-  checking.value = true;
-  checkKind.value = kind;
-  checkNumber.value = number;
-  checkMonth.value = period;
-  try {
-    const result = await request<LedgerPayload>(`/api/v1/companies/${encodeURIComponent(props.company.id)}/ledger?granularity=month`);
-    if (id === checkId) ledger.value = result;
-  } catch (cause) { if (id === checkId) error.value = errorText(cause); }
-  finally { if (id === checkId) checking.value = false; }
+// M3 unified navigation: jump directly to /review/monthly (or /review/monthly/:month/:kind)
+// instead of mounting an embedded MonthReview modal inside vouchers. Because CompanyBusinessHost
+// keeps CompanyVouchers mounted via v-show, selected voucher, filters and unsaved edits survive return.
+function review(kind?:Kind, period = "", number = "") {
+  const targetMonth = period || month.value || suggested.value || checkPeriod.value;
+  const query = new URLSearchParams({ from: "voucher" });
+  if (targetMonth) query.set("until", targetMonth);
+  if (number) query.set("q", number);
+  const path = kind && targetMonth
+    ? `/review/monthly/${encodeURIComponent(targetMonth)}/${encodeURIComponent(kind)}?${query.toString()}`
+    : `/review/monthly?${query.toString()}`;
+  window.dispatchEvent(new CustomEvent("workspace:navigate", { detail: { path } }));
 }
 function closeTrace() { trace.value = undefined; }
 async function inspect(v:DraftVoucher, line?:DraftLine, side?: "debit" | "credit", index = 0) {
@@ -878,17 +872,30 @@ async function locateVoucher(target:CloseTarget) {
 }
 const editorArea = ref<HTMLElement>();
 watch(selectedFile, () => { if (!locating.value && !unknownFile.value && !pendingRecovery.value) void loadDraft(); });
-watch([selectedFile, month, () => props.active, () => companySourceKey(props.company)], () => {
+watch([selectedFile, month, () => companySourceKey(props.company)], () => {
   closing.value = archiveOpen.value = recoveryOpen.value = false;
   backupName.value = "";
   reviewDialog.value = undefined; clearFilters();
-  closeTrace(); ledger.value = undefined; checking.value = false; checkId++;
+  closeTrace();
   editing.value = ""; selectedVoucher.value = "";
   exportOpen.value = false;
   if (!generating.value) generateOpen.value = false;
   for (const key of Object.keys(afterNumbers)) delete afterNumbers[key];
 });
-watch(() => props.active, active => { if (active) void refreshCoverage(); else coverageId++; });
+// Hiding CompanyVouchers (e.g. navigating to /review/monthly and returning) closes only
+// transient dialogs while preserving selectedVoucher, editing state, filters and unsaved edits.
+watch(() => props.active, active => {
+  if (active) {
+    void refreshCoverage();
+    return;
+  }
+  coverageId++;
+  closing.value = archiveOpen.value = recoveryOpen.value = false;
+  backupName.value = "";
+  reviewDialog.value = undefined;
+  closeTrace();
+  exportOpen.value = false;
+});
 watch(month, value => {
   if (!value || saving.value || writeLocked.value || dirtyCount.value || files.value?.find(item => item.name === selectedFile.value)?.months?.some(item => item.month === value)) return;
   const file = files.value?.find(item => item.months?.some(item => item.month === value));
@@ -917,8 +924,8 @@ watch(
 <template>
   <section aria-label="凭证草稿">
     <div v-if="layout === 'split'" class="voucher-steps" aria-label="做账流程">
-      <button type="button" :aria-busy="checking" :disabled="checking" @click="review()">
-        <b>1　核对资料</b><small>{{ checking ? "读取中…" : (month || suggested || "选择月份") + " · 查看明细" }}</small>
+      <button type="button" @click="review()">
+        <b>1　核对资料</b><small>{{ (month || suggested || "选择月份") + " · 前往月度核对" }}</small>
       </button>
       <button type="button" :class="{current: draft && !exportOpen}" :disabled="!draft" @click="startReview">
         <b>2　审核草稿</b><small>{{ !draft ? "请先生成草稿" : pendingCount + " 张待审 · " + problemCount + " 张待处理" }}</small>
@@ -928,13 +935,10 @@ watch(
       </button>
     </div>
     <div v-if="coverage && (month || suggested)" class="voucher-coverage">
-      <button v-for="(label,k) in labels" :key="k" type="button" :disabled="checking" :title="coverage.sources[k]?.reason" @click="review(k)">
+      <button v-for="(label,k) in labels" :key="k" type="button" :title="coverage.sources[k]?.reason" @click="review(k)">
         {{ label }} <small>{{ status(k) }}</small>
       </button>
     </div>
-    <WsModal v-if="ledger && active" title="核对资料" :subtitle="company.name" wide @close="ledger=undefined; refreshCoverage()">
-      <MonthReview :company="company" :ledger="ledger" :end="checkMonth || month || suggested || ''" :initial-kind="checkKind" :initial-keyword="checkNumber" />
-    </WsModal>
     <MonthClose v-if="closing && active" :company="company" :month="checkPeriod" :draft="selectedFile" editor
       @close="closing=false" @source="locateSource" @voucher="locateVoucher"/>
     <VoucherArchive v-if="archiveOpen && active" :key="companySourceKey(company)"
@@ -1249,7 +1253,7 @@ watch(
             <button v-else-if="voucher.review.flag" type="button" @click="openReview(voucher,'resolve')">解除标记</button>
             <button v-else type="button" @click="openReview(voucher,'flag')">标记问题</button>
             <button v-if="(voucher.review.flag || voucher.source_errors?.length || voucher.review.correction === 'open' || needsCorrection(voucher)) && !company.bound_source_roles?.length"
-              type="button" :disabled="checking" @click="checkOriginal(voucher)">核对原始资料</button>
+              type="button" @click="checkOriginal(voucher)">核对原始资料</button>
             <button type="button" @click="openReview(voucher,'note')">补充备注</button>
             <button type="button" @click="openReview(voucher,'history')">修改历史 ({{ voucher.review.event_count ?? voucher.review.events.length }})</button>
             <button type="button" @click="openReview(voucher,'restore')">版本对照</button>
@@ -1437,14 +1441,15 @@ watch(
 .voucher__lines input { border-color: transparent; background: transparent; min-height: 30px; width: 100%; }
 .voucher__lines input:hover, .voucher__lines input:focus { border-color: var(--line-strong); background: var(--surface); }
 .voucher__lines tfoot { background: var(--surface-2); }
-.voucher-steps { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); margin:0 0 10px; background:var(--surface-2); border-bottom:1px solid var(--line); }
-.voucher-steps button { display:grid; gap:3px; padding:10px 4px; color:var(--text); background:transparent; border:0; border-radius:0; height:auto; white-space:normal; }
-.voucher-steps .current { box-shadow:inset 0 -3px var(--text); }
-.voucher-steps button:hover:enabled { background:var(--ws-selected); }
+.voucher-steps { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); margin:0 0 10px; background:transparent; border-top:1px solid var(--line); border-bottom:1px solid var(--line); }
+.voucher-steps button { display:grid; gap:3px; padding:10px 8px; color:var(--text); background:transparent; border:0; border-right:1px solid var(--line); border-radius:0; height:auto; white-space:normal; transition:background-color 150ms var(--ws-ease), box-shadow 180ms var(--ws-ease); }
+.voucher-steps button:last-child { border-right:0; }
+.voucher-steps .current { box-shadow:inset 0 -2px var(--ws-lime-deep); background:color-mix(in srgb,var(--ws-selected) 55%,transparent); }
+.voucher-steps button:hover:enabled { background:var(--surface-2); }
 .voucher-steps small, .voucher-coverage small, .review-lines small { color:var(--muted); font-size:12px; font-weight:400; }
-.voucher-coverage, .voucher-origin, .voucher-checks { display:flex; flex-wrap:wrap; gap:5px 12px; align-items:center; margin:8px 0; }
-.voucher-coverage button, button.source-link { border:none; box-shadow:none; border-radius:2px; height:auto; min-height:24px; padding:1px 0; background:none; font-size:inherit; }
-.voucher-coverage button { font-size:12px; color:var(--text); }
+.voucher-coverage, .voucher-origin, .voucher-checks { display:flex; flex-wrap:wrap; gap:6px 14px; align-items:center; margin:8px 0; }
+.voucher-coverage button, button.source-link { border:none; box-shadow:none; border-radius:4px; height:auto; min-height:24px; padding:2px 6px; background:none; font-size:inherit; }
+.voucher-coverage button { font-size:12.5px; color:var(--text); transition:background-color 140ms var(--ws-ease); }
 .voucher-coverage button:hover, button.source-link:hover { background:var(--ws-selected); }
 button.source-link { color:var(--ws-source-link); text-decoration:underline; text-decoration-thickness:1px; text-underline-offset:3px; text-decoration-color:color-mix(in srgb,currentColor 50%,transparent); white-space:normal; text-align:inherit; overflow-wrap:anywhere; max-width:100%; }
 button.source-link:focus-visible { outline:2px solid currentColor; outline-offset:2px; }

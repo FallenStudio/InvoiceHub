@@ -31,8 +31,8 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-describe("N1-1: Automation dropdown navigation & sub-workflow shell (AUTO-01)", () => {
-  it("upgrades bookkeeping rail entry to 自动化 with accessible dropdown menu and sub-workflow views while preserving /bookkeeping", async () => {
+describe("N1-1: 5-pillar navigation, global Tools menu & legacy /bookkeeping workflow routes", () => {
+  it("routes 5 pillars + Tools menu cleanly while preserving /bookkeeping?workflow=invoicing|etax-readonly|tax and retiring extensions", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string) => {
@@ -87,6 +87,9 @@ describe("N1-1: Automation dropdown navigation & sub-workflow shell (AUTO-01)", 
         if (url.includes("/projects")) {
           return jsonResp({ ok: true, basis_label: "", assignments_revision: 0, projects: [], project_names: [], unassigned_invoices: [], manual_invoices: [], warnings: [], checks: [], checks_ok: true });
         }
+        if (url.includes("/costs/")) {
+          return jsonResp({ ok: true, complete: true, remote: false, pricing_date: new URL(url, "http://localhost").searchParams.get("pricing_date") || "", company_id: "co_1", warnings: [], sources: {}, items: [], total: 0, unacknowledged_alerts: [] });
+        }
         if (url === "/api/v1/agents/approvals") return jsonResp([]);
         if (url.startsWith("/api/v1/tax-kb/status")) {
           return jsonResp({
@@ -115,50 +118,57 @@ describe("N1-1: Automation dropdown navigation & sub-workflow shell (AUTO-01)", 
     });
     await flushPromises();
 
-    // Rail link preserves href="/bookkeeping" while displaying "自动化".
-    const autoLink = wrapper.get('.rail a[href="/bookkeeping"]');
-    expect(autoLink.text()).toContain("自动化");
+    // Rail exposes the 5 business pillars + Settings and retires top-level 自动化 / caret.
+    expect(wrapper.find(".rail-auto-caret").exists()).toBe(false);
+    const bookLink = wrapper.get('.rail a[href="/bookkeeping"]');
+    expect(bookLink.text()).toContain("做账");
 
-    // Clicking the caret button opens the accessible 5-item workflow menu.
-    await wrapper.get(".rail-auto-caret").trigger("click");
+    // Global Tools menu houses OCR, e-tax readonly and Agent utilities; temporary & sidebar shortcuts live at top level.
+    expect(wrapper.get('.rail a[href="/temporary"]').text()).toContain("临时识别");
+    const sidebarText = wrapper.get(".ws-sidebar").text();
+    expect(sidebarText).toContain("全局搜索发票");
+    expect(sidebarText).toContain("服务器链接（试验版）");
+    expect(sidebarText).toContain("税务知识库 · 办税日历");
+    await wrapper.findAll(".rail button").find((b) => b.text().includes("工具"))!.trigger("click");
     await flushPromises();
-    const menuItems = wrapper.findAll('.rail-auto-menu [role="menuitem"]');
-    expect(menuItems).toHaveLength(5);
-    expect(menuItems.map((item) => item.get("strong").text())).toEqual([
-      "凭证生成",
-      "自动化开票",
-      "电税只读取数与对账",
-      "税务测算与政策知识库",
-      "可扩展自动化槽位",
-    ]);
+    const toolsItems = wrapper.findAll('.rail-tools-menu [role="menuitem"]');
+    expect(toolsItems.map((item) => item.text())).toEqual(expect.arrayContaining([
+      "单文件 OCR",
+      "电税只读核对",
+      "Agent 与 MCP",
+    ]));
 
-    // Selecting "自动化开票" routes to /bookkeeping?workflow=invoicing and renders zero-auto-issue redline.
-    await menuItems[1]!.trigger("click");
-    await flushPromises();
-    expect(router.currentRoute.value.fullPath).toBe("/bookkeeping?workflow=invoicing");
-    const autoView = wrapper.get('[aria-label="自动化工作区"]');
-    expect(autoView.text()).toContain("绝不自动点击「发票开具」或「批量开具」");
-    expect(autoView.text()).toContain("pt:20260401");
-
-    // Switching via in-page workflow switcher to "电税只读取数与对账" shows defensive read-only 3-zone matrix.
-    await autoView.findAll('.auto-workflow-bar [role="tab"]')[2]!.trigger("click");
+    // Clicking "电税只读核对" routes to /bookkeeping?workflow=etax-readonly with permanent no-auto-filing guard.
+    await toolsItems.find((item) => item.text() === "电税只读核对")!.trigger("click");
     await flushPromises();
     expect(router.currentRoute.value.fullPath).toBe("/bookkeeping?workflow=etax-readonly");
-    expect(autoView.text()).toContain("本模块永久不做自动正式申报");
-    expect(autoView.text()).toContain("绿区 · 防御性只读白名单");
-    expect(autoView.text()).toContain("红区 · 永久物理禁区");
+    const etaxView = wrapper.get('[aria-label="电税只读核对工作区"]');
+    expect(etaxView.text()).toContain("本模块永久不做自动正式申报");
 
-    // Switching to "税务测算与政策知识库" works directly even before picking a company.
-    await autoView.findAll('.auto-workflow-bar [role="tab"]')[3]!.trigger("click");
+    // Switching to 经营 -> 开票草稿 routes to /bookkeeping?workflow=invoicing with zero-auto-issue redline.
+    await router.push("/business");
     await flushPromises();
-    expect(router.currentRoute.value.fullPath).toBe("/bookkeeping?workflow=tax");
-    expect(autoView.text()).toContain("税务公开知识库与 12366 实务问答");
-    expect(autoView.text()).toContain("外部 Agent 税务提案");
+    await wrapper.findAll(".pillar-menu button").find((b) => b.text() === "开票草稿")!.trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe("/bookkeeping?workflow=invoicing");
+    const invoicingView = wrapper.get('[aria-label="开票草稿工作区"]');
+    expect(invoicingView.text()).toContain("绝不自动点击「发票开具」或「批量开具」");
+    expect(invoicingView.text()).not.toContain("INV-B01");
+    expect(invoicingView.text()).not.toContain("SKILL.md");
 
-    // Switching back to "凭证生成" cleans the workflow query back to /bookkeeping.
-    await autoView.findAll('.auto-workflow-bar [role="tab"]')[0]!.trigger("click");
+    // Switching to 做账 -> 税费记录 routes to /bookkeeping?workflow=tax with embedded Tax KB tabs.
+    await router.push("/bookkeeping?workflow=tax");
     await flushPromises();
-    expect(router.currentRoute.value.fullPath).toBe("/bookkeeping");
+    const taxView = wrapper.get('[aria-label="税费记录工作区"]');
+    await taxView.findAll('.tax-kb-subtabs [role="tab"]')[1]!.trigger("click");
+    await flushPromises();
+    expect(taxView.text()).toContain("税务公开知识库与 12366 实务问答");
+    expect(taxView.text()).toContain("外部 Agent 税务提案");
+
+    // Retired ?workflow=extensions gracefully falls back to the home overview pillar.
+    await router.push("/bookkeeping?workflow=extensions");
+    await flushPromises();
+    expect(wrapper.get('.rail a[href="/"]').classes()).toContain("router-link-exact-active");
 
     wrapper.unmount();
   });

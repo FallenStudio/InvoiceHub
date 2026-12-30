@@ -46,8 +46,8 @@ UPDATE_CHANNEL_PRE_RELEASE_KINDS = {
 }
 CONTRACT_PATTERN = re.compile(r"^(?P<date>\d{4}-\d{2}-\d{2})-[a-z0-9][a-z0-9.-]*$")
 SPARKLE_NAMESPACE = "http://www.andymatuschak.org/xml-namespaces/sparkle"
-INVOICEHUB_NAMESPACE = "https://lyc1126.github.io/InvoiceHub/ns/update/1"
-RELEASES_ROOT = "https://github.com/lyc1126/InvoiceHub"
+INVOICEHUB_NAMESPACE = "https://fallenstudio.github.io/InvoiceHub/ns/update/1"
+RELEASES_ROOT = "https://github.com/FallenStudio/InvoiceHub"
 
 
 class UpdateMetadataError(ValueError):

@@ -131,6 +131,7 @@ watch(() => props.active, () => { send("activity"); showShutdown(); });
 watch(() => modules.shutdownRequests, showShutdown);
 watch(() => props.recovery, () => send("appearance"));
 watch(() => modules.refresh[props.module] ?? 0, reload);
+watch(() => modules.intent[props.module] ?? 0, reload);
 onMounted(() => { arm(); window.addEventListener("message", receive); window.addEventListener("workspace:appearance-sync", syncAppearance); });
 onBeforeUnmount(() => { mounted = false; modules.modals[props.module] = false; clearTimeout(timer); window.removeEventListener("message", receive); window.removeEventListener("workspace:appearance-sync", syncAppearance); });
 </script>

@@ -144,7 +144,7 @@ async function promote(): Promise<void> {
           <input v-model="renameDisk" type="checkbox" :disabled="busy || promoting || isMonitored || subdir.status !== 'present'">
           <span>同时重命名硬盘上的实际文件夹</span>
         </label>
-        <p v-if="isMonitored" class="muted">当前正在监控此文件夹，如需重命名硬盘文件夹请先切换监控目录（可只修改上方显示名称）。</p>
+        <p v-if="isMonitored" class="muted">此文件夹是当前监控目录。可直接修改上方显示名称，重命名硬盘文件夹前请先切换监控目录。</p>
         <p v-else-if="subdir.status !== 'present'" class="muted">硬盘上该文件夹目前缺失或不可用，仅可修改显示名称。</p>
         <label v-if="renameDisk" class="field">
           <span>{{ isExternal ? "新文件夹名（同一上级目录内）" : "新的公司内相对路径" }}</span>

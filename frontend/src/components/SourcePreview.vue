@@ -44,6 +44,13 @@ let keepAlive: ReturnType<typeof setInterval> | undefined;
 let releaseScrollLock: (() => void) | null = null;
 
 const file = computed(() => job.value?.files[fileIndex.value] ?? null);
+const kindLabel = computed(() => {
+  if ("kind" in props.preview) {
+    if (props.preview.kind === "bank_statement") return "对账单原件";
+    if (props.preview.kind === "receipt") return "回单原件";
+  }
+  return "原票";
+});
 const isOfd = computed(() => (file.value?.name || "").toLowerCase().endsWith(".ofd"));
 const visibleFiles = computed(() => (job.value?.files ?? []).slice(fileGroup.value * FILE_WINDOW, (fileGroup.value + 1) * FILE_WINDOW)
   .map((item, index) => ({ item, index: fileGroup.value * FILE_WINDOW + index })));
@@ -228,13 +235,13 @@ onBeforeUnmount(() => {
       aria-label="点击左侧遮罩关闭预览"
       @click="emit('close')"
     />
-    <aside ref="panel" class="compare-drawer source-preview" role="dialog" aria-modal="true" :aria-label="`${label} 原票`" @keydown.escape.stop.prevent="emit('close')">
+    <aside ref="panel" class="compare-drawer source-preview" role="dialog" aria-modal="true" :aria-label="`${label} ${kindLabel}`" @keydown.escape.stop.prevent="emit('close')">
       <header class="compare-drawer__head">
-        <h3>原票 · {{ label }}</h3>
-        <button ref="closeButton" type="button" class="source-preview__close" v-tooltip="'关闭原票（Esc / 点击左侧遮罩）'" aria-label="关闭原票" @click="emit('close')">×</button>
+        <h3>{{ kindLabel }} · {{ label }}</h3>
+        <button ref="closeButton" type="button" class="source-preview__close" :data-tooltip="`关闭${kindLabel}（Esc / 点击左侧遮罩）`" :aria-label="`关闭${kindLabel}`" @click="emit('close')">×</button>
       </header>
     <p v-if="error" class="banner banner--error" role="alert">{{ error }}</p>
-    <p v-if="loading && !job" class="muted" aria-busy="true">正在准备原票…</p>
+    <p v-if="loading && !job" class="muted" aria-busy="true">正在准备{{ kindLabel }}…</p>
     <template v-if="job && file">
       <p class="muted">第 {{ fileIndex + 1 }} / {{ job.files.length }} 个源文件 · {{ file.name }}</p>
       <template v-if="job.files.length > 1">
@@ -261,7 +268,7 @@ onBeforeUnmount(() => {
       <template v-if="file.preview_type === 'pages'">
         <InvoicePreviewZoomStage
           :src="pageUrl(file, page)"
-          :layer-url="/\.(pdf|ofd)$/i.test(file.file_name || file.name) && (file.page_url_template.startsWith('/api/v1/invoices/') || file.page_url_template.includes('/receipt-preview-jobs/')) ? pageUrl(file, page) + '/layer' : undefined"
+          :layer-url="/\.(pdf|ofd)$/i.test(file.file_name || file.name) && (file.page_url_template.startsWith('/api/v1/invoices/') || file.page_url_template.includes('/receipt-preview-jobs/') || file.page_url_template.includes('/bank/statement-preview-jobs/')) ? pageUrl(file, page) + '/layer' : undefined"
           :alt="`${file.name} 第 ${page} 页`"
           :reset-key="`${fileIndex}-${page}`"
           @error="onImageError"

@@ -123,6 +123,32 @@ describe("2s top toast, bottom undo snackbar, 300ms hover tooltip, and badge for
     await flushPromises();
   });
 
+  it("places v-tooltip to the right of the vertical desktop .rail so adjacent rail icons are never covered", async () => {
+    const Host = defineComponent({
+      directives: { tooltip: vTooltip },
+      template: `<aside class="rail"><button type="button" v-tooltip="'识别零散发票，不写入任何公司档案'">临时识别</button></aside>`,
+    });
+    const wrapper = mount(Host, { attachTo: document.body });
+    const rail = wrapper.get(".rail").element as HTMLElement;
+    const btn = wrapper.get("button");
+    vi.spyOn(rail, "getBoundingClientRect").mockReturnValue({
+      left: 0, right: 72, top: 0, bottom: 900, width: 72, height: 900, x: 0, y: 0, toJSON: () => ({}),
+    } as DOMRect);
+    vi.spyOn(btn.element, "getBoundingClientRect").mockReturnValue({
+      left: 6, right: 66, top: 120, bottom: 168, width: 60, height: 48, x: 6, y: 120, toJSON: () => ({}),
+    } as DOMRect);
+
+    await btn.trigger("mouseenter");
+    await vi.advanceTimersByTimeAsync(TOOLTIP_DELAY_MS);
+    const tip = document.body.querySelector<HTMLElement>(".ws-tooltip")!;
+    expect(tip.getAttribute("data-placement")).toBe("right");
+    expect(Number.parseInt(tip.style.left, 10)).toBeGreaterThanOrEqual(82);
+
+    await btn.trigger("mouseleave");
+    wrapper.unmount();
+    await flushPromises();
+  });
+
   it("formats unread notification badge with 0 hidden, 1..99 numeric, and 99+ above 99", () => {
     expect(formatNotificationBadge(0)).toBe("");
     expect(formatNotificationBadge(-3)).toBe("");

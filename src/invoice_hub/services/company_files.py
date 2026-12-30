@@ -94,7 +94,8 @@ def read_state(root: Path, name: str, key: str, *, object_pairs_hook=None) -> di
         raise ValueError(f"{name} 损坏，已保留原文件并拒绝写入。") from exc
 
 
-def write_state(root: Path, name: str, data: dict, *, expected_identity: list | None = None) -> None:
+def write_state(root: Path, name: str, data: dict, *, expected_identity: list | None = None,
+                create_only: bool = False) -> None:
     identity = directory_entry(root)
     if identity[0] != "present" or Path(name).name != name or (expected_identity is not None and identity != expected_identity):
         raise ValueError("公司目录不可用。")
@@ -102,6 +103,7 @@ def write_state(root: Path, name: str, data: dict, *, expected_identity: list | 
     if len(raw) > STATE_LIMIT_BYTES:
         raise ValueError("状态文件超过上限。")
     temporary = f".{name}.{secrets.token_hex(8)}.tmp"
+    created = False
     descriptor = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW) if os.open in os.supports_dir_fd else None
     try:
         if descriptor is not None:
@@ -111,25 +113,35 @@ def write_state(root: Path, name: str, data: dict, *, expected_identity: list | 
         options = {"dir_fd": descriptor} if descriptor is not None else {}
         path = temporary if descriptor is not None else root / temporary
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, **options)
+        created = True
         with os.fdopen(fd, "wb") as handle:
             handle.write(raw)
             handle.flush()
             os.fsync(handle.fileno())
         if directory_entry(root) != identity:
             raise ValueError("公司目录身份已变化，未写入。")
-        # Replace relative to the verified root handle. A parent swap must never
-        # redirect a confirmed profile or declaration into an unrelated directory.
-        if descriptor is not None:
+        # 初始化只能发布完整新文件。硬链接在目标已出现时原子失败，不能回退到覆盖式替换。
+        if create_only:
+            if descriptor is not None:
+                os.link(temporary, name, src_dir_fd=descriptor, dst_dir_fd=descriptor, follow_symlinks=False)
+            else:
+                os.link(root / temporary, root / name)
+        elif descriptor is not None:
+            # Replace relative to the verified root handle so parent swaps cannot redirect writes.
             os.replace(temporary, name, src_dir_fd=descriptor, dst_dir_fd=descriptor)
         else:
             os.replace(root / temporary, root / name)
     finally:
         try:
-            os.unlink(temporary, dir_fd=descriptor) if descriptor is not None else (root / temporary).unlink(missing_ok=True)
+            if created and descriptor is not None:
+                os.unlink(temporary, dir_fd=descriptor)
+            elif created and directory_entry(root) == identity:
+                (root / temporary).unlink(missing_ok=True)
         except FileNotFoundError:
             pass
-        if descriptor is not None:
-            os.close(descriptor)
+        finally:
+            if descriptor is not None:
+                os.close(descriptor)
 
 
 def check_revision(body: dict, data: dict) -> None:

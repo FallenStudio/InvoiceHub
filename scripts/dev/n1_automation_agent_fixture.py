@@ -64,6 +64,7 @@ def create_fixture(root: Path, runtime_root: Path | None = None):
     company = root / "N1 合成商贸公司"
     watch = company / "成本发票"
     watch.mkdir(parents=True)
+    (company / "开具发票").mkdir(parents=True)
 
     xml = """<?xml version="1.0" encoding="UTF-8"?>
 <EInvoice><Header><InvoiceNumber>25322000000099900001</InvoiceNumber><IssueDate>2026-12-01</IssueDate>

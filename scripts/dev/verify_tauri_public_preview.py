@@ -14,6 +14,12 @@ import tempfile
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+_SRC = str(Path(__file__).resolve().parents[2] / "src")
+if _SRC not in sys.path:
+    sys.path.insert(0, _SRC)
+
+from invoice_hub.release.content_scan import ReleaseContentError, scan_release_binaries  # noqa: E402
+
 PRODUCT_VERSION = "1.2.0"
 PACKAGE_ID = "com.invoicehub.macos.arm64.preview-dmg"
 RECEIPT_SCHEMA_VERSION = 4
@@ -198,6 +204,10 @@ def _verify_ofd_component(app: Path) -> None:
 
 
 def _verify_app_layout(app: Path) -> None:
+    try:
+        scan_release_binaries(app)
+    except ReleaseContentError as exc:
+        raise PublicPreviewVerificationError(str(exc)) from exc
     host = _json(app / "Contents/Resources" / HOST_NAME)
     updater = host.get("updater")
     if (

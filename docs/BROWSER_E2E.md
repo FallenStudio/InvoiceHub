@@ -4,6 +4,21 @@
 
 导航：[任务入口](architecture/AGENT_TASK_MAP.md#task-browser-e2e) · [页面规则](architecture/rules/WEB_UI.md) · [文件地图](architecture/FILE_MAP.md) · [架构入口](DEVELOPMENT_ARCHITECTURE.md)。
 
+## v1.2.0 候选版的页面回归
+
+`wave4_native_skins_e2e.mjs` 还检查按资料查路径，选择银行资料时指向对账单目录，切换抵扣资料后先显示候选冲突，选中后展示实际路径。核对本地目录的含税说明和总览的展开说明，五种外观不横向溢出。仅有两张进项票的合成汇总时，销项与差额均显示「—」。`month_review_e2e.mjs` 使用两侧均有汇总的样本，检查进项 300 元、销项 500 元，总览与账簿差额同为 200 元。
+
+三组主回归从当前公司选择器进入“经营”或“做账”。`workspace_p3_e2e.mjs` 通过银行“文件与导入”核查版式，`cost_v2_e2e.mjs` 等导航颜色过渡结束再测透明度和对比度，保持原阈值。配合以下独立夹具运行，统一使用 `node scripts/dev/<脚本名>`。
+
+| 专项脚本 | 核查点 |
+|---|---|
+| `wave0_ux_e2e.mjs`、`wave4_native_skins_e2e.mjs` | 工作区导航、原生模块和五种外观 |
+| `wave0_sources_taxkb_e2e.mjs` | 公司入口、知识库与日历，390px 时静止输入框占位文字可读 |
+| `month_review_e2e.mjs`、`voucher_pipeline_e2e.mjs` | 独立月度明细、返回矩阵和凭证草稿往返 |
+| `etax_readonly_e2e.mjs`、`n1_automation_agent_e2e.mjs` | 缺清单与零异常、预览和确认本机回写，隔离的 Agent 设置与审计 |
+
+`wave4_native_skins_e2e.mjs` 在临时公司旁新建合成目录，以 1440 和 390 像素宽度逐一检查五种外观。检查资料夹向导能排除内部底稿、显示格式和空目录、先查月份再选主目录。标准映射、额外导入和已登记映射三张表的操作均须在可视宽度内。切回已登记根目录时核对提交入口已撤下。脚本通过路径输入框操作，不覆盖系统选择器。
+
 ## 安装与运行
 
 后端使用项目 Python 3.14 虚拟环境，或通过 `PYTHON` 指定已安装运行依赖的解释器。Node 24、pnpm 版本与前端依赖分别由工作流、`frontend/package.json` 和 `frontend/pnpm-lock.yaml` 固定；Playwright 为精确开发依赖，默认启动它配套的 Chromium。

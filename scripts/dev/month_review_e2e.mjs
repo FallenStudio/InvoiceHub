@@ -27,31 +27,45 @@ await runBrowserScenario({name:"month-review",fixture:"wave4_native_skins_fixtur
       },url),hash);
     }
     await node("Wave4 测试公司").click();
+    const overview = page.locator(".company-overview:visible");
+    await overview.locator(".ledger-guide summary").click();
+    assert.deepEqual(await overview.locator(".overview-figure__val").allInnerTexts(), ["500.00", "300.00", "200.00"]);
+    assert.match(await overview.locator(".ledger-guide").innerText(), /本次合计 2 张[\s\S]+本次合计 1 张/);
+    await overview.locator(".overview-band-head__links button", {hasText:"发票账簿"}).click();
+    const ledger = page.locator('section[aria-label="发票账簿"]:visible');
+    await ledger.locator(".ledger-guide summary").click();
+    assert.match(await ledger.locator(".ledger-guide").innerText(), /销项不含税金额 − 进项不含税金额/);
+    assert.equal(await ledger.locator(".ledger tfoot td").nth(8).innerText(),"200.00");
+    await page.locator('.rail a', { hasText: '核对' }).click();
     const review = page.locator(".month-review:visible");
-    await review.getByRole("button",{name:"检查回单、抵扣与社保"}).click();
+    await review.getByRole("button",{name:"重新核对"}).waitFor();
     await review.getByRole("button",{name:"结账前核查"}).click();
     const check = page.getByRole("dialog",{name:"结账前核查"});
     await check.getByText(/项待核查/).waitFor();
     await check.getByRole("button",{name:"查资料"}).first().click();
     await review.locator(".review-detail").waitFor();
-    await review.getByRole("button",{name:"重新核对"}).waitFor();
-    const cell = (i,j)=>review.locator("table").first().locator("tbody tr").nth(i).locator("button").nth(j);
+    await review.getByRole("button",{name:"← 返回月度核对"}).click();
+    const cell = (i,j)=>review.locator("table.month-review-grid").locator("tbody tr").nth(i).locator("button").nth(j);
     const button = name=>page.getByRole("button",{name,exact:true});
     await cell(0,5).click();
     await button("确认无发生").click();
     await button("确认保存").click();
     await button("撤回无发生").waitFor();
+    await button("← 返回月度核对").click();
     assert.equal(await cell(0,5).innerText(),"已确认无发生");
+    await cell(0,5).click();
     await button("撤回无发生").click();
     await button("确认保存").click();
     await button("确认无发生").waitFor();
+    await button("← 返回月度核对").click();
     await cell(6,5).click();
     await button("确认无发生").click();
     await button("确认保存").click();
     await button("撤回无发生").waitFor();
+    await button("← 返回月度核对").click();
     assert.equal(await cell(6,5).innerText(),"已确认无发生");
-    await cell(0,4).click();
     await review.getByLabel("核对凭证草稿").selectOption({label:"凭证草稿_六月.xlsx"});
+    await cell(0,4).click();
     await review.getByText(/草稿 001/).first().waitFor();
     const invoice=review.locator(".compare-sources tr").filter({hasText:"25322000000044556601"});
     await invoice.getByRole("button",{name:"明细 25322000000044556601"}).click();
@@ -66,16 +80,30 @@ await runBrowserScenario({name:"month-review",fixture:"wave4_native_skins_fixtur
     await button("确认保存分摊").click();
     await invoice.getByText(/已分摊 45.50/).waitFor();
     await review.locator(".compare-sources").getByText("2026-07-01").waitFor();
+    await button("← 返回月度核对").click();
     await cell(2,5).click();
-    await review.getByLabel("查找业务").fill("旧项目");
-    const paymentDetail=review.getByRole("button",{name:"明细 第一笔货款",exact:true});
-    await paymentDetail.first().waitFor();
-    assert.equal(await paymentDetail.count(),1);
-    assert.equal(await review.getByRole("button",{name:"明细 第二笔货款",exact:true}).count(),0);
+    await review.locator("table.bank-flows-table").waitFor();
+    // The shell can clip an oversized grid while documentElement still fits.
+    const desktop = page.viewportSize();
+    for (const vw of [390, 786]) {
+      await page.setViewportSize({width:vw,height:844});
+      await review.locator(".bank-flows-table .ws-row-selectable").first().waitFor();
+      assert(await review.locator(".review-bank-detail").evaluate(detail => {
+        const filters = detail.querySelector(".bank-filter-bar");
+        const wrap = detail.querySelector(".overview-table-wrap");
+        return detail.scrollWidth <= detail.clientWidth + 1
+          && filters.getBoundingClientRect().right <= innerWidth + 1
+          && ["auto", "scroll"].includes(getComputedStyle(wrap).overflowX)
+          && (innerWidth >= 760 || wrap.scrollWidth > wrap.clientWidth);
+      }), `银行筛选在 ${vw}px 下应完整可见，宽表仅在表内滚动`);
+    }
+    await page.setViewportSize(desktop);
+    await button("← 返回月度核对").click();
     await cell(1,4).click();
     await review.getByRole("button",{name:"查计划"}).click();
     await page.getByText("未找到对应的本地计划。").waitFor();
     await page.keyboard.press("Escape");
+    await button("← 返回月度核对").click();
     await cell(0,4).click();
     await review.locator(".review-detail").waitFor();
     await review.locator(".compare-sources").first().waitFor();
@@ -92,11 +120,11 @@ await runBrowserScenario({name:"month-review",fixture:"wave4_native_skins_fixtur
         const r=await fetch("/api/v1/skins/"+name+"/enable",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
         if (!r.ok) throw Error(name+" "+r.status);
       },skin);
-      await page.goto(base+"/workspace/"+(skin==="no-skin" ? "?no_skin=1" : ""));
-      await node("Wave4 测试公司").click();
+      await page.goto(base+"/workspace/review/monthly"+(skin==="no-skin" ? "?no_skin=1" : ""));
+      await review.getByRole("button",{name:"重新核对"}).waitFor();
+      assert.equal(await cell(6,5).innerText(),"已确认无发生");
       await cell(0,4).click();
       await invoice.getByText(/已分摊 45.50/).waitFor();
-      assert.equal(await cell(6,5).innerText(),"已确认无发生");
       if (skin==="no-skin") assert.equal(await page.locator("#activeSkinStylesheet").count(),0);
       else assert.equal(await page.locator("#activeSkinStylesheet").getAttribute("data-skin-id"),skin);
       await invoice.getByRole("button",{name:"分摊"}).click();
@@ -118,14 +146,14 @@ await runBrowserScenario({name:"month-review",fixture:"wave4_native_skins_fixtur
         assert(!(await invoice.innerText()).includes("已分摊 45.50"));
       } else await page.keyboard.press("Escape");
     }
-    if (!(await node("成本发票").isVisible())) await page.locator(".ws-sidebar .ws-toggle").first().click();
+    await page.locator('.rail a', { hasText: '资料' }).click();
     await node("开具发票").click();
     await page.locator(".directory-invoices-table button[aria-label^='查计划 ']").first().click();
     await page.getByText("未找到对应的本地计划。").waitFor();
     await page.keyboard.press("Escape");
     await node("成本发票").click();
     const picker = page.waitForEvent("filechooser");
-    await page.getByRole("button",{name:"批量添加发票…"}).click();
+    await page.getByRole("button",{name:"＋ 添加发票"}).click();
     const chooser = await picker;
     assert(chooser.isMultiple());
     const pdf = execFileSync(python,["-c",`import fitz,sys

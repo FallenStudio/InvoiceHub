@@ -26,9 +26,9 @@ dependencies = [
 invoicehub = "invoice_hub.cli:main"
 
 [project.urls]
-Homepage = "https://lyc1126.github.io/InvoiceHub/"
-Source = "https://github.com/lyc1126/InvoiceHub"
-Changelog = "https://github.com/lyc1126/InvoiceHub/blob/main/CHANGELOG.md"
+Homepage = "https://fallenstudio.github.io/InvoiceHub/"
+Source = "https://github.com/FallenStudio/InvoiceHub"
+Changelog = "https://github.com/FallenStudio/InvoiceHub/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 dev = [

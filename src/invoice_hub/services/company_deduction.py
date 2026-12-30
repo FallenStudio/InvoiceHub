@@ -85,10 +85,22 @@ def statistics_period(root: Path, path: Path) -> str | None:
             text = "\n".join(page.get_text() for page in doc)
     except (OSError, ValueError, RuntimeError):
         return None
-    text = re.sub(r"\s+", "", text)
+    lines = [re.sub(r"\s+", "", line) for line in text.splitlines() if line.strip()]
+    text = "".join(lines)
     if not re.search(r"(?:抵扣|勾选|用途确认)[\u4e00-\u9fff]{0,12}统计(?:表|确认单)?", text):
         return None
     periods = set()
+    # 此版勾选统计结果按“所属月份”标注。只认独立月份行，不取打印日期或文件夹名。
+    # 月度核对和移动建议共用这里的结果，多页或两种标签有冲突时必须保持未知。
+    if "抵扣类勾选统计结果" in text:
+        for index, line in enumerate(lines):
+            if "所属月份" not in line:
+                continue
+            month = re.fullmatch(r"所属月份[：:](20[0-9]{2})年(0?[1-9]|1[0-2])月", line)
+            # PDF 可能把区间分隔符挤至下一行或下一页。
+            if not month or (index + 1 < len(lines) and re.match(r"[至到~～—–、\-]", lines[index + 1])):
+                return None
+            periods.add(f"{month[1]}-{int(month[2]):02d}")
     for label in re.finditer(r"(?:税款|税收)所属期(?:间)?[：:]?", text):
         # A date range or a malformed second label must not collapse to its first month.
         value = text[label.end():]
@@ -287,7 +299,7 @@ def build_deduction_check(cost_items: list[dict], data: DeductionInput, *, start
             tax_mismatch.append(entry)
 
     listed = set(selected) | {item["invoice_number"] for item in not_selected}
-    not_listed = {"special": [], "ordinary": 0, "unknown_type": []}
+    not_listed: dict = {"special": [], "ordinary": 0, "unknown_type": []}
     for number, invoice in sorted(invoices.items()):
         if number in listed or not in_range(invoice["month"]):
             continue

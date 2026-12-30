@@ -720,7 +720,7 @@ onMounted(async () => {
           role="tab"
           :aria-selected="viewMode === 'matches'"
           @click="viewMode = 'matches'; store.clearDocument(); store.clearNote(); refreshMatches()"
-        >本公司适用政策（本机匹配）</button>
+        >本公司政策候选（本机匹配）</button>
       </div>
 
       <template v-if="viewMode === 'library'">
@@ -1107,16 +1107,18 @@ onMounted(async () => {
                   <p class="muted tax-kb-doc-card__meta">
                     <template v-if="item.issuer?.endsWith('/ 统一税费知识库')">
                       <span v-if="item.doc_no">{{ item.doc_no }} · </span>
-                      来源站点 · {{ item.issuer.split(' / ')[0] }}
+                      <span>来源站点 · {{ item.issuer.split(' / ')[0] }}</span>
                     </template>
                     <template v-else>
-                      {{ [item.doc_no, item.issuer, documentRegion(item)].filter(Boolean).join(' · ') }}
+                      <span>{{ [item.doc_no, item.issuer, documentRegion(item)].filter(Boolean).join(' · ') }}</span>
                     </template>
-                  </p>
-                  <p v-if="!item.publish_date && !item.effective_from" class="muted tax-kb-doc-card__meta tax-kb-doc-card__dates">发布和生效日期均未载明</p>
-                  <p v-else class="muted tax-kb-doc-card__meta tax-kb-doc-card__dates">
-                    <span>{{ item.raw_url?.includes('/znhdzsknsrd/') && item.publish_date ? '发文' : '发布' }} <time v-if="item.publish_date" :datetime="item.publish_date">{{ item.publish_date }}</time><template v-else>日期未载明</template></span>
-                    <span>生效 <time v-if="item.effective_from" :datetime="item.effective_from">{{ item.effective_from }}</time><template v-else>日期未载明</template></span>
+                    <span class="tax-kb-doc-card__dates-inline">
+                      <template v-if="!item.publish_date && !item.effective_from"> · 发布和生效日期均未载明</template>
+                      <template v-else>
+                        <span> · {{ item.raw_url?.includes('/znhdzsknsrd/') && item.publish_date ? '发文' : '发布' }} <time v-if="item.publish_date" :datetime="item.publish_date">{{ item.publish_date }}</time><template v-else>日期未载明</template></span>
+                        <span> · 生效 <time v-if="item.effective_from" :datetime="item.effective_from">{{ item.effective_from }}</time><template v-else>日期未载明</template></span>
+                      </template>
+                    </span>
                   </p>
                   <div v-if="item.tax_tags?.length" class="tax-kb-doc-card__tax-tags">
                     <span v-for="tag in item.tax_tags" :key="tag" class="tag">{{ tag }}</span>

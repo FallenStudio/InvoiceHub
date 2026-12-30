@@ -1338,7 +1338,8 @@ html[data-active-skin="animal-island"] body[data-page="workspace"] {
   isolation: isolate;
   overflow-x: clip;
   overflow-y: hidden;
-  font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", Arial, sans-serif;
+  font-family: var(--ws-font-family, "Segoe UI", "PingFang SC", "Microsoft YaHei", Arial, sans-serif);
+  font-size: var(--ws-font-size, 14px);
   background:
     linear-gradient(180deg, rgba(255, 248, 219, .78), rgba(239, 228, 189, .68)),
     url("textures/leaf-confetti.png") center / 240px,
@@ -1363,28 +1364,38 @@ html[data-active-skin="animal-island"] body[data-page="workspace"]::after {
   background-position: center, 38% 72%;
 }
 
-:where(html[data-active-skin="animal-island"] body[data-page="workspace"]) :is(.module-context h2, .ws-start-welcome h1, .module-empty h2) {
+:where(html[data-active-skin="animal-island"] body[data-page="workspace"]) :is(.module-context h2, .home-tasks__title-group h1, .module-empty h2, .company-masthead h2) {
   font-family: var(--island-font);
 }
 
-/* The welcome card sits below the calendar. Keep the artwork inside its upper
-   corners and outside the text column, without clipping keyboard focus rings. */
-:where(html[data-active-skin="animal-island"] body[data-page="workspace"]) .ws-start-welcome {
+/* The home start workbench (Notion Markdown tasks + 12366 calendar). Keep soft
+   botanical corner accents strictly inside the upper corners behind content. */
+:where(html[data-active-skin="animal-island"] body[data-page="workspace"]) .home-workbench {
   position: relative;
+  isolation: isolate;
+  border-color: color-mix(in srgb, var(--line-strong) 62%, var(--line));
   background-image:
-    linear-gradient(transparent, rgba(255, 248, 219, .8) 30%),
-    radial-gradient(ellipse 35% 46% at bottom right, #6fc7a43b 98%, transparent),
-    radial-gradient(ellipse 28% 30% at bottom left, #f7c85342 98%, transparent),
+    linear-gradient(180deg, rgba(255, 250, 224, .88), rgba(252, 244, 210, .94)),
+    radial-gradient(ellipse 35% 46% at bottom right, #6fc7a428 98%, transparent),
+    radial-gradient(ellipse 28% 30% at bottom left, #f7c8532e 98%, transparent),
     url("textures/leaf-confetti.png"), url("textures/paper-grain.png");
+  background-size: auto, auto, auto, 240px, 180px;
 }
 
-:where(html[data-active-skin="animal-island"] body[data-page="workspace"]) .ws-start-welcome::before,
-:where(html[data-active-skin="animal-island"] body[data-page="workspace"]) .ws-start-welcome::after {
+:where(html[data-active-skin="animal-island"] body[data-page="workspace"]) .home-workbench > * {
+  position: relative;
+  z-index: 1;
+}
+
+:where(html[data-active-skin="animal-island"] body[data-page="workspace"]) .home-workbench::before,
+:where(html[data-active-skin="animal-island"] body[data-page="workspace"]) .home-workbench::after {
   content: "";
   position: absolute;
   top: 6px;
-  width: min(24%, 172px);
-  height: 68px;
+  z-index: 0;
+  width: min(22%, 164px);
+  height: 60px;
+  opacity: 0.42;
   pointer-events: none;
   background:
     radial-gradient(ellipse at 18% 46%, var(--island-mint-dark) 0 9%, transparent 10%),
@@ -1394,12 +1405,12 @@ html[data-active-skin="animal-island"] body[data-page="workspace"]::after {
   mask-image: linear-gradient(110deg, black 48%, transparent 88%);
 }
 
-:where(html[data-active-skin="animal-island"] body[data-page="workspace"]) .ws-start-welcome::before {
+:where(html[data-active-skin="animal-island"] body[data-page="workspace"]) .home-workbench::before {
   left: 6px;
   transform: rotate(-12deg);
 }
 
-:where(html[data-active-skin="animal-island"] body[data-page="workspace"]) .ws-start-welcome::after {
+:where(html[data-active-skin="animal-island"] body[data-page="workspace"]) .home-workbench::after {
   right: 6px;
   transform: scaleX(-1) rotate(-12deg);
 }
@@ -1493,7 +1504,7 @@ html[data-active-skin="animal-island"] body[data-page="workspace"]::after {
   background: color-mix(in srgb, var(--surface-2) 84%, transparent);
 }
 
-:where(html[data-active-skin="animal-island"] body[data-page="workspace"]) :is(.ws-menu, .month-picker__popover, .col-picker__menu) {
+:where(html[data-active-skin="animal-island"] body[data-page="workspace"]) :is(.ws-menu, .month-picker__popover, .col-picker__menu, .rail-tools-menu, .company-popover, .dir-sync-menu__list, .home-layout-menu) {
   border-color: color-mix(in srgb, var(--line-strong) 76%, transparent);
   background-color: var(--surface);
   background-image:
@@ -1502,15 +1513,37 @@ html[data-active-skin="animal-island"] body[data-page="workspace"]::after {
   background-size: auto, 180px;
 }
 
+:where(html[data-active-skin="animal-island"] body[data-page="workspace"]) .bank-drawer {
+  border-left: 2px solid color-mix(in srgb, var(--line-strong) 76%, transparent);
+  background-color: var(--surface);
+  background-image:
+    linear-gradient(180deg, rgba(255, 250, 224, 0.93), rgba(247, 236, 193, 0.95)),
+    url("textures/leaf-confetti.png"),
+    url("textures/paper-grain.png");
+  background-size: auto, 240px, 180px;
+}
+
+:where(html[data-active-skin="animal-island"] body[data-page="workspace"]) .rail-power {
+  border-color: color-mix(in srgb, var(--line-strong) 78%, transparent);
+  background: var(--surface-2);
+  box-shadow: 0 2px 0 rgba(131, 91, 49, 0.14);
+}
+
+:where(html[data-active-skin="animal-island"] body[data-page="workspace"]) :is(.overview-bank-nums, .settings-font-preview) {
+  background: color-mix(in srgb, var(--surface) 88%, var(--surface-2));
+  border-color: color-mix(in srgb, var(--line-strong) 56%, var(--line));
+}
+
 @media (max-width: 640px) {
   html[data-active-skin="animal-island"] body[data-page="workspace"]::before,
   html[data-active-skin="animal-island"] body[data-page="workspace"]::after {
     opacity: 0.12;
   }
 
-  :where(html[data-active-skin="animal-island"] body[data-page="workspace"]) .ws-start-welcome::before,
-  :where(html[data-active-skin="animal-island"] body[data-page="workspace"]) .ws-start-welcome::after {
-    height: 48px;
+  :where(html[data-active-skin="animal-island"] body[data-page="workspace"]) .home-workbench::before,
+  :where(html[data-active-skin="animal-island"] body[data-page="workspace"]) .home-workbench::after {
+    height: 44px;
+    opacity: 0.24;
   }
 
   :where(html[data-active-skin="animal-island"] body[data-page="workspace"]) :is(.ws-modal, .source-preview-layer > .compare-drawer.source-preview, .server-panel)::before,

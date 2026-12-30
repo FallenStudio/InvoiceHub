@@ -114,7 +114,7 @@ verify_app_layout() {
   [[ "$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$plist")" == "13.0" ]] || die "$label minimum macOS version is invalid."
   [[ "$(/usr/libexec/PlistBuddy -c 'Print :InvoiceHubReleaseMode' "$plist")" == "true" ]] || die "$label is not in release mode."
   [[ "$(/usr/libexec/PlistBuddy -c 'Print :SUEnableAutomaticChecks' "$plist")" == "false" ]] || die "$label has invalid Sparkle automatic-check settings."
-  [[ "$(/usr/libexec/PlistBuddy -c 'Print :SUFeedURL' "$plist")" == "https://lyc1126.github.io/InvoiceHub/updates/stable/appcast.xml" ]] || die "$label has an invalid Sparkle feed URL."
+  [[ "$(/usr/libexec/PlistBuddy -c 'Print :SUFeedURL' "$plist")" == "https://fallenstudio.github.io/InvoiceHub/updates/stable/appcast.xml" ]] || die "$label has an invalid Sparkle feed URL."
   [[ -n "$(/usr/libexec/PlistBuddy -c 'Print :SUPublicEDKey' "$plist")" ]] || die "$label is missing SUPublicEDKey."
   file "$contents/MacOS/InvoiceHubMac" | grep -q 'arm64' || die "$label executable is not arm64."
   file "$python" | grep -q 'arm64' || die "$label embedded Python is not arm64."

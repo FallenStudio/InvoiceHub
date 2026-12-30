@@ -36,6 +36,11 @@ DEFAULT_ROOT = Path(__file__).resolve().parents[2]
 if str(DEFAULT_ROOT / "src") not in sys.path:
     sys.path.insert(0, str(DEFAULT_ROOT / "src"))
 
+from invoice_hub.release.content_scan import (  # noqa: E402
+    ReleaseContentError,
+    release_build_env,
+    scan_release_binaries,
+)
 from invoice_hub.release.verify_tauri_windows_portable import (  # noqa: E402 -- path bootstrap first
     ARCHIVE_NAME,
     CORE_DIRECTORY_NAME,
@@ -46,7 +51,9 @@ from invoice_hub.release.verify_tauri_windows_portable import (  # noqa: E402 --
     SBOM_PATH,
     sha256_file,
     validate_tauri_windows_receipt,
-    verify_tauri_windows_portable,
+)
+from invoice_hub.release.verify_tauri_windows_portable import (  # noqa: E402
+    verify_tauri_windows_portable as _verify_package,
 )
 from invoice_hub.version import (  # noqa: E402
     PRODUCT_VERSION,
@@ -252,7 +259,7 @@ def _validate_runtime(runtime_root: Path, dependency_lock: Path) -> tuple[Path, 
         relative = item.relative_to(python_root)
         if item.is_symlink():
             raise TauriWindowsPortableError(f"locked Windows runtime contains a symlink: {relative}")
-        if item.name == "__pycache__" or (item.is_file() and item.suffix.casefold() in {".pyc", ".pyo"}):
+        if item.name.casefold() == "__pycache__" or (item.is_file() and item.suffix.casefold() in {".pyc", ".pyo"}):
             raise TauriWindowsPortableError(f"locked Windows runtime contains cache content: {relative}")
         folded = tuple(part.casefold() for part in relative.parts)
         if len(folded) >= 1 and folded[0] in {"doc", "scripts"}:
@@ -497,6 +504,7 @@ def _assert_windows_x64(system: str | None = None, machine: str | None = None) -
 
 
 def build_command(root: Path, pnpm: Path, manifest_sha256: str) -> tuple[list[str], dict[str, str]]:
+    raw_root = root
     root = _require_root(root)
     pnpm = _require_file(pnpm, "--pnpm")
     if not SHA256_PATTERN.fullmatch(manifest_sha256):
@@ -511,7 +519,7 @@ def build_command(root: Path, pnpm: Path, manifest_sha256: str) -> tuple[list[st
         "--no-bundle",
     ]
     environment = {
-        **os.environ,
+        **release_build_env(raw_root, raw_root / STAGING_RELATIVE_PATH),
         "INVOICE_HUB_BUNDLE_MANIFEST_SHA256": manifest_sha256,
         "INVOICE_HUB_DESKTOP_PROFILE": "release",
     }
@@ -599,6 +607,21 @@ def _receipt_payload(stage_result: WindowsStageResult, verification: dict[str, A
     }
 
 
+def _check_product(path: Path) -> None:
+    try:
+        scan_release_binaries(path)
+    except (ReleaseContentError, zipfile.BadZipFile, OSError) as exc:
+        raise TauriWindowsPortableError(str(exc)) from exc
+
+
+def verify_tauri_windows_portable(
+    archive_path: Path, *, execute_runtime_probe: bool | None = None,
+) -> dict[str, Any]:
+    # Check actual ZIP members before the existing verifier can run the runtime.
+    _check_product(archive_path)
+    return _verify_package(archive_path, execute_runtime_probe=execute_runtime_probe)
+
+
 def build(
     root: Path,
     builder_python: Path,
@@ -609,9 +632,10 @@ def build(
     source_commit: str | None = None,
 ) -> dict[str, Any]:
     _assert_windows_x64()
+    raw_root = root
     root = _require_root(root)
     stage_result = stage(root, builder_python, runtime_dir, source_commit=source_commit)
-    command, environment = build_command(root, pnpm, stage_result.host_manifest_sha256)
+    command, environment = build_command(raw_root, pnpm, stage_result.host_manifest_sha256)
     completed = subprocess.run(command, cwd=root, env=environment, check=False)
     if completed.returncode != 0:
         raise TauriWindowsPortableError(f"Tauri Windows host build failed with exit status {completed.returncode}")
@@ -623,6 +647,7 @@ def build(
 
     destination = Path(output_dir or (root / "dist" / f"tauri-windows-v{PRODUCT_VERSION}")).resolve()
     archive = destination / ARCHIVE_NAME
+    _check_product(stage_result.staging_dir)
     files = _collect_payload_files(stage_result.staging_dir)
     files[FILES_MANIFEST_NAME] = _contents_manifest(files)
     _write_zip(archive, files, stage_result.source_timestamp)
