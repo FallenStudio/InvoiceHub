@@ -1101,13 +1101,19 @@
 | 文件 | 职责与约束 |
 |---|---|
 | `docs/USER_GUIDE.md` | 面向使用者的目录、汇总、成本、单据、监控及外观恢复说明；README 的详细操作入口。 |
-| `docs/screenshots/README.md` | 七张 `v1.0.0` 脱敏合成示例截图的来源、覆盖模块与脱敏核查说明；不保存原始业务 DOM。 |
-| `docs/screenshots/invoicehub-workspace-home.png` | `v1.0.0` 多公司工作区首页与监控目录发票列表脱敏示例截图。 |
-| `docs/screenshots/invoicehub-original-preview.png` | `v1.0.0` 原始电子发票侧滑高清预览脱敏示例截图（合成带水印电子专票 PDF）。 |
-| `docs/screenshots/invoicehub-global-search.png` | `v1.0.0` 跨公司全局检索（`⌘K / Ctrl+K`，WS-11）脱敏示例截图。 |
-| `docs/screenshots/invoicehub-file-browser.png` | `v1.0.0` 通用文件浏览与无覆盖导入（WS-12）脱敏示例截图。 |
-| `docs/screenshots/invoicehub-cost-v2.png` | `v1.0.0` 成本分析 V2 按品类单位毛利分析脱敏示例截图。 |
-| `docs/screenshots/invoicehub-reconciliation.png` | `v1.0.0` 成本发票与开具发票进销存账目核对脱敏示例截图。 |
-| `docs/screenshots/invoicehub-vouchers.png` | `v1.0.0` 凭证草稿审核、借贷平衡校验与导出脱敏示例截图。 |
+| `docs/screenshots/README.md` | 十三张 `v1.2.0` 候选版脱敏合成示例截图（7 张更新 + 6 张新增）的来源、覆盖模块与脱敏核查说明；不保存原始业务 DOM。 |
+| `docs/screenshots/invoicehub-workspace-home.png` | `v1.2.0` 极简细线台账「公司总览」与五柱工作区导航脱敏示例截图。 |
+| `docs/screenshots/invoicehub-home-workbench.png` | `v1.2.0` 首页双栏工作台（Markdown 日程待办、截止提醒与 12366 办税日历联动）脱敏示例截图。 |
+| `docs/screenshots/invoicehub-visual-guide.png` | `v1.2.0` 全系统可视化交互导览弹窗（`VisualAtlas` 9 模块业务流图与热点图解）脱敏示例截图。 |
+| `docs/screenshots/invoicehub-original-preview.png` | `v1.2.0` 新版发票目录与原始电子发票侧滑高清预览脱敏示例截图（合成带水印电子专票 PDF）。 |
+| `docs/screenshots/invoicehub-global-search.png` | `v1.2.0` 跨公司全局检索（`⌘K / Ctrl+K`，WS-11）双公司命中脱敏示例截图。 |
+| `docs/screenshots/invoicehub-file-browser.png` | `v1.2.0` 通用文件浏览与无覆盖导入（WS-12）脱敏示例截图。 |
+| `docs/screenshots/invoicehub-bank-workspace.png` | `v1.2.0` 独立银行流水四页签工作台与余额链校验脱敏示例截图。 |
+| `docs/screenshots/invoicehub-month-review.png` | `v1.2.0` 独立全宽「月度资料核对」多月完整度矩阵脱敏示例截图。 |
+| `docs/screenshots/invoicehub-reconciliation.png` | `v1.2.0` 成本发票与开具发票进销存账目核对脱敏示例截图。 |
+| `docs/screenshots/invoicehub-cost-v2.png` | `v1.2.0` 成本分析 V2 统一台账与核对脱敏示例截图。 |
+| `docs/screenshots/invoicehub-vouchers.png` | `v1.2.0` 凭证草稿审核、借贷平衡校验与导出脱敏示例截图。 |
+| `docs/screenshots/invoicehub-tax-kb.png` | `v1.2.0` 免登录税务知识库本地缓存检索与政策条目脱敏示例截图。 |
+| `docs/screenshots/invoicehub-agent-mcp.png` | `v1.2.0` 本机只读 Agent 与 MCP 设置中心脱敏示例截图。 |
 
 以上只用于 GitHub 文档展示，不增加包内业务资源或改变当前 Release 输入。

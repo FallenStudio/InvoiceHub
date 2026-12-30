@@ -2,6 +2,12 @@
 
 ## 未发布
 
+### 2026-12-30 更新 GitHub 首页 README（`v1.2.0` 候选特性与修复梳理）及 13 张全脱敏系统截图
+
+- 按所有者明确授权，基于隔离合成环境（虚构双公司 `星河机电科技有限公司（示例）` 与 `晨曦建材商贸有限公司（示例）`，零 PNG 元数据与零本机路径）刷新原有 7 张 `docs/screenshots/*.png` 并新增首页工作台、全系统可视化导览、银行流水四页签工作台、独立月度资料核对、税务知识库与本机只读 Agent/MCP 共 6 张新板块截图；同步更新 `README.md`（全部 GitHub 链接迁至 `FallenStudio/InvoiceHub`，明确区分当前公开下载 `v1.0.0` 与 `v1.2.0` 候选预览边界）、`docs/screenshots/README.md` 与 `docs/architecture/FILE_MAP.md`。
+- 纯文档与展示截图更新，不改变 `main` 上的 `v1.0.0` 源码与双平台发布产物（`v1.2.0` 候选代码与打包隐私门禁保留在 `codex/v1.2-ux-redesign` 待重打双平台成品验收后再合并）。
+- 验证范围：全部 13 张 PNG 逐张视觉目检与零元数据核查通过、`tests/test_development_documentation.py` 与 `git diff --check` 全绿；纯文档变更未重跑 `v1.0.0` 产品代码全回归或重打安装包。
+
 ### 2026-11-27 准备 v1.0.0 双平台 Draft Release 并更新 README 脱敏示例预览与下载地址
 
 - 需求与起点：基于双平台同源验收通过的干净主线 `main@ba259c3f5d16b360979390b84170b26f5e6908a3`（双平台 `core_build_id` 均为 `8f698c1ebf5d2745592c9d69f336ac205bbe8c940abbcc59153a35e6fa37d212`），新建隔离文档 worktree `../InvoiceHub-v100-docs`（分支 `codex/v100-readme-release-preview`），完成两项发布准备：（1）在本地忽略目录 `dist/candidates/20261127-v1.0.0-release/` 组装双平台 `v1.0.0` 全部 10 项发布资产、交叉核对哈希并创建 GitHub `v1.0.0` Draft Release（不提前公开、不切换公开更新 Feed）；（2）按用户要求更新 GitHub 首页 `README.md`，用 100% 脱敏的 `v1.0.0` 合成示例截屏替换旧版 `v0.3.0-alpha.2` 空态截屏，展示多公司工作区、原始电子专票预览及全部新模块，并标明 `v1.0.0` 更新要点与双平台下载地址（按 `docs/architecture/rules/RELEASE.md`，纯文档更新不触发二进制重打）。
