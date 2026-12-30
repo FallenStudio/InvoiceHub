@@ -1,6 +1,10 @@
 from __future__ import annotations
 
 import argparse
+import base64
+import csv
+import hashlib
+import io
 import json
 import os
 import re
@@ -183,6 +187,8 @@ _WIDE_USER_PATH = re.compile(
 )
 _BYTECODE = (".pyc", ".pyo")
 _NATIVE = (".exe", ".dll", ".pyd", ".so", ".dylib")
+_NESTED_ARCHIVES = (".zip", ".egg", ".whl")
+_MAX_NESTED_ARCHIVE_DEPTH = 4
 _MAGIC = (
     b"MZ",
     b"\xfe\xed\xfa\xce",
@@ -197,6 +203,10 @@ _MAGIC = (
 _PUBLIC_CI_RUNNER_USERS = {"runner", "runneradmin"}
 
 
+def _is_confirmed_github_actions() -> bool:
+    return os.environ.get("GITHUB_ACTIONS", "").casefold() == "true"
+
+
 def _is_public_ci_runner_path(value: str) -> bool:
     normalized = value.replace("\\", "/").rstrip("/").casefold()
     parts = [part for part in normalized.split("/") if part]
@@ -208,6 +218,88 @@ def _is_public_ci_runner_path(value: str) -> bool:
                 not tail or (len(tail) == 1 and tail[0] in {".cargo", ".rustup"})
             )
     return False
+
+
+def _parse_wheel_record(record_name: str, text: str) -> dict[str, bytes]:
+    normalized = record_name.replace("\\", "/").lstrip("/")
+    path = PurePosixPath(normalized)
+    parts_lower = [part.casefold() for part in path.parts]
+    if (
+        len(parts_lower) < 3
+        or parts_lower[-1] != "record"
+        or not parts_lower[-2].endswith(".dist-info")
+        or parts_lower[-3] != "site-packages"
+    ):
+        return {}
+    site_prefix = list(parts_lower[:-2])
+    digests: dict[str, bytes] = {}
+    try:
+        rows = list(csv.reader(io.StringIO(text)))
+    except csv.Error:
+        return {}
+    for row in rows:
+        if len(row) < 2 or not row[0] or not row[1].startswith("sha256="):
+            continue
+        raw_rel = row[0].replace("\\", "/")
+        rel = PurePosixPath(raw_rel)
+        if rel.is_absolute() or re.match(r"^[A-Za-z]:", raw_rel):
+            continue
+        resolved = list(site_prefix)
+        escaped = False
+        for part in rel.parts:
+            if part in {"", "."}:
+                continue
+            if part == "..":
+                if len(resolved) <= len(site_prefix):
+                    escaped = True
+                    break
+                resolved.pop()
+            else:
+                resolved.append(part.casefold())
+        if escaped:
+            continue
+        encoded_hash = row[1].removeprefix("sha256=")
+        try:
+            raw_digest = base64.urlsafe_b64decode(
+                encoded_hash + "=" * (-len(encoded_hash) % 4)
+            )
+        except (ValueError, TypeError):
+            continue
+        if len(raw_digest) == 32:
+            digests["/".join(resolved)] = raw_digest
+    return digests
+
+
+def _collect_verified_wheel_digests(root: Path) -> dict[str, bytes]:
+    digests: dict[str, bytes] = {}
+    if root.is_file() and root.suffix.casefold() == ".zip":
+        with zipfile.ZipFile(root) as archive:
+            for info in archive.infolist():
+                if info.is_dir():
+                    continue
+                lower = info.filename.replace("\\", "/").casefold()
+                if "/site-packages/" in f"/{lower}" and lower.endswith(".dist-info/record"):
+                    try:
+                        text = archive.read(info).decode("utf-8")
+                    except UnicodeDecodeError:
+                        continue
+                    digests.update(_parse_wheel_record(info.filename, text))
+    elif root.is_dir():
+        for directory, _subdirs, files in root.walk(on_error=lambda err: (_ for _ in ()).throw(err)):
+            if directory.name.casefold().endswith(".dist-info") and directory.parent.name.casefold() == "site-packages":
+                for leaf in files:
+                    if leaf.casefold() != "record":
+                        continue
+                    path = directory / leaf
+                    if path.is_symlink() or not path.is_file():
+                        continue
+                    rel = path.relative_to(root).as_posix()
+                    try:
+                        text = path.read_text(encoding="utf-8")
+                    except (OSError, UnicodeDecodeError):
+                        continue
+                    digests.update(_parse_wheel_record(rel, text))
+    return digests
 
 
 def _binary_needles(
@@ -247,12 +339,7 @@ def scan_release_binary_paths(
     name: str, content: bytes, *, extra_forbidden: Sequence[bytes] = ()
 ) -> None:
     """Inspect native/bytecode bytes without executing or unmarshalling them."""
-    _check_binary(
-        name,
-        content,
-        _binary_needles(extra_forbidden),
-        _binary_needles(extra_forbidden, exclude_public_ci_homes=True),
-    )
+    _check_binary(name, content, _binary_needles(extra_forbidden))
 
 
 def _check_binary(
@@ -260,23 +347,34 @@ def _check_binary(
     content: bytes,
     project_needles: Sequence[bytes],
     dependency_needles: Sequence[bytes] | None = None,
+    *,
+    verified_wheel_digests: Mapping[str, bytes] | None = None,
 ) -> None:
-    path = PurePosixPath(name.replace("\\", "/").casefold())
-    # Locked runtimes and wheels can retain unrelated upstream builder names
-    # (including generic public CI runner homes like C:\Users\runneradmin on PyPI wheels).
-    # Never extend that allowance to our host, bytecode, staging, repo or personal roots.
+    lower_name = name.replace("\\", "/").lstrip("/").casefold()
+    outer_path = PurePosixPath(lower_name.split("!", 1)[0])
+    leaf_name = PurePosixPath(lower_name.split("!")[-1]).name
+    # Locked runtimes and wheels (including stdlib ensurepip bundled pip wheels)
+    # can retain unrelated upstream builder names. Public CI runner home exemptions
+    # additionally require GITHUB_ACTIONS=true, a non-nested site-packages path,
+    # AND cryptographic SHA-256 provenance matching a sibling *.dist-info/RECORD.
     dependency = (
         (
-            path.parts[:1] == ("python",)
-            or path.parts[:3] == ("contents", "resources", "python")
-            or "site-packages" in path.parts[:-1]
+            outer_path.parts[:1] == ("python",)
+            or outer_path.parts[:3] == ("contents", "resources", "python")
+            or "site-packages" in outer_path.parts[:-1]
         )
-        and not path.name.startswith("invoicehub")
-        and not path.name.endswith(_BYTECODE)
+        and not leaf_name.startswith("invoicehub")
+        and not leaf_name.endswith(_BYTECODE)
     )
-    active_needles = (
-        dependency_needles if (dependency and dependency_needles is not None) else project_needles
+    proven_locked_wheel = (
+        "!" not in lower_name
+        and dependency
+        and dependency_needles is not None
+        and verified_wheel_digests is not None
+        and "site-packages" in outer_path.parts[:-1]
+        and verified_wheel_digests.get(lower_name) == hashlib.sha256(content).digest()
     )
+    active_needles = dependency_needles if proven_locked_wheel else project_needles
     data = content.lower().replace(b"\\", b"/")
     if any(needle in data for needle in active_needles):
         raise ReleaseContentError(f"build host or staging path found in {name}")
@@ -287,17 +385,43 @@ def _check_binary(
 
 
 def scan_release_binaries(root: Path, *, extra_forbidden: Sequence[bytes] = ()) -> int:
-    """Gate a staged tree, executable or finished ZIP, including empty cache directories."""
+    """Gate a staged tree, executable or finished ZIP, including nested Python archives."""
     root = Path(root)
     project_needles = _binary_needles(extra_forbidden)
-    dependency_needles = _binary_needles(extra_forbidden, exclude_public_ci_homes=True)
+    in_ci = _is_confirmed_github_actions()
+    dependency_needles = (
+        _binary_needles(extra_forbidden, exclude_public_ci_homes=True) if in_ci else None
+    )
+    verified_wheel_digests = (
+        _collect_verified_wheel_digests(root) if in_ci else {}
+    )
 
     def check_name(name: str) -> None:
-        if "__pycache__" in PurePosixPath(name.replace("\\", "/").casefold()).parts:
-            raise ReleaseContentError(f"Python bytecode cache is forbidden in {name}")
+        for segment in name.split("!"):
+            if "__pycache__" in PurePosixPath(segment.replace("\\", "/").casefold()).parts:
+                raise ReleaseContentError(f"Python bytecode cache is forbidden in {name}")
 
-    def inspect(name: str, stream: BinaryIO) -> int:
+    def inspect(name: str, stream: BinaryIO, *, depth: int = 0) -> int:
         lower = name.casefold().replace("\\", "/")
+        if lower.endswith(_NESTED_ARCHIVES) and depth < _MAX_NESTED_ARCHIVE_DEPTH:
+            raw = stream.read()
+            try:
+                nested = zipfile.ZipFile(io.BytesIO(raw))
+            except zipfile.BadZipFile:
+                nested = None
+            if nested is not None:
+                nested_count = 0
+                with nested:
+                    for info in nested.infolist():
+                        nested_name = f"{name}!{info.filename}"
+                        check_name(nested_name)
+                        if not info.is_dir():
+                            with nested.open(info) as nested_member:
+                                nested_count += inspect(
+                                    nested_name, nested_member, depth=depth + 1
+                                )
+                return nested_count
+            stream = io.BytesIO(raw)
         header = stream.read(4)
         if not (
             lower.endswith((*_NATIVE, *_BYTECODE, "invoicehub-desktop", "invoicehub"))
@@ -305,7 +429,13 @@ def scan_release_binaries(root: Path, *, extra_forbidden: Sequence[bytes] = ()) 
             or header.startswith(_MAGIC)
         ):
             return 0
-        _check_binary(name, header + stream.read(), project_needles, dependency_needles)
+        _check_binary(
+            name,
+            header + stream.read(),
+            project_needles,
+            dependency_needles,
+            verified_wheel_digests=verified_wheel_digests,
+        )
         if lower.endswith(_BYTECODE):
             raise ReleaseContentError(f"Python bytecode is forbidden in {name}")
         return 1

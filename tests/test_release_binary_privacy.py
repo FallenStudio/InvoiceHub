@@ -345,9 +345,12 @@ def test_core_windows_verifier_blocks_privacy_violations_before_extract(
     assert extracted == []
 
 
-def test_public_ci_runner_home_allowed_only_for_locked_wheels_not_project_host(
+def test_public_ci_runner_home_requires_github_actions_and_record_provenance(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    import base64
+    import hashlib
+
     runner_home = "C:" + r"\Users\runneradmin"
     monkeypatch.setenv("USERPROFILE", runner_home)
     monkeypatch.setenv("CARGO_HOME", runner_home + r"\.cargo")
@@ -355,15 +358,83 @@ def test_public_ci_runner_home_allowed_only_for_locked_wheels_not_project_host(
         b"MZ"
         + (runner_home + r"\.cargo\registry\src\index.crates.io\aho-corasick").encode()
     )
-    wheel = tmp_path / "python/Lib/site-packages/pydantic_core/_pydantic_core.pyd"
+    digest_b64 = (
+        base64.urlsafe_b64encode(hashlib.sha256(wheel_bytes).digest())
+        .decode("ascii")
+        .rstrip("=")
+    )
+    site_packages = tmp_path / "python/Lib/site-packages"
+    wheel = site_packages / "pydantic_core/_pydantic_core.pyd"
     wheel.parent.mkdir(parents=True)
     wheel.write_bytes(wheel_bytes)
+    record = site_packages / "pydantic_core-2.46.4.dist-info/RECORD"
+    record.parent.mkdir(parents=True)
+    record.write_text(
+        f"pydantic_core/_pydantic_core.pyd,sha256={digest_b64},{len(wheel_bytes)}\n",
+        encoding="utf-8",
+    )
+
+    # Outside confirmed GitHub Actions, even a personal account named runner/runneradmin is rejected.
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    with pytest.raises(ReleaseContentError, match="_pydantic_core.pyd"):
+        scan_release_binaries(tmp_path)
+
+    # Inside confirmed GitHub Actions with matching RECORD SHA-256, locked wheel passes.
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
     assert scan_release_binaries(tmp_path) == 1
+
+    # Tampering the wheel breaks RECORD SHA-256 provenance and fails immediately.
+    wheel.write_bytes(wheel_bytes + b"tampered")
+    with pytest.raises(ReleaseContentError, match="_pydantic_core.pyd"):
+        scan_release_binaries(tmp_path)
+    wheel.write_bytes(wheel_bytes)
+
+    # Unproven binaries outside RECORD (e.g. python/custom.pyd) are rejected even in CI.
+    custom = tmp_path / "python/custom.pyd"
+    custom.write_bytes(wheel_bytes)
+    with pytest.raises(ReleaseContentError, match="custom.pyd"):
+        scan_release_binaries(tmp_path)
+    custom.unlink()
 
     # Our compiled host executable must still reject runneradmin paths with zero tolerance.
     with pytest.raises(ReleaseContentError, match="InvoiceHub.exe"):
         scan_release_binary_paths("InvoiceHub.exe", wheel_bytes)
-    # Repo root and staging markers remain forbidden even inside locked wheels.
-    wheel.write_bytes(b"MZ" + b".windows-portable-staging")
-    with pytest.raises(ReleaseContentError):
+
+    # Staging markers remain forbidden even with a matching RECORD entry in CI.
+    staged_bytes = b"MZ" + b".windows-portable-staging"
+    staged_b64 = (
+        base64.urlsafe_b64encode(hashlib.sha256(staged_bytes).digest())
+        .decode("ascii")
+        .rstrip("=")
+    )
+    wheel.write_bytes(staged_bytes)
+    record.write_text(
+        f"pydantic_core/_pydantic_core.pyd,sha256={staged_b64},{len(staged_bytes)}\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ReleaseContentError, match="_pydantic_core.pyd"):
         scan_release_binaries(tmp_path)
+
+
+def test_nested_python_archives_block_bytecode_in_trees_and_zips(
+    tmp_path: Path,
+) -> None:
+    import io
+
+    egg_buf = io.BytesIO()
+    with zipfile.ZipFile(egg_buf, "w", zipfile.ZIP_DEFLATED) as egg:
+        egg.writestr("example/__pycache__/__init__.cpython-36.pyc", b"pyc")
+    egg_bytes = egg_buf.getvalue()
+
+    tree = tmp_path / "tree"
+    nested_egg = tree / "python/Lib/test/example-21.12-py3.6.egg"
+    nested_egg.parent.mkdir(parents=True)
+    nested_egg.write_bytes(egg_bytes)
+    with pytest.raises(ReleaseContentError, match="example-21.12-py3.6.egg"):
+        scan_release_binaries(tree)
+
+    outer_zip = tmp_path / "outer.zip"
+    with zipfile.ZipFile(outer_zip, "w", zipfile.ZIP_DEFLATED) as outer:
+        outer.writestr("python/Lib/test/example-21.12-py3.6.egg", egg_bytes)
+    with pytest.raises(ReleaseContentError, match="example-21.12-py3.6.egg"):
+        scan_release_binaries(outer_zip)

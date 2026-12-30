@@ -271,12 +271,17 @@ def test_normalize_windows_runtime_removes_console_scripts_and_record_rows(tmp_p
         csv.writer(handle, lineterminator="\n").writerow(["other-1.0.dist-info/RECORD", "", ""])
     other_before = other_record.read_bytes()
 
+    test_egg = runtime / "Lib" / "test" / "test_importlib" / "metadata" / "data" / "example-21.12-py3.6.egg"
+    test_egg.parent.mkdir(parents=True)
+    test_egg.write_bytes(b"synthetic-egg")
     result = normalize_windows_runtime(runtime)
 
     assert not scripts.exists()
+    assert not (runtime / "Lib" / "test").exists()
     assert result == {
         "removed_script_files": ["sCrIpTs/sample.exe"],
         "removed_stdlib_script_files": [],
+        "removed_stdlib_test_files": ["Lib/test/test_importlib/metadata/data/example-21.12-py3.6.egg"],
         "removed_record_entries": ["sample-1.0.dist-info:../../SCRIPTS/sample.exe"],
         "rewritten_records": ["Lib/site-packages/sample-1.0.dist-info/RECORD"],
         "removed_bytecode_files": [
@@ -292,6 +297,7 @@ def test_normalize_windows_runtime_removes_console_scripts_and_record_rows(tmp_p
     assert normalize_windows_runtime(runtime) == {
         "removed_script_files": [],
         "removed_stdlib_script_files": [],
+        "removed_stdlib_test_files": [],
         "removed_record_entries": [],
         "rewritten_records": [],
         "removed_bytecode_files": [],
