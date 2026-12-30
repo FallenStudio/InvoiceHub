@@ -314,3 +314,32 @@ def test_native_magic_without_known_file_name(tmp_path: Path) -> None:
         (tmp_path / "renamed").write_bytes(header + MAC_HOME.encode() + b"/project")
         with pytest.raises(ReleaseContentError, match="renamed"):
             scan_release_binaries(tmp_path)
+
+
+@pytest.mark.parametrize(
+    "member,data",
+    [
+        ("InvoiceHub.exe", b"MZ" + WIN_HOME.encode() + b"\\src"),
+        ("python/legacy.pyc", b"clean"),
+        ("python/lib/__pycache__/", b""),
+    ],
+)
+def test_core_windows_verifier_blocks_privacy_violations_before_extract(
+    tmp_path: Path, member: str, data: bytes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from invoice_hub.release import verify_tauri_windows_portable as core_verifier
+
+    archive = tmp_path / core_verifier.ARCHIVE_NAME
+    with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as package:
+        package.writestr(member, data)
+    monkeypatch.setattr(core_verifier, "_read_zip", lambda _: {})
+    monkeypatch.setattr(core_verifier, "_verify_file_manifest", lambda _: None)
+    extracted = []
+    monkeypatch.setattr(
+        zipfile.ZipFile,
+        "extractall",
+        lambda self, *args, **kwargs: extracted.append(args),
+    )
+    with pytest.raises(core_verifier.TauriWindowsPortableVerificationError):
+        core_verifier.verify_tauri_windows_portable(archive, execute_runtime_probe=True)
+    assert extracted == []

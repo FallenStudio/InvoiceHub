@@ -10,6 +10,7 @@ on:
   push:
     branches:
       - "codex/n3-unified-integration"
+      - "codex/v1.2-ux-redesign"
     paths:
       - ".github/workflows/windows-portable-zip.yml"
       - "src/invoice_hub/**"

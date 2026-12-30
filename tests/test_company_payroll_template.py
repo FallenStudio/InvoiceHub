@@ -82,9 +82,29 @@ def test_preview_invalidated_before_confirmation(client, empty, change):
     assert before == _tree(root)
 
 
-@pytest.mark.parametrize("raw", [b"[", b"[]", b'{"a":1,"a":2}', b" " * (2 * 1024 * 1024) + b"{}",
-                                 b'{"a":NaN}', '{"月度增值税":{"2026-08":[]}}'.encode(),
-                                 '{"工资明细":[]}'.encode(), '{"社保明细":{"2026-14":{}}}'.encode()])
+@pytest.mark.parametrize(
+    "raw",
+    [
+        b"[",
+        b"[]",
+        b'{"a":1,"a":2}',
+        b" " * (2 * 1024 * 1024) + b"{}",
+        b'{"a":NaN}',
+        '{"月度增值税":{"2026-08":[]}}'.encode(),
+        '{"工资明细":[]}'.encode(),
+        '{"社保明细":{"2026-14":{}}}'.encode(),
+    ],
+    ids=[
+        "truncated_json",
+        "json_array",
+        "duplicate_key",
+        "oversized_2mib",
+        "nan_literal",
+        "invalid_vat_entry",
+        "invalid_salary_type",
+        "invalid_social_month",
+    ],
+)
 def test_bad_declaration_never_overwritten(client, empty, raw):
     _, path, url = empty
     path.parent.mkdir()
@@ -160,7 +180,11 @@ def test_external_race_at_publication(client, empty, monkeypatch, replace_direct
     monkeypatch.setattr(os, "link", race)
     _error(client.post(url + "/initialize", json=body), "PAYROLL_TEMPLATE_CREATE_CONFLICT")
     assert path.read_bytes() == b'{"external":true}'
-    assert not list(root.rglob("*.tmp"))
+    assert not list(path.parent.glob("*.tmp"))
+    # Without POSIX dir_fd (Windows), write_state deliberately refuses to unlink
+    # inside a swapped-out directory once its identity no longer matches.
+    if not replace_directory or os.open in os.supports_dir_fd:
+        assert not list(root.rglob("*.tmp"))
 
 
 def test_concurrent_initializations_publish_once(client, empty):
