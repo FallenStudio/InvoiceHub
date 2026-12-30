@@ -194,11 +194,33 @@ _MAGIC = (
 )
 
 
-def _binary_needles(extra: Sequence[bytes]) -> tuple[bytes, ...]:
-    local = _home_paths(os.environ) | {str(Path(__file__).resolve().parents[3])}
-    local.update(
+_PUBLIC_CI_RUNNER_USERS = {"runner", "runneradmin"}
+
+
+def _is_public_ci_runner_path(value: str) -> bool:
+    normalized = value.replace("\\", "/").rstrip("/").casefold()
+    parts = [part for part in normalized.split("/") if part]
+    for idx, part in enumerate(parts):
+        if part in {"users", "home"} and idx + 1 < len(parts):
+            user = parts[idx + 1]
+            tail = parts[idx + 2 :]
+            return user in _PUBLIC_CI_RUNNER_USERS and (
+                not tail or (len(tail) == 1 and tail[0] in {".cargo", ".rustup"})
+            )
+    return False
+
+
+def _binary_needles(
+    extra: Sequence[bytes], *, exclude_public_ci_homes: bool = False
+) -> tuple[bytes, ...]:
+    homes_and_toolchains = _home_paths(os.environ) | {
         os.environ[key] for key in ("CARGO_HOME", "RUSTUP_HOME") if os.environ.get(key)
-    )
+    }
+    if exclude_public_ci_homes:
+        homes_and_toolchains = {
+            value for value in homes_and_toolchains if not _is_public_ci_runner_path(value)
+        }
+    local = homes_and_toolchains | {str(Path(__file__).resolve().parents[3])}
     forbidden = [
         alias.encode()
         for value in local
@@ -225,13 +247,24 @@ def scan_release_binary_paths(
     name: str, content: bytes, *, extra_forbidden: Sequence[bytes] = ()
 ) -> None:
     """Inspect native/bytecode bytes without executing or unmarshalling them."""
-    _check_binary(name, content, _binary_needles(extra_forbidden))
+    _check_binary(
+        name,
+        content,
+        _binary_needles(extra_forbidden),
+        _binary_needles(extra_forbidden, exclude_public_ci_homes=True),
+    )
 
 
-def _check_binary(name: str, content: bytes, needles: Sequence[bytes]) -> None:
+def _check_binary(
+    name: str,
+    content: bytes,
+    project_needles: Sequence[bytes],
+    dependency_needles: Sequence[bytes] | None = None,
+) -> None:
     path = PurePosixPath(name.replace("\\", "/").casefold())
-    # Locked runtimes and wheels can retain unrelated upstream builder names.
-    # Never extend that allowance to our host, bytecode, staging or local roots.
+    # Locked runtimes and wheels can retain unrelated upstream builder names
+    # (including generic public CI runner homes like C:\Users\runneradmin on PyPI wheels).
+    # Never extend that allowance to our host, bytecode, staging, repo or personal roots.
     dependency = (
         (
             path.parts[:1] == ("python",)
@@ -241,8 +274,11 @@ def _check_binary(name: str, content: bytes, needles: Sequence[bytes]) -> None:
         and not path.name.startswith("invoicehub")
         and not path.name.endswith(_BYTECODE)
     )
+    active_needles = (
+        dependency_needles if (dependency and dependency_needles is not None) else project_needles
+    )
     data = content.lower().replace(b"\\", b"/")
-    if any(needle in data for needle in needles):
+    if any(needle in data for needle in active_needles):
         raise ReleaseContentError(f"build host or staging path found in {name}")
     if dependency:
         return
@@ -253,7 +289,8 @@ def _check_binary(name: str, content: bytes, needles: Sequence[bytes]) -> None:
 def scan_release_binaries(root: Path, *, extra_forbidden: Sequence[bytes] = ()) -> int:
     """Gate a staged tree, executable or finished ZIP, including empty cache directories."""
     root = Path(root)
-    needles = _binary_needles(extra_forbidden)
+    project_needles = _binary_needles(extra_forbidden)
+    dependency_needles = _binary_needles(extra_forbidden, exclude_public_ci_homes=True)
 
     def check_name(name: str) -> None:
         if "__pycache__" in PurePosixPath(name.replace("\\", "/").casefold()).parts:
@@ -268,7 +305,7 @@ def scan_release_binaries(root: Path, *, extra_forbidden: Sequence[bytes] = ()) 
             or header.startswith(_MAGIC)
         ):
             return 0
-        _check_binary(name, header + stream.read(), needles)
+        _check_binary(name, header + stream.read(), project_needles, dependency_needles)
         if lower.endswith(_BYTECODE):
             raise ReleaseContentError(f"Python bytecode is forbidden in {name}")
         return 1

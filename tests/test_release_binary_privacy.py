@@ -343,3 +343,27 @@ def test_core_windows_verifier_blocks_privacy_violations_before_extract(
     with pytest.raises(core_verifier.TauriWindowsPortableVerificationError):
         core_verifier.verify_tauri_windows_portable(archive, execute_runtime_probe=True)
     assert extracted == []
+
+
+def test_public_ci_runner_home_allowed_only_for_locked_wheels_not_project_host(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runner_home = "C:" + r"\Users\runneradmin"
+    monkeypatch.setenv("USERPROFILE", runner_home)
+    monkeypatch.setenv("CARGO_HOME", runner_home + r"\.cargo")
+    wheel_bytes = (
+        b"MZ"
+        + (runner_home + r"\.cargo\registry\src\index.crates.io\aho-corasick").encode()
+    )
+    wheel = tmp_path / "python/Lib/site-packages/pydantic_core/_pydantic_core.pyd"
+    wheel.parent.mkdir(parents=True)
+    wheel.write_bytes(wheel_bytes)
+    assert scan_release_binaries(tmp_path) == 1
+
+    # Our compiled host executable must still reject runneradmin paths with zero tolerance.
+    with pytest.raises(ReleaseContentError, match="InvoiceHub.exe"):
+        scan_release_binary_paths("InvoiceHub.exe", wheel_bytes)
+    # Repo root and staging markers remain forbidden even inside locked wheels.
+    wheel.write_bytes(b"MZ" + b".windows-portable-staging")
+    with pytest.raises(ReleaseContentError):
+        scan_release_binaries(tmp_path)
