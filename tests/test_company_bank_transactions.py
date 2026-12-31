@@ -12,7 +12,11 @@ from tests.test_bank_workpaper import (
     write_receipts_pdf,
     write_statement_pdf,
 )
-from tests.test_company_bank import ROWS_AUGUST, ROWS_SEPTEMBER_AFTER_GAP
+from tests.test_company_bank import (
+    ROWS_AUGUST,
+    ROWS_SEPTEMBER,
+    ROWS_SEPTEMBER_AFTER_GAP,
+)
 from tests.test_company_views import _company
 
 from invoice_hub.api.app import create_app
@@ -119,6 +123,73 @@ def test_snapshot_header_pins_queries_and_returns_409_when_sources_change(bank_c
     assert fresh.status_code == 200
     assert fresh.json()["snapshot_id"] != snap_id
     assert fresh.json()["summary"]["scope_totals"]["row_count"] == 7
+
+
+def _august_statement(*, mismatch: bool, through_september: bool = False) -> str:
+    rows = ROWS_AUGUST + ROWS_SEPTEMBER if through_september else ROWS_AUGUST
+    text = statement_text(rows, start="20260801", end="20260930" if through_september else "20260831", opening="78,884.00")
+    if not mismatch:
+        return text
+    # Shift all balances together so each row and the footer still reconcile.
+    return (
+        text.replace("78,884.00", "78,984.00")
+        .replace("83,884.00", "83,984.00")
+        .replace("83,000.00", "83,100.00")
+        .replace("80,000.00", "80,100.00")
+    )
+
+
+@pytest.mark.parametrize("mismatch", [False, True])
+def test_opening_continuity_follows_the_later_month_and_scoped_totals(bank_client, mismatch):
+    client, company_id, _root, bank = bank_client
+    text = _august_statement(mismatch=mismatch)
+    write_statement_pdf(bank / "august.pdf", text)
+    url = f"/api/v1/companies/{company_id}/bank/transactions"
+    response = client.get(url, params={"view": "months"})
+    assert response.status_code == 200
+    body = response.json()
+    (account,) = body["accounts"]
+    july, august = body["periods"]
+    errors = [issue for issue in body["issues"] if issue["level"] == "错误"]
+    assert [issue["code"] for issue in errors] == (["OPENING_MISMATCH"] if mismatch else [])
+    if mismatch:
+        assert errors[0]["account_ref"] == account["account_ref"]
+        assert errors[0]["source_ref"]
+    assert body["state"] == ("partial" if mismatch else "ok")
+    assert body["scope"]["period_coverage_ok"] and not body["scope"]["source_conflict"]
+    assert body["scope"]["complete"] is (not mismatch)
+    assert body["scope"]["balance_chain_ok"] is (not mismatch)
+    assert july["ok"] and july["balance_chain_ok"] and july["closing"] == "78884.00"
+    assert august["opening"] == ("78984.00" if mismatch else "78884.00")
+    for entry in (account, august):
+        assert entry["ok"] is (not mismatch)
+        assert entry["balance_chain_ok"] is (not mismatch)
+    for params, expected in [
+        ({}, not mismatch),
+        ({"end": "2026-07"}, True),
+        ({"start": "2026-08", "direction": "in"}, not mismatch),
+    ]:
+        totals = client.get(url, params=params).json()["summary"]["scope_totals"]
+        assert totals["trusted"] is expected
+        assert totals["complete"] is expected
+
+
+def test_opening_mismatch_does_not_taint_other_months_or_accounts(bank_client):
+    client, company_id, _root, bank = bank_client
+    text = _august_statement(mismatch=True, through_september=True)
+    write_statement_pdf(bank / "aug-sep.pdf", text)
+    # Another bank with the same account number must not join this chain.
+    other = _august_statement(mismatch=False)
+    write_statement_pdf(bank / "other.pdf", other.replace("中国银行测试支行", "中国银行乙支行"))
+    url = f"/api/v1/companies/{company_id}/bank/transactions"
+    body = client.get(url, params={"view": "months"}).json()
+    other_account = next(a for a in body["accounts"] if a["bank_name"] == "中国银行乙支行")
+    assert other_account["ok"]
+    assert not body["scope"]["source_conflict"]
+    assert [p["month"] for p in body["periods"] if not p["ok"]] == ["2026-08"]
+    for params in ({"account_ref": other_account["account_ref"]}, {"start": "2026-09"}):
+        totals = client.get(url, params=params).json()["summary"]["scope_totals"]
+        assert totals["trusted"] and totals["complete"]
 
 
 def test_missing_month_and_overlap_conflict_never_fabricate_zeros_or_trusted_totals(bank_client):

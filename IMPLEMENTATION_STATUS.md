@@ -1,5 +1,7 @@
 # InvoiceHub 实现状态
 
+**2026-12-31 银行流水跨期核对**　逐笔流水接口将期初差异传给账户、后一期起始月与范围合计。跨月对账单的其他月份继续单独核对。已用合成 PDF 验证，双端候选须重建。详见[发版验收](docs/release/RELEASE_READINESS.md)。
+
 **2026-12-30 打包二进制路径脱敏门禁、全仓迁至 `FallenStudio` 与 README/13 图刷新**　在[候选分支](docs/BRANCH_STATUS.md)按所有者授权协同 Codex 完成 [REL-PRIVACY-01](docs/PRODUCT_BACKLOG.md#rel-privacy-01) 核心代码收口：① 扩展 `src/invoice_hub/release/content_scan.py` 支持 `CARGO_ENCODED_RUSTFLAGS` 路径重映射与项目可执行文件（含 UTF-16LE）/字节码/ZIP 二进制宿主路径扫描，接入 macOS 与 Windows 打包、验包脚本及双端 Workflows，强制 `-B` 禁止生成内嵌 Python `.pyc` 并在验包期 fail closed；② 将全部 42 个活跃源码、更新白名单、反馈中继、官网、前端、macOS、测试及 `NOTICE` 迁至 `FallenStudio/InvoiceHub` 与 `fallenstudio.github.io` 并重建 `web/static/app/`，确认保留 `WS-18` 自愿赞赏离线资源；③ 重写 `README.md` 并刷新/新增共 13 张 `2880×1800` 零元数据脱敏截图，随后清理本地 staging 并净化未推送重构历史。全新双平台成品重打与真机验收仍待执行，候选继续冻结。
 
 **2026-12-30 全系统三层可视化导览、多标签独立滚动与三方走查协同增强**　在[候选分支](docs/BRANCH_STATUS.md)与 Codex `gpt-6.3-astra (high)` 并行完成：① 全系统可视化交互导览（侧栏顶栏专属三折图谱 `guide` 图标按钮与 `?` 快捷键唤起覆盖 9 大模块的 `VisualAtlas` 业务流图与定制 SVG 交互热点、`FolderRouteMap`、`LedgerFormula` 及带弹窗/草稿安全降级与 `Esc` 优先退出的 `SpotlightTour` 实景气泡导览，并瘦身内联 `FolderGuide` / `LedgerGuide` 去除重复路径与零值噪音）；② 根治多标签页与公司子页签滚动位置串扰（各自独立记忆并恢复滚动位置），将 `CompanyDirectories` 行操作收口为单行 + `⋯` 菜单；③ 落地 `BK-02` 工资社保模板独立预览与无覆盖初始化及受影响月份重生成引导、`COST-10` 成本参考金额实票/预填十进制拆分与品类期初依据、`WS-23` 稳定投影单票账簿去向只读查询、`WS-20` 逾期/即将截止独立加载更多分页、`WS-21/22` 按公司隔离的跨模块返回条与隐藏公司路由隔离，以及 `AGENT-05` 设置作用域标注与 Agent 三步就绪状态条。保持五套外观原色与接口契约版本不变，未触碰真实资料夹，`TAX-07/08`、历史引用全扫描与独立文件录入练习态继续留待下版本。候选继续冻结。

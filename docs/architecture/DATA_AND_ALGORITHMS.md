@@ -13,7 +13,7 @@
 
 ## 2026-12-29 银行快照完整性、唯一公司上下文与月度核对状态恢复（M1 / M2 / M3）
 
-- **银行逐笔快照与完整性口径（M2）**：`CompanyBankTransactionsService` 直接以 `Decimal` 汇总 `StatementRow` 原始收入/支出与账面余额，并独立输出五项完整性标记（`balance_chain_ok`、`period_coverage_ok`、`month_controls_verified`、`receipt_read_complete`、`source_conflict`）。账户身份结合账号、银行名与币种消歧同尾号多户；多币种查询 `multi_currency=true` 且拒绝对跨币种金额求和（返回 `null`）；缺月、重叠或余额链失败时相关期初/期末或可信合计置 `null`（绝不填 `0`）；范围总计 `scope_totals` 与筛选总计 `filtered_totals` 严格分离。
+- **银行逐笔快照与完整性口径（M2）**：`CompanyBankTransactionsService` 直接以 `Decimal` 汇总 `StatementRow` 原始收入/支出与账面余额，并独立输出五项完整性标记（`balance_chain_ok`、`period_coverage_ok`、`month_controls_verified`、`receipt_read_complete`、`source_conflict`）。账户身份结合账号、银行名与币种消歧同尾号多户；多币种查询 `multi_currency=true` 且拒绝对跨币种金额求和（返回 `null`）；缺月或重叠时范围期初、期末留空。按账户核对相邻期间，期初差异只标记后一期的起始月，保留可读金额并将相关范围合计标为不可信；范围总计 `scope_totals` 与筛选总计 `filtered_totals` 严格分离。
 - **唯一公司上下文与每公司独立标签组（M1）**：`stores/companies.ts` 使用 `invoicehub.workspace.context.v2` 持久化全局唯一选中公司 `selectedId`（单公司自动选中；多公司首次访问进入 `.company-wall` 显式选公司，绝不自动切换活动监控目录）；`stores/workspace.ts` 按 `companyId` 分组维护标签页与当前激活标签，切换公司不丢各公司已开目录/项目标签。
 - **结构化月度回单统计与返回状态恢复（M3）**：`useMonthReview.ts::aggregateBankMonthStats` 直接消费 `/bank/transactions?view=months` 返回的 `periods` 与精确按月独立回单计数 `standalone_receipts_by_month`（彻底消除 200 条分页截断），聚合逐月 `rows`/`matched`/`unmatched`/`ambiguous`/`standaloneReceipts` 结构化字段，解除银行与回单格对发票 `/compare` 的依赖并废弃对 `"12/12 笔"` 展示文案的正则解析；回单列表由后端在范围/关键词过滤后、状态切片分页前统一统计 `receipt_counts` 并执行 `page/page_size` 分页；「确认无发生」继续严格受后端 `review.sources[kind]` 与当前银行快照有效性约束（有流水月份不得因缺回单而允许确认无发生，409 过期锁定期间禁写）。每公司运行时 `MonthReviewViewState` 保留 `until`、`scrollTop`、`scrollLeft`、`focusCell`、`keyword`、`draftRef` 与 `sourceRevision`，从全宽明细返回矩阵时还原滚动位置与单元格焦点。
 

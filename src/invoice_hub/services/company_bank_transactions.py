@@ -361,6 +361,7 @@ class CompanyBankTransactionsService:
         row_issue_codes: dict[str, list[str]] = defaultdict(list)
         statement_balance_errors: set[str] = set()
         account_balance_errors: set[str] = set()
+        opening_mismatches: set[tuple[str, str]] = set()
         account_conflicts: set[str] = set()
         account_unverified_controls: set[str] = set()
         receipt_read_complete = True
@@ -381,9 +382,11 @@ class CompanyBankTransactionsService:
             if issue.code in ("BANK_SOURCE_UNREADABLE", "RECEIPT_PARSE_FAILED", "UNRECOGNIZED_FILE"):
                 receipt_read_complete = False
 
+        by_account: dict[str, list[BankStatement]] = defaultdict(list)
         st_by_id = {st.statement_id: st for st in data.statements}
         for st in data.statements:
             aref = _account_ref(st.account_no, st.bank_name, _row_currency(st))
+            by_account[aref].append(st)
             sref = statement_sources[id(st)][0]
             if st.baseline and not st.baseline.get("verified", True):
                 account_unverified_controls.add(aref)
@@ -417,26 +420,28 @@ class CompanyBankTransactionsService:
                     }
                 )
 
-        for item in check_continuity(data.statements):
-            st = st_by_id.get(item.statement_id)
-            aref = _account_ref(st.account_no, st.bank_name, _row_currency(st)) if st else None
-            if item.code in ("PERIOD_OVERLAP",):
-                source_conflict = True
-                if aref:
+        # check_continuity 只按账号分组。先沿用工作区的银行、币种和账号边界，避免串户。
+        for aref, statements in by_account.items():
+            for item in check_continuity(statements):
+                st = st_by_id[item.statement_id]
+                if item.code == "PERIOD_OVERLAP":
+                    source_conflict = True
                     account_conflicts.add(aref)
-            if item.code in ("OPENING_CONTINUITY",) and aref:
-                account_balance_errors.add(aref)
-            issues.append(
-                {
-                    "level": item.level,
-                    "code": item.code,
-                    "message": item.message,
-                    "account_ref": aref,
-                    "source_ref": statement_sources[id(st)][0] if st else None,
-                    "row_id": item.row_id or None,
-                    "action": "check_sources",
-                }
-            )
+                elif item.code == "OPENING_MISMATCH":
+                    # 错误指向后一份对账单。范围合计按月判定可信度，跨月单只标记期初所在月。
+                    account_balance_errors.add(aref)
+                    opening_mismatches.add((aref, _month_key(st.period_start)))
+                issues.append(
+                    {
+                        "level": item.level,
+                        "code": item.code,
+                        "message": item.message,
+                        "account_ref": aref,
+                        "source_ref": statement_sources[id(st)][0],
+                        "row_id": item.row_id or None,
+                        "action": "check_sources",
+                    }
+                )
 
         all_rows: list[tuple[BankStatement, StatementRow]] = [
             (st, row) for st in data.statements for row in st.rows
@@ -467,10 +472,6 @@ class CompanyBankTransactionsService:
         ambiguous_set = set(matches.ambiguous_rows)
 
         # 4. Build accounts and monthly coverage with explicit independent status flags.
-        by_account: dict[str, list[BankStatement]] = defaultdict(list)
-        for st in data.statements:
-            by_account[_account_ref(st.account_no, st.bank_name, _row_currency(st))].append(st)
-
         # Detect duplicate last-4 tails so labels stay distinguishable.
         tail_counts: dict[str, int] = defaultdict(int)
         for _aref, sts in by_account.items():
@@ -581,7 +582,8 @@ class CompanyBankTransactionsService:
                 st_ids = monthly_stmt_ids[month]
                 month_conflict = month in month_overlap_accounts[aref]
                 month_bal_ok = (
-                    not any(sid in statement_balance_errors for sid in st_ids)
+                    (aref, month) not in opening_mismatches
+                    and not any(sid in statement_balance_errors for sid in st_ids)
                     and bucket["opening"] + bucket["inflow"] - bucket["outflow"] == bucket["closing"]
                 )
                 month_ctrl_ok = all(

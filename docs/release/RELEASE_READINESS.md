@@ -1,5 +1,7 @@
 # 新版发版准备与验收记录
 
+**2026-12-31 候选更新**　#39 已包含官网与 WS-18 资源。因银行跨期余额校验修复，原候选 `35b59d2` 的双端成品、源码及其点验记录仅供对照。后续以同一新提交重建并重新验收。官网可独立部署，双更新源在公开下载复验后另行启用。
+
 2026-12-29 · 已在 `codex/n3-unified-integration` 完成 7/7 远端 CI 全绿（`00c4c66`，`#52348669599`）并执行独立 `v1.2.0` 升版（同步 `version.py` 及 20 个派生清单与真值文档；`WS-18` 开源打赏方案继续单独保存在纯本地分支 `codex/ws18-sponsor-hold`，不纳入本发版候选与公开远端），尚未合并 `main`、打标签或确定正式发布日期。公开下载仍为 [v1.0.0](../../README.md#下载与安装)。本版沿用 Windows x64 便携 ZIP 和 macOS arm64 预览 DMG，宿主自动安装继续禁用（`updater.enabled=false`）；本版计划同步启用 GitHub Pages 官网与无签名双平台手工下载更新源（`updates/stable/manual.json`，并锁步维护兼容 v1.0.0 Windows 便携版的 `latest.json`）。签名方式及已知限制须逐版确认，旧版例外不沿用。
 
 本计划负责发版准备。[N3 功能开发](../PRODUCT_BACKLOG.md#next-delivery)独立跟踪。开始时公开 main 为 b44f1f2，独立分支 codex/release-readiness 快进到已提交快照 bc9e892。此快照仅用于准备和回归。冻结后按最终提交重新确认范围。
@@ -45,7 +47,7 @@
 
 > 新版可以按月追溯发票、银行流水与凭证，核对预估和实际开票差异，并在工作区查阅税务资料。办税日历默认允许联网，可在税务知识库设置里切到本地缓存。配对外部助手前，请核对读取范围和客户端的数据发送设置。正式开票、申报和账套操作仍需本人复核与授权。
 >
-> 升级前请备份设置和业务资料，退出旧版并确认监控已停止。Windows 请解压到新目录，保留旧目录。macOS 请留存旧应用及对应状态副本。需要回退时，先单独保留升级后的新增资料。
+> v1.0.0 使用旧更新地址，请在新版公开后从 GitHub Releases 手工下载。升级前请备份设置和业务资料，退出旧版并确认监控已停止。Windows 请解压到新目录，保留旧目录。macOS 请留存旧应用及对应状态副本。需要回退时，先单独保留升级后的新增资料。
 
 正式说明另列版本、日期、系统要求、签名与系统拦截情况、平台文件名和 SHA-256、对应源码、已知限制与反馈入口。截图用合成数据，分别展示月度缺项到凭证的追溯、库存开票差异、日历与本地缓存开关、助手授权与吊销。逐张排除真实公司、路径、票号、凭据和通知。
 
@@ -55,7 +57,7 @@
 2. 先做下方业务复核。涉及金额、重复、越权、丢失或破坏数据的问题必须修复或移出候选。按风险做相邻回归，远端 CI 检查 Windows、macOS、Linux、Rust、前端逐字节重建及 DCO。每个候选最多一次完整回归，失败后复测受影响类别。
 3. 获确认后合入 main，更新架构和稳定基线。选定同一干净的 40 位 RC_SHA，记录版本、锁、构建清单和两端相同的 core build ID。检查源快照、配置与隐私扫描。平台验收使用该提交实际制品。
 4. 按[发行规则](../architecture/rules/RELEASE.md)复核包内身份、平台隔离、签名状态、许可证、第三方声明、对应源码、双端 SHA-256、构建收据和 Python、OFD 组件 SBOM。Windows 另核联网/离线复现。更新包内输入后旧证据不得直接沿用。
-5. 经授权后按相同提交准备标签和草稿，逐件重下载核对，记录限制、升级与回退说明，取得明确放行后公开。本版同步启用 GitHub Pages 官网与无签名双平台手工下载更新源时，必须从实际公开资产与已终验收据经 `python -m invoice_hub.release.manual_update_metadata generate` 生成并校验锁步的 `updates/stable/manual.json` 与 `latest.json`，并经 `scripts/dev/stage_pages_site.py --require-paired-feeds` / `.github/workflows/pages.yml` 门禁通过后部署，且双端实测浏览器直下与旧 `v1.0.0` 读取兼容。宿主自动安装（`updater.enabled=true`）继续延后；若另开正式自动更新，须独立完成签名、公证、合法与篡改包、取消、暂停失败、恢复和重启实测。
+5. 经授权后按相同提交准备标签和草稿，逐件重下载核对，记录限制、升级与回退说明，取得明确放行后公开。本版同步启用 GitHub Pages 官网与无签名双平台手工下载更新源时，必须从实际公开资产与已终验收据经 `python -m invoice_hub.release.manual_update_metadata generate` 生成并校验锁步的 `updates/stable/manual.json` 与 `latest.json`，并经 `scripts/dev/stage_pages_site.py --require-paired-feeds` / `.github/workflows/pages.yml` 门禁通过后部署，且双端实测浏览器直下，单独验证旧版元数据格式兼容性。旧客户端地址限制见[更新说明](UPDATE_SYSTEM.md)。宿主自动安装（`updater.enabled=true`）继续延后；若另开正式自动更新，须独立完成签名、公证、合法与篡改包、取消、暂停失败、恢复和重启实测。
 
 ## 验收矩阵
 

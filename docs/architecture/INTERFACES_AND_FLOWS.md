@@ -41,6 +41,7 @@
 
 ## 2026-12-29 五模块导航、银行逐笔接口与独立月度核对路由（M1 / M2 / M3）
 
+- **跨期余额异常**　`/bank/transactions` 保留 `OPENING_MISMATCH` 及后一期来源。快照返回 `state=partial`，`scope.balance_chain_ok` 和 `scope.complete` 均为假。对应账户和期初所在月的 `ok` 与 `balance_chain_ok` 同步为假。只有包含该账户该月的范围合计才因此失去 `trusted` 和 `complete`。方向与关键词不改变范围合计。
 - **银行逐笔流水与回单只读接口（M2）**：`GET /api/v1/companies/{company_id}/bank/transactions`（`include_in_schema=True`，不改变 `API_CONTRACT_VERSION` 与 Tauri 强制握手清单），支持 `dir_key`、`view=flows|receipts|months|sources`、`account_ref`、`start`/`end`、`direction`、`match_status`（`view=flows` 支持 `all|matched|unmatched|ambiguous`，`view=receipts` 支持 `all|matched|unmatched|standalone|undated`；`view!=receipts` 传 `standalone|undated` 或 `view=receipts` 传 `ambiguous` 均返 422）、`q`、`sort`、`page`/`page_size` 与可选请求头 `X-InvoiceHub-Bank-Snapshot`。响应附带经范围与关键词过滤后、分页前的全量 `receipt_counts`（`all/matched/standalone/undated`）与按月独立回单计数 `standalone_receipts_by_month`（供月度核对矩阵直读，不受 200 条页限截断）。底层直接读取 `StatementRow` 原始收支（不复用应收/应付 `/compare` 符号翻转），在全快照上完成 `match_receipts()` 后再过滤分页；快照变化返回 `409 BANK_SNAPSHOT_STALE`，前端清空旧载荷与选择并锁死行点击、预览、翻页、筛选、页签、关联折叠、外部文件导入与无发生确认，仅保留显式重读（重读自动清空失效 `account_ref` 防 422 死锁，失败保持锁定直至新快照成功返回）。
 - **对账单 PDF 受控预览接口（M2）**：新增 `POST /api/v1/companies/{company_id}/bank/statement-preview-jobs`、`GET /api/v1/companies/{company_id}/bank/statement-preview-jobs/{job_id}/pages/{page_number}`、`GET /api/v1/companies/{company_id}/bank/statement-preview-jobs/{job_id}/pages/{page_number}/layer`、`POST /api/v1/companies/{company_id}/bank/statement-preview-jobs/{job_id}/keep-alive`、`DELETE /api/v1/companies/{company_id}/bank/statement-preview-jobs/{job_id}`。令牌经服务端随机密钥 HMAC 绑定公司、目录、快照、来源、页码与文件签名，仅允许唯一解析的 PDF 对账单（CSV/XLSX 返回 `page: null` 与 `source_row`，不提供 PDF 预览），每次建任务、取图、取文字层与续期均重验符号链接/junction/stat/SHA-256，源变更返回 `409`、任务失效返回 `410`；原 5 字段回单预览接口保持兼容不变。
 - **五模块导航与独立月度核对路由（M1 / M3）**：一级工作区编排为 `总览 (/)`、`临时识别 (/temporary)`、`资料 (/data)`、`经营 (/business)`、`做账 (/bookkeeping)`、`核对 (/review)` + 全局「工具」菜单（单文件 OCR / 电税只读核对 / Agent 与 MCP）与 `设置 (/settings)`，侧栏顶部保留「全局搜索发票 ⌘K」「服务器链接（试验版）」「税务知识库 · 办税日历」，所有旧链接与 `?workflow=`/`?no_skin=1`/`?batch=inbound` 保持兼容。新增 `/review/monthly` 与 `/review/monthly/:month/:kind?until=YYYY-MM` 全宽聚焦路由，银行与回单单元格直连 M2 `BankTransactionTable`/`BankReceiptList`/`BankTransactionDrawer` 单次渲染当月流水（不再并排重复展示应收/应付两套流水）；`CompanyVouchers.vue` 的「核对资料」与来源核对统一导航至 `/review/monthly/...?from=voucher`，通过 `CompanyBusinessHost` `v-show` 保活，返回后保留已选凭证与未保存修订。
@@ -1168,7 +1169,7 @@ L10-D 复用 L10-R/C 的 lease、marker、fixed-loopback bridge 和 pure coordin
 
 ### 3.5.1 银行流水底稿命令行（2026-10-02，无 HTTP 路由）
 
-银行流水整理目前只有命令行入口，未注册 API、页面或 SSE；业务资料夹的“银行流水”统计仍只是文件计数。
+写出银行流水底稿使用命令行。工作区通过 `/bank/transactions` 只读核对逐笔流水和回单，不生成底稿。
 
 ```text
 python -m invoice_hub.bank <对账单/回单 PDF 或目录...> [--out 目录] [--from YYYY-MM] [--to YYYY-MM]

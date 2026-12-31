@@ -476,6 +476,8 @@ OFD 专用入口为 `services/ofd_rendering.py`（含共享 `verify_ofd_componen
 
 ## 10.3 银行流水底稿与凭证草稿
 
+银行逐笔流水跨期核对从 `bank/checks.py::check_continuity`、`services/company_bank_transactions.py` 到 `BankAccountSummary.vue`。追加运行 `tests/test_company_bank_transactions.py`，检查整份快照、账户、月份、筛选合计和异常来源。
+
 网银版式从 `bank/pdf_layout.py`、`layouts.py`、`company_bank_layouts.py`、`BankLayouts.vue` 进入，联动识别缓存、底稿、回单匹配、月度核对、凭证引用与 L0 bank 工具。额外运行 `test_bank_pdf`、`test_workspace_p2`、`test_workspace_p3`、`test_company_bank`、`test_company_receipts`、`test_company_month_review`、网关专项、全量前端与 `workspace_p3_e2e.mjs`。核对多页方向、独立余额与笔数冲突、非整月、回单双向唯一、试算禁存、同版式复用与窄屏。
 
 必读功能规则：[做账](rules/BOOKKEEPING.md)（“银行流水底稿规则”一节）。

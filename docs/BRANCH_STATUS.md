@@ -1,5 +1,7 @@
 # 分支与集成状态
 
+2026-12-31 已关闭 #38 并保留截图分支。#39 从 `codex/v1.2-ux-redesign` 整合全部 13 张截图与产品变更。评审发现银行期初差额未传入余额链，修复后重新构建并验收。合并后再同步架构稳定基线。
+
 2026-12-30 按所有者明确授权，协同 Codex 在 `codex/v1.2-ux-redesign` 完成 `REL-PRIVACY-01` 代码收口（Rust `CARGO_ENCODED_RUSTFLAGS` 路径重映射、内嵌 Python `-B` 防 `.pyc` 缓存与二进制/字节码宿主路径扫描阻断门禁）、全仓 42 个活跃文件（含 `NOTICE`）迁至 `FallenStudio/InvoiceHub` 与 `fallenstudio.github.io`、重写 `README.md` 与 13 张零元数据脱敏截图（确认保留 `WS-18`），清理本地 `src-tauri/.public-preview-staging/`，并将 `codex/n3-unified-integration@a5cb95f` 之后的纯本地重构历史净化压缩为干净 DCO 提交后推送至 `origin/codex/v1.2-ux-redesign`（同步按所有者授权更新线上 `main` 的首页 `README.md` 与 13 张截图，未将未重打验收的 `v1.2.0` 业务代码合入 `main`，既有 `Preview.java` 未暂存删除继续保留未动）。
 
 2026-12-30 从 `codex/v1.2-ux-redesign@f8839b1` 接续，与 Codex `gpt-6.3-astra (high)` 零冲突并行完成全系统三层可视化导览（覆盖全站 9 大模块与「总览 → 资料 → 经营 → 做账」核心链路）、多标签独立滚动修复、目录单行操作收口，以及 `BK-02`、`COST-10`、`WS-20~23`、`AGENT-05` 协同增强（本地 DCO 提交含前后端、测试、构建产物与架构/真值文档）。保持五外观原色、`API_CONTRACT_VERSION` 与 `main@b44f1f2`（`v1.0.0`）不变，未推送、未合入 `main`、未打包、未触碰真实资料夹与既有未暂存删除项 `tools/ofd-preview/src/main/java/com/invoicehub/ofd/Preview.java`，候选继续冻结。

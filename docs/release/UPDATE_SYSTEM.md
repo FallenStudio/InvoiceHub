@@ -12,7 +12,7 @@
 
 - **双文件锁步兼容**：
   - `UPDATE_FEED_URL`（新版客户端主更新源）：`https://fallenstudio.github.io/InvoiceHub/updates/stable/manual.json`，使用 `scope: "dual-platform-manual"`，同时提供 Windows（`windows-x86_64-portable`，可选 `windows-x86_64-nsis`）与 macOS（`macos-arm64-preview-dmg` 或 `macos-arm64-dmg`）真实产物元数据、体积、SHA-256、收据与同源 `source_commit`/`core_build_id` 校验；`macos-arm64-sparkle` 在该 scope 中被显式禁止。
-  - `LEGACY_UPDATE_FEED_URL`（旧 `v1.0.0` 兼容源）：`https://fallenstudio.github.io/InvoiceHub/updates/stable/latest.json`，继续保持 `scope: "windows-only"`，让已安装的 `v1.0.0` Windows 便携版也能收到新版本通知，而旧 `v1.0.0` macOS 客户端保持温和 `unsupported`（不报元数据格式错误）。
+  - `LEGACY_UPDATE_FEED_URL`（旧 `v1.0.0` 兼容源）：`https://fallenstudio.github.io/InvoiceHub/updates/stable/latest.json`，继续保持 `scope: "windows-only"`，兼容旧版 Windows 元数据格式，macOS 对此格式返回 `unsupported`。已发布的 `v1.0.0` 固定使用旧域名，允许列表未包含新站。新站发布此文件无法保证旧客户端收到通知，请从 GitHub Releases 手工下载。
   - 统一生成与校验入口：`python -m invoice_hub.release.manual_update_metadata generate` 先逐项核验 Windows/macOS 构建收据（强制要求 `verification.complete=true`，阻断未终验收据）与实际文件字节，再同时写出锁步的 `manual.json` 与 `latest.json` 并执行 `validate_manual_and_legacy_parity()`；`verify` 子命令复核单文件或双文件一致性。
 - **包类型映射与防降级边界**：
   - `windows/x86_64/portable` 匹配 `windows-x86_64-portable`；`windows/x86_64/nsis` 优先匹配 `windows-x86_64-nsis`，缺省时回退 `windows-x86_64-portable`。
