@@ -4,8 +4,8 @@
 
 > **当前状态总览**（按日期的历史阶段演进已统一收拢至 [CHANGELOG.md](../CHANGELOG.md)，本页只描述当前架构与有效边界）
 >
-> - **工作区候选分支**　`codex/v1.2-ux-redesign` 从 N3 分出，尚未合入主线。首页个人待办在本机共享，日历与税费入口消费当前公司，独立监控归属由活动档案决定。总览将所选期间末月交给独立月度核对。一致性和电税界面分别依据资料完整性及暂存情况说明结果。详见[页面衔接](architecture/INTERFACES_AND_FLOWS.md#workspace-evidence)。
-> - **版本与基线**　[版本源](../src/invoice_hub/version.py)为 `1.2.0 / stable`，公开下载仍为 v1.0.0。公开 main 源自脱敏根提交。本地开发主集成线为 `codex/n3-unified-integration`，由 N2 继续集成月度核对、银行凭证和税务 MCP。独立[发版准备](release/RELEASE_READINESS.md)只使用已提交快照。N2 为此前集成线（含 N0/N1/BE-P4-05/COST-09/BE-P4-06 前后端及 v1.2 收口），税务三源、TAX-02 联动及 TAX-03/04/05 已于 2026-12-18 本地合流，当前分支已合流抵扣维度修复与 Agent 预制任务。精确提交与未提交范围见[分支状态](BRANCH_STATUS.md)。
+> - **工作区**　首页个人待办在本机共享，日历与税费入口消费当前公司，独立监控归属由活动档案决定。总览将所选期间末月交给独立月度核对。一致性和电税界面分别依据资料完整性及暂存情况说明结果。详见[页面衔接](architecture/INTERFACES_AND_FLOWS.md#workspace-evidence)。
+> - **版本与基线**　开发实现与稳定发布基线统一为 [`main` 的 PR #39 合并提交](BRANCH_STATUS.md#v120-baseline)。[版本源](../src/invoice_hub/version.py)为 `1.2.0 / stable`。两端的构建提交与合并提交的文件树一致。见[发版验收](release/RELEASE_READINESS.md)。
 > - **共享业务核心**：Python/FastAPI `/api/v1` + 独立 monitor daemon + Vue 3 工作区（`frontend/` → `web/static/app/`，桌面默认进入 `/workspace/`，与经典 `/` 互切）+ 经典页面（单据、成本 v1、做账、OCR、一致性、设置）+ 独立产品官网（`/website/`）。
 > - **已落地核心能力**：
 >   - **资料放置与核对引导**　[工作区引导](architecture/INTERFACES_AND_FLOWS.md#folder-guide)复用公司映射、只读来源状态及账簿响应。前端说明读取范围与结果，不另行扫描或计算票面金额。
@@ -18,9 +18,9 @@
 >   - **本地电税只读核对（AUTO-04，BE-P4-06 前后端已入 N2）**　[接口与流程](architecture/INTERFACES_AND_FLOWS.md#etax-flow)提供七类离线只读快照暂存、主体指纹防串数与身份切换 409 熔断、申报前逐栏分差（缺清单不冒零、异常凭证红灯阻断且仅查 TAX-01 本地缓存）与申报后回执零写预演/确认回写；永久不做自动申报、浏览器自动采集或 MCP 写工具。
 >   - **OCR（OCR-01）与产品反馈（FEEDBACK-01）**：默认关闭本地重型 OCR，支持用户按需配置 PaddleOCR 官方 API（独立密钥文件 + 云端隐私确认 + 按公司授权）或自建 PaddleOCR 服务，覆盖单文件识别与社保截图解析；应用内建议与反馈代码已接入，中转服务待部署决策（[反馈设计](FEEDBACK_DESIGN.md)）。
 >   - **桌面宿主与自动化门禁（Tauri 2、ENG-05/10）**：固定 `127.0.0.1:8766` 宿主所有权握手、旧 InvoiceHub 端口冲突引导恢复、桌面窗口创建失败转默认浏览器兜底、Linux Playwright 合成浏览器回归（[浏览器回归说明](BROWSER_E2E.md) · [启动排障](STARTUP_TROUBLESHOOTING.md)）。
-> - **开发增量**　[实现状态](../IMPLEMENTATION_STATUS.md)区分公开版本和开发线。下列来源绑定、Agent 网关、税务知识库和单票模板均属开发增量。完整税务政策引擎 D0–D5 仍为设计，B8 仅含手工记录与显式假设测算。
+> - **范围**　来源绑定、Agent 网关、税务知识库和单票模板已进入主线。完整税务政策引擎 D0–D5 仍为设计，B8 仅含手工记录与显式假设测算。
 
-**阅读范围**　[版本源](../src/invoice_hub/version.py)为 `1.2.0 / stable`，公开下载仍为 v1.0.0。本页同时说明本地开发功能。[实现状态](../IMPLEMENTATION_STATUS.md)区分下载版、集成线和联调工作树，[分支记录](BRANCH_STATUS.md)保存具体提交归属。
+**阅读范围**　本页描述主线实现。N0 至 N3 和各功能分支用于追溯开发过程。已公开的下载版本见[发行页](https://github.com/FallenStudio/InvoiceHub/releases/latest)，平台限制见[实现状态](../IMPLEMENTATION_STATUS.md)。
 
 ## 1. 按问题选择地图
 
@@ -290,7 +290,7 @@ BAT/页面/monitor 触发
 | 架构债务 | `base_head.html` 存在，但页面仍各自维护 head 和资源版本 | 静态资源变更必须逐模板核对版本参数 |
 | 当前实现 | 工作区、成本 V2 和经典首页有合成浏览器回归及 Linux CI 作业 | 覆盖范围和复跑方式见 [ENG-05](PRODUCT_BACKLOG.md#eng-05) |
 | 当前实现 | Windows 与 macOS 均有 Tauri 桌面宿主 | 桌面、浏览器回退与 BAT 分开验收，见[平台架构](architecture/PLATFORM_ARCHITECTURE.md) |
-| 发布阻断 | Windows 与 macOS 正式脚本已实现但真机/签名证据未齐 | 自动化通过不等于 ZIP/DMG 已放行，必须分别执行平台手册 |
+| 发布范围 | Windows x64 未签名便携 ZIP 与 macOS arm64 临时签名预览 DMG | macOS 未公证，宿主自动安装关闭。平台实测与未覆盖项见[验收记录](release/RELEASE_READINESS.md) |
 | 当前实现 | 支持按需 PaddleOCR 官方 API 或自建服务 | 正式包不内置本地 OCR 运行时，实网及真实样本另验 |
 | 当前实现 | SQLite 建有 `settings` 和 `cache` 表 | 开发版 Agent 用 `settings` 保存配对元数据与规则。发票仍以源文件为准 |
 

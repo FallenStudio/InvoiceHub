@@ -2,7 +2,7 @@
 
 ## 当前状态
 
-公开仓库已发布 v1.0.0 便携 ZIP 与预览 DMG，宿主自动安装禁用，尚未发布公开更新 Feed。详见[新版发版准备](RELEASE_READINESS.md)。退休的预公开更新地址、包和 Tag 不兼容新的脱敏 Git 图，不能被迁移、重定向或作为升级来源。
+v1.2.0 主线支持手工下载。官网可先独立上线，只有公开下载和附件复验通过并获授权后才切换双源。两个平台均关闭自动安装。[验收记录](RELEASE_READINESS.md)列出签名和实测范围。v1.0.0 用户请从 [GitHub Releases](https://github.com/FallenStudio/InvoiceHub/releases) 手工下载。退休的预公开包和更新地址不得用作升级来源。
 
 `v0.3` 才引入公开更新体系：安装包只放 GitHub Releases，同仓库 GitHub Pages 提供 Feed。L10-D 已在源码与 contracts 中把 authenticated startup restore、完整 host-owned candidate、response-before-private-commit、Tauri 内置下载/签名验证、monitor recovery 和双平台 relaunch 接入 Host runtime。L9 构建并隔离烟测的 ordinary schema-3 macOS arm64 development `.app` 与当前 internal-alpha profile 都明确禁用 updater delegation。L10-E 另增加精确、不可安装的 development recovery-smoke profile：它只有固定不可达 loopback endpoint 和无验签能力 key sentinel，用于运行 startup restore，不是 Feed 或发行 profile；macOS arm64 隔离样本已恢复并停止 owned monitor、删除 marker并完成进程/端口/临时目录清理，未发起 update request。不得把源码接线、development smoke 或 Swift/Sparkle 参考代码描述为已完成的发行更新器。
 

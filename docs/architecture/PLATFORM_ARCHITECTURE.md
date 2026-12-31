@@ -3,7 +3,7 @@
 [架构总图](../DEVELOPMENT_ARCHITECTURE.md#overview) · [平台责任矩阵](#platform-roles) · [启动时序](#platform-startup) · [启动排障](../STARTUP_TROUBLESHOOTING.md)
 
 > **文档状态**：当前跨平台实现的权威附录（历史日期段落已收拢至 [CHANGELOG.md](../../CHANGELOG.md)）。
-> **公共基线**：单一脱敏根提交；PR #32 已合入 `main`，版本真值见 [version.py](../../src/invoice_hub/version.py)（开发线 `1.2.0` / `stable`，公开下载仍为 v1.0.0），精确分支与提交以实时 Git 与 [分支记录](../BRANCH_STATUS.md) 为准。
+> **公共基线**　开发实现和稳定发布基线同为 `main` 的 PR #39 合并提交。两端使用同一[版本源](../../src/invoice_hub/version.py)。合并前后的文件树一致。见[分支记录](../BRANCH_STATUS.md#v120-baseline)和[平台验收](../release/RELEASE_READINESS.md)。
 
 功能约束按需读取：[Windows](rules/WINDOWS.md)、[macOS 参考壳](rules/MACOS.md)、[Tauri 宿主](rules/TAURI_HOST.md)、[构建与发行](rules/RELEASE.md)。先按 [任务快速索引](AGENT_TASK_MAP.md#quick-lookup) 定位全部命中项，再读取规则全文及对应实现章节；AGENTS.md 保留全局必读规则。
 

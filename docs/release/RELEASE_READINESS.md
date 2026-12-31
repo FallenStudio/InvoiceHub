@@ -1,6 +1,18 @@
 # 新版发版准备与验收记录
 
-**2026-12-31 候选更新**　#39 已包含官网与 WS-18 资源。因银行跨期余额校验修复，原候选 `35b59d2` 的双端成品、源码及其点验记录仅供对照。后续以同一新提交重建并重新验收。官网可独立部署，双更新源在公开下载复验后另行启用。
+## 2026-12-31 双端验收
+
+[PR #39](https://github.com/FallenStudio/InvoiceHub/pull/39) 已合入 `main@733d89a`。两端成品及对应源码均来自 `a9387a02f182e79dc374ea1e333b489ba7b844db`，该提交与合并提交的文件树完全一致。旧候选 `35b59d2` 仅供追溯。银行跨期余额修复后已重建两端，维护者确认新包实机点验通过。官网和应用内四张赞赏码与已实扫资源逐字节相同。
+
+- [分支 CI](https://github.com/FallenStudio/InvoiceHub/actions/runs/52874418423) 与 [PR CI](https://github.com/FallenStudio/InvoiceHub/actions/runs/52874427582) 均通过，另核 DCO、Swift 和 [Windows 便携包](https://github.com/FallenStudio/InvoiceHub/actions/runs/52874418388)。双端收据与源码快照的核心构建号均为 `2caf2dd74c8bd0ebfde170855ef208a32c7e3dfc4a5381d901abfe581860af6c`。
+- 双端包内银行逻辑通过合成回归。Windows 运行器与 macOS 隔离环境覆盖 OFD 渲染、五个入口、监控正常停止与端口释放。已核对主包、对应源码、三份校验文件、两份收据与四份组件清单。
+- Windows x64 便携 ZIP 以 `InvoiceHub.exe` 启动，未签名，不含 BAT。macOS arm64 预览 DMG 使用临时签名，未经 Apple 公证。两个平台关闭自动安装。
+- 默认 8766、正式 BAT、浏览器前台、原生选择器、托盘、Gatekeeper 和实机升级回退未逐项记录。升级回退另有合成演练。[22 项业务复核](#open-22)未新增实单证据。
+- [官网](https://fallenstudio.github.io/InvoiceHub/)单独部署。公开下载以 [GitHub Releases](https://github.com/FallenStudio/InvoiceHub/releases/latest) 为准。待公开附件复验后再切换[手工更新源](UPDATE_SYSTEM.md)。v1.0.0 用户请手工下载。
+
+## 冻结前的准备记录
+
+下列历史记录以各自日期为准，当前范围见上方双端验收。
 
 2026-12-29 · 已在 `codex/n3-unified-integration` 完成 7/7 远端 CI 全绿（`00c4c66`，`#52348669599`）并执行独立 `v1.2.0` 升版（同步 `version.py` 及 20 个派生清单与真值文档；`WS-18` 开源打赏方案继续单独保存在纯本地分支 `codex/ws18-sponsor-hold`，不纳入本发版候选与公开远端），尚未合并 `main`、打标签或确定正式发布日期。公开下载仍为 [v1.0.0](../../README.md#下载与安装)。本版沿用 Windows x64 便携 ZIP 和 macOS arm64 预览 DMG，宿主自动安装继续禁用（`updater.enabled=false`）；本版计划同步启用 GitHub Pages 官网与无签名双平台手工下载更新源（`updates/stable/manual.json`，并锁步维护兼容 v1.0.0 Windows 便携版的 `latest.json`）。签名方式及已知限制须逐版确认，旧版例外不沿用。
 
@@ -61,7 +73,7 @@
 
 ## 验收矩阵
 
-以下各组的正式验收仍待执行。工作区[三轮清单](../MIGRATION_GAP_CHECKLIST.md#ws-real-acceptance)历史已勾选 15/37，余 22 项按实际范围复核，不作为新版完成率。[Agent 补验](../MIGRATION_GAP_CHECKLIST.md#agent-gaps)单独记录。旧清单中的皮肤隔离描述以新版已恢复两款装饰皮肤的实现为准。
+以下各组按实际证据分别记录。工作区[三轮清单](../MIGRATION_GAP_CHECKLIST.md#ws-real-acceptance)历史已勾选 15/37，余 22 项按实际范围复核，不作为新版完成率。[Agent 补验](../MIGRATION_GAP_CHECKLIST.md#agent-gaps)单独记录。旧清单中的皮肤隔离描述以新版已恢复两款装饰皮肤的实现为准。
 
 | 组别 | 样本与操作 | 判断标准 |
 |---|---|---|

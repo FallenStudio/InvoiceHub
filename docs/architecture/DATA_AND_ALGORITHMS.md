@@ -502,7 +502,7 @@ Windows回收在PreDeleteItem保护后，再检查PostDeleteItem返回的实际�
 
 自定义税率草案以 `custom_rate_percent` 表达百分数字符串，支持 0—100、最多四位小数，后端 Decimal 除以 100 后进入既有比例公式；与比例输入字段互斥，来源固定为 `user_assumption`。未填或非法值保持未知/输入错误，不回退 13%；0% 只表示用户假设，不代表免税或法定零税率。原型的整数精度比较仅校验输入，不计算税额。
 
-2026-09-08 本附录与开发架构总入口统一以 `main` 的 PR #20 合并提交为产品实现及后续发行源码基线，精确身份见 [分支记录](../BRANCH_STATUS.md)；下文旧分支名只记录来源，不能再作为并行真值。源码 CI 不替代平台成品验收。
+本附录与[架构总图](../DEVELOPMENT_ARCHITECTURE.md)统一以 `main` 的 PR #39 合并提交为开发实现与稳定发布基线。旧分支名只记录来源。构建提交与合并提交的关系见[分支记录](../BRANCH_STATUS.md)。
 
 2026-09-08 监控状态采用独立 `state_dir/.invoice_monitor_status.lock` 保护短读写，状态更新仍在完整 sync 锁内按 sync -> status 顺序执行；状态读取不取 sync 锁。锁文件不是运行真值，PID 与 `.invoice_monitor.lock` 的判定保持不变。
 

@@ -884,7 +884,8 @@ Vue `/workspace/temporary` 共用下方临时 API 与独立 worker，队列排�
 2026-09-07 当前 Desktop 整合：`GET/PUT /api/v1/app-icon` 只接受内置 `website/orange/teal/violet`，设置外观/皮肤页读取列表并选择；owned Tauri 先以私有 Host RPC 应用原生窗口/托盘，成功后写 `app_icon_state.json`，失败不得改写选择。favicon 随页面注入，恢复入口只禁用皮肤，不清除图标。打印 `allow_print_popups` 偏好下次完整启动应用，host 只放行受控打印弹窗；`GET /api/v1/bridge/progress` 提供当前目标同步进度，首页/成本页读取并保留最新请求胜出保护。网站保持包内 `/website/`，GitHub/更新日志通过现有系统浏览器入口打开。
 
 > 公共权威基线：经过审计的单一脱敏根提交；旧私有历史和发布资产不属于公开图。
-> 当前发行边界：候选树、Git 对象和托管面验证已通过，仓库已公开；旧私有历史、Tag 和资产仍不得公开或上传。Tauri 2 `v0.3` 才替换平台壳并新增 Host RPC/updater 行为。
+> 公开仓库的候选树、Git 对象和托管面验证已通过。旧私有历史、标签和资产仍不得上传。
+> 当前接口随 [PR #39](../BRANCH_STATUS.md#v120-baseline) 进入 `main`，与[架构总图](../DEVELOPMENT_ARCHITECTURE.md)共用开发和稳定发布基线。Tauri 2 管理宿主和 Host RPC。v1.2.0 只提供手工下载，宿主自动安装关闭。
 > 校验规则：精确的当前本地与 GitHub HEAD 以实时 Git 引用和双向差异为准。
 > 当前桌面包支持桌面与浏览器模式，Windows BAT 采用浏览器入口。OCR 按需配置，默认关闭。发布范围见[实现状态](../../IMPLEMENTATION_STATUS.md)。历史预览版的收据与验证记录只用于追溯，不能替代当前成品验收。
 

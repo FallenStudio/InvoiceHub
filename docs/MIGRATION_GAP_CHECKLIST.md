@@ -527,6 +527,8 @@ WS-01—07 登记这份清单时仅有合成资料验证。验收后逐项勾选
 
 ## 发布缺口
 
+2026-12-31 维护者确认 [v1.2.0 候选](BRANCH_STATUS.md#v120-baseline)的 Windows ZIP 和 macOS DMG 实机点验通过。详细覆盖范围见[发版验收](release/RELEASE_READINESS.md)。下列签名、自动更新和分项实测仍各自跟踪，[22 项业务复核](release/RELEASE_READINESS.md#open-22)仍需按授权副本逐项留证。
+
 v1.0.0 的离线验包通过。2026-12-03 的带 quarantine 样本被 Gatekeeper 拒绝，LaunchServices 返回 0，未得到隔离 health 或启动探针。monitor 与结构化退出仍待验证，历史缺口保持未勾选。
 
 - [ ] 从包含 receipt finalization 门禁的最终干净 `v0.3.0-alpha.2` Tag 构建并挂载 macOS public-preview DMG，验证默认 finalized ad-hoc receipt、隔离 Application Support 状态、quarantine、LaunchServices 启动、monitor 与结构化退出；该包未公证。receipt gate 已合入 `main`，Tag 已按所有者确认绑定本轮同源制品；此项因隔离 HOME 自动烟测未通过仍不勾选，预览发布不改变这一结果。

@@ -1,6 +1,19 @@
 # 分支与集成状态
 
-2026-12-31 已关闭 #38 并保留截图分支。#39 从 `codex/v1.2-ux-redesign` 整合全部 13 张截图与产品变更。评审发现银行期初差额未传入余额链，修复后重新构建并验收。合并后再同步架构稳定基线。
+<a id="v120-baseline"></a>
+
+## v1.2.0 主线与构建提交
+
+2026-12-31 [PR #39](https://github.com/FallenStudio/InvoiceHub/pull/39) 将 `codex/v1.2-ux-redesign@a9387a0` 合入 `main`，包含银行跨期余额修复及 #38 的 13 张截图。#38 已关闭并保留分支。
+
+| 用途 | 提交 | 核对结果 |
+|---|---|---|
+| 开发实现与稳定发布基线 | [`main@733d89a`](https://github.com/FallenStudio/InvoiceHub/commit/733d89a59ec0fdefec4ccec07eb0c0dd4a279880) | 合并的第一父提交为 `b44f1f2`，第二父提交为构建提交 |
+| v1.2.0 双端与对应源码 | [`a9387a0`](https://github.com/FallenStudio/InvoiceHub/commit/a9387a02f182e79dc374ea1e333b489ba7b844db) | 与合并提交具有相同的 Git 树 `a61d2ed`。见[验收记录](release/RELEASE_READINESS.md) |
+
+## 合并前的分支记录
+
+下面按日期保留各次合流前的状态。当前下载以 [GitHub Releases](https://github.com/FallenStudio/InvoiceHub/releases/latest) 为准。
 
 2026-12-30 按所有者明确授权，协同 Codex 在 `codex/v1.2-ux-redesign` 完成 `REL-PRIVACY-01` 代码收口（Rust `CARGO_ENCODED_RUSTFLAGS` 路径重映射、内嵌 Python `-B` 防 `.pyc` 缓存与二进制/字节码宿主路径扫描阻断门禁）、全仓 42 个活跃文件（含 `NOTICE`）迁至 `FallenStudio/InvoiceHub` 与 `fallenstudio.github.io`、重写 `README.md` 与 13 张零元数据脱敏截图（确认保留 `WS-18`），清理本地 `src-tauri/.public-preview-staging/`，并将 `codex/n3-unified-integration@a5cb95f` 之后的纯本地重构历史净化压缩为干净 DCO 提交后推送至 `origin/codex/v1.2-ux-redesign`（同步按所有者授权更新线上 `main` 的首页 `README.md` 与 13 张截图，未将未重打验收的 `v1.2.0` 业务代码合入 `main`，既有 `Preview.java` 未暂存删除继续保留未动）。
 
@@ -30,7 +43,7 @@
 
 2026-12-22 收尾。自 `codex/month-review-import@6c3c81c` 接续，AUTO-03B-5 至 8、AUTO-03C-1 至 6a 的本地开发及演练代码归档在 `17c3559`。后续文档提交同步状态。下方阶段记录保留当时的工作树情况。未推送、未合入 N2 或 `main`。
 
-当前稳定线仍为本地 `main@b44f1f2`。两条线均显示 1.0.0，发布时按已验收的稳定提交核对源码与前端资源，不从本开发目录取包。实际测试账套单张导入及独立读回仍待授权，不作为稳定线的新增验收要求。开发线如需撤销本批功能，可在核对后反向提交 `17c3559` 并同步更新文档，原公司资料和外部账套不随代码回退。
+当时的稳定线为本地 `main@b44f1f2`。两条线均显示 1.0.0，发布时按已验收的稳定提交核对源码与前端资源，不从本开发目录取包。实际测试账套单张导入及独立读回仍待授权，不作为稳定线的新增验收要求。开发线如需撤销本批功能，可在核对后反向提交 `17c3559` 并同步更新文档，原公司资料和外部账套不随代码回退。
 
 2026-12-22 AUTO-03C-6a 接续 `codex/month-review-import@6c3c81c`，本地 `main@b44f1f2`。保留已有 79 个修改、10 个未跟踪与 48 个忽略项。更新凭证编辑、离线核对、测试与构建产物。未提交或推送。
 
@@ -76,6 +89,8 @@
 
 ## 公开与本地基线
 
+下表记录 #39 合并前的集成过程。「未合入」等说明仅指当时的状态。
+
 | 范围 | Git 证据 | 结论 |
 |---|---|---|
 | 最新 v1 标签 | `v1.0.0@ba259c3` | 远端仅此 v1 标签。开发线[版本源](../src/invoice_hub/version.py)为 `1.2.0 / stable`，待发布 |
@@ -117,11 +132,11 @@
 git status --short --branch --ignored
 git worktree list
 git ls-remote origin refs/heads/main 'refs/tags/v1*'
-git rev-list --left-right --count HEAD...codex/n2-unified-integration
+git rev-list --left-right --count HEAD...origin/main
 git log --oneline --graph main..HEAD
 ```
 
-核对各自工作区的未跟踪文件和差异。预制任务实现包含新增的前端组件、工具定义、回执服务与专项测试。仅合并分支提交不会带入这些文件。合流时按条目保留两侧文档与验证范围，遵循[交接协议](AGENT_HANDOFF.md)。
+先核对各工作区未跟踪文件和差异。后续改动以已核实的 `main` 为起点，保留各阶段验证范围，遵循[交接协议](AGENT_HANDOFF.md)。
 
 **macOS 隔离 HOME**　v1.0.0 DMG 通过离线验包。带 quarantine 的复制件被 Gatekeeper 终止，启动命令返回 0 仍未取得隔离 health。见[发行缺口](MIGRATION_GAP_CHECKLIST.md#发布缺口)。
 
