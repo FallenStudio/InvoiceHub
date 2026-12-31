@@ -8,13 +8,13 @@
 
 把散落的 PDF、OFD、XML、银行流水、进项抵扣与工资社保资料夹，整理成看得清、找得到、对得上的本地财务工作台。
 
-[![公开下载](https://img.shields.io/badge/release-v1.0.0-d5ff5f?style=flat-square&labelColor=252820)](https://github.com/FallenStudio/InvoiceHub/releases/tag/v1.0.0)
-[![开发候选](https://img.shields.io/badge/candidate-v1.2.0_(preview)-f8f9f5?style=flat-square&labelColor=252820)](#v120-更新特点与主要新增功能)
-[![平台](https://img.shields.io/badge/platform-Windows_x64_%7C_macOS_ARM64-f8f9f5?style=flat-square&labelColor=252820)](https://github.com/FallenStudio/InvoiceHub/releases/tag/v1.0.0)
+[![公开下载](https://img.shields.io/badge/release-v1.2.0-d5ff5f?style=flat-square&labelColor=252820)](https://github.com/FallenStudio/InvoiceHub/releases/tag/v1.2.0)
+[![更新内容](https://img.shields.io/badge/changes-v1.2.0-f8f9f5?style=flat-square&labelColor=252820)](#v120-更新特点与主要新增功能)
+[![平台](https://img.shields.io/badge/platform-Windows_x64_%7C_macOS_ARM64-f8f9f5?style=flat-square&labelColor=252820)](https://github.com/FallenStudio/InvoiceHub/releases/tag/v1.2.0)
 [![Tauri](https://img.shields.io/badge/built_with-Tauri_2-ff8b70?style=flat-square&labelColor=252820)](src-tauri/README.md)
 [![许可](https://img.shields.io/badge/license-AGPL--3.0--or--later-d5ff5f?style=flat-square&labelColor=252820)](LICENSE)
 
-**[下载 v1.0.0](#下载与安装) · [v1.2.0 新功能](#v120-更新特点与主要新增功能) · [重点修复](#重点修复与体验打磨) · [产品预览](#产品预览) · [首次使用](docs/USER_GUIDE.md#start) · [文档导航](docs/README.md) · [更新记录](CHANGELOG.md)**
+**[下载 v1.2.0](#下载与安装) · [v1.2.0 新功能](#v120-更新特点与主要新增功能) · [重点修复](#重点修复与体验打磨) · [产品预览](#产品预览) · [首次使用](docs/USER_GUIDE.md#start) · [文档导航](docs/README.md) · [更新记录](CHANGELOG.md)**
 
 </div>
 
@@ -26,17 +26,17 @@ InvoiceHub 是一个开源的本地优先多公司发票与财务工作台。登
 
 **源文件始终留在自己的电脑里，整理出来的结果随时拿得走。**
 
-> **下载版本**　当前公开下载为 [v1.0.0](https://github.com/FallenStudio/InvoiceHub/releases/tag/v1.0.0)。下方介绍已合入主线的 v1.2.0，截图使用隔离的合成数据。新版下载开放前，请继续使用下方的 v1.0.0 链接。
+> **下载版本**　[InvoiceHub v1.2.0](https://github.com/FallenStudio/InvoiceHub/releases/tag/v1.2.0) 已发布。v1.0.0 用户请[手工下载](#下载与安装)，旧版可能收不到更新提示。下方截图使用合成数据。
 
 <p align="center">
   <img src="docs/screenshots/invoicehub-workspace-home.png" alt="InvoiceHub v1.2.0 极简细线公司总览与五柱工作区导航（脱敏示例预览）" width="100%" />
   <br />
-  <sub><code>v1.2.0</code> 候选界面预览：极简细线台账「公司总览」、五大业务导航柱、近 6 月票面节奏条与银行/税务/目录总览（全脱敏合成示例数据，不含真实主体与票据）。</sub>
+  <sub><code>v1.2.0</code> 界面预览：极简细线台账「公司总览」、五大业务导航柱、近 6 月票面节奏条与银行/税务/目录总览（全脱敏合成示例数据，不含真实主体与票据）。</sub>
 </p>
 
 ## `v1.2.0` 更新特点与主要新增功能
 
-相较当前公开版 [`v1.0.0`](https://github.com/FallenStudio/InvoiceHub/releases/tag/v1.0.0)（已包含多公司资料夹、原票预览、跨公司检索、成本 V2、基础凭证导出与按需 OCR），`v1.2.0` 候选版围绕「全月连贯作业流、低打扰台账视觉与可追溯核对」完成全面升级：
+从 [v1.0.0](https://github.com/FallenStudio/InvoiceHub/releases/tag/v1.0.0) 升级后，可以按月份核对发票、银行流水与凭证，并从汇总结果追溯到原始资料。
 
 - **全新五大业务导航与极简细线台账**：主导航收敛为「总览 / 临时识别 / 资料 / 经营 / 做账 / 核对」，侧栏顶置「全局搜索发票 `⌘K` / 服务器链接 / 税务知识库 · 办税日历」快捷入口；每家公司维持独立标签组且**各标签页与子模块独立记忆滚动位置**；公司总览升级为去套娃细线台账，直出三项核心票面指标、近 6 月票面节奏条、税务台账与银行摘要。
 - **全新首页工作台（日程待办 · 截止提醒 · 办税日历）**：单击左上角 `hi.` 一键清空标签（支持 7 秒撤销）进入首页起始台，支持 `日 / 周 / 月 / 年` Notion 风格 Markdown 待办、定下日程时间、勾选原地划去并记录精确完成时刻、跨周期「截止提醒」与一键顺延，并与 12366 月度办税日历双向联动；提供**4 款单实例不丢草稿布局**（待办在左 / 日历在左 / 上下排列 / 嵌入式 7 天周历）与可拖拽调节的 12px 分割条。
@@ -146,12 +146,12 @@ InvoiceHub 是一个开源的本地优先多公司发票与财务工作台。登
 
 ## 下载与安装
 
-当前公开正式产物、SHA-256 校验和、构建收据与 CycloneDX SBOM 统一发布于 **[GitHub Releases `v1.0.0`](https://github.com/FallenStudio/InvoiceHub/releases/tag/v1.0.0)**（`v1.2.0` 候选版暂未发布正式安装包）：
+在 **[GitHub Releases v1.2.0](https://github.com/FallenStudio/InvoiceHub/releases/tag/v1.2.0)** 下载对应平台的文件。发布页同时提供源码、SHA-256 校验文件、构建收据和 CycloneDX 组件清单。
 
-| 平台 | `v1.0.0` 公开下载 | 校验文件 | 开始使用 |
+| 平台 | `v1.2.0` 公开下载 | 校验文件 | 开始使用 |
 |---|---|---|---|
-| Windows 10/11 x64 | **[InvoiceHub-v1.0.0-windows-x64-portable.zip](https://github.com/FallenStudio/InvoiceHub/releases/download/v1.0.0/InvoiceHub-v1.0.0-windows-x64-portable.zip)**（约 110 MB） | [`.sha256`](https://github.com/FallenStudio/InvoiceHub/releases/download/v1.0.0/InvoiceHub-v1.0.0-windows-x64-portable.zip.sha256) | 解压到新目录，运行其中的 `InvoiceHub.exe`（内置锁定 Python 3.14 与 Java 21 / OFD 组件）。 |
-| macOS 13+ · Apple Silicon | **[InvoiceHub-v1.0.0-macos-arm64-preview.dmg](https://github.com/FallenStudio/InvoiceHub/releases/download/v1.0.0/InvoiceHub-v1.0.0-macos-arm64-preview.dmg)**（约 164 MB） | [`.sha256`](https://github.com/FallenStudio/InvoiceHub/releases/download/v1.0.0/InvoiceHub-v1.0.0-macos-arm64-preview.dmg.sha256) | 打开 DMG，将 `InvoiceHub.app` 拖到 `Applications` 后启动。 |
+| Windows 10/11 x64 | **[InvoiceHub-v1.2.0-windows-x64-portable.zip](https://github.com/FallenStudio/InvoiceHub/releases/download/v1.2.0/InvoiceHub-v1.2.0-windows-x64-portable.zip)**（约 148 MB） | [`.sha256`](https://github.com/FallenStudio/InvoiceHub/releases/download/v1.2.0/InvoiceHub-v1.2.0-windows-x64-portable.zip.sha256) | 解压到新目录，运行其中的 `InvoiceHub.exe`（内置锁定 Python 3.14 与 Java 21 / OFD 组件）。 |
+| macOS 13+ · Apple Silicon | **[InvoiceHub-v1.2.0-macos-arm64-preview.dmg](https://github.com/FallenStudio/InvoiceHub/releases/download/v1.2.0/InvoiceHub-v1.2.0-macos-arm64-preview.dmg)**（约 163 MB） | [`.sha256`](https://github.com/FallenStudio/InvoiceHub/releases/download/v1.2.0/InvoiceHub-v1.2.0-macos-arm64-preview.dmg.sha256) | 打开 DMG，将 `InvoiceHub.app` 拖到 `Applications` 后启动。 |
 
 1. **添加公司或选目录。** 首次打开工作区按引导登记已有公司资料夹（或新建标准六类文件夹），也可直接为经典首页选定监控目录。
 2. **自动同步与汇总。** 设为监控目录后后台自动增量解析与汇总；需要立即刷新时点击「增量更新」或「重新汇总」。
@@ -162,7 +162,7 @@ InvoiceHub 是一个开源的本地优先多公司发票与财务工作台。登
 
 > 已包含启动响应完整性检查、固定端口冲突引导恢复、分阶段诊断和 Windows 浏览器兜底。遇到启动问题时，可查看[启动排障说明](docs/STARTUP_TROUBLESHOOTING.md)。
 
-> **签名与更新说明：** `v1.0.0` Windows 便携包未代码签名；macOS 包使用 ad-hoc 签名、未经 Apple 公证，首次打开可能需要系统安全确认。当前版本禁用宿主自动更新、未发布公开更新 Feed；如需回退历史预览包，[v0.3.0-alpha.2-opt.1](https://github.com/FallenStudio/InvoiceHub/releases/tag/v0.3.0-alpha.2-opt.1) 保留在 Releases。完整校验和、构建收据、SBOM 及具体已测/未测范围均以 [Releases](https://github.com/FallenStudio/InvoiceHub/releases/tag/v1.0.0) 为准。
+> **签名与更新**　Windows 便携包未签名。macOS 预览包使用临时签名，未经 Apple 公证。两端均须手工安装。升级前请停止写入、退出旧版并确认监控已停止，在同一时点备份用户状态和业务资料。请先阅读[安全提示和回退说明](https://github.com/FallenStudio/InvoiceHub/releases/tag/v1.2.0)。
 
 ## 表格可以重建，原票始终保留
 

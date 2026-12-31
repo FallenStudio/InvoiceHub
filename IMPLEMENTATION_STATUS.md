@@ -12,6 +12,8 @@
 
 **2026-12-30 候选版三方走查**　在[本地工作区重构分支](docs/BRANCH_STATUS.md)上，首页跨期提醒按原清单定位，日历默认地区跟随当前公司。总览按所选期间末月打开独立月度核对，抵扣情况直达清单。一致性页分列错放文件、待核实目录和银行提示，缺资料不显示通过。电税区分缺少清单和明确零异常，回执说明本机影响，知识库显示政策候选。五种外观原色、接口版本与业务计算不变。见[三方评审及后续验收](docs/PRODUCT_BACKLOG.md#ux-review-120)。候选继续冻结。
 
+**公开下载**　[v1.2.0](https://github.com/FallenStudio/InvoiceHub/releases/tag/v1.2.0) 提供 Windows x64 便携 ZIP 和 macOS arm64 预览 DMG。v1.0.0 用户请手工下载。后续见 [1.2.x 依赖维护](docs/PRODUCT_BACKLOG.md#v12x-deps)。
+
 **主线版本**　[版本源](src/invoice_hub/version.py)为 `1.2.0 / stable`。开发实现与稳定发布基线同为 [`main` 的 PR #39 合并提交](docs/BRANCH_STATUS.md#v120-baseline)。详见[发版记录](docs/release/RELEASE_READINESS.md)。
 
 **2026-12-30 视觉去 AI 味升级、脱敏收口、银行回单分页/409 全锁与首页多布局日程/截止工作台**　在 `codex/v1.2-ux-redesign`（精确提交见[分支与提交](docs/BRANCH_STATUS.md)）继续落地：① 保持 5 套皮肤原色不变，重构公司总览与银行摘要为极简细线台账，新增「设置 › 界面与偏好」系统正文字体/字号调节、重设计左下角硬件风格电源开关、全站显式属性动效与桌面左栏 `v-tooltip` 右侧防遮挡定位；② 彻底清除已跟踪源码/测试/构建产物中的真实示例字样（旧未推送历史提交与忽略暂存目录待授权净化），补齐银行回单服务端分页（支持超 100/200 条与按月独立计数）、`409 BANK_SNAPSHOT_STALE` 全入口锁死及 `390px/786px` 窄屏容器边界；③ 上线左上角 `hi.` 单击清空标签页（带 7 秒撤销）与双击刷新协同，移除旧公司启动卡并重构首页工作台——支持空标签顶栏 4 款单实例保草稿布局（`待办在左 / 日历在左 / 上下排列 / 周历嵌入`）、可拖拽 12px 分割条，以及协同 Codex `gpt-6.3-astra (max)` 落地的独立 SQLite（`home_tasks.sqlite3`）日/周/月/年 Notion 风格 Markdown 待办、渐进式日程确认与截止日期/时刻、精确本地划去时刻、跨周期「截止提醒」细线区、一键「延至明天」、`restore_token` 原记录撤销及 12366 办税日历三态标记与多行征期自动清洗。已通过 `vue-tsc`、45 组 339 项 Vitest、169 项后端/契约/文档 pytest、Ruff、隔离实机 Chrome E2E 与 `18769` 多轮实屏走查；下一步交由 Codex Desktop 开展多角色产品/财税评审，确认并授权历史净化后推进合入 `main` 与双平台重打包。
@@ -150,7 +152,7 @@ N1、BE-P4-05 前后端、BE-P4-06 电税只读前后端、`codex/v1.2-closure`�
 - macOS SwiftUI/WKWebView 壳保留为现有平台参考；它不改变共享业务逻辑，也不构成未来 Tauri 发布证据。
 
 - Tauri 2 在固定 `127.0.0.1:8766` 校验后端归属，支持桌面和浏览器。关闭窗口、停止 localhost、停止 monitor 是独立操作。详见[平台架构](docs/architecture/PLATFORM_ARCHITECTURE.md)与[监控规则](docs/architecture/rules/MONITORING.md)。
-- 当前发行禁用宿主自动安装更新，未发布公开 Feed。L10-E 仅验证不可安装的恢复样本，internal-alpha 的构建和烟测不证明产品更新、签名或公证通过。详见[更新体系](docs/release/UPDATE_SYSTEM.md)与[发行规则](docs/architecture/rules/RELEASE.md)。
+- v1.2.0 提供双端手工下载和 Windows 兼容更新信息，宿主自动安装关闭。L10-E 仅验证不可安装的恢复样本，internal-alpha 的构建和烟测不证明产品更新、签名或公证通过。详见[更新体系](docs/release/UPDATE_SYSTEM.md)与[发行规则](docs/architecture/rules/RELEASE.md)。
 - [通用任务交接](docs/AGENT_HANDOFF.md)是仓库外的开发工具，与产品的[本机 Agent 网关](docs/architecture/rules/AGENT_ACCESS.md)分开。真实资料、凭据、旧私有历史和交接日志不进入公开输入。
 - 维护仓库的 Agent 按[开工步骤](docs/architecture/AGENT_TASK_MAP.md#task-start)定位规则和最低验收，按[收尾清单](docs/architecture/AGENT_TASK_MAP.md#task-closeout)主动更新文档。检查工具只读比对任务起点，异常关闭后由接手者补查。
 - 自动化记录不替代真实默认配置、Windows BAT、浏览器前台、系统原生弹窗和双平台成品验收。真实账套操作须另行明确授权。

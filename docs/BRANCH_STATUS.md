@@ -11,6 +11,8 @@
 | 开发实现与稳定发布基线 | [`main@733d89a`](https://github.com/FallenStudio/InvoiceHub/commit/733d89a59ec0fdefec4ccec07eb0c0dd4a279880) | 合并的第一父提交为 `b44f1f2`，第二父提交为构建提交 |
 | v1.2.0 双端与对应源码 | [`a9387a0`](https://github.com/FallenStudio/InvoiceHub/commit/a9387a02f182e79dc374ea1e333b489ba7b844db) | 与合并提交具有相同的 Git 树 `a61d2ed`。见[验收记录](release/RELEASE_READINESS.md) |
 
+[PR #40](https://github.com/FallenStudio/InvoiceHub/pull/40) 在 `main@aebba08` 同步基线文档。[v1.2.0 正式发布](https://github.com/FallenStudio/InvoiceHub/releases/tag/v1.2.0)于 2026-12-31，标签仍指向 `a9387a0`。官网的[手工下载元数据](release/UPDATE_SYSTEM.md)独立于应用构建发布。
+
 ## 合并前的分支记录
 
 下面按日期保留各次合流前的状态。当前下载以 [GitHub Releases](https://github.com/FallenStudio/InvoiceHub/releases/latest) 为准。

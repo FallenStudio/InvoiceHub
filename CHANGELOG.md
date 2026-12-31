@@ -2,6 +2,15 @@
 
 ## 未发布
 
+### 2026-12-31 登记 1.2.x 依赖维护计划
+
+- [ENG-12 至 ENG-14](docs/PRODUCT_BACKLOG.md#v12x-deps) 分别跟踪图片解码、HTTPS 证书信任库与 Windows 更新插件。已记录版本来源、影响范围、修复方案和验收标准。未替换 v1.2.0 成品或调整标签。
+
+### 2026-12-31 发布 v1.2.0 并同步手工下载入口
+
+- [v1.2.0](https://github.com/FallenStudio/InvoiceHub/releases/tag/v1.2.0) 提供 Windows x64 便携 ZIP 与 macOS arm64 预览 DMG。同步首页下载链接、升级提示和版本说明。v1.0.0 用户请手工下载。
+- 匿名回拉 12 项附件，逐件核对大小、SHA-256 和内容。用实际公开时间、主包、收据和源码生成双端与 Windows 兼容更新信息，按 Pages 白名单校验。两端均关闭自动安装。浏览器与实机覆盖范围见[发版记录](docs/release/RELEASE_READINESS.md)。
+
 ### 2026-12-31 统一主线基线与双端验收记录
 
 - [#39](https://github.com/FallenStudio/InvoiceHub/pull/39) 合入 `main@733d89a`，开发实现与稳定发布基线同步。两端及对应源码取自 `a9387a0`，文件树与合并提交一致。保留 #38 截图分支。

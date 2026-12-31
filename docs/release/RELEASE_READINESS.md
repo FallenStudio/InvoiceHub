@@ -1,5 +1,21 @@
 # 新版发版准备与验收记录
 
+## 2026-12-31 公开发布与下载复验
+
+[InvoiceHub v1.2.0](https://github.com/FallenStudio/InvoiceHub/releases/tag/v1.2.0) 于北京时间 2026-12-31 15:58:45 公开，标签指向 `a9387a0`。GitHub 自动附带的两份源码压缩包不计入下列 12 项，配套源码请选 `InvoiceHub-v1.2.0-source.tar.gz`。
+
+| 复核项 | 结果 |
+|---|---|
+| 公开下载 | 匿名回拉 12 项共 327,180,045 字节。逐件核对实际大小、SHA-256 和文件内容，与草稿复验及本地候选一致 |
+| Windows x64 便携 ZIP | 148,399,171 字节，SHA-256 `7e027188d16a69cc49cf639e9d9535f1a3580397010d280e0fc031bdb4bc98e6` |
+| macOS arm64 预览 DMG | 163,462,474 字节，SHA-256 `e84af63fca21cbb9013db97f2090e22f3a733fd7a402131db40c838f90458118` |
+| 对应源码 | 15,275,001 字节，SHA-256 `e8fa6e7f7d8f0e77d0be3d64e58afa0cd87cac47667992ce783bb488e1f5f5da` |
+| 下载入口 | macOS 上的无头 Chrome 经官网进入 Releases，两种文件均触发下载且文件名正确。完整字节由独立下载复验，未在 Windows 原生浏览器重复此交互 |
+| 更新元数据 | 两份手工更新源使用实际公开时间 `2026-12-31T07:58:45Z` 和公开回拉的主包、收据及源码生成。版本、构建、下载地址与 Windows 兼容项一致 |
+| 客户端解析 | 使用本地响应复核。v1.2.0 双端识别各自的包并显示已是最新版。v1.0.0 原版代码对兼容文件返回 Windows 可用、macOS 不支持。旧版连接旧域名，本项未访问旧站 |
+
+本版保留已签收的依赖版本。已在发布页给出使用提醒，[三项依赖维护](../PRODUCT_BACKLOG.md#v12x-deps)排入 1.2.x。文件一致性校验不涵盖上游安全公告的实际触发条件。
+
 ## 2026-12-31 双端验收
 
 [PR #39](https://github.com/FallenStudio/InvoiceHub/pull/39) 已合入 `main@733d89a`。两端成品及对应源码均来自 `a9387a02f182e79dc374ea1e333b489ba7b844db`，该提交与合并提交的文件树完全一致。旧候选 `35b59d2` 仅供追溯。银行跨期余额修复后已重建两端，维护者确认新包实机点验通过。官网和应用内四张赞赏码与已实扫资源逐字节相同。
@@ -8,7 +24,7 @@
 - 双端包内银行逻辑通过合成回归。Windows 运行器与 macOS 隔离环境覆盖 OFD 渲染、五个入口、监控正常停止与端口释放。已核对主包、对应源码、三份校验文件、两份收据与四份组件清单。
 - Windows x64 便携 ZIP 以 `InvoiceHub.exe` 启动，未签名，不含 BAT。macOS arm64 预览 DMG 使用临时签名，未经 Apple 公证。两个平台关闭自动安装。
 - 默认 8766、正式 BAT、浏览器前台、原生选择器、托盘、Gatekeeper 和实机升级回退未逐项记录。升级回退另有合成演练。[22 项业务复核](#open-22)未新增实单证据。
-- [官网](https://fallenstudio.github.io/InvoiceHub/)单独部署。公开下载以 [GitHub Releases](https://github.com/FallenStudio/InvoiceHub/releases/latest) 为准。待公开附件复验后再切换[手工更新源](UPDATE_SYSTEM.md)。v1.0.0 用户请手工下载。
+- [官网](https://fallenstudio.github.io/InvoiceHub/)提供[发布页](https://github.com/FallenStudio/InvoiceHub/releases/tag/v1.2.0)入口。[手工更新源](UPDATE_SYSTEM.md)随 Pages 部署。v1.0.0 使用旧地址，请手工下载。
 
 ## 冻结前的准备记录
 
