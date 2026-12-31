@@ -8,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from invoice_hub.api.app import create_app
-from invoice_hub.services.company_costs import CompanyCostService, RULE_FILE
+from invoice_hub.services.company_costs import RULE_FILE, CompanyCostService
 from invoice_hub.services.company_registry import CompanyRegistryError
 from invoice_hub.targets import target_profile_for
 from test_company_views import _company, _sync, _tree
@@ -466,6 +466,7 @@ def test_malformed_legacy_migration_list_is_rejected(env, value):
 
 def test_migration_workbook_is_version_bound_and_in_memory(env):
     from io import BytesIO
+
     from openpyxl import load_workbook
     _app, client, root, _cid, url = env
     _legacy(client, root, url)

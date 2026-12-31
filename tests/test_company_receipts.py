@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 
 from invoice_hub.api.app import create_app
 from invoice_hub.services.company_bank import CachedFolderReader
-from test_bank_workpaper import write_receipts_pdf, write_statement_pdf, statement_text
+from test_bank_workpaper import statement_text, write_receipts_pdf, write_statement_pdf
 from test_company_views import _company
 
 
@@ -46,7 +46,9 @@ def test_synthetic_receipts_match_and_render_their_own_page(setup):
     assert page.status_code == 200 and page.content.startswith(b'\x89PNG')
     assert 'no-store' in page.headers['cache-control']
     assert client.post(job['keep_alive_url']).status_code == 200
-    assert client.get(url.replace('/3', '/99')).status_code in (404, 422)
+    # Opaque job IDs can also start with 3; change only the page placeholder.
+    invalid_page = job['files'][0]['page_url_template'].replace('{page_number}', '99')
+    assert client.get(invalid_page).status_code in (404, 422)
     assert {p: p.stat().st_mtime_ns for p in bank.rglob('*')} == before
 
 
@@ -132,5 +134,18 @@ def test_change_during_render_and_expired_job_are_refused(setup, monkeypatch):
         return result
     monkeypatch.setattr(service.renderer, 'get_page', change_after_render)
     assert client.get(url).status_code == 409
+    assert client.get(url + '/layer').status_code == 409
     service._jobs.clear()
     assert client.post(job['keep_alive_url']).status_code == 410
+
+
+def test_receipt_preview_text_layer_returns_pdf_words(setup):
+    client, company, _bank, service = setup
+    preview = service.catalog(company)['records'][0]['preview']
+    job = client.post(base(company), json=preview).json()
+    layer_url = job['files'][0]['page_url_template'].replace('{page_number}', '1') + '/layer'
+    response = client.get(layer_url)
+    assert response.status_code == 200
+    assert response.headers['cache-control'] == 'private, no-store'
+    payload = response.json()
+    assert payload['width'] > 0 and payload['height'] > 0 and isinstance(payload['words'], list)

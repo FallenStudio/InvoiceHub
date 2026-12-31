@@ -22,10 +22,13 @@ dependencies = [
   "certifi==2026.7.22",
 ]
 
+[project.scripts]
+invoicehub = "invoice_hub.cli:main"
+
 [project.urls]
-Homepage = "https://lyc1126.github.io/InvoiceHub/"
-Source = "https://github.com/lyc1126/InvoiceHub"
-Changelog = "https://github.com/lyc1126/InvoiceHub/blob/main/CHANGELOG.md"
+Homepage = "https://fallenstudio.github.io/InvoiceHub/"
+Source = "https://github.com/FallenStudio/InvoiceHub"
+Changelog = "https://github.com/FallenStudio/InvoiceHub/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 dev = [
@@ -52,7 +55,23 @@ target-version = "py314"
 src = ["src", "tests"]
 
 [tool.ruff.lint]
-# Correctness-only gate: syntax errors (E9) and pyflakes (F) catch undefined names,
-# unused imports and dead assignments without reformatting code shared by open branches.
-# Style families (E4/E7, B, I) stay off until a dedicated formatting pass.
-select = ["E9", "F"]
+# E9/F catch syntax errors, undefined names and dead code. ENG-06 enabled E7, bugbear
+# (B, including per-site B904 exception chaining and B905 zip(strict=)), E4 import
+# placement and I import sorting, all without behaviour changes.
+select = ["E9", "F", "E7", "B", "E4", "I"]
+
+[tool.mypy]
+python_version = "3.14"
+# Scope: the service modules split out for local company state / e-tax / tax KB.
+# Imported modules are left to the same run's import rules (skip) so the check
+# starts honest without pretending the whole pre-existing code base is typed.
+files = [
+  "src/invoice_hub/services/tax_kb.py",
+  "src/invoice_hub/services/invoicing_plans.py",
+  "src/invoice_hub/services/invoicing_staging.py",
+  "src/invoice_hub/services/company_registry.py",
+  "src/invoice_hub/services/etax_readonly.py",
+]
+follow_imports = "skip"
+ignore_missing_imports = true
+check_untyped_defs = true

@@ -333,7 +333,7 @@ cat >"$INFO_PLIST" <<PLIST
   <key>SUEnableAutomaticChecks</key>
   <false/>
   <key>SUFeedURL</key>
-  <string>https://lyc1126.github.io/InvoiceHub/updates/alpha/appcast.xml</string>
+  <string>https://fallenstudio.github.io/InvoiceHub/updates/alpha/appcast.xml</string>
   <key>SUPublicEDKey</key>
   <string>${INVOICE_HUB_SPARKLE_PUBLIC_KEY:-}</string>
 </dict>

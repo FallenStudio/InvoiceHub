@@ -4,6 +4,7 @@ import { ApiError, request } from "../api/client";
 import { costBase, type CostSnapshot } from "../api/costV2";
 import type { Company } from "../api/types";
 import { errorText, money } from "../format";
+import { showUndoSnackbar } from "../snackbar";
 import { toast } from "../toast";
 import { companySourceKey } from "../stores/companies";
 import WsModal from "./WsModal.vue";
@@ -53,6 +54,28 @@ function touch(): void { previewEpoch += 1; preview.value = null; edited.value =
 // Unmapped names hold "" so the select shows its 未对照 option; build() drops empty values.
 watch(names, list => { for (const name of list) if (!(name in mappings.value)) mappings.value[name] = ""; }, { immediate: true });
 function addMonth(): void { if (/^\d{4}-\d{2}$/.test(newMonth.value) && !covered.value.includes(newMonth.value)) { covered.value = [...covered.value, newMonth.value].sort(); touch(); } newMonth.value = ""; }
+
+function removeOpeningRow(index: number): void {
+  const [removed] = opening.value.splice(index, 1);
+  if (!removed) return;
+  touch();
+  showUndoSnackbar("已删除期初行", () => {
+    const pos = Math.min(index, opening.value.length);
+    opening.value.splice(pos, 0, removed);
+    touch();
+  });
+}
+
+function removeCoveredMonth(month: string): void {
+  covered.value = covered.value.filter((item) => item !== month);
+  touch();
+  showUndoSnackbar(`已移除读回月份「${month}」`, () => {
+    if (!covered.value.includes(month)) {
+      covered.value = [...covered.value, month].sort();
+      touch();
+    }
+  });
+}
 
 async function load(): Promise<void> {
   const mine = ++generation;
@@ -165,7 +188,7 @@ onBeforeUnmount(() => { generation += 1; previewEpoch += 1; });
             <input v-model="row.unit" :aria-label="`期初单位 ${index + 1}`" placeholder="单位" size="4" @input="touch">
             <input v-model="row.quantity" :aria-label="`期初数量 ${index + 1}`" placeholder="数量" inputmode="decimal" size="10" @input="touch">
             <input v-model="row.amount" :aria-label="`期初金额 ${index + 1}`" placeholder="金额" inputmode="decimal" size="12" @input="touch">
-            <button type="button" class="ghost" @click="opening.splice(index, 1); touch()">删除</button>
+            <button type="button" class="ghost" @click="removeOpeningRow(index)">删除</button>
           </div>
           <button type="button" @click="opening.push({ account_code: '', unit: '', quantity: '0', amount: '0.00' }); touch()">添加期初行</button>
           <p class="muted">没有期初行表示明确的零期初。</p>
@@ -174,7 +197,7 @@ onBeforeUnmount(() => { generation += 1; previewEpoch += 1; });
       <fieldset class="cost-inventory__group">
         <legend>已完整读回的月份</legend>
         <p class="muted">只有声明完整且实际读回的月份才参与账面核对；不按文件名或最后读回月份推断。</p>
-        <span v-for="month in covered" :key="month" class="tag">{{ month }} <button type="button" class="ghost" :aria-label="`移除 ${month}`" @click="covered = covered.filter(item => item !== month); touch()">×</button></span>
+        <span v-for="month in covered" :key="month" class="tag">{{ month }} <button type="button" class="ghost" :aria-label="`移除 ${month}`" @click="removeCoveredMonth(month)">×</button></span>
         <div class="toolbar"><input v-model="newMonth" type="month" aria-label="添加读回月份"><button type="button" @click="addMonth">添加</button></div>
       </fieldset>
       <label class="field">来源说明<input v-model="source" aria-label="对照来源说明" maxlength="200" placeholder="如 2026-06 账套科目余额表" @input="touch"></label>

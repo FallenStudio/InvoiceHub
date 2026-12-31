@@ -9,7 +9,11 @@ import pytest
 from fastapi.testclient import TestClient
 
 from invoice_hub.api.app import create_app
-from invoice_hub.targets.companies import company_for_dir, company_taxpayer_for, read_registry_companies
+from invoice_hub.targets.companies import (
+    company_for_dir,
+    company_taxpayer_for,
+    read_registry_companies,
+)
 from test_summary_and_costs import _xml_invoice
 
 SAME_ORIGIN = {"Origin": "http://127.0.0.1:8766"}

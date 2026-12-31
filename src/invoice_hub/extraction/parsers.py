@@ -1135,7 +1135,7 @@ def apply_invoice_family_corrections(records: list[InvoiceRecord], paths: list[P
 
         def best_party(field: str) -> str:
             for file_type in ("xml", "ofd", "pdf"):
-                for candidate in family_records:
+                for candidate in family_records:  # noqa: B023 -- called within this iteration
                     value = str(getattr(candidate, field) or "").strip()
                     if candidate.file_type == file_type and value and not _party_value_is_suspicious(value):
                         return value

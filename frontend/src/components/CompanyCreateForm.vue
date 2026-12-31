@@ -3,10 +3,13 @@ import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { request } from "../api/client";
 import type { CompanyDetection, CompanyPayload, CompanySetupCustomFolderInput, CompanySetupJob, FolderRole, FolderRoleMeta, TaxpayerType } from "../api/types";
 import { errorText, SUBDIR_STATUS_LABELS } from "../format";
+import { INVOICE_DIRS } from "../relations";
 import { useCompaniesStore } from "../stores/companies";
+import FolderGuide from "./FolderGuide.vue";
+import SourceCoverage from "./SourceCoverage.vue";
 import MonthPicker from "./MonthPicker.vue";
 
-const emit = defineEmits<{ created: [sources: Record<string, string>]; cancel: [] }>();
+const emit = defineEmits<{ created: [mode: "existing" | "new", count: number]; cancel: [] }>();
 const companies = useCompaniesStore();
 const mode = ref<"existing" | "new">("existing");
 // Prototype wizard: taxpayer identity is an explicit choice (no system default). "稍后设置"
@@ -53,6 +56,36 @@ const registrationHash = ref("");
 const existingSubdirs = reactive<Record<string, string>>({});
 const chosenSubdirs = () => Object.fromEntries(Object.entries(existingSubdirs).filter(([, value]) => value));
 const needsSelection = computed(() => detection.value?.subdirs.some(item => item.selection_required) ?? false);
+const registered = computed(() => mode.value === "existing" && detection.value?.registered_company);
+const canRegister = computed(() => !detecting.value && detection.value?.root_status === "present" && !registered.value && !needsSelection.value);
+function formatCounts(formats?: Record<string, number>) {
+  return Object.entries(formats ?? {}).map(([name, count]) => `${name} ${count}`).join(" · ");
+}
+function fileSummary(item: CompanyDetection["subdirs"][number]) {
+  if (item.file_count == null) return "文件数待核对";
+  if (!item.file_count) return "空目录";
+  return [`${item.file_count} 个文件`, formatCounts(item.formats)].filter(Boolean).join(" · ");
+}
+function formatHint(item: CompanyDetection["subdirs"][number]): string {
+  // 检测只数扩展名，格式缺口可提示，不能凭扩展名宣称文件内容已识别。
+  const formats = item.formats;
+  if (!item.file_count || !formats || !Object.keys(formats).length || item.selection_required) return "";
+  if (INVOICE_DIRS.includes(item.key) && !formats.PDF && !formats.OFD && !formats.XML) return "未见 PDF、OFD 或 XML 发票原件。";
+  if (item.key === "input_deduction_dir" && !formats.XLSX) return "未见 XLSX 勾选清单，统计 PDF 不能逐票核对。";
+  if (item.key === "bank_flow_dir" && !formats.PDF && !formats.XLSX && !formats.CSV) return "未见 PDF、XLSX 或 CSV 对账单。";
+  if (item.key === "payroll_social_dir" && !formats.PDF && !formats.XLSX && !formats.XLSM) return "未见工资表或社保明细支持的格式，图片需另行识别。";
+  return "";
+}
+function redetect() {
+  // 清掉旧计划的路径，否则候选改名后重试会一直提交已经消失的候选。
+  for (const key of Object.keys(existingSubdirs)) delete existingSubdirs[key];
+  detect(0);
+}
+function registrationDone(): void {
+  // The registry labels a confirmed mapping "user", even for an existing
+  // standard folder. The accepted preview records what was present before mkdir.
+  emit("created", "existing", detection.value?.subdirs.filter(item => item.status === "present").length ?? 0);
+}
 let detectGeneration = 0;
 let detectTimer: ReturnType<typeof setTimeout> | undefined;
 watch(() => `${mode.value}:${form.root_dir}`, () => {
@@ -95,9 +128,9 @@ async function readRegistration(): Promise<void> {
     const result = await request<CompanyPayload & { state: string; message: string }>(`/api/v1/companies/registration-jobs/${registrationHash.value}`);
     if (disposed) return;
     if (result.state === "completed") {
-      if (result.company) companies.selectedId = result.company.id;
+      if (result.company) companies.selectCompany(result.company.id);
       await companies.load();
-      emit("created", result.subdir_sources ?? {});
+      registrationDone();
     } else if (result.state === "failed") {
       // The server records "failed" only before the registry write; re-detect, then the
       // user confirms again. Directories already created stay and show up as found.
@@ -124,7 +157,7 @@ const planInput = () => {
     name: form.name,
     parent_dir: form.parent_dir,
     folder_name: form.folder_name,
-    subdirs: { ...subdirs },
+    subdirs: Object.fromEntries(standards.value.map(i => [i.key, selectedStandardKeys.value.includes(i.key) ? subdirs[i.key]! : i.label])),
     taxpayer_periods: form.taxpayer_type ? [{ effective_from: form.effective_from, taxpayer_type: form.taxpayer_type }] : [],
     ...(!allStandardSelected && standards.value.length ? { selected_standard_keys: [...selectedStandardKeys.value] } : {}),
     ...(customPayload.length ? { custom_folders: customPayload } : {}),
@@ -173,7 +206,7 @@ async function pick(): Promise<void> {
 
 async function submit(): Promise<void> {
   if (busy.value || picking.value || plan.value || registrationHash.value || !taxpayerChoice.value) return;
-  if (mode.value === "existing" && (!detection.value || detection.value.root_status !== "present" || needsSelection.value)) return;
+  if (mode.value === "existing" && !canRegister.value) return;
   error.value = "";
   notice.value = "";
   if (form.taxpayer_type && !form.effective_from) {
@@ -197,7 +230,7 @@ async function submit(): Promise<void> {
         ...(importExtras.length ? { import_extra_folders: importExtras } : {}),
         // Empty stays 未设置; no taxpayer type is assumed.
         taxpayer_periods: form.taxpayer_type ? [{ effective_from: form.effective_from, taxpayer_type: form.taxpayer_type }] : [] });
-      if (!disposed && result.company) emit("created", result.subdir_sources ?? {});
+      if (!disposed && result.company) registrationDone();
       else if (!disposed) error.value = "登记结果待核对，请读取执行结果。";
     } else {
       const input = planInput();
@@ -248,7 +281,7 @@ async function confirm(): Promise<void> {
     plan.value = result;
     if (result.state === "completed") {
       await companies.acceptSetup(result);
-      if (!disposed) emit("created", Object.fromEntries(result.items.map((item) => [item.key, "created"])));
+      if (!disposed) emit("created", "new", result.items.length);
     }
   } catch (cause) {
     if (!disposed) error.value = `未能确认创建结果：${errorText(cause)}。请读取执行结果，不会重复创建。`;
@@ -287,7 +320,7 @@ onBeforeUnmount(() => {
           <input v-model="form.root_dir" aria-label="公司资料夹" required placeholder="选择或粘贴已存在的文件夹路径" autocomplete="off" :disabled="busy || !!registrationHash">
           <button type="button" :disabled="busy || picking || !!registrationHash" :aria-busy="picking" @click="pick">{{ picking ? '正在选择…' : '选择公司资料夹…' }}</button>
         </span>
-        <small class="muted">成本发票、开具发票等子目录会按名称自动识别；勾选后，登记时仅补建所选空目录。</small>
+        <small class="muted">如果发票放在「示例公司/成本发票」，请选择「示例公司」这一层。系统按子目录名称匹配，只补建勾选的空目录，原文件留在原处。</small>
       </label>
       <template v-else>
         <label class="field">
@@ -299,29 +332,57 @@ onBeforeUnmount(() => {
           <small class="muted">先选择上级位置并填写名称，核对计划后再创建空目录。现有文件不会移动、改名或覆盖。</small>
         </label>
       </template>
-      <section v-if="mode === 'existing'" aria-label="检测结果">
-        <p v-if="!detecting && !detection && form.root_dir.trim()"><button type="button" :disabled="busy || picking || !!registrationHash" @click="detect(0)">重新检测</button></p>
+      <FolderGuide v-if="mode === 'new'" :paths="subdirs" :selected="selectedStandardKeys" draft />
+      <FolderGuide v-else-if="registered" :paths="registered.subdirs" />
+      <FolderGuide v-else :folders="detection?.subdirs" />
+      <section v-if="mode === 'existing'" class="wz-preview" aria-label="检测结果">
+        <div v-if="!detecting && form.root_dir.trim()" class="wz-preview-head">
+          <strong>{{ registered ? "已保存的目录映射" : "目录对应预览" }}</strong>
+          <button type="button" class="ghost" :disabled="busy || picking || !!registrationHash" @click="redetect">重新检测</button>
+        </div>
         <p v-if="detecting" class="muted" aria-busy="true">正在检测资料夹…</p>
+        <template v-else-if="registered && detection">
+          <p role="status" class="overview-notice">此目录已登记为「{{ registered.name }}」。如需更改对应关系，请前往该公司的设置。</p>
+          <div class="overview-table-wrap"><table class="grid wz-saved">
+            <thead><tr><th>系统用途</th><th>已保存的相对路径</th></tr></thead>
+            <tbody><tr v-for="item in detection.subdirs" :key="item.key">
+              <th scope="row">{{ item.label }}</th><td class="mono">{{ registered.subdirs[item.key] }}</td>
+            </tr></tbody>
+          </table></div>
+        </template>
         <template v-else-if="detection">
           <p v-if="detection.root_status !== 'present'" class="banner banner--error">资料夹不可用：{{ SUBDIR_STATUS_LABELS[detection.root_status] }}</p>
-          <div class="overview-table-wrap"><table class="grid">
-            <thead><tr><th>子目录</th><th>检测</th><th>处理</th></tr></thead>
+          <p v-else-if="needsSelection" class="overview-notice overview-notice--warn" role="status">同一用途有多个候选，请选一个主目录。可在下方检查流水与抵扣清单的月份。</p>
+          <small v-if="detection.subdirs.some(item => (item.candidates?.length ?? 0) > 1)" class="muted">切换主目录后需重新勾选补建和导入项。</small>
+          <div class="overview-table-wrap"><table class="grid wz-mapping">
+            <thead><tr><th>系统用途</th><th>对应文件夹</th><th>登记时</th></tr></thead>
             <tbody><tr v-for="item in detection.subdirs" :key="item.key">
-              <td>{{ item.label }}
+              <th scope="row">{{ item.label }}</th>
+              <td>
                 <select v-if="(item.candidates?.length ?? 0) > 1" v-model="existingSubdirs[item.key]" class="wz-candidate" :aria-label="`${item.label} 候选目录`" :disabled="busy || detecting || !!registrationHash" @change="detect(0)">
                   <option v-if="item.selection_required" value="">多个候选，请选择</option>
                   <option v-for="candidate in item.candidates" :key="candidate" :value="candidate">{{ candidate }}</option>
                   <option v-if="!item.candidates?.includes(item.label)" :value="item.label">使用标准目录 {{ item.label }}（可另行补建）</option>
                 </select>
-                <small v-else-if="item.relative_path !== item.label" class="mono"> · {{ item.relative_path }}</small>
+                <span v-else class="mono">{{ item.relative_path }}</span>
+                <small v-if="item.selection_required" class="muted">{{ item.candidates?.length }} 个候选目录</small>
+                <small v-else-if="item.status === 'present'" class="muted">{{ fileSummary(item) }}</small>
+                <small v-else class="muted">{{ SUBDIR_STATUS_LABELS[item.status] }}</small>
+                <small v-if="formatHint(item)">{{ formatHint(item) }}</small>
               </td>
-              <td>{{ item.status === 'present' ? `找到 · ${item.file_count === null ? '文件数待核对' : item.file_count + ' 个文件'}` : SUBDIR_STATUS_LABELS[item.status] }}</td>
-              <td><span v-if="item.selection_required">请先选择，不自动猜测</span><label v-else-if="item.suggested_action === 'create'"><input v-model="createMissing" type="checkbox" :value="item.key" :disabled="busy || !!registrationHash">创建空文件夹</label><span v-else>保留原状</span></td>
+              <td>
+                <span v-if="item.selection_required">请先选择，不自动猜测</span>
+                <label v-else-if="item.suggested_action === 'create' && detection.root_status === 'present'"><input v-model="createMissing" type="checkbox" :aria-label="`创建空文件夹 ${item.label}`" :value="item.key" :disabled="busy || needsSelection || !!registrationHash">创建空文件夹</label>
+                <span v-else>{{ item.status === "present" ? "使用原目录" : "暂不可用" }}</span>
+              </td>
             </tr></tbody>
           </table></div>
+          <small class="muted">文件数含汇总表和附件。登记后会在后台读取本地发票，跳过当前监控目录。到「资料」检查汇总状态，银行、抵扣与工资资料分别核对。</small>
+          <p v-if="detection.internal_folders?.length" class="muted">系统目录保留原位，不参与匹配（{{ detection.internal_folders.join("、") }}）。</p>
+          <SourceCoverage :root="form.root_dir" :detection="detection" />
           <p v-if="createMissing.length" class="overview-notice">点击“登记”即确认创建勾选的 {{ createMissing.length }} 类空目录；不会移动、改名或覆盖文件。</p>
-          <div v-if="detection.extra_folders?.length" class="wz-extra-folders">
-            <p class="muted"><strong>发现其它已有子目录（{{ detection.extra_folders.length }} 个）</strong>：可勾选一并导入为自定义文件夹并指定功能指向，不会移动或修改文件。</p>
+          <div v-if="!needsSelection && detection.extra_folders?.length" class="wz-extra-folders">
+            <p class="muted"><strong>其它子目录（{{ detection.extra_folders.length }} 个）</strong>　可勾选为自定义文件夹。即使指定相同用途，也不会合并到主目录或计入公司总账。</p>
             <div class="overview-table-wrap"><table class="grid">
               <thead><tr><th>导入</th><th>子目录</th><th>文件数</th><th>功能指向</th></tr></thead>
               <tbody>
@@ -336,7 +397,7 @@ onBeforeUnmount(() => {
                     >
                   </td>
                   <td class="mono">{{ extra.relative_path }}</td>
-                  <td>{{ extra.file_count === null ? "待核对" : `${extra.file_count} 个` }}</td>
+                  <td>{{ extra.file_count === null ? "待核对" : `${extra.file_count} 个` }}<small v-if="extra.file_count" class="muted">{{ formatCounts(extra.formats) }}</small></td>
                   <td>
                     <select
                       v-if="extraSelections[extra.relative_path]"
@@ -353,9 +414,9 @@ onBeforeUnmount(() => {
           </div>
         </template>
       </section>
-      <label class="field"><span>公司名称</span><input v-model="form.name" aria-label="公司名称" required maxlength="80" autocomplete="off" :disabled="busy || !!registrationHash"></label>
+      <label v-if="!registered" class="field"><span>公司名称</span><input v-model="form.name" aria-label="公司名称" required maxlength="80" autocomplete="off" :disabled="busy || !!registrationHash"></label>
       <label v-if="mode === 'new'" class="field"><span>新公司文件夹名称</span><input v-model="form.folder_name" aria-label="新公司文件夹名称" required maxlength="80" autocomplete="off" :disabled="busy || !!registrationHash"></label>
-      <fieldset class="field">
+      <fieldset v-if="!registered" class="field">
         <legend>纳税人身份（必选，系统不默认）</legend>
         <span class="radio-row">
           <label><input v-model="taxpayerChoice" type="radio" name="taxpayer" value="general" required :disabled="busy || !!registrationHash">一般纳税人</label>
@@ -366,6 +427,12 @@ onBeforeUnmount(() => {
       </fieldset>
       <fieldset v-if="mode === 'new'" class="field">
         <legend>标准资料目录（可按需勾选创建，未勾选的可日后补建）</legend>
+        <div class="actions">
+          <button type="button" :disabled="busy" @click="selectedStandardKeys = standards.map(i => i.key)">全选</button>
+          <button type="button" :disabled="busy" @click="selectedStandardKeys = standards.filter(i => ['cost_invoice_dir','issued_invoice_dir'].includes(i.key)).map(i => i.key)">只建进销项</button>
+          <button type="button" :disabled="busy" @click="selectedStandardKeys = []">清空选择</button>
+          <span aria-live="polite">将创建 {{ selectedStandardKeys.length }} 个标准目录</span>
+        </div>
         <div class="overview-table-wrap"><table class="grid">
           <thead><tr><th>创建</th><th>资料类型</th><th>子目录名称</th></tr></thead>
           <tbody>
@@ -385,7 +452,7 @@ onBeforeUnmount(() => {
                   v-model="subdirs[item.key]"
                   :aria-label="`${item.label} 子目录`"
                   required
-                  :disabled="busy || !!registrationHash"
+                  :disabled="busy || !!registrationHash || !selectedStandardKeys.includes(item.key)"
                   autocomplete="off"
                 >
               </td>
@@ -421,10 +488,10 @@ onBeforeUnmount(() => {
         <thead><tr><th>资料类型</th><th>将创建</th></tr></thead>
         <tbody><tr v-for="item in plan.items" :key="item.key"><td>{{ item.label }}</td><td class="mono">{{ item.relative_path }}</td></tr></tbody>
       </table></div>
-      <p v-if="plan.state === 'prepared'" class="muted">确认后创建上述公司文件夹与六类空目录并登记；监控目录保持原样。</p>
+      <p v-if="plan.state === 'prepared'" class="muted">确认后创建公司文件夹和上表所列的 {{ plan.items.length }} 个目录并登记。监控目录保持原样。</p>
       <p v-else role="status">{{ plan.message }}</p>
       <p v-if="plan.created.length" class="muted">已创建：{{ plan.created.join('、') }}</p>
-      <p v-if="plan.state === 'unknown' || plan.state === 'failed'" class="muted">创建任务 {{ plan.job_id }}；已创建的目录保留，不会自动重试或删除。</p>
+      <p v-if="plan.state === 'unknown' || plan.state === 'failed'" class="muted">已创建的目录保留，不会自动重试或删除。</p>
       <div class="actions">
         <button type="button" class="primary" :disabled="busy || plan.state === 'completed' || plan.state === 'failed'" :aria-busy="busy" @click="confirm">{{ submitted ? '读取执行结果' : '确认创建并登记' }}</button>
         <button v-if="!submitted" type="button" class="ghost" :disabled="busy || !!registrationHash" @click="plan = null">返回修改</button>
@@ -433,15 +500,31 @@ onBeforeUnmount(() => {
     <p v-if="error" class="banner banner--error" role="alert">{{ error }}</p>
     <p v-if="notice" class="banner banner--note" role="status">{{ notice }}</p>
     <div v-if="!plan || submitted" class="actions">
-      <button v-if="!plan" type="submit" class="primary" :disabled="busy || picking || !taxpayerChoice || !!registrationHash || (mode === 'existing' && (detecting || !detection || detection.root_status !== 'present' || needsSelection))" :aria-busy="busy">{{ busy ? '处理中…' : mode === 'existing' ? '登记' : '预览创建计划' }}</button>
+      <button v-if="!plan && !registered" type="submit" class="primary" :disabled="busy || picking || !taxpayerChoice || !!registrationHash || (mode === 'existing' && !canRegister)" :aria-busy="busy">{{ busy ? '处理中…' : mode === 'existing' ? '登记' : '预览创建计划' }}</button>
       <button v-if="registrationHash" type="button" :disabled="busy" @click="readRegistration">读取登记结果</button>
-      <button type="button" class="ghost" :disabled="busy" @click="emit('cancel')">{{ submitted ? '关闭' : '取消' }}</button>
-      <span v-if="!plan && !taxpayerChoice" class="muted">先选纳税人身份</span>
+      <button type="button" class="ghost" :disabled="busy" @click="emit('cancel')">{{ submitted || registered ? '关闭' : '取消' }}</button>
+      <span v-if="!plan && !registered && !taxpayerChoice" class="muted">先选纳税人身份</span>
     </div>
   </form>
 </template>
 
 <style scoped>
-.wz-candidate { display: block; max-width: 240px; margin-top: 4px; }
-.wz-extra-folders { margin-top: 10px; display: grid; gap: 6px; }
+.wz-preview-head { display:flex; align-items:center; justify-content:space-between; margin-bottom:6px; }
+.wz-preview .grid { min-width:0; table-layout:fixed; }
+.wz-preview .grid :is(th,td,label) { white-space:normal; overflow-wrap:anywhere; }
+.wz-preview .grid input[type=checkbox] { flex:none; }
+.wz-preview .grid select { min-width:0; max-width:100%; }
+.wz-saved th:first-child { width:30%; }
+.wz-mapping th:first-child { width:23%; }
+.wz-mapping th:nth-child(2) { width:45%; }
+.wz-extra-folders th:first-child { width:15%; }
+.wz-extra-folders th:last-child { width:32%; }
+.wz-mapping small, .wz-extra-folders small { display:block; margin-top:2px; }
+.wz-candidate { display:block; width:100%; }
+.wz-extra-folders { margin-top:10px; display:grid; grid-template-columns:minmax(0,1fr); gap:6px; }
+@media (max-width: 640px) {
+  .wz-preview .grid :is(th,td) { padding:6px 5px; }
+  .wz-mapping th:nth-child(2) { width:40%; }
+  .wz-preview .grid select { padding-inline:4px; }
+}
 </style>

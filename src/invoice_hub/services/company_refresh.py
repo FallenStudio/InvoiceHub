@@ -28,7 +28,11 @@ from invoice_hub.projections.cost_analysis import COST_DETAIL_CSV_NAME
 from invoice_hub.projections.costs import CostProjectionService
 from invoice_hub.projections.incremental import rebuild_generation
 from invoice_hub.projections.summary import build_summary
-from invoice_hub.services.company_registry import CompanyRegistryError, CompanyRegistryService
+from invoice_hub.services.company_registry import (
+    CompanyRegistryError,
+    CompanyRegistryService,
+)
+from invoice_hub.services.source_binding import remote_unsupported
 from invoice_hub.storage import SQLiteRepository, generations
 from invoice_hub.targets import AppConfig, target_profile_for
 from invoice_hub.targets.companies import company_outbound_for, company_taxpayer_for
@@ -74,6 +78,7 @@ class CompanyDataRefreshService:
         repo: SQLiteRepository,
         db_path: Path,
         freshness_check: Callable[[Path, TargetProfile], dict],
+        bound_roles: Callable[[str], set[str]] | None = None,
     ) -> None:
         self._registry = registry
         self._config = config
@@ -81,6 +86,7 @@ class CompanyDataRefreshService:
         self._repo = repo
         self._db_path = db_path
         self._freshness_check = freshness_check
+        self._bound_roles = bound_roles or (lambda _company_id: set())
         self._guard = threading.Lock()
         self._closed = False
         self._jobs: dict[str, dict] = {}
@@ -111,17 +117,24 @@ class CompanyDataRefreshService:
         *,
         keys: list[str] | None = None,
         force: bool = False,
+        mode: str = "incremental",
         wait: bool = False,
     ) -> dict:
+        normalized_mode = str(mode or "incremental").strip() or "incremental"
+        if normalized_mode not in {"incremental", "full"}:
+            raise CompanyRegistryError("COMPANY_REFRESH_INVALID", "mode 只能是 incremental 或 full。", status_code=422, field="mode")
+        if normalized_mode == "full":
+            force = True
         company = self._registry.get_company(company_id)["company"]
         by_key = {item["key"]: item for item in company["subdirs"]}
+        bound = self._bound_roles(company_id)
         if keys is None:
             # Default company refresh covers visible standard invoice folders plus present custom
             # folders pointing to an invoice benchmark role.
             target_keys = [
                 item["key"]
                 for item in company["subdirs"]
-                if not item.get("hidden")
+                if not item.get("hidden") and item["key"] not in bound
                 and (
                     item["key"] in INVOICE_REFRESH_KEYS
                     or (item.get("kind") == "custom" and item.get("role") in INVOICE_REFRESH_KEYS)
@@ -133,6 +146,8 @@ class CompanyDataRefreshService:
             target_keys = []
             for raw in keys:
                 key = str(raw or "").strip()
+                if key in bound:
+                    raise remote_unsupported()
                 entry = by_key.get(key)
                 role = str(entry.get("role") or key) if entry else ""
                 if entry is None or role not in EXPLICIT_REFRESH_ROLES:
@@ -167,7 +182,7 @@ class CompanyDataRefreshService:
                 self._jobs[company_id] = job
                 thread = threading.Thread(
                     target=self._run,
-                    args=(company_id, job_id, list(target_keys), bool(force)),
+                    args=(company_id, job_id, list(target_keys), bool(force), normalized_mode),
                     name=f"company-refresh-{company_id[:8]}",
                     daemon=True,
                 )
@@ -205,7 +220,7 @@ class CompanyDataRefreshService:
                 entry.update(changes)
             job["updated_at"] = utc_now_text()
 
-    def _run(self, company_id: str, job_id: str, target_keys: list[str], force: bool) -> None:
+    def _run(self, company_id: str, job_id: str, target_keys: list[str], force: bool, mode: str = "incremental") -> None:
         failed_count = 0
         refreshed_count = 0
         try:
@@ -214,6 +229,11 @@ class CompanyDataRefreshService:
                     closed = self._closed
                 if closed:
                     self._update_dir(company_id, job_id, key, status="cancelled", error="服务正在关闭")
+                    continue
+                if key in self._bound_roles(company_id):
+                    # A queued local read must not start after the role was
+                    # rebound to a server projection.
+                    self._update_dir(company_id, job_id, key, status="skipped_remote", error="")
                     continue
                 try:
                     company = self._registry.get_company(company_id)["company"]
@@ -275,6 +295,7 @@ class CompanyDataRefreshService:
                             cost,
                             build_summary,
                             progress,
+                            full=(mode == "full"),
                             export_to_source=False,
                         )
                     refreshed_count += 1

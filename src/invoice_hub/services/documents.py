@@ -32,7 +32,10 @@ from invoice_hub.projections.documents import (
 )
 from invoice_hub.services.document_index import DocumentIndex, InboundDetails
 from invoice_hub.services.errors import StaleInvoiceSelectionError
-from invoice_hub.services.invoice_selection import InvoiceSelectionService, selection_family_key
+from invoice_hub.services.invoice_selection import (
+    InvoiceSelectionService,
+    selection_family_key,
+)
 from invoice_hub.storage import SQLiteRepository, atomic_write_json, read_json_object
 from invoice_hub.storage.read_views import file_signature
 from invoice_hub.targets.paths import path_is_under_root

@@ -21,50 +21,102 @@ import re
 import threading
 import time
 from collections import defaultdict
+from contextlib import contextmanager, nullcontext
 from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
 from invoice_hub.domain.models import TargetProfile
-from invoice_hub.storage import generations
 from invoice_hub.extraction.parsers import SUPPORTED_EXTS
-from invoice_hub.monitoring.state import PROCESSED_FILE_NAME, canonical_path as monitor_path_key
+from invoice_hub.monitoring.state import PROCESSED_FILE_NAME
+from invoice_hub.monitoring.state import canonical_path as monitor_path_key
+from invoice_hub.platform import open_local_path
 from invoice_hub.projections.cost_analysis import COST_DETAIL_CSV_NAME
 from invoice_hub.projections.costs import CostProjectionService
 from invoice_hub.projections.incremental import current_parser_versions
+from invoice_hub.services import (
+    company_month_review,
+    company_voucher_archive,
+    company_voucher_versions,
+    company_vouchers,
+)
 from invoice_hub.services.company_bank import BankFlowReader, build_bank_ledger
 from invoice_hub.services.company_bank_layouts import BankLayoutService
-from invoice_hub.services.company_tax import CompanyTaxService
+from invoice_hub.services.company_bank_previews import (
+    CompanyBankStatementPreviewService,
+)
+from invoice_hub.services.company_bank_transactions import (
+    CompanyBankTransactionsService,
+)
 from invoice_hub.services.company_compare_details import attach_details
-from invoice_hub.services.company_receipts import CompanyReceiptService
-from invoice_hub.services.company_deduction import DeductionListReader, build_deduction_check
-from invoice_hub.services.company_inventory import build_inventory_check, read_book_inputs
-from invoice_hub.services.company_payroll import read_payroll, save_confirmed as save_payroll_months
+from invoice_hub.services.company_deduction import (
+    DeductionListReader,
+    build_deduction_check,
+)
+from invoice_hub.services.company_inventory import (
+    build_inventory_check,
+    read_book_inputs,
+)
+from invoice_hub.services.company_ledger import (
+    LEDGER_DIRECTORIES,
+    build_invoice_ledger,
+    trace_family,
+    validate_period,
+)
+from invoice_hub.services.company_opening import account_ledger, read_opening
+from invoice_hub.services.company_payroll import read_payroll
+from invoice_hub.services.company_payroll import save_confirmed as save_payroll_months
 from invoice_hub.services.company_projects import (
     MAX_PROJECT_NAME,
     ProjectAssignmentStore,
-    _clean as _clean_project_name,
     build_project_summary,
     project_fields,
     remark_projects,
 )
+from invoice_hub.services.company_projects import (
+    _clean as _clean_project_name,
+)
+from invoice_hub.services.company_receipts import CompanyReceiptService
 from invoice_hub.services.company_refresh import CompanyDataRefreshService
-from invoice_hub.services.company_same_number import INVOICE_DIR_KEYS, build_same_number_check
-from invoice_hub.services.company_settlement import build_settlement_check
-from invoice_hub.services import company_vouchers
-from invoice_hub.services.invoice_tags import TAG_DEFINITIONS_NAME, InvoiceTagStore
-from invoice_hub.services.company_ledger import build_invoice_ledger
-from invoice_hub.services.company_opening import account_ledger, read_opening
-from invoice_hub.services.company_registry import CompanyRegistryError, CompanyRegistryService
-from invoice_hub.services.file_preview import FilePreviewError, MAX_PREVIEW_SELECTION_RECORDS
-from invoice_hub.services.invoice_selection import selection_family_key
+from invoice_hub.services.company_registry import (
+    CompanyRegistryError,
+    CompanyRegistryService,
+)
+from invoice_hub.services.company_same_number import (
+    INVOICE_DIR_KEYS,
+    build_same_number_check,
+)
+from invoice_hub.services.company_settlement import (
+    build_settlement_check,
+    statement_errors,
+)
+from invoice_hub.services.company_tax import CompanyTaxService
+from invoice_hub.services.file_preview import (
+    MAX_PREVIEW_SELECTION_RECORDS,
+    PREVIEW_JOB_TTL_SECONDS,
+    FilePreviewError,
+    FilePreviewService,
+    FilePreviewSource,
+)
 from invoice_hub.services.invoice_list import InvoiceListService
+from invoice_hub.services.invoice_selection import (
+    StaleInvoiceSelectionError,
+    selection_family_key,
+    selection_source_identity,
+)
+from invoice_hub.services.invoice_tags import TAG_DEFINITIONS_NAME, InvoiceTagStore
+from invoice_hub.services.source_binding import (
+    ReadOnlyProjectionSnapshot,
+    remote_unsupported,
+)
 from invoice_hub.services.source_move import SourceMoveService, period_folder_check
 from invoice_hub.services.workspace_files import WorkspaceFileService
 from invoice_hub.services.workspace_search import WorkspaceSearchService
-from invoice_hub.storage import SQLiteRepository
+from invoice_hub.storage import SQLiteRepository, generations
+from invoice_hub.storage.parse_cache import identity as directory_identity
 from invoice_hub.targets import AppConfig, target_profile_for
 from invoice_hub.targets.companies import company_outbound_for, company_taxpayer_for
+from invoice_hub.targets.paths import path_is_under_root
 
 # Folder pair -> comparison algorithm. Only pairs with a reconciliation relation are listed.
 COMPARE_RELATIONS = {
@@ -84,10 +136,10 @@ _MONTH_TEXT = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
 FRESHNESS_MAX_ENTRIES = 20_000
 FRESHNESS_MAX_SECONDS = 2.0
 FRESHNESS_MESSAGES = {
-    "monitored": "当前监控目录，新发票会自动读取。",
+    "monitored": "已设为当前监控目录。请在设置中查看后台监控是否运行。",
     "fresh": "已是最新数据。",
-    "stale": "文件夹里的发票有变动，点“更新数据”即可重新汇总（设为监控目录会自动更新）。",
-    "never_built": "还没读取过数据，点“读取数据”即可直接查看（设为监控目录会自动更新）。",
+    "stale": "文件夹里的发票有变动，点“更新数据”即可重新汇总。",
+    "never_built": "还没读取过数据，点“读取数据”即可直接查看。",
     "unknown": "暂时无法确认是不是最新，可以点“更新数据”重新读取。",
     "missing_dir": "目录不存在或不可用。",
 }
@@ -205,6 +257,7 @@ class CompanyViewService:
         active_invoices: Callable[[], InvoiceListService],
         bank_reader: BankFlowReader | None = None,
         deduction_reader: DeductionListReader | None = None,
+        preview_service: FilePreviewService | None = None,
     ) -> None:
         self._lock = lock
         self.repo = repo
@@ -212,13 +265,22 @@ class CompanyViewService:
         self._config = config
         self._active_profile = active_profile
         self._registry = registry
+        self._voucher_history = company_voucher_versions.HistoryCache()
         self._active_invoices = active_invoices
+        self._preview_service = preview_service or FilePreviewService()
+        self.source_bindings: Callable[[str], dict[str, ReadOnlyProjectionSnapshot]] = lambda _company_id: {}
+        self.bound_source_roles: Callable[[str], set[str]] = lambda _company_id: set()
+        self.source_binding_write_lock = nullcontext
         self.bank_layouts = BankLayoutService(registry)
         self.tax = CompanyTaxService(registry)
         self._bank_reader = bank_reader or BankFlowReader(self.bank_layouts.discover, cache_context=self.bank_layouts.cache_revision)
         self._deduction_reader = deduction_reader or DeductionListReader()
         self._projects = ProjectAssignmentStore()
         self.receipts = CompanyReceiptService(registry)
+        self.bank_previews = CompanyBankStatementPreviewService(registry, preview_service=self._preview_service)
+        self.bank_transactions = CompanyBankTransactionsService(
+            registry, self.bank_layouts, self.receipts, self.bank_previews
+        )
         # Tag definitions live beside the company registry; marks live in each company folder.
         self._tags = InvoiceTagStore(Path(registry.registry_path).parent / TAG_DEFINITIONS_NAME)
         # Move plans and journals of misfiled source files (WS-05): runtime state, never business data.
@@ -231,6 +293,7 @@ class CompanyViewService:
             repo=repo,
             db_path=db_path,
             freshness_check=directory_freshness,
+            bound_roles=lambda company_id: self.bound_source_roles(company_id),
         )
         # Read-only cross-directory / cross-company search and collapsed-project index (WS-11).
         self.search = WorkspaceSearchService(self)
@@ -273,6 +336,7 @@ class CompanyViewService:
         if subdir["status"] != "present":
             freshness = {"state": "missing_dir"}
         elif active:
+            # 此处只比较目录与活动档案。后台监控是否运行由独立进程报告，不能据此承诺自动更新。
             freshness = {"state": "monitored"}
         elif check_freshness:
             freshness = directory_freshness(Path(subdir["path"]), profile)
@@ -289,15 +353,72 @@ class CompanyViewService:
         payload = self._registry.get_company(company_id)
         company = payload["company"]
         active_id = self.active_profile.id
-        directories = []
-        for subdir in company["subdirs"]:
-            _subdir, profile = self._directory(company, subdir["key"])
-            directories.append(self._directory_view(subdir, profile, active_id, check_freshness=check_freshness))
+        bindings = self.source_bindings(company_id)
+        directories = [self._invoice_source(company, subdir["key"], active_id, bindings, check_freshness=check_freshness)[0]
+                       for subdir in company["subdirs"]]
         return {"ok": True, "revision": payload["revision"], "company": company, "directories": directories}
+
+    def _invoice_source(self, company, key, active_id, bindings, *, check_freshness=True):
+        snapshot = bindings.get(key)
+        if snapshot is None:
+            subdir, profile = self._directory(company, key)
+            view = self._directory_view(subdir, profile, active_id, check_freshness=check_freshness)
+            return view, profile, None
+        subdir = next(item for item in company["subdirs"] if item["key"] == key)
+        state, message = {
+            "current": ("fresh", "服务器来源完整代际。"),
+            "stale": ("stale", "服务器来源离线或待核验，显示上次完整代际。"),
+            "none": ("never_built", "绑定目录尚无完整代际，请在服务器来源中汇总。"),
+            "unknown": ("unknown", "服务器来源绑定或汇总无法核对，请检查来源状态。"),
+        }[snapshot.snapshot_state]
+        cost_complete = bool(snapshot.coverage.get("cost_complete"))
+        if state == "fresh" and not cost_complete:
+            message = "服务器来源票头汇总可用，部分成本明细待核对。"
+        # The bound role shadows the local projection for these consumers. There is
+        # no TargetProfile or system path for the remote cache to pass into local actions.
+        view = {
+            **subdir, **snapshot.metadata(), "path": "", "relative_path": "", "hidden": False,
+            "status": "present", "target_id": "", "active": False, "source_name": snapshot.name,
+            "freshness": {"state": state, "message": message},
+            "projection": {
+                "summary_exists": snapshot.generation is not None, "summary_updated_at": snapshot.last_complete_at or "",
+                "cost_detail_exists": cost_complete,
+                "cost_detail_updated_at": (snapshot.last_complete_at or "") if cost_complete else "",
+            },
+        }
+        return view, None, snapshot
+
+    def require_local_source(self, company_id: str, key: str | None = None) -> None:
+        roles = self.bound_source_roles(company_id)
+        if roles and (key is None or key in roles):
+            raise remote_unsupported()
+
+    def _projection_items(self, view, profile, snapshot) -> list[dict]:
+        if snapshot is not None:
+            return list(snapshot.items)
+        return self._list_payload(profile, {})[0]["items"] if view["status"] == "present" else []
+
+    def _projection_cost_inputs(self, company, profile, snapshot) -> dict:
+        if snapshot is None:
+            return self._cost_service(profile).read_only_inputs()
+        from invoice_hub.projections.cost_analysis import (
+            effective_tax_profile,
+            reference_tax_profile_from_status,
+        )
+        from invoice_hub.targets.companies import current_month, taxpayer_type_for
+
+        periods = company["taxpayer_periods"]
+        taxpayer = {"taxpayer_type": taxpayer_type_for(periods, current_month()), "periods": periods}
+        return {
+            "detail_rows": list(snapshot.cost_rows), "check_rows": list(snapshot.check_rows), "item_catalog": {},
+            "tax_profile": effective_tax_profile(reference_tax_profile_from_status({}), taxpayer),
+        }
 
     def directory_invoices(self, company_id: str, key: str, filters: dict | None = None) -> dict:
         company = self._registry.get_company(company_id)["company"]
-        subdir, profile = self._directory(company, key)
+        view, profile, snapshot = self._invoice_source(
+            company, key, self.active_profile.id, self.source_bindings(company_id), check_freshness=False,
+        )
         filters = dict(filters or {})
         page = filters.pop("page", None)
         page_size = max(1, min(200, int(filters.pop("page_size", None) or 100)))
@@ -307,7 +428,18 @@ class CompanyViewService:
         date_sort = str(filters.pop("date_sort", "") or "")
         # Read the full directory projection once so project assignments and tags can participate
         # in workspace multi-token search, project filtering, and directory-wide filter_options.
-        payload, read_only = self._list_payload(profile, {})
+        if snapshot is not None:
+            items = [dict(item, detail_url="", read_only=True) for item in snapshot.items]
+            stats = InvoiceListService._invoice_stats(items)
+            if snapshot.generation is None:
+                stats["total_amount"] = None
+            payload = {"ok": True, "items": items, "stats": {"all": stats}, "snapshot": {
+                **snapshot.metadata(), "revision": snapshot.generation, "provisional": False,
+                "source_label": snapshot.name,
+            }}
+            read_only = True
+        else:
+            payload, read_only = self._list_payload(profile, {})
         if not read_only:
             payload = self.active_project_fields(payload)
         # Copies: the active folder's rows come from the live homepage service, whose payload
@@ -315,8 +447,8 @@ class CompanyViewService:
         payload = dict(payload)
         items = [dict(item) for item in payload["items"]]
         payload["items"] = items
-        if read_only and (subdir.get("role") or key) in INVOICE_DIR_KEYS and company.get("root_status") == "present":
-            self._attach_company_project_fields(payload, Path(company["root_path"]), profile)
+        if read_only and (view.get("role") or key) in INVOICE_DIR_KEYS and company.get("root_status") == "present":
+            self._attach_company_project_fields(payload, Path(company["root_path"]), profile, snapshot)
         # Tags are display data only: attached after the list is built, never fed back into it.
         tags_error = ""
         marks: dict[str, list[str]] = {}
@@ -342,6 +474,8 @@ class CompanyViewService:
         payload["items"] = items
         payload["count"] = count
         payload["stats"] = {**payload["stats"], "filtered": InvoiceListService._invoice_stats(items)}
+        if snapshot is not None and snapshot.generation is None:
+            payload["stats"]["filtered"]["total_amount"] = None
         if page is not None:
             last_page = max(1, (count + page_size - 1) // page_size)
             page = max(1, min(int(page), last_page))
@@ -349,7 +483,7 @@ class CompanyViewService:
         payload.update(
             company_id=company_id,
             directory_key=key,
-            directory=self._directory_view(subdir, profile, self.active_profile.id, check_freshness=False),
+            directory=view,
             read_only=read_only,
             tags_error=tags_error,
             filter_options=filter_options,
@@ -376,6 +510,286 @@ class CompanyViewService:
         payload["snapshot"]["source_label"] = "上次汇总（非监控目录，只读）"
         return payload, True
 
+    def _invoice_reader_for(self, profile: TargetProfile) -> InvoiceListService:
+        if profile.id == self.active_profile.id:
+            return self._active_invoices()
+        return InvoiceListService(
+            lock=threading.RLock(),
+            repo=self.repo,
+            db_path=self._db_path,
+            active_profile=lambda: profile,
+            cost_service=lambda: self._cost_service(profile),
+        )
+
+    def directory_invoice_detail(self, company_id: str, key: str, invoice_key: str) -> dict:
+        """Read single invoice detail + 10 editable fields for any company invoice directory (WS-17)."""
+        from invoice_hub.extraction import BUSINESS_TYPES, INVOICE_TYPES
+
+        company = self._registry.get_company(company_id)["company"]
+        view, profile, snapshot = self._invoice_source(
+            company, key, self.active_profile.id, self.source_bindings(company_id), check_freshness=False,
+        )
+        if snapshot is not None:
+            try:
+                index = int(invoice_key)
+                if index < 0:
+                    raise IndexError(index)
+                item = dict(snapshot.items[index])
+            except (ValueError, IndexError, TypeError):
+                raise CompanyRegistryError("INVOICE_NOT_FOUND", "未找到该发票记录。", status_code=404) from None
+            item.setdefault("invoice_key", str(index))
+            item["read_only"] = True
+            return {
+                "ok": True,
+                "company_id": company_id,
+                "directory_key": key,
+                "directory": view,
+                "target_id": "",
+                "editable": False,
+                "remote": True,
+                "item": item,
+                "invoice": item,
+                "editable_fields": {},
+                "available_invoice_types": list(INVOICE_TYPES),
+                "available_business_types": list(BUSINESS_TYPES),
+            }
+        if view.get("status") != "present" or profile is None:
+            raise CompanyRegistryError("DIRECTORY_UNAVAILABLE", "目标目录不存在或暂不可用。", status_code=404)
+        reader = self._invoice_reader_for(profile)
+        try:
+            detail = reader.invoice_detail(invoice_key)
+        except KeyError:
+            raise CompanyRegistryError("INVOICE_NOT_FOUND", "未找到该发票记录。", status_code=404) from None
+        return {
+            **detail,
+            "company_id": company_id,
+            "directory_key": key,
+            "directory": view,
+            "target_id": profile.id,
+            "editable": True,
+            "remote": False,
+        }
+
+    def update_directory_manual_fields(self, company_id: str, key: str, invoice_key: str, payload: dict | None) -> dict:
+        """Save or reset protected 10-field overrides for any local company invoice directory (WS-17).
+
+        Non-monitored local folders write only inside their workspace/state dirs (zero source-dir
+        writes) and never switch watch_dir; remote server sources are rejected via require_local_source.
+        """
+        self.require_local_source(company_id, key)
+        company = self._registry.get_company(company_id)["company"]
+        subdir, profile = self._directory(company, key)
+        if subdir.get("status") != "present":
+            raise CompanyRegistryError("DIRECTORY_UNAVAILABLE", "目标目录不存在或暂不可用。", status_code=404)
+        try:
+            result = self._active_invoices().update_manual_fields(
+                invoice_key,
+                payload,
+                profile_override=profile,
+                cost_service_override=self._cost_service(profile),
+            )
+        except ValueError as exc:
+            raise CompanyRegistryError("MANUAL_FIELDS_INVALID", str(exc), status_code=422) from exc
+        except StaleInvoiceSelectionError as exc:
+            raise CompanyRegistryError("INVOICE_SELECTION_STALE", str(exc), status_code=409) from exc
+        except KeyError:
+            raise CompanyRegistryError("INVOICE_NOT_FOUND", "未找到该发票记录。", status_code=404) from None
+        return {**result, "company_id": company_id, "directory_key": key, "target_id": profile.id}
+
+    def prepare_directory_preview(self, company_id: str, key: str, payload: dict | None) -> dict:
+        """Create a bounded read-only original-file preview job for any local company directory (WS-17).
+
+        Every requested record is revalidated against this directory's current projection and
+        confined inside the resolved directory root (no arbitrary client paths, no watch_dir switch).
+        """
+        self.require_local_source(company_id, key)
+        company = self._registry.get_company(company_id)["company"]
+        subdir, profile = self._directory(company, key)
+        if subdir.get("status") != "present":
+            raise CompanyRegistryError("DIRECTORY_UNAVAILABLE", "目标目录不存在或暂不可用。", status_code=404)
+        body = payload if isinstance(payload, dict) else {}
+        expected_target = str(body.get("target_id") or "").strip()
+        if expected_target and expected_target != profile.id:
+            raise FilePreviewError("目录投影标识已变化，请刷新列表后再预览。", code="source_changed", status_code=409)
+        raw_items = body.get("items")
+        if not isinstance(raw_items, list) or not raw_items:
+            raise FilePreviewError("请先选择要预览的发票。", code="empty_selection", status_code=422)
+        if len(raw_items) > MAX_PREVIEW_SELECTION_RECORDS:
+            raise FilePreviewError(f"单次预览最多支持 {MAX_PREVIEW_SELECTION_RECORDS} 份文件。", code="too_many_items", status_code=422)
+
+        list_payload, _ = self._list_payload(profile, {})
+        items_by_key = {str(item.get("invoice_key") or ""): item for item in list_payload.get("items") or []}
+        root = Path(profile.watch_dir).resolve()
+        sources: list[FilePreviewSource] = []
+        for entry in raw_items:
+            if not isinstance(entry, dict):
+                raise FilePreviewError("预览请求条目无效。", code="invalid_selection", status_code=422)
+            ikey = str(entry.get("invoice_key") or "").strip()
+            expected_path = str(entry.get("source_path") or "").strip()
+            matched = items_by_key.get(ikey)
+            if matched is None:
+                raise FilePreviewError("所选发票记录已变化，请刷新列表后重试。", code="source_changed", status_code=409)
+            live_path = str(matched.get("source_path") or matched.get("file_path") or "").strip()
+            if expected_path and selection_source_identity(expected_path) != selection_source_identity(live_path):
+                raise FilePreviewError("所选发票文件已变化，请刷新列表后重试。", code="source_changed", status_code=409)
+            source = Path(live_path).expanduser()
+            if not source.is_absolute():
+                source = root / source
+            try:
+                resolved = source.resolve()
+            except (OSError, RuntimeError) as exc:
+                raise FilePreviewError("源文件路径已失效，请刷新列表后重试。", code="source_changed", status_code=409) from exc
+            if not path_is_under_root(resolved, root) or not resolved.is_file():
+                raise FilePreviewError("源文件已移动、删除或不在目标目录内。", code="source_changed", status_code=409)
+            sources.append(FilePreviewSource(path=resolved, display_name=resolved.relative_to(root).as_posix()))
+
+        job = self._preview_service.create_job(sources)
+        files = []
+        for item in job.files:
+            base_url = f"/api/v1/invoices/preview-jobs/{job.job_id}/files/{item.file_number}"
+            dir_open_base = f"/api/v1/companies/{company_id}/directories/{key}/preview-jobs/{job.job_id}/files/{item.file_number}"
+            files.append(
+                {
+                    "file_number": item.file_number,
+                    "name": item.display_name,
+                    "file_name": item.file_name,
+                    "extension": item.extension,
+                    "size_bytes": item.size,
+                    "modified_at": item.modified_at,
+                    "preview_type": item.preview_type,
+                    "page_count": item.page_count,
+                    "reason": item.reason,
+                    "error_code": item.error_code,
+                    "text_truncated": item.text_truncated,
+                    "page_url_template": f"{base_url}/pages/{{page_number}}" if item.preview_type == "pages" else "",
+                    "text_url": f"{base_url}/text" if item.preview_type == "text" else "",
+                    "open_file_url": f"{dir_open_base}/open-file",
+                    "open_location_url": f"{dir_open_base}/open-location",
+                }
+            )
+        return {
+            "ok": True,
+            "job_id": job.job_id,
+            "company_id": company_id,
+            "directory_key": key,
+            "record_count": job.record_count,
+            "file_count": len(job.files),
+            "renderable_page_count": job.renderable_page_count,
+            "created_at": job.created_at,
+            "expires_at": job.expires_at,
+            "idle_timeout_seconds": PREVIEW_JOB_TTL_SECONDS,
+            "keep_alive_url": f"/api/v1/invoices/preview-jobs/{job.job_id}/keep-alive",
+            "files": files,
+        }
+
+    def open_directory_preview_file(
+        self, company_id: str, key: str, job_id: str, file_number: int, *, reveal_folder: bool = False,
+    ) -> dict:
+        self.require_local_source(company_id, key)
+        company = self._registry.get_company(company_id)["company"]
+        subdir, profile = self._directory(company, key)
+        if subdir.get("status") != "present":
+            raise FilePreviewError("目标目录不存在或暂不可用。", code="source_changed", status_code=409)
+        entry = self._preview_service.get_file(job_id, file_number)
+        root = Path(profile.watch_dir).resolve()
+        if not path_is_under_root(entry.path, root) or not entry.path.is_file():
+            raise FilePreviewError("源文件已不在目标目录内，请重新打开预览。", code="source_changed", status_code=409)
+        try:
+            open_local_path(entry.path.parent if reveal_folder else entry.path)
+        except (OSError, RuntimeError) as exc:
+            raise FilePreviewError("系统无法打开该文件。", code="open_failed") from exc
+        return {
+            "ok": True,
+            "opened": True,
+            "job_id": job_id,
+            "file_number": file_number,
+            "file_name": entry.path.name,
+        }
+
+    @contextmanager
+    def _local_trace_items(self, company: dict, key: str, revision: str):
+        subdir = next((row for row in company["subdirs"] if row["key"] == key), None)
+        if not subdir or subdir["status"] != "present":
+            raise CompanyRegistryError("DIRECTORY_UNAVAILABLE", "目标目录不存在或暂不可用。", status_code=404)
+        _, profile = self._directory(company, key)
+        workspace, source = Path(profile.workspace_dir), Path(profile.watch_dir)
+        identity = directory_identity(source)
+        manifest = generations.current(workspace, source)
+        if manifest and (manifest.get("scan_complete") is not True or manifest.get("root_identity") != identity):
+            raise ValueError
+        path = generations.resolve(workspace, source, "发票汇总.csv", manifest, touch=False)
+        if not path.is_file() or path.is_symlink():
+            raise ValueError
+        # 行号会在重建后复用。只取正式投影，读取前后核对同一档案、汇总及手改文件。
+        reader = self._invoice_reader_for(profile)
+        if reader.projection_revision(reader.projection_key(path)) != revision:
+            raise ValueError
+        payload = reader.projection_payload(path, expected_target=profile.id)
+        snapshot = payload["snapshot"]
+        if (snapshot.get("provisional") is not False or snapshot.get("revision") != revision
+                or snapshot.get("target_id") != profile.id or payload.get("target_id") != profile.id
+                or not snapshot.get("source_exists") or snapshot.get("source_path") != str(path)
+                or Path(payload["watch_dir"]).resolve() != source.resolve()):
+            raise ValueError
+        yield payload["items"], source
+        if (generations.current(workspace, source) != manifest or directory_identity(source) != identity
+                or reader.projection_revision(reader.projection_key(path)) != revision):
+            raise ValueError
+
+    @staticmethod
+    def _trace_result(items, source, key, invoice_key, start, end):
+        matches = [row for row in items if row.get("invoice_key") == invoice_key]
+        if not matches:
+            return None
+        if len(matches) != 1:
+            raise ValueError
+        family_key = selection_family_key(matches[0])
+        family = [row for row in items if selection_family_key(row) == family_key]
+        for row in family:
+            path = row.get("source_path")
+            if source is None:
+                if not path or row.get("entry_id") != path or row.get("invoice_key") != path:
+                    raise ValueError
+            elif not path or not path_is_under_root(Path(path), source):
+                raise ValueError
+        return trace_family(family, key, start, end)
+
+    def invoice_ledger_trace(self, company_id: str, key: str, invoice_key: str, snapshot_revision: str,
+                             *, start: str = "", end: str = "") -> dict:
+        try:
+            if not snapshot_revision.strip():
+                raise ValueError("请提供汇总版本 snapshot_revision。")
+            validate_period(start, end)
+        except ValueError as exc:
+            raise CompanyRegistryError("COMPANY_LEDGER_INVALID", str(exc), status_code=422) from exc
+
+        registered = self._registry.get_company(company_id)
+        company = registered["company"]
+        try:
+            bound = key in self.bound_source_roles(company_id)
+            if bound:
+                # 服务器行以 entry_id 定位，绝不能将它当本地行号或在绑定失效时回退本地。
+                remote = self.source_bindings(company_id).get(key)
+                if (not remote or remote.source_kind != "server_source" or not remote.source_id or not remote.content_sha256
+                        or remote.snapshot_state not in {"current", "stale"} or remote.generation != snapshot_revision
+                        or remote.coverage.get("scan_complete") is not True):
+                    raise ValueError
+                result = self._trace_result(remote.items, None, key, invoice_key, start, end)
+                if self.source_bindings(company_id).get(key) != remote:
+                    raise ValueError
+            else:
+                with self._local_trace_items(company, key, snapshot_revision) as (items, source):
+                    result = self._trace_result(items, source, key, invoice_key, start, end)
+            if (self._registry.get_company(company_id)["revision"] != registered["revision"]
+                    or (key in self.bound_source_roles(company_id)) != bound):
+                raise ValueError
+        except (ValueError, OSError, KeyError, TypeError, AttributeError) as exc:
+            raise CompanyRegistryError("INVOICE_TRACE_STALE", "汇总版本或来源已变化，请刷新列表后重试。", status_code=409) from exc
+        if result is None:
+            raise CompanyRegistryError("INVOICE_NOT_FOUND", "未找到该发票记录。", status_code=404)
+        return {"ok": True, "company_id": company_id, "directory_key": key, "invoice_key": invoice_key,
+                "snapshot_revision": snapshot_revision, **result}
+
     def company_ledger(
         self, company_id: str, *, granularity: str = "month", start: str = "", end: str = "", check_freshness: bool = True,
         include_bank: bool = True,
@@ -384,16 +798,20 @@ class CompanyViewService:
         payload = self._registry.get_company(company_id)
         company = payload["company"]
         active_id = self.active_profile.id
+        bindings = self.source_bindings(company_id)
         sources = {}
         rows = {}
-        for direction, key in (("input", "cost_invoice_dir"), ("output", "issued_invoice_dir")):
-            subdir, profile = self._directory(company, key)
-            sources[direction] = self._directory_view(subdir, profile, active_id, check_freshness=check_freshness)
-            rows[direction] = self._list_payload(profile, {})[0]["items"] if subdir["status"] == "present" else []
+        unavailable = set()
+        for key, direction in LEDGER_DIRECTORIES.items():
+            view, profile, snapshot = self._invoice_source(company, key, active_id, bindings, check_freshness=check_freshness)
+            sources[direction] = view
+            rows[direction] = self._projection_items(view, profile, snapshot)
+            if snapshot is not None and snapshot.generation is None:
+                unavailable.add(direction)
         try:
             ledger = build_invoice_ledger(
                 rows["input"], rows["output"], granularity=granularity, start=start, end=end,
-                taxpayer_periods=company["taxpayer_periods"],
+                taxpayer_periods=company["taxpayer_periods"], unavailable=unavailable,
             )
         except ValueError as exc:
             raise CompanyRegistryError("COMPANY_LEDGER_INVALID", str(exc), status_code=422) from exc
@@ -409,7 +827,7 @@ class CompanyViewService:
         accounts = account_ledger(read_opening(root), book.booked, start=start, end=end, error=book.error)
         return {"ok": True, "revision": payload["revision"], "company": company, "sources": sources, **ledger, "bank": bank, "accounts": accounts}
 
-    def compare(self, company_id: str, a: str, b: str, *, start: str = "", end: str = "") -> dict:
+    def compare(self, company_id: str, a: str, b: str, *, start: str = "", end: str = "", draft: str = "") -> dict:
         """Compare two folders of one company by their relation (WS-07 step 4).
 
         The algorithm follows the pair, not the request: pairs with no reconciliation relation are
@@ -429,29 +847,42 @@ class CompanyViewService:
         company = payload["company"]
         base = {"ok": True, "revision": payload["revision"], "company": company, "a": a, "b": b,
                 "start": start, "end": end, "relation": relation}
+        bindings = self.source_bindings(company_id)
         if relation.startswith("settlement_"):
-            result = self._compare_settlement(company, base, side=relation.removeprefix("settlement_"), start=start, end=end)
+            result = self._compare_settlement(company, base, bindings, side=relation.removeprefix("settlement_"), start=start, end=end)
         else:
             handler = self._compare_deduction if relation == "deduction" else self._compare_inventory
-            result = handler(company, base, start=start, end=end)
-        for side, key in zip(("a", "b"), RECORD_SIDES[relation]):
+            result = handler(company, base, bindings, start=start, end=end)
+        for side, key in zip(("a", "b"), RECORD_SIDES[relation], strict=True):
             self._attach_previews((result.get("records") or {}).get(side), company, key, (result.get("sources") or {}).get(key))
         attach_details(result)
+        if draft:
+            self.require_local_source(company_id)
+            if not result.get("records") or result.get("relation") != "settlement":
+                raise CompanyRegistryError("COMPANY_COMPARE_INVALID", "凭证证据仅用于往来核对。")
+            company_month_review.attach_vouchers(self._company_root(company), draft, result)
         if result.get("records") and result.get("relation") == "settlement":
             try:
+                manifest = result.pop("_statement_manifest", [])
                 catalog = self.receipts.catalog(company_id, start=start, end=end)
+                # Identical file bytes can be read with a different column mapping.
+                # Compare the actual parsed rows before joining positional receipt IDs.
+                if manifest != catalog["statements"]:
+                    raise CompanyRegistryError("RECEIPT_STALE", "对账单已变化，请重新读取。")
                 visible = {row["id"] for row in result["records"]["b"]}
                 result["receipts"] = catalog["records"]
                 result["warnings"].extend(catalog["issues"])
+                by_id = {row["id"]: row["detail"] for row in result["records"]["b"]}
                 for receipt in result["receipts"]:
                     flow_ids = set(receipt.pop("flow_ids")) & visible
-                    related = [row["detail"] for row in result["records"]["b"] if row["id"] in flow_ids]
+                    related = [by_id[row_id] for row_id in flow_ids]
                     receipt["detail"] = {"label": f"回单 · {receipt['source_file']}", "steps": receipt.pop("steps"),
                                          "record_ids": {"a": sorted({id_ for row in related for id_ in row["record_ids"]["a"]}),
                                                         "b": sorted(flow_ids)}}
             except (FilePreviewError, CompanyRegistryError):
                 result["receipts"] = []
                 result["warnings"].append({"code": "receipts_unavailable", "message": "银行回单暂不可读取，请核对公司目录后重新核对。"})
+            company_month_review.trace_evidence(result)
         return result
 
     def _attach_previews(self, records: list[dict] | None, company: dict, key: str, view: dict | None) -> None:
@@ -504,17 +935,19 @@ class CompanyViewService:
             roles[side] = role
         if same_company and frozenset((a, b)) in COMPARE_RELATIONS:
             raise CompanyRegistryError("COMPANY_COMPARE_UNSUPPORTED", "这两类资料有勾稽关系，请用“勾稽”核对。", status_code=422, field="b")
+        bindings = {cid: self.source_bindings(cid) for cid in {company_id, b_company_id}}
         for side in ("a", "b"):
-            subdir, profile = self._directory(companies[side], keys[side])
-            view = self._directory_view(subdir, profile, active_id, check_freshness=True)
-            labels[side] = f"{companies[side]['name']} · {subdir['label']}"
+            view, profile, snapshot = self._invoice_source(companies[side], keys[side], active_id, bindings[companies[side]["id"]])
+            labels[side] = f"{companies[side]['name']} · {view['label']}"
             sides[side] = {"company_id": companies[side]["id"], "company_name": companies[side]["name"], "key": keys[side],
                            "role": roles[side], "label": labels[side], "source": view}
-            rows[side] = self._list_payload(profile, {})[0]["items"] if subdir["status"] == "present" else []
+            rows[side] = self._projection_items(view, profile, snapshot)
         base = {"ok": True, "relation": "same_number", "sides": sides}
         missing = [labels[side] for side in ("a", "b") if sides[side]["source"]["status"] != "present"]
         if missing:
             return {**base, "state": "missing_dir", "message": f"{'、'.join(missing)} 目录不存在。"}
+        if any(view["source"].get("source_kind") == "server_source" and not view["source"]["generation"] for view in sides.values()):
+            return {**base, "state": "unreadable", "message": "服务器绑定目录尚无可用的完整代际。"}
         result = build_same_number_check(rows["a"], rows["b"], a_key=roles["a"], b_key=roles["b"], same_company=same_company, labels=labels)
         for side in ("a", "b"):
             self._attach_previews(result["records"][side], companies[side], keys[side], sides[side]["source"])
@@ -527,10 +960,6 @@ class CompanyViewService:
             return {**base, "state": "no_details", "message": "两个目录都还没有汇总过（设为监控目录汇总一次后才有发票）。", **result}
         return {**base, "state": "ok", "message": "", **result}
 
-    def _cost_source(self, company: dict, key: str, active_id: str) -> tuple[dict, dict, TargetProfile]:
-        subdir, profile = self._directory(company, key)
-        return subdir, self._directory_view(subdir, profile, active_id, check_freshness=True), profile
-
     @staticmethod
     def _freshness_warnings(result: dict, views: dict[str, dict], labels: dict[str, str]) -> None:
         for key, view in views.items():
@@ -538,13 +967,15 @@ class CompanyViewService:
             if state in {"stale", "never_built", "unknown", "missing_dir"}:
                 result["warnings"].insert(0, {"code": f"source_{state}", "message": f"{labels[key]}：{view['freshness']['message']}"})
 
-    def _compare_deduction(self, company: dict, base: dict, *, start: str, end: str) -> dict:
+    def _compare_deduction(self, company: dict, base: dict, bindings: dict, *, start: str, end: str) -> dict:
         active_id = self.active_profile.id
-        cost_subdir, cost_view, cost_profile = self._cost_source(company, "cost_invoice_dir", active_id)
+        cost_view, cost_profile, snapshot = self._invoice_source(company, "cost_invoice_dir", active_id, bindings)
         list_subdir = next(item for item in company["subdirs"] if item["key"] == "input_deduction_dir")
         sources = {"cost_invoice_dir": cost_view, "input_deduction_dir": {**list_subdir}}
         base = {**base, "sources": sources}
-        cost_rows = self._list_payload(cost_profile, {})[0]["items"] if cost_subdir["status"] == "present" else []
+        if snapshot is not None and snapshot.generation is None:
+            return {**base, "state": "unreadable", "message": cost_view["freshness"]["message"]}
+        cost_rows = self._projection_items(cost_view, cost_profile, snapshot)
         if list_subdir["status"] != "present":
             return {**base, "state": "missing_dir", "message": FRESHNESS_MESSAGES["missing_dir"]}
         read = self._deduction_reader.read(Path(list_subdir["path"]))
@@ -556,16 +987,19 @@ class CompanyViewService:
         return {**base, "state": "ok" if read.data.lists else "no_lists",
                 "message": "" if read.data.lists else "进项抵扣目录里没有可识别的用途确认信息导出（.xlsx）。", **result}
 
-    def _compare_inventory(self, company: dict, base: dict, *, start: str, end: str) -> dict:
+    def _compare_inventory(self, company: dict, base: dict, bindings: dict, *, start: str, end: str) -> dict:
         active_id = self.active_profile.id
-        cost_subdir, cost_view, cost_profile = self._cost_source(company, "cost_invoice_dir", active_id)
-        sale_subdir, sale_view, sale_profile = self._cost_source(company, "issued_invoice_dir", active_id)
+        cost_view, cost_profile, input_snapshot = self._invoice_source(company, "cost_invoice_dir", active_id, bindings)
+        sale_view, sale_profile, output_snapshot = self._invoice_source(company, "issued_invoice_dir", active_id, bindings)
         base = {**base, "sources": {"cost_invoice_dir": cost_view, "issued_invoice_dir": sale_view}}
-        if cost_subdir["status"] != "present" or sale_subdir["status"] != "present":
+        if cost_view["status"] != "present" or sale_view["status"] != "present":
             return {**base, "state": "missing_dir", "message": "成本发票或开具发票目录不存在。"}
+        if any(snapshot is not None and not snapshot.coverage.get("cost_complete")
+               for snapshot in (input_snapshot, output_snapshot)):
+            return {**base, "state": "unreadable", "message": "服务器绑定目录的完整成本明细待核对。"}
         # Read-only: these folders may not be the watch_dir, so nothing may refresh their projection.
-        purchases = self._cost_service(cost_profile).read_only_inputs()
-        sales = self._cost_service(sale_profile).read_only_inputs()
+        purchases = self._projection_cost_inputs(company, cost_profile, input_snapshot)
+        sales = self._projection_cost_inputs(company, sale_profile, output_snapshot)
         # The opening comes from the books' 序时账 read-back in the company folder (read-only, request time);
         # without one the check starts from zero and says so.
         try:
@@ -585,43 +1019,69 @@ class CompanyViewService:
             return {**base, "state": "no_details", "message": "两个目录都还没有成本明细（设为监控目录汇总一次后才有发票明细行）。", **result}
         return {**base, "state": "ok", "message": "", **result}
 
-    def _compare_settlement(self, company: dict, base: dict, *, side: str, start: str, end: str) -> dict:
+    def _compare_settlement(self, company: dict, base: dict, bindings: dict, *, side: str, start: str, end: str) -> dict:
         active_id = self.active_profile.id
         key = "cost_invoice_dir" if side == "payable" else "issued_invoice_dir"
         label = "成本发票" if side == "payable" else "开具发票"
-        invoice_subdir, invoice_view, invoice_profile = self._cost_source(company, key, active_id)
+        invoice_view, invoice_profile, snapshot = self._invoice_source(company, key, active_id, bindings)
         bank_subdir = next(item for item in company["subdirs"] if item["key"] == "bank_flow_dir")
         sources = {key: invoice_view, "bank_flow_dir": {**bank_subdir}}
         base = {**base, "relation": "settlement", "side": side, "sources": sources}
-        items = []
-        if invoice_subdir["status"] == "present":
-            items = self._list_payload(invoice_profile, {})[0]["items"]
+        if snapshot is not None and snapshot.generation is None:
+            return {**base, "state": "unreadable", "message": invoice_view["freshness"]["message"]}
+        items = self._projection_items(invoice_view, invoice_profile, snapshot)
         from invoice_hub.bank.workpaper import WorkpaperInput
         read = self._bank_reader.read(Path(bank_subdir["path"])) if bank_subdir["status"] == "present" else None
         if read:
             sources["bank_flow_dir"].update(file_count=read.file_count, cached=read.cached)
         data = read.data if read and read.data else WorkpaperInput([], [], [], [])
+        root = self._company_root(company)
+        local = not bindings and not self.bound_source_roles(company["id"])
+        fresh = invoice_view["freshness"]["state"] == "fresh"
+        if local and invoice_view["active"] and invoice_view["status"] == "present":
+            fresh = directory_freshness(Path(invoice_view["path"]), invoice_profile)["state"] == "fresh"
+        review, problem = None, ""
+        if local:
+            try:
+                review = company_month_review.read_review(root, company["id"])
+            except CompanyRegistryError as exc:
+                problem = exc.message
+        usable = (review and fresh and not bank_subdir.get("hidden") and not invoice_view.get("hidden")
+                  and data.statements and not statement_errors(data))
+        splits = review["review"]["splits"] if review else {}
+        suspend = bool(problem or (not usable and any(s["side"] == side for s in splits.values())))
         result = build_settlement_check(items, data, side=side, own_names={company["name"]}, start=start, end=end,
-                                        opening=read_opening(self._company_root(company)))
+                                        opening=read_opening(root), splits=splits, suspend=suspend,
+                                        binding=company_month_review.binding_key(company, side) if usable else "")
+        result["_statement_manifest"] = data.statements
+        if suspend:
+            result["warnings"].append({"code": "allocation_unavailable",
+                                       "message": problem or "来源未就绪，已暂停人工分摊，请更新目录并检查流水。"})
+
         self._freshness_warnings(result, {key: invoice_view}, {key: label})
         try:
-            manual = self._projects.load(self._company_root(company))["invoices"]
-            details = self._cost_service(invoice_profile).read_only_inputs()["detail_rows"] if items else []
+            assignments = self._projects.load(root)
+            manual = assignments["invoices"]
+            details = self._projection_cost_inputs(company, invoice_profile, snapshot)["detail_rows"] if items else []
             remarks = remark_projects(details)
-            for row in result["records"]["a"]:
-                fields = project_fields(row["invoice_number"], remarks, manual)
+            for row in [*result["records"]["a"], *result["allocations"]]:
+                # A payment in range may settle an earlier invoice. Use the same project
+                # mapping for that link even when its invoice is outside the visible rows.
+                fields = project_fields(row.get("invoice_number") or row.get("number", ""), remarks, manual, assignments.get("aliases"))
                 row.update(project=fields["project"] or None,
                            project_source=fields["project_source"] if fields["project_source"] in {"manual", "remark"} else None)
         except (CompanyRegistryError, OSError, ValueError):
             result["warnings"].append({"code": "projects_unavailable", "message": "项目归属无法读取，请到项目页核对。"})
         state, message = "ok", ""
-        if invoice_subdir["status"] != "present" or bank_subdir["status"] != "present":
+        if invoice_view["status"] != "present" or bank_subdir["status"] != "present":
             state, message = "missing_dir", f"{label}或银行流水目录不存在。"
         elif read and read.data is None:
             state, message = "unreadable", read.error
         elif not data.statements:
             state, message = "no_statements", "银行流水目录里没有可识别的对账单。"
-        if state != "ok" or invoice_view["freshness"]["state"] in {"stale", "unknown", "never_built"}:
+        if usable and result["checks_ok"] and not start and not end:
+            result["allocation_token"] = company_month_review.comparison_token(company, result, review["revision"])
+        if state != "ok" or not fresh or problem:
             for row in result["records"]["a"]:
                 row["flow_match"] = None
         return {**base, "state": state, "message": message, **result}
@@ -639,33 +1099,42 @@ class CompanyViewService:
         assignments = self._projects.load(root)
         active_id = self.active_profile.id
         rows, details, sources = {}, {}, {}
+        unavailable, server_directions = set(), set()
+        bindings = self.source_bindings(company_id)
         for direction, key in (("input", "cost_invoice_dir"), ("output", "issued_invoice_dir")):
-            subdir, view, profile = self._cost_source(company, key, active_id)
+            view, profile, snapshot = self._invoice_source(company, key, active_id, bindings)
             sources[direction] = view
-            present = subdir["status"] == "present"
-            rows[direction] = self._list_payload(profile, {})[0]["items"] if present else []
-            details[direction] = self._cost_service(profile).read_only_inputs()["detail_rows"] if present else []
+            rows[direction] = self._projection_items(view, profile, snapshot)
+            details[direction] = self._projection_cost_inputs(company, profile, snapshot)["detail_rows"] if view["status"] == "present" else []
+            if snapshot is not None:
+                server_directions.add(direction)
+                if snapshot.generation is None:
+                    unavailable.add(direction)
         try:
             result = build_project_summary(
                 rows["input"], rows["output"], input_details=details["input"], output_details=details["output"],
                 manual=assignments["invoices"],
                 aliases=assignments["aliases"],
                 granularity=granularity, start=start, end=end,
+                unavailable=unavailable, read_only=server_directions,
             )
         except ValueError as exc:
             raise CompanyRegistryError("COMPANY_PROJECTS_INVALID", str(exc)) from exc
         self._freshness_warnings(result, {"cost_invoice_dir": sources["input"], "issued_invoice_dir": sources["output"]},
                                  {"cost_invoice_dir": "成本发票", "issued_invoice_dir": "开具发票"})
         return {"ok": True, "revision": payload["revision"], "company": company, "sources": sources,
-                "assignments_revision": assignments["revision"], **result}
+                "assignments_revision": assignments["revision"],
+                "rename_history": assignments.get("rename_history", []), **result}
 
-    def _attach_company_project_fields(self, result: dict, root: Path, profile: TargetProfile) -> None:
+    def _attach_company_project_fields(self, result: dict, root: Path, profile: TargetProfile | None,
+                                       snapshot: ReadOnlyProjectionSnapshot | None = None) -> None:
         # Enrich copied rows of a company's cost/issued directory without mutating cached payloads.
         for row in result["items"]:
             row.setdefault("project", "")
             row.setdefault("project_source", "none")
         try:
-            remarks = remark_projects(self._cost_service(profile).read_only_inputs()["detail_rows"])
+            details = snapshot.cost_rows if snapshot is not None else self._cost_service(profile).read_only_inputs()["detail_rows"]
+            remarks = remark_projects(details)
             loaded = self._projects.load(root)
             manual, aliases = loaded["invoices"], loaded["aliases"]
             for row in result["items"]:
@@ -678,39 +1147,104 @@ class CompanyViewService:
                 row["project"] = ""
                 row["project_source"] = "unavailable"
 
-    def active_project_fields(self, payload: dict) -> dict:
-        # Enrich copies after paging; project edits must be visible without invalidating the
-        # invoice identity cache, and must never change selection totals or write projections.
+    def active_project_fields(
+        self,
+        payload: dict,
+        *,
+        tag_filter: str = "",
+        page: int | None = None,
+        page_size: int = 100,
+    ) -> dict:
+        # Enrich copies after paging (or before paging when tag filtering is requested);
+        # project/tag edits must be visible without invalidating the invoice identity cache,
+        # and must never change selection totals or write projections.
         profile = self.active_profile
-        result = {**payload, "items": [{**row, "project": "", "project_source": "none"} for row in payload["items"]]}
-        if payload.get("target_id") != profile.id:
-            return result
         try:
-            def _monitored_invoice_company(item: dict) -> bool:
-                if not item.get("monitored"):
-                    return False
-                mkey = item.get("monitored_subdir_key")
-                sub = next((s for s in item.get("subdirs") or [] if s["key"] == mkey), None)
-                return bool(sub and (sub.get("role") or mkey) in INVOICE_DIR_KEYS)
-
-            company = next((company for company in self._registry.list_companies()["companies"]
-                            if _monitored_invoice_company(company)), None)
-            remarks = remark_projects(self._cost_service(profile).read_only_inputs()["detail_rows"])
-            loaded = self._projects.load(self._company_root(company)) if company else {"invoices": {}, "aliases": {}}
-            manual, aliases = loaded["invoices"], loaded["aliases"]
-            for row in result["items"]:
-                # The ledger also accepts a unique 20-digit filename family when the
-                # format has no header number; all copies must show the same project.
-                family = selection_family_key(row)
-                number = family.split(":", 1)[1] if family.startswith("number:") else ""
-                row.update(project_fields(number, remarks, manual, aliases))
+            tag_definitions = self._tags.definitions().get("tags", [])
         except (CompanyRegistryError, OSError, ValueError):
-            result["projects_error"] = "项目归属无法读取，未显示项目；请到公司项目页核对。"
-            for row in result["items"]:
-                row["project_source"] = "unavailable"
+            tag_definitions = []
+        result = {
+            **payload,
+            "items": [{**row, "project": "", "project_source": "none", "tags": []} for row in payload["items"]],
+            "tag_definitions": tag_definitions,
+            "active_company": None,
+        }
+        if payload.get("target_id") == profile.id:
+            try:
+                def _monitored_invoice_company(item: dict) -> bool:
+                    if not item.get("monitored"):
+                        return False
+                    mkey = item.get("monitored_subdir_key")
+                    sub = next((s for s in item.get("subdirs") or [] if s["key"] == mkey), None)
+                    return bool(sub and (sub.get("role") or mkey) in INVOICE_DIR_KEYS)
+
+                company = next((company for company in self._registry.list_companies()["companies"]
+                                if _monitored_invoice_company(company)), None)
+                remarks = remark_projects(self._cost_service(profile).read_only_inputs()["detail_rows"])
+                loaded = self._projects.load(self._company_root(company)) if company else {"invoices": {}, "aliases": {}}
+                manual, aliases = loaded["invoices"], loaded["aliases"]
+                visible_marks: dict[str, list[str]] = {}
+                tags_revision = 0
+                if company:
+                    root = self._company_root(company)
+                    try:
+                        tags_revision = self._tags.marks(root)["revision"]
+                        visible_marks = self._tags.visible_marks(root)
+                    except (CompanyRegistryError, OSError, ValueError):
+                        result["tags_error"] = "发票标签无法读取，未显示标签。"
+                project_names_set: set[str] = set()
+                for row in result["items"]:
+                    # The ledger also accepts a unique 20-digit filename family when the
+                    # format has no header number; all copies must show the same project.
+                    family = selection_family_key(row)
+                    number = family.split(":", 1)[1] if family.startswith("number:") else ""
+                    pfields = project_fields(number, remarks, manual, aliases)
+                    row.update(pfields)
+                    if pfields["project"]:
+                        project_names_set.add(pfields["project"])
+                    row["tags"] = list(visible_marks.get(number, [])) if number else []
+                if company:
+                    for entry in manual.values():
+                        if isinstance(entry, dict) and entry.get("unassigned") is not True:
+                            name = _clean_project_name(entry.get("project"))
+                            if name:
+                                project_names_set.add(name)
+                    for target_name in aliases.values():
+                        if target_name:
+                            project_names_set.add(target_name)
+                    result["active_company"] = {
+                        "id": company["id"],
+                        "name": company["name"],
+                        "assignments_revision": loaded["revision"],
+                        "tags_revision": tags_revision,
+                        "project_names": sorted(project_names_set, key=lambda v: v.casefold()),
+                    }
+            except (CompanyRegistryError, OSError, ValueError):
+                result["projects_error"] = "项目归属无法读取，未显示项目；请到公司项目页核对。"
+                for row in result["items"]:
+                    row["project_source"] = "unavailable"
+        tag_filter_clean = str(tag_filter or "").strip()
+        if tag_filter_clean:
+            if tag_filter_clean == "__untagged__":
+                filtered_items = [item for item in result["items"] if not item.get("tags")]
+            else:
+                filtered_items = [item for item in result["items"] if tag_filter_clean in (item.get("tags") or ())]
+            count = len(filtered_items)
+            all_stats = (result.get("stats") or {}).get("all") or InvoiceListService._invoice_stats(result["items"])
+            result["count"] = count
+            result["stats"] = {"all": all_stats, "filtered": InvoiceListService._invoice_stats(filtered_items)}
+            if page is not None:
+                size = max(1, min(200, int(page_size or 100)))
+                current_page = max(1, min(int(page), max(1, (count + size - 1) // size)))
+                result["page"] = current_page
+                result["page_size"] = size
+                result["items"] = filtered_items[(current_page - 1) * size : current_page * size]
+            else:
+                result["items"] = filtered_items
         return result
 
     def save_project_assignments(self, company_id: str, body: object) -> dict:
+        self.require_local_source(company_id)
         # Written into the company folder on the user's explicit save only; rebuilds never touch it.
         company = self._registry.get_company(company_id)["company"]
         saved = self._projects.update(self._company_root(company), body)
@@ -719,9 +1253,14 @@ class CompanyViewService:
     def _compute_project_rename_preview(self, company_id: str, body: object) -> tuple[dict, dict, dict | None, Path]:
         import hashlib
         import json as _json
-        from invoice_hub.services.cost_records import read_company_state
-        from invoice_hub.services.cost_service_costs import SERVICE_COST_FILE, normalize_costs
 
+        from invoice_hub.services.cost_records import read_company_state
+        from invoice_hub.services.cost_service_costs import (
+            SERVICE_COST_FILE,
+            normalize_costs,
+        )
+
+        self.require_local_source(company_id)
         if not isinstance(body, dict):
             raise CompanyRegistryError("COMPANY_PROJECTS_INVALID", "请求格式不正确。")
         revision = body.get("revision")
@@ -801,6 +1340,7 @@ class CompanyViewService:
 
     def rename_project(self, company_id: str, body: object) -> dict:
         from datetime import datetime
+
         from invoice_hub.services.company_costs import PRICING_LOCK
         from invoice_hub.services.company_files import write_state
         from invoice_hub.services.cost_service_costs import SERVICE_COST_FILE
@@ -823,7 +1363,15 @@ class CompanyViewService:
             if expected_hash != preview["preview_hash"]:
                 raise CompanyRegistryError("COMPANY_PROJECTS_CONFLICT", "项目数据已变化，请重新预览后再确认重命名。", status_code=409)
             now = datetime.now().isoformat(timespec="seconds")
-            updated_projects, manual_updated = self._projects.apply_rename(current, preview["from_name"], preview["to_name"], now)
+            planned_sc_updates = preview["service_cost_count"] if preview["sync_service_costs"] else 0
+            updated_projects, manual_updated = self._projects.apply_rename(
+                current,
+                preview["from_name"],
+                preview["to_name"],
+                now,
+                remark_count=preview["remark_count"],
+                service_costs_updated=planned_sc_updates,
+            )
             atomic_write_json(self._projects.path(root), updated_projects)
 
             service_costs_updated = 0
@@ -855,13 +1403,32 @@ class CompanyViewService:
                 "remark_count": preview["remark_count"],
                 "merges_into_existing": preview["merges_into_existing"],
                 "service_costs_updated": service_costs_updated,
+                "aliases": updated_projects["aliases"],
+                "rename_history": updated_projects.get("rename_history", []),
             }
+
+    def remove_project_alias(self, company_id: str, body: object) -> dict:
+        self.require_local_source(company_id)
+        company = self._registry.get_company(company_id)["company"]
+        removed = self._projects.remove_alias(self._company_root(company), body)
+        updated = removed["updated"]
+        return {
+            "ok": True,
+            "from_name": removed["from_name"],
+            "to_name": removed["to_name"],
+            "assignments_revision": updated["revision"],
+            "aliases": updated["aliases"],
+            "rename_history": updated.get("rename_history", []),
+        }
 
     # ---- voucher draft review (WS-05 stage 1): the CLI's review workbook in 做账草稿/, edited in place.
     def cost_tax_profile(self, company_id: str, month: str = "") -> dict:
-        from invoice_hub.projections.cost_analysis import effective_tax_profile, reference_tax_profile_from_status
+        from invoice_hub.projections.cost_analysis import (
+            effective_tax_profile,
+            reference_tax_profile_from_status,
+        )
         from invoice_hub.projections.costs import _read_reference_status_payload
-        from invoice_hub.targets.companies import taxpayer_type_for, current_month
+        from invoice_hub.targets.companies import current_month, taxpayer_type_for
 
         company = self._registry.get_company(company_id)["company"]
         subdir, profile = self._directory(company, "cost_invoice_dir")
@@ -910,27 +1477,70 @@ class CompanyViewService:
         # a catalog from the generation's parent or another company's active target.
         return {"invoice_csv": path, "reference_status": source / "成本开票状态.json"} if manifest or path.is_file() else {}
 
+    def _voucher_context(self, company):
+        from invoice_hub.services.company_voucher_sources import collect
+
+        self.require_local_source(company["id"])
+        try:
+            inputs = self._voucher_invoice_inputs(company)
+            workspace = collect(self, company)
+            cost, _ = self._directory(company, "cost_invoice_dir")
+            if cost["status"] == "present":
+                inputs["reference_status"] = Path(cost["path"]) / "成本开票状态.json"
+            return dict(inputs, bank_dir=self._voucher_bank_dir(company), workspace=workspace)
+        except (OSError, ValueError, KeyError, ArithmeticError) as exc:
+            reason = str(exc) if isinstance(exc, ValueError) else "请检查资料目录与发票投影。"
+            raise company_vouchers.VoucherDraftError("VOUCHER_DRAFT_GENERATE_FAILED", f"来源核对失败：{reason}") from exc
+
     def _voucher_invoice_csv(self, company: dict) -> Path | None:
         return self._voucher_invoice_inputs(company).get("invoice_csv")
 
     def generate_voucher_draft(self, company_id: str, body: object) -> dict:
+        self.require_local_source(company_id)
         # Only on the user's confirm: writes 做账草稿/ the way `voucher_cli draft` does, backing up an existing table.
         company = self._registry.get_company(company_id)["company"]
         if not isinstance(body, dict):
             raise company_vouchers.VoucherDraftError("VOUCHER_DRAFT_INVALID", "请求格式不对。")
-        return {"ok": True, **company_vouchers.generate_draft(self._company_root(company), body, bank_dir=self._voucher_bank_dir(company),
-                                                            **self._voucher_invoice_inputs(company))}
+        return {"ok": True, **company_vouchers.generate_draft(self._company_root(company), body, company_id=company_id, **self._voucher_context(company))}
 
-    def voucher_draft(self, company_id: str, name: str) -> dict:
+    def voucher_draft(self, company_id: str, name: str, *, compact=False) -> dict:
         company = self._registry.get_company(company_id)["company"]
-        return {"ok": True, **company_vouchers.read_draft(self._company_root(company), name, invoice_csv=self._voucher_invoice_csv(company))}
+        return {"ok": True, **company_vouchers.read_draft(self._company_root(company), name, invoice_csv=self._voucher_invoice_csv(company), context=lambda: self._voucher_context(company), compact=compact)}
 
-    def save_voucher_draft(self, company_id: str, name: str, body: object) -> dict:
+    def voucher_archive(self, company_id, kind, page):
+        self.require_local_source(company_id)
+        company = self._registry.get_company(company_id)["company"]
+        folder = self._company_root(company) / company_vouchers.DRAFT_DIR
+        try:
+            return {"ok": True, **company_voucher_archive.inventory(folder, company_id, kind, page)}
+        except OSError as exc:
+            raise company_vouchers.VoucherDraftError(
+                "VOUCHER_DRAFT_UNREADABLE", "备份无法读取或核对记录已变化，请检查公司资料夹并重新统计。", status_code=503) from exc
+
+    def voucher_recovery(self, company_id, *, batch="", command=None):
+        self.require_local_source(company_id)
+        company = self._registry.get_company(company_id)["company"]
+        return {"ok": True, **company_vouchers.recover_metadata(
+            self._company_root(company), company_id, batch=batch, command=command)}
+
+    def voucher_history(self, company_id, name, **params):
+        company = self._registry.get_company(company_id)["company"]
+        return {"ok": True, **company_vouchers.draft_history(
+            self._company_root(company), name, company_id=company_id, cache=self._voucher_history, **params)}
+
+    def voucher_versions(self, company_id, name, month, number, revision, history, page):
+        company = self._registry.get_company(company_id)["company"]
+        return {"ok": True, **company_vouchers.draft_versions(
+            self._company_root(company), name, month, number, revision, history, page,
+            context=lambda: self._voucher_context(company))}
+
+    def save_voucher_draft(self, company_id: str, name: str, body: object, *, compact=False) -> dict:
+        self.require_local_source(company_id)
         # Written only on the user's explicit save, into the workbook the export command reads.
         company = self._registry.get_company(company_id)["company"]
         if not isinstance(body, dict):
             raise company_vouchers.VoucherDraftError("VOUCHER_DRAFT_INVALID", "请求格式不对。")
-        return {"ok": True, **company_vouchers.save_draft(self._company_root(company), name, body, invoice_csv=self._voucher_invoice_csv(company))}
+        return {"ok": True, **company_vouchers.save_draft(self._company_root(company), name, body, invoice_csv=self._voucher_invoice_csv(company), context=lambda: self._voucher_context(company), compact=compact)}
 
     # ---- 工资社保 (WS-05 stage 3): read-only parsing; 申报数据.json is written only on the user's confirm.
     def payroll(self, company_id: str, *, reveal: bool = False, ocr_reader=None, dir_key: str = "") -> dict:
@@ -961,25 +1571,46 @@ class CompanyViewService:
             raise CompanyRegistryError("COMPANY_DIRECTORY_MISSING", "这个子目录不存在或不可用。", status_code=409)
         return company, subdir, Path(subdir["path"])
 
-    def period_folders(self, company_id: str, key: str) -> dict:
-        _company, subdir, root = self._present_subdir(company_id, key)
+    def _move_context(self, company_id: str, key: str):
+        from invoice_hub.services.company_bank_layouts import company_profiles
+
+        company, subdir, root = self._present_subdir(company_id, key)
         role = str(subdir.get("role") or key)
-        checked = period_folder_check(root, role)
+        try:
+            profiles = company_profiles(self._company_root(company)) if role == "bank_flow_dir" else {}
+        except (OSError, ValueError) as exc:
+            raise CompanyRegistryError("BANK_LAYOUT_UNAVAILABLE", "银行版式不可读，请先检查档案。", status_code=409) from exc
+        return role, root, profiles
+
+    def period_folders(self, company_id: str, key: str) -> dict:
+        role, root, profiles = self._move_context(company_id, key)
+        checked = period_folder_check(root, role, profiles=profiles)
         return {"ok": True, **checked, "key": key, "role": role}
 
     def prepare_source_move(self, company_id: str, body: object) -> dict:
         if not isinstance(body, dict):
             raise CompanyRegistryError("SOURCE_MOVE_INVALID", "请求格式不对。")
         key = str(body.get("key") or "")
-        _company, subdir, root = self._present_subdir(company_id, key)
-        role = str(subdir.get("role") or key)
-        job = self._moves.prepare(company_id=company_id, key=key, role=role, root=root, items=body.get("items"),
+        self.require_local_source(company_id, key)
+        role, root, profiles = self._move_context(company_id, key)
+        job = self._moves.prepare(profiles=profiles, company_id=company_id, key=key, role=role, root=root, items=body.get("items"),
                                   guard=Path(self.active_profile.watch_dir))
         return {"ok": True, **self._moves.public(job)}
 
     def confirm_source_move(self, company_id: str, job_id: str, body: object) -> dict:
         confirmed = body.get("confirmed") if isinstance(body, dict) else None
-        job = self._moves.commit(job_id, company_id=company_id, confirmed=confirmed)
+        from invoice_hub.services.source_move import profile_revision
+
+        def validate(plan):
+            # A remap or a new bank direction invalidates the period shown before confirmation.
+            self.require_local_source(company_id, plan["key"])
+            role, root, profiles = self._move_context(company_id, plan["key"])
+            watch = Path(self.active_profile.watch_dir)
+            if (root != Path(plan["root"]) or role != plan["role"] or profile_revision(profiles) != plan.get("profiles")
+                    or root.is_relative_to(watch) or watch.is_relative_to(root)):
+                raise CompanyRegistryError("SOURCE_MOVE_STALE", "目录或版式已变化，请重新核对。", status_code=409)
+
+        job = self._moves.commit(job_id, company_id=company_id, confirmed=confirmed, validate=validate)
         return {"ok": True, **self._moves.public(job)}
 
     def source_move(self, company_id: str, job_id: str) -> dict:
@@ -989,20 +1620,21 @@ class CompanyViewService:
         return {"ok": True, **self._moves.public(job)}
 
     def rebook_voucher_invoice(self, company_id: str, name: str, body: object) -> dict:
+        self.require_local_source(company_id)
         # Corrects where an invoice is booked (generated data, 做账草稿/记入期调整.json), then regenerates; no source file moves.
         company = self._registry.get_company(company_id)["company"]
         if not isinstance(body, dict):
             raise company_vouchers.VoucherDraftError("VOUCHER_DRAFT_INVALID", "请求格式不对。")
-        return {"ok": True, **company_vouchers.rebook_invoice(self._company_root(company), name, body, bank_dir=self._voucher_bank_dir(company),
-                                                            **self._voucher_invoice_inputs(company))}
+        return {"ok": True, **company_vouchers.rebook_invoice(self._company_root(company), name, body, company_id=company_id, **self._voucher_context(company))}
 
     def export_voucher_draft(self, company_id: str, name: str, body: object) -> dict:
+        self.require_local_source(company_id)
         # Only on the user's confirm; files go to the company folder's 做账草稿/, for manual import into the books.
         company = self._registry.get_company(company_id)["company"]
         if not isinstance(body, dict):
             raise company_vouchers.VoucherDraftError("VOUCHER_DRAFT_INVALID", "请求格式不对。")
         from invoice_hub.services.company_export_jobs import run_export_job
-        return {"ok": True, **run_export_job(self._company_root(company), name, body)}
+        return {"ok": True, **run_export_job(self._company_root(company), name, body, context=lambda: self._voucher_context(company))}
 
     def voucher_export_job(self, company_id: str, name: str, token: str) -> dict:
         from invoice_hub.services.company_export_jobs import get_export_job
@@ -1055,6 +1687,7 @@ class CompanyViewService:
         return {"ok": True, "revision": self._tags.marks(root)["revision"], "invoices": self._tags.visible_marks(root)}
 
     def save_company_invoice_tags(self, company_id: str, body: object) -> dict:
+        self.require_local_source(company_id)
         company = self._registry.get_company(company_id)["company"]
         root = self._company_root(company)
         saved = self._tags.save_marks(root, body)
@@ -1080,7 +1713,7 @@ class CompanyViewService:
         if read.data is None:
             return {**base, "state": "unreadable", "message": read.error}
         if not read.data.statements:
-            return {**base, "state": "no_statements", "message": "没有可识别的银行对账单（目前支持中国银行 PDF）。",
+            return {**base, "state": "no_statements", "message": "尚未识别到银行对账单。请在银行流水的“文件与导入”中检查文件和版式。",
                     **build_bank_ledger(read.data, granularity=granularity, start=start, end=end)}
         return {**base, "state": "ok", "message": "",
                 **build_bank_ledger(read.data, granularity=granularity, start=start, end=end)}

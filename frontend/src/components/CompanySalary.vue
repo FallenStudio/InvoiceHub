@@ -11,7 +11,7 @@ interface SalaryRow { name: string; id_number: string; gross: string; deductions
 interface SalaryEntry { month: string; candidate_id: string; source: string; rows: SalaryRow[]; headcount: number; totals: Record<string, string | null>; needs_expense_path: boolean; source_current?: boolean }
 interface SalaryPayload { candidates: SalaryEntry[]; confirmed: Record<string, SalaryEntry>; files: { file: string; status: string; message: string }[]; source_revision: string; tax_revision: string | null; tax_file: boolean; current_month: string }
 const props = defineProps<{ company: Company; month?: string; taxRevision?: string | null }>();
-const emit = defineEmits<{ saved: [] }>();
+const emit = defineEmits<{ saved: []; affectedMonth: [month: string]; initTemplate: [] }>();
 const data = ref<SalaryPayload | null>(null);
 const error = ref("");
 const loading = ref(false);
@@ -66,6 +66,7 @@ async function save(entry: SalaryEntry, remove = false): Promise<void> {
     if (disposed || mine !== generation) return;
     confirmation.value = null;
     toast(remove ? `已取消 ${month} 工资确认；重新生成草稿后生效。` : `已确认 ${month} 工资；重新生成草稿后计提。`);
+    emit("affectedMonth", month);
     emit("saved");
     await load();
   } catch (cause) {
@@ -110,7 +111,10 @@ onBeforeUnmount(() => { disposed = true; generation += 1; });
     <details class="muted"><summary>支持的表头与格式</summary><p>必需：姓名、工资所属期（或表内唯一年月标题）、应发工资、实发工资，以及扣款合计；也可完整提供代扣社保、代扣公积金、代扣个税、其他扣款四列。零请填 0，空白保留未知。可选：证件号码、费用科目路径。支持 .xlsx / .xlsm 仅值表；公式请在原表计算核对后另存为仅值表。相同月份有多份文件时须逐份核对并明确选用，不自动相加。</p></details>
     <p v-if="error" class="banner banner--error" role="alert">{{ error }}</p>
     <template v-if="data">
-      <p v-if="!data.tax_file" class="muted">请先生成一次凭证草稿，建立申报数据模板后再确认工资。</p>
+      <p v-if="!data.tax_file" class="overview-notice">
+        <span>尚未建立申报数据模板，初始化后即可确认工资计提（无需先生成凭证草稿）。</span>
+        <button type="button" class="ghost" @click="emit('initTemplate')">初始化模板…</button>
+      </p>
       <ul v-if="data.files.some(item => item.status === 'error')" class="warnings"><li v-for="file in data.files.filter(item => item.status === 'error')" :key="file.file">{{ file.file }}：{{ file.message }}</li></ul>
       <div v-if="data.candidates.length" class="toolbar">
         <label class="field">工资来源<select v-model="selected" aria-label="工资来源" :disabled="saving || loading || unknown"><option v-for="entry in data.candidates" :key="entry.candidate_id" :value="entry.candidate_id">{{ entry.month }} · {{ entry.source }} · {{ entry.headcount }} 人</option></select></label>

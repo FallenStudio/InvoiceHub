@@ -1,5 +1,7 @@
 pub mod app_icon;
+pub mod askpass;
 pub mod backend;
+mod credentials;
 pub mod host_rpc;
 mod local_http;
 pub mod monitor_bridge;

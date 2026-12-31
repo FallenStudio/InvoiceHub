@@ -24,12 +24,20 @@ const detailRefs = {
   costBreakdown: document.getElementById("detailCostBreakdown"),
   costMeta: document.getElementById("detailCostMeta"),
   form: document.getElementById("manualForm"),
+  invoiceType: document.getElementById("manualInvoiceType"),
+  businessType: document.getElementById("manualBusinessType"),
   seller: document.getElementById("manualSeller"),
+  buyer: document.getElementById("manualBuyer"),
   amount: document.getElementById("manualAmount"),
+  pretax: document.getElementById("manualPretax"),
+  tax: document.getElementById("manualTax"),
   number: document.getElementById("manualNumber"),
+  date: document.getElementById("manualDate"),
+  taxRate: document.getElementById("manualTaxRate"),
   openBtn: document.getElementById("openSourceBtn"),
   openLocationBtn: document.getElementById("openSourceLocationBtn"),
   saveBtn: document.getElementById("saveManualBtn"),
+  resetBtn: document.getElementById("resetManualBtn"),
 };
 let detailPayload = null;
 
@@ -139,10 +147,20 @@ function renderDetail(payload) {
   const item = payload.invoice || payload.item || {};
   detailRefs.path.textContent = item.file_path || item.source_path || "--";
   detailRefs.path.title = item.file_path || item.source_path || "";
+  if (detailRefs.invoiceType) detailRefs.invoiceType.value = item.invoice_type || "";
+  if (detailRefs.businessType) detailRefs.businessType.value = item.business_type || "";
   detailRefs.seller.value = item.seller || "";
+  if (detailRefs.buyer) detailRefs.buyer.value = item.buyer || "";
   detailRefs.amount.value = item.amount || "";
+  if (detailRefs.pretax) detailRefs.pretax.value = item.pretax_amount || "";
+  if (detailRefs.tax) detailRefs.tax.value = item.tax_amount || "";
   detailRefs.number.value = item.invoice_number || "";
+  if (detailRefs.date) detailRefs.date.value = item.invoice_date || "";
+  if (detailRefs.taxRate) detailRefs.taxRate.value = item.tax_rate || "";
+  if (detailRefs.resetBtn) detailRefs.resetBtn.hidden = !item.has_manual_override;
   const classification = detailClassificationMeta(item.classification_status);
+  const reasons = Array.isArray(item.review_reasons) ? item.review_reasons : [];
+  const ledgerWarnings = Array.isArray(item.ledger_warnings) ? item.ledger_warnings : [];
   const cards = [
     ["销售方", item.seller || "--", "seller"],
     ["购买方", item.buyer || "--", "buyer"],
@@ -155,7 +173,7 @@ function renderDetail(payload) {
     ["税额", item.tax_amount || "--", "tax"],
     ["除税价", item.pretax_amount || "--", "pretax"],
     ["税率", item.tax_rate || "--", "rate"],
-    ["汇总状态", app.statusPill(item.status || "--", app.toneFromStatus(item.status || "")), "status"],
+    ["汇总状态", app.statusPill(item.status || "--", app.toneFromStatus(item.status || "")), reasons.join("；") || ledgerWarnings.join("；") || "status"],
     ["手改状态", item.has_manual_override ? app.statusPill("已手改", "warning") : app.statusPill("原始识别", "muted"), "manual"],
   ];
   detailRefs.summary.innerHTML = cards.map(([label, value, meta]) => `<div class="stat-card"><span>${app.escapeHtml(label)}</span><strong>${String(value).startsWith("<span") ? value : app.escapeHtml(value)}</strong><small>${app.escapeHtml(meta)}</small></div>`).join("");
@@ -180,14 +198,46 @@ detailRefs.form.addEventListener("submit", async (event) => {
   event.preventDefault();
   app.setBusy(detailRefs.saveBtn, true, "保存中...");
   try {
+    const item = detailPayload?.invoice || detailPayload?.item || {};
+    const fields = {
+      "发票类型": detailRefs.invoiceType ? detailRefs.invoiceType.value : (item.invoice_type || ""),
+      "特定业务类型": detailRefs.businessType ? detailRefs.businessType.value : (item.business_type || ""),
+      "销售方": detailRefs.seller.value,
+      "购买方": detailRefs.buyer ? detailRefs.buyer.value : (item.buyer || ""),
+      "开票金额": detailRefs.amount.value,
+      "除税价": detailRefs.pretax ? detailRefs.pretax.value : (item.pretax_amount || ""),
+      "税金": detailRefs.tax ? detailRefs.tax.value : (item.tax_amount || ""),
+      "发票号码": detailRefs.number.value,
+      "开票时间": detailRefs.date ? detailRefs.date.value : (item.invoice_date || ""),
+      "税率": detailRefs.taxRate ? detailRefs.taxRate.value : (item.tax_rate || ""),
+    };
     await app.api(`/api/v1/invoices/${encodeURIComponent(detailKey)}/manual-fields`, {
       method: "PATCH",
-      body: { fields: { "销售方": detailRefs.seller.value, "开票金额": detailRefs.amount.value, "发票号码": detailRefs.number.value } },
+      body: { fields, source_path: item.source_path || item.file_path || "" },
     });
     await loadDetail();
     app.setBanner(detailRefs.banner, "success", "手工修订已保存");
+  } catch (error) {
+    app.setBanner(detailRefs.banner, "danger", error.message || "保存失败");
   } finally {
     app.setBusy(detailRefs.saveBtn, false);
+  }
+});
+
+detailRefs.resetBtn?.addEventListener("click", async () => {
+  app.setBusy(detailRefs.resetBtn, true, "恢复中...");
+  try {
+    const item = detailPayload?.invoice || detailPayload?.item || {};
+    await app.api(`/api/v1/invoices/${encodeURIComponent(detailKey)}/manual-fields`, {
+      method: "PATCH",
+      body: { reset: true, source_path: item.source_path || item.file_path || "" },
+    });
+    await loadDetail();
+    app.setBanner(detailRefs.banner, "success", "已恢复原始识别结果");
+  } catch (error) {
+    app.setBanner(detailRefs.banner, "danger", error.message || "恢复失败");
+  } finally {
+    app.setBusy(detailRefs.resetBtn, false);
   }
 });
 async function runOpenAction(button, url, successText, displayField) {

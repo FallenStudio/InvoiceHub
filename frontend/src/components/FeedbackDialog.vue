@@ -7,11 +7,11 @@ import WsModal from "./WsModal.vue";
 interface Result { request_id: string; state: "submitted" | "unknown" | "rejected"; issue_number: number | null; issue_url: string; message: string }
 interface Configuration { enabled: boolean; message: string; issue_tracker_url?: string; environment: Record<string, string>; pending: Result | null }
 // Hardcoded public issue creation page so unconfigured relay mode degrades cleanly without trusting external URLs.
-const GITHUB_NEW_ISSUE_URL = "https://github.com/lyc1126/InvoiceHub/issues/new";
-const props = defineProps<{ open: boolean }>();
+const GITHUB_NEW_ISSUE_URL = "https://github.com/FallenStudio/InvoiceHub/issues/new";
+const props = withDefaults(defineProps<{ open: boolean; initialKind?: "bug" | "feature" }>(), { initialKind: "feature" });
 const emit = defineEmits<{ close: [] }>();
 const config = ref<Configuration>();
-const kind = ref("feature"), title = ref(""), description = ref("");
+const kind = ref<string>(props.initialKind), title = ref(""), description = ref("");
 const includeEnvironment = ref(false), consent = ref(false);
 const loading = ref(false), busy = ref(false), error = ref("");
 const result = ref<Result | null>(null);
@@ -28,7 +28,7 @@ const preview = computed(() => `类型：${labels[kind.value]}\n标题：${title
 const issueUrl = computed(() => {
   const number = result.value?.issue_number;
   // Never navigate to a URL supplied by an upstream response or user description.
-  return typeof number === "number" && Number.isSafeInteger(number) && number > 0 ? `https://github.com/lyc1126/InvoiceHub/issues/${number}` : "";
+  return typeof number === "number" && Number.isSafeInteger(number) && number > 0 ? `https://github.com/FallenStudio/InvoiceHub/issues/${number}` : "";
 });
 
 async function load(): Promise<void> {
@@ -42,7 +42,18 @@ async function load(): Promise<void> {
   } catch (cause) { if (current === turn) error.value = cause instanceof Error ? cause.message : "反馈服务读取失败"; }
   finally { if (current === turn) loading.value = false; }
 }
-watch(() => props.open, (open) => { if (open) void load(); else { ++turn; loading.value = false; } }, { immediate: true });
+watch(() => props.open, (open) => {
+  if (open) {
+    if (!locked.value) kind.value = props.initialKind;
+    void load();
+  } else {
+    ++turn;
+    loading.value = false;
+  }
+}, { immediate: true });
+watch(() => props.initialKind, (nextKind) => {
+  if (props.open && !locked.value) kind.value = nextKind;
+});
 onBeforeUnmount(() => { ++turn; });
 
 async function submit(): Promise<void> {

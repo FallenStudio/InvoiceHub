@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import re
 from datetime import date
-from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_UP, localcontext
+from decimal import ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_UP, Decimal, localcontext
 
 ZERO = Decimal("0")
 ONE = Decimal("1")
@@ -90,6 +90,19 @@ def normalize_market_reference(raw: object) -> dict:
         raise ValueError("市场参照日期顺序或来源无效。")
     return {"unit_price": decimal_text(value), "price_basis": basis,
             "observed_on": start, "valid_to": end, "source": source}
+
+
+def normalize_contract_reference(raw: object) -> dict:
+    """Validate optional per-line contract price comparison input (COST-05, advisory only)."""
+    if not isinstance(raw, dict) or set(raw) != {"unit_price", "price_basis"}:
+        raise ValueError("合同参照价须包含单价与含税/除税口径。")
+    value = decimal_value(raw["unit_price"], "合同单价")
+    if value <= ZERO:
+        raise ValueError("合同单价须大于零。")
+    basis = raw["price_basis"]
+    if not isinstance(basis, str) or basis not in {"net", "gross"}:
+        raise ValueError("合同单价须明确含税 gross 或除税 net。")
+    return {"unit_price": decimal_text(value), "price_basis": basis}
 
 
 def normalize_rule(raw: object) -> dict:
@@ -196,13 +209,15 @@ def select_rule(rules: dict[str, dict], *, item_key: str, customer: str, on: str
 
 
 def calculate_price(cost: Decimal | None, quantity: str, tax_rate: str, rule: dict, *,
-                    tier_amount: str | None = None, market_reference: dict | None = None, on: str = "") -> dict:
+                    tier_amount: str | None = None, market_reference: dict | None = None,
+                    contract_reference: dict | None = None, on: str = "") -> dict:
     """Return unit prices, invoice totals and explanations, never alter the rule or cost."""
     qty = decimal_value(quantity, "开票数量")
     if qty <= 0:
         raise ValueError("开票数量须大于零。")
     amount_basis = decimal_value(tier_amount, "阶梯除税基准金额") if tier_amount is not None else None
     market = normalize_market_reference(market_reference) if market_reference is not None else None
+    contract = normalize_contract_reference(contract_reference) if contract_reference is not None else None
     if market is not None:
         on = pricing_date(on)
     rate_percent = decimal_value(rule.get("output_tax_rate_percent", tax_rate), "销项税率")
@@ -212,6 +227,13 @@ def calculate_price(cost: Decimal | None, quantity: str, tax_rate: str, rule: di
               "net_unit_price": None, "gross_unit_price": None, "net_amount": None, "tax_amount": None,
               "gross_amount": None, "markup_percent": None, "gross_margin_percent": None,
               "state": "needs_review", "warnings": [], "steps": []}
+    if contract is not None:
+        result["contract_reference"] = {
+            **contract,
+            "compared_unit_price": None,
+            "difference_unit_price": None,
+            "deviation_percent": None,
+        }
     if rule.get("tax_method") == "special":
         result["warnings"].append("特殊计税，需人工确认；本模块不计算参考价。")
         return result
@@ -310,4 +332,25 @@ def calculate_price(cost: Decimal | None, quantity: str, tax_rate: str, rule: di
                       tax_amount=money(total - amount), gross_amount=money(total),
                       amount_basis="gross" if gross_basis else "net", state="priced")
         steps.append(f"销项税率 {decimal_text(rate_percent)}%；除税金额 {result['net_amount']} + 税额 {result['tax_amount']} = 价税合计 {result['gross_amount']}")
+        if contract is not None:
+            # Compare in the same tax basis as the contract price so rounding between
+            # net and gross never introduces false deviation percentages (COST-05).
+            contract_price = Decimal(contract["unit_price"])
+            compared = Decimal(result["gross_unit_price"] if contract["price_basis"] == "gross" else result["net_unit_price"])
+            diff = compared - contract_price
+            deviation = ((diff / contract_price) * 100).quantize(CENT, rounding=ROUND_HALF_UP)
+            basis_text = "含税" if contract["price_basis"] == "gross" else "除税"
+            diff_text = f"+{money(diff)}" if diff > ZERO else money(diff)
+            dev_text = f"+{format(deviation, '.2f')}" if deviation > ZERO else format(deviation, ".2f")
+            result["contract_reference"] = {
+                "unit_price": money(contract_price),
+                "price_basis": contract["price_basis"],
+                "compared_unit_price": money(compared),
+                "difference_unit_price": money(diff),
+                "deviation_percent": format(deviation, ".2f"),
+            }
+            steps.append(
+                f"合同{basis_text}单价对照：当前{basis_text}单价 {money(compared)} vs 合同价 {money(contract_price)}，"
+                f"差额 {diff_text}（偏差 {dev_text}%，仅作核对提示，不改报价金额）"
+            )
     return result

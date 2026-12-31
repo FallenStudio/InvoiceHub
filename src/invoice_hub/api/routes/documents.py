@@ -8,15 +8,14 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException, Query, Request
 from starlette.concurrency import run_in_threadpool
 
-from invoice_hub.projections.documents import DocumentError
-from invoice_hub.services import (
-    StaleInvoiceSelectionError,
-)
-
 from invoice_hub.api.common import (
     _require_native_picker_origin,
     _run_native_picker,
     _state,
+)
+from invoice_hub.projections.documents import DocumentError
+from invoice_hub.services import (
+    StaleInvoiceSelectionError,
 )
 
 
@@ -66,100 +65,100 @@ def router() -> APIRouter:
         try:
             return _state(request).documents.document_inbound_preview(invoice_number)
         except KeyError:
-            raise HTTPException(status_code=404, detail="inbound invoice not found")
+            raise HTTPException(status_code=404, detail="inbound invoice not found") from None
         except DocumentError as exc:
-            raise HTTPException(status_code=400, detail=str(exc))
+            raise HTTPException(status_code=400, detail=str(exc)) from None
 
     @routes.post("/api/v1/documents/inbound/selection")
     async def documents_inbound_selection(request: Request) -> dict:
         try:
             return await run_in_threadpool(_state(request).documents.document_inbound_selection, await request.json())
         except StaleInvoiceSelectionError as exc:
-            raise HTTPException(status_code=409, detail=str(exc))
+            raise HTTPException(status_code=409, detail=str(exc)) from None
         except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc))
+            raise HTTPException(status_code=400, detail=str(exc)) from None
 
     @routes.post("/api/v1/documents/inbound/export-status")
     async def documents_inbound_export_status(request: Request) -> dict:
         try:
             return await run_in_threadpool(_state(request).documents.inbound_document_export_status, await request.json())
         except KeyError:
-            raise HTTPException(status_code=404, detail="inbound invoice not found")
+            raise HTTPException(status_code=404, detail="inbound invoice not found") from None
         except DocumentError as exc:
-            raise HTTPException(status_code=400, detail=str(exc))
+            raise HTTPException(status_code=400, detail=str(exc)) from None
 
     @routes.post("/api/v1/documents/inbound/export")
     async def documents_inbound_export(request: Request) -> dict:
         try:
             return await run_in_threadpool(_state(request).documents.export_inbound_document, await request.json())
         except StaleInvoiceSelectionError as exc:
-            raise HTTPException(status_code=409, detail=str(exc))
+            raise HTTPException(status_code=409, detail=str(exc)) from None
         except KeyError:
-            raise HTTPException(status_code=404, detail="inbound invoice not found")
+            raise HTTPException(status_code=404, detail="inbound invoice not found") from None
         except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc))
+            raise HTTPException(status_code=400, detail=str(exc)) from None
 
     @routes.post("/api/v1/documents/inbound/open")
     async def documents_inbound_open(request: Request) -> dict:
         try:
             return await run_in_threadpool(_state(request).documents.open_inbound_document, await request.json())
         except KeyError:
-            raise HTTPException(status_code=404, detail="inbound invoice not found")
+            raise HTTPException(status_code=404, detail="inbound invoice not found") from None
         except DocumentError as exc:
-            raise HTTPException(status_code=400, detail=str(exc))
+            raise HTTPException(status_code=400, detail=str(exc)) from None
 
     @routes.post("/api/v1/documents/inbound/open-location")
     async def documents_inbound_open_location(request: Request) -> dict:
         try:
             return await run_in_threadpool(_state(request).documents.open_inbound_document_location, await request.json())
         except KeyError:
-            raise HTTPException(status_code=404, detail="inbound invoice not found")
+            raise HTTPException(status_code=404, detail="inbound invoice not found") from None
         except DocumentError as exc:
-            raise HTTPException(status_code=400, detail=str(exc))
+            raise HTTPException(status_code=400, detail=str(exc)) from None
 
     @routes.get("/api/v1/documents/outbound/preview")
     def documents_outbound_preview(request: Request, invoice_number: str = Query("")) -> dict:
         try:
             return _state(request).documents.document_outbound_preview(invoice_number)
         except KeyError:
-            raise HTTPException(status_code=404, detail="outbound invoice not found")
+            raise HTTPException(status_code=404, detail="outbound invoice not found") from None
         except DocumentError as exc:
-            raise HTTPException(status_code=400, detail=str(exc))
+            raise HTTPException(status_code=400, detail=str(exc)) from None
 
     @routes.post("/api/v1/documents/outbound/export-status")
     async def documents_outbound_export_status(request: Request) -> dict:
         try:
             return await run_in_threadpool(_state(request).documents.outbound_document_export_status, await request.json())
         except KeyError:
-            raise HTTPException(status_code=404, detail="outbound invoice not found")
+            raise HTTPException(status_code=404, detail="outbound invoice not found") from None
         except DocumentError as exc:
-            raise HTTPException(status_code=400, detail=str(exc))
+            raise HTTPException(status_code=400, detail=str(exc)) from None
 
     @routes.post("/api/v1/documents/outbound/export")
     async def documents_outbound_export(request: Request) -> dict:
         try:
             return await run_in_threadpool(_state(request).documents.export_outbound_document, await request.json())
         except KeyError:
-            raise HTTPException(status_code=404, detail="outbound invoice not found")
+            raise HTTPException(status_code=404, detail="outbound invoice not found") from None
         except DocumentError as exc:
-            raise HTTPException(status_code=400, detail=str(exc))
+            raise HTTPException(status_code=400, detail=str(exc)) from None
 
     @routes.post("/api/v1/documents/outbound/open")
     async def documents_outbound_open(request: Request) -> dict:
         try:
             return await run_in_threadpool(_state(request).documents.open_outbound_document, await request.json())
         except KeyError:
-            raise HTTPException(status_code=404, detail="outbound invoice not found")
+            raise HTTPException(status_code=404, detail="outbound invoice not found") from None
         except DocumentError as exc:
-            raise HTTPException(status_code=400, detail=str(exc))
+            raise HTTPException(status_code=400, detail=str(exc)) from None
 
     @routes.post("/api/v1/documents/outbound/open-location")
     async def documents_outbound_open_location(request: Request) -> dict:
         try:
             return await run_in_threadpool(_state(request).documents.open_outbound_document_location, await request.json())
         except KeyError:
-            raise HTTPException(status_code=404, detail="outbound invoice not found")
+            raise HTTPException(status_code=404, detail="outbound invoice not found") from None
         except DocumentError as exc:
-            raise HTTPException(status_code=400, detail=str(exc))
+            raise HTTPException(status_code=400, detail=str(exc)) from None
 
     return routes

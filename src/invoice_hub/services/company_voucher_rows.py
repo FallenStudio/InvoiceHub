@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from copy import copy
 
+from invoice_hub.bank import review_record
 from invoice_hub.bank.jierui import REVIEW_SHEET
 
 
@@ -31,12 +32,13 @@ def apply_rows(voucher, change: dict, used: set[int], parse_amount) -> tuple[set
 def write_rows(book, current: dict, originals: dict, edits: dict, ledger) -> None:
     sheet = book[REVIEW_SHEET]
     columns = {str(cell.value).strip(): cell.column for cell in sheet[1]}
-    snapshots = {row: [copy(cell) for cell in sheet[row]] for row in range(2, sheet.max_row + 1)}
+    # 按行迭代只计算一次表宽，避免外部编辑器另存的宽表在每一行重复扫描整张表。
+    snapshots = {i: row for i, row in enumerate(sheet.iter_rows(min_row=2), 2)}
     # openpyxl cannot safely translate arbitrary cross-sheet references on row deletion.
     # Refuse customized formula/merged workbooks rather than silently changing their meaning.
     if sheet.merged_cells or any(cell.data_type == "f" for tab in book for row in tab for cell in row):
         raise ValueError("含公式或合并单元格的自定义审核表不能增删行，请在原表中处理。")
-    evidence = ("对账单", "回单/发票", "待处理", "置信度", "依据", "来源")
+    evidence = ("对账单", "回单/发票", "待处理", "置信度", "依据", "来源", "来源校验")
     dropped = {row for key, rows in originals.items() for row in rows
                if row not in {line["row"] for line in current[key].lines}}
     insertions = {max(originals[key]): [line for line in voucher.lines if line["row"] < 0]
@@ -70,6 +72,11 @@ def write_rows(book, current: dict, originals: dict, edits: dict, ledger) -> Non
         original_first = snapshots[min(originals[key])]
         for index, line in enumerate(voucher.lines):
             row = row_map[line["row"]]
+            if index == 0:
+                voucher.first_row = row
+            for title, column in columns.items():
+                if title.startswith(review_record.PREFIX):
+                    sheet.cell(row, column).value = None
             values = {"月份": voucher.month, "凭证号": voucher.number, "日期": voucher.voucher_date,
                       "审核": voucher.approval if index == 0 else None}
             for name in evidence:
@@ -81,12 +88,18 @@ def write_rows(book, current: dict, originals: dict, edits: dict, ledger) -> Non
                 cell.hyperlink = copy(saved.hyperlink) if index == 0 and saved.hyperlink else None
             for field, title in field_columns.items():
                 values[title] = line[field]
+            if line["row"] < 0:
+                # 仅服务端从原始制单依据恢复受保护字段。普通新增行经 apply_rows 清空这些值。
+                values.update({"数量": line["qty"], "单位": line["unit"], "槽位": line["slot"]})
             if line["row"] < 0 or "code" in edits.get(line["row"], {}):
                 code = line["code"]
                 values["科目名称"] = ledger.full_name(code) if ledger and code in ledger.by_code else None
             for title, value in values.items():
                 if title in columns:
-                    sheet.cell(row, columns[title]).value = value if value != "" else None
+                    cell = sheet.cell(row, columns[title])
+                    cell.value = value if value != "" else None
+                    if isinstance(value, str) and value:
+                        cell.data_type = "s"
     for validation in sheet.data_validations.dataValidation:
         if validation.type == "list" and '通过' in (validation.formula1 or ""):
             validation.sqref = f"A2:A{max(sheet.max_row, 2) + 200}"

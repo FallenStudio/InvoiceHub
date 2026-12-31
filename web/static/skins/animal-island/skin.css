@@ -128,7 +128,7 @@ body::after {
   backdrop-filter: blur(10px);
 }
 
-.brand {
+:where(body:not([data-page="workspace"])) .brand {
   min-width: 285px;
 }
 
@@ -175,7 +175,7 @@ body::after {
   box-shadow: inset 0 -4px 0 rgba(38, 124, 98, 0.12), 0 6px 0 rgba(38, 124, 98, 0.12);
 }
 
-.shell {
+:where(body:not([data-page="workspace"])) .shell {
   margin-top: 28px;
   animation: island-page-in 150ms ease-out both;
 }
@@ -202,12 +202,13 @@ body::after {
 }
 
 body[data-page="index"] .watch-dir-history__label {
-  color: #fff7ea;
-  text-shadow: 0 1px 0 rgba(90, 59, 36, 0.45);
+  color: #5a3b24;
+  text-shadow: none;
 }
 
-button,
-.btn {
+/* Classic pages only. Zero-specificity :where keeps classic cascade unchanged while
+   preventing bare button/input/panel/tab rules from bleeding into the Vue workspace. */
+:where(body:not([data-page="workspace"])) :is(button, .btn) {
   min-height: 44px;
   border: 2px solid #9d7c4a;
   border-radius: 999px;
@@ -218,8 +219,8 @@ button,
   transition: transform 150ms ease, box-shadow 150ms ease, background 150ms ease, border-color 150ms ease;
 }
 
-button:hover:not(:disabled),
-.btn:hover {
+:where(body:not([data-page="workspace"])) button:hover:not(:disabled),
+:where(body:not([data-page="workspace"])) .btn:hover {
   border-color: #2f9d83;
   background: linear-gradient(180deg, #fffde5, #f9e9b8);
   color: #1f735b;
@@ -227,20 +228,20 @@ button:hover:not(:disabled),
   box-shadow: 0 7px 0 #b08b4e, 0 14px 24px rgba(90, 59, 36, 0.18), inset 0 2px 0 rgba(255, 255, 255, 0.75);
 }
 
-button:active:not(:disabled),
-.btn:active {
+:where(body:not([data-page="workspace"])) button:active:not(:disabled),
+:where(body:not([data-page="workspace"])) .btn:active {
   transform: translateY(3px);
   box-shadow: 0 2px 0 #b08b4e, 0 8px 16px rgba(90, 59, 36, 0.13), inset 0 2px 0 rgba(255, 255, 255, 0.65);
 }
 
-button:disabled {
+:where(body:not([data-page="workspace"])) button:disabled {
   border-color: #d7c59b;
   background: #eadfbd;
   color: #a38f66;
   box-shadow: inset 0 -3px 0 rgba(90, 59, 36, 0.08);
 }
 
-button[data-busy="true"] {
+:where(body:not([data-page="workspace"])) button[data-busy="true"] {
   color: #6c4b2f;
   background: repeating-linear-gradient(-35deg, #fff0b5 0 12px, #f8db87 12px 24px);
 }
@@ -282,14 +283,7 @@ button[data-busy="true"] {
   font-size: 12px;
 }
 
-.panel,
-.banner,
-.stat-card,
-.inline-panel,
-.kv-grid div,
-.stack-item,
-.json-panel,
-pre.panel {
+:where(body:not([data-page="workspace"])) :is(.panel, .banner, .stat-card, .inline-panel, .kv-grid div, .stack-item, .json-panel, pre.panel) {
   position: relative;
   border: 3px solid rgba(169, 139, 85, 0.64);
   border-radius: var(--island-radius);
@@ -299,41 +293,41 @@ pre.panel {
   box-shadow: var(--shadow), var(--island-inner-shadow);
 }
 
-.panel {
+:where(body:not([data-page="workspace"])) .panel {
   padding: 19px;
   border-radius: 32px 28px 34px 26px;
 }
 
-.panel:nth-of-type(2n) {
+:where(body:not([data-page="workspace"])) .panel:nth-of-type(2n) {
   border-radius: 28px 34px 27px 33px;
 }
 
-.panel__head h3 {
+:where(body:not([data-page="workspace"])) .panel__head h3 {
   color: #5e3f25;
   font-size: 18px;
 }
 
-.banner {
+:where(body:not([data-page="workspace"])) .banner {
   border-left-width: 8px;
   box-shadow: 0 10px 0 rgba(131, 91, 49, 0.09), 0 18px 32px rgba(93, 68, 31, 0.13);
 }
 
-.banner--success {
+:where(body:not([data-page="workspace"])) .banner--success {
   border-color: #4f9e59;
   background: #e6f4c9;
 }
 
-.banner--warning {
+:where(body:not([data-page="workspace"])) .banner--warning {
   border-color: #e1a23a;
   background: #fff0b5;
 }
 
-.banner--danger {
+:where(body:not([data-page="workspace"])) .banner--danger {
   border-color: #d0605a;
   background: #ffe0d6;
 }
 
-.banner--muted {
+:where(body:not([data-page="workspace"])) .banner--muted {
   border-color: #72c6dd;
   background: #e0f3ed;
 }
@@ -375,14 +369,7 @@ pre.panel {
   text-shadow: 0 2px 0 rgba(255, 255, 255, 0.7);
 }
 
-.input,
-select,
-textarea,
-.batch-markup-input,
-.reference-markup-input,
-.reference-quantity-input,
-input[type="number"],
-input[type="file"] {
+:where(body:not([data-page="workspace"])) :is(.input, select, textarea, .batch-markup-input, .reference-markup-input, .reference-quantity-input, input[type="number"], input[type="file"]) {
   min-height: 44px;
   border: 2px solid #b99a60;
   border-radius: 18px;
@@ -393,12 +380,7 @@ input[type="file"] {
   box-shadow: inset 0 4px 0 rgba(128, 103, 71, 0.08), 0 3px 0 rgba(169, 139, 85, 0.14);
 }
 
-.input:focus,
-select:focus,
-textarea:focus,
-.batch-markup-input:focus,
-.reference-markup-input:focus,
-.reference-quantity-input:focus {
+:where(body:not([data-page="workspace"])) :is(.input:focus, select:focus, textarea:focus, .batch-markup-input:focus, .reference-markup-input:focus, .reference-quantity-input:focus) {
   border-color: #2f9d83;
   box-shadow: inset 0 4px 0 rgba(47, 157, 131, 0.08), 0 0 0 4px rgba(247, 200, 83, 0.25);
 }
@@ -547,17 +529,16 @@ body[data-page="costs"] .markup-rate-percent {
   box-shadow: inset 0 4px 0 rgba(255, 255, 255, 0.44), 0 12px 0 rgba(131, 91, 49, 0.08);
 }
 
-.tabs {
+:where(body:not([data-page="workspace"])) .tabs {
   gap: 10px;
 }
 
-.tab {
+:where(body:not([data-page="workspace"])) .tab {
   border-color: #9d7c4a;
   background: linear-gradient(180deg, #fff8d8, #f7e5b1);
 }
 
-.tab[aria-selected="true"],
-.tab.is-active {
+:where(body:not([data-page="workspace"])) :is(.tab[aria-selected="true"], .tab.is-active) {
   border-color: #1f735b;
   background: linear-gradient(180deg, #69d0aa, #2f9d83);
   color: #fffbe3;
@@ -566,9 +547,20 @@ body[data-page="costs"] .markup-rate-percent {
 }
 
 .cost-formula-help {
-  border-color: #9b6d22;
-  background: linear-gradient(180deg, #ffe48f, #f0ae38);
-  color: #6a4218;
+  min-height: 24px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  box-shadow: none;
+}
+
+.cost-formula-help:hover,
+.cost-formula-help:focus-visible {
+  border-color: transparent;
+  background: rgba(47, 157, 131, 0.12);
+  color: #1f735b;
+  box-shadow: none;
+  transform: none;
 }
 
 .cost-formula-tooltip {
@@ -846,8 +838,7 @@ body[data-page="costs"] .markup-rate-percent {
   border-color: #d0b06f;
 }
 
-.invoice-checkbox,
-input[type="checkbox"] {
+:where(body:not([data-page="workspace"])) :is(.invoice-checkbox, input[type="checkbox"]) {
   width: 22px;
   height: 22px;
   border: 2px solid #9d7c4a;
@@ -1059,7 +1050,7 @@ body[data-page="settings"] .settings-inline-link {
   color: #1f735b;
 }
 
-.empty-state {
+:where(body:not([data-page="workspace"])) .empty-state {
   color: var(--muted);
   font-weight: 800;
 }
@@ -1198,8 +1189,8 @@ body[data-page] .topbar :is(.appearance-toggle, .system-power) {
   box-shadow: none;
   letter-spacing: 0;
 }
-body[data-page] .appearance-toggle { color: var(--island-mint-dark); }
-body[data-page] .appearance-toggle:hover:not(:disabled) { color: #185844; background: #dff3d2; }
+body[data-page]:where(:not([data-page="workspace"])) .appearance-toggle { color: var(--island-mint-dark); }
+body[data-page]:where(:not([data-page="workspace"])) .appearance-toggle:hover:not(:disabled) { color: #185844; background: #dff3d2; }
 .document-batch { border-color: var(--island-mint-dark); }
 .document-batch__scroll { background: var(--surface); scrollbar-color: var(--island-mint-dark) var(--surface-2); }
 body[data-page] .document-preview-scroll .document-table,
@@ -1290,7 +1281,7 @@ body[data-page] .document-preview-scroll .document-total-amount { color: #202020
     gap: 14px;
   }
 
-  .brand {
+  :where(body:not([data-page="workspace"])) .brand {
     min-width: 0;
   }
 }
@@ -1304,10 +1295,7 @@ body[data-page] .document-preview-scroll .document-total-amount { color: #202020
     font-size: 24px;
   }
 
-  .panel,
-  .stat-card,
-  .banner,
-  .inline-panel {
+  :where(body:not([data-page="workspace"])) :is(.panel, .stat-card, .banner, .inline-panel) {
     border-radius: 24px;
   }
 
@@ -1333,4 +1321,246 @@ body[data-page] .document-preview-scroll .document-total-amount { color: #202020
   .service-status::before {
     animation: none !important;
   }
+}
+
+/* Classic decorations use the viewport. Isolate their negative layer on the body
+   so Vue overlays keep their original stacking order, including teleported dialogs. */
+html[data-active-skin="animal-island"]:has(body[data-page="workspace"]) {
+  overflow-x: clip;
+  /* Resolve aliases such as --danger and --ws-success-bg on the same root. */
+  --muted: #674e32;
+  --green: #20663e;
+  --amber: #854407;
+  --red: #a33130;
+}
+
+html[data-active-skin="animal-island"] body[data-page="workspace"] {
+  isolation: isolate;
+  overflow-x: clip;
+  overflow-y: hidden;
+  font-family: var(--ws-font-family, "Segoe UI", "PingFang SC", "Microsoft YaHei", Arial, sans-serif);
+  font-size: var(--ws-font-size, 14px);
+  background:
+    linear-gradient(180deg, rgba(255, 248, 219, .78), rgba(239, 228, 189, .68)),
+    url("textures/leaf-confetti.png") center / 240px,
+    url("textures/paper-grain.png") center / 180px,
+    var(--bg);
+}
+
+html[data-active-skin="animal-island"] body[data-page="workspace"]::before,
+html[data-active-skin="animal-island"] body[data-page="workspace"]::after {
+  z-index: -1;
+  opacity: 0.26;
+}
+
+:where(html[data-active-skin="animal-island"] body[data-page="workspace"]) :is(.rail, .ws-sidebar, .ws-tabbar) {
+  background-image:
+    linear-gradient(rgba(255, 248, 219, .62), rgba(255, 248, 219, .62)),
+    url("textures/paper-grain.png");
+  background-size: auto, 180px 180px;
+}
+
+:where(html[data-active-skin="animal-island"] body[data-page="workspace"]) .ws-sidebar {
+  background-position: center, 38% 72%;
+}
+
+:where(html[data-active-skin="animal-island"] body[data-page="workspace"]) :is(.module-context h2, .home-tasks__title-group h1, .module-empty h2, .company-masthead h2) {
+  font-family: var(--island-font);
+}
+
+/* The home start workbench (Notion Markdown tasks + 12366 calendar). Keep soft
+   botanical corner accents strictly inside the upper corners behind content. */
+:where(html[data-active-skin="animal-island"] body[data-page="workspace"]) .home-workbench {
+  position: relative;
+  isolation: isolate;
+  border-color: color-mix(in srgb, var(--line-strong) 62%, var(--line));
+  background-image:
+    linear-gradient(180deg, rgba(255, 250, 224, .88), rgba(252, 244, 210, .94)),
+    radial-gradient(ellipse 35% 46% at bottom right, #6fc7a428 98%, transparent),
+    radial-gradient(ellipse 28% 30% at bottom left, #f7c8532e 98%, transparent),
+    url("textures/leaf-confetti.png"), url("textures/paper-grain.png");
+  background-size: auto, auto, auto, 240px, 180px;
+}
+
+:where(html[data-active-skin="animal-island"] body[data-page="workspace"]) .home-workbench > * {
+  position: relative;
+  z-index: 1;
+}
+
+:where(html[data-active-skin="animal-island"] body[data-page="workspace"]) .home-workbench::before,
+:where(html[data-active-skin="animal-island"] body[data-page="workspace"]) .home-workbench::after {
+  content: "";
+  position: absolute;
+  top: 6px;
+  z-index: 0;
+  width: min(22%, 164px);
+  height: 60px;
+  opacity: 0.42;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse at 18% 46%, var(--island-mint-dark) 0 9%, transparent 10%),
+    radial-gradient(ellipse at 38% 69%, var(--island-mint) 0 12%, transparent 13%),
+    radial-gradient(circle at 53% 35%, var(--island-yellow) 0 7%, transparent 8%),
+    radial-gradient(circle at 72% 60%, var(--island-coral) 0 4%, transparent 5%);
+  mask-image: linear-gradient(110deg, black 48%, transparent 88%);
+}
+
+:where(html[data-active-skin="animal-island"] body[data-page="workspace"]) .home-workbench::before {
+  left: 6px;
+  transform: rotate(-12deg);
+}
+
+:where(html[data-active-skin="animal-island"] body[data-page="workspace"]) .home-workbench::after {
+  right: 6px;
+  transform: scaleX(-1) rotate(-12deg);
+}
+
+/* Workspace dialogs, drawers and menus inherit the paper-grain/leaf-confetti textures and
+   soft botanical corner masks while preserving contrast and white invoice/table surfaces. */
+:where(html[data-active-skin="animal-island"] body[data-page="workspace"]) :is(.ws-modal-back, .source-preview__backdrop) {
+  background: rgba(67, 45, 24, 0.42);
+  backdrop-filter: blur(5px);
+}
+
+:where(html[data-active-skin="animal-island"] body[data-page="workspace"]) .ws-modal {
+  position: relative;
+  isolation: isolate;
+  border: 2px solid color-mix(in srgb, var(--line-strong) 76%, transparent);
+  border-radius: 18px;
+  background-color: var(--surface);
+  background-image:
+    linear-gradient(180deg, rgba(255, 250, 224, 0.9), rgba(247, 236, 193, 0.93)),
+    url("textures/leaf-confetti.png"),
+    url("textures/paper-grain.png");
+  background-position: center, center, center;
+  background-size: auto, 240px, 180px;
+  box-shadow: 0 12px 0 rgba(131, 91, 49, 0.12), 0 24px 54px rgba(90, 59, 36, 0.22);
+}
+
+:where(html[data-active-skin="animal-island"] body[data-page="workspace"]) :is(.source-preview-layer > .compare-drawer.source-preview, .compare-drawer, .server-panel) {
+  isolation: isolate;
+  background-color: var(--surface);
+  background-image:
+    linear-gradient(180deg, rgba(255, 250, 224, 0.92), rgba(247, 236, 193, 0.94)),
+    url("textures/leaf-confetti.png"),
+    url("textures/paper-grain.png");
+  background-position: center, center, center;
+  background-size: auto, 240px, 180px;
+}
+
+:where(html[data-active-skin="animal-island"] body[data-page="workspace"]) :is(.ws-modal-back--drawer > .ws-modal, .source-preview-layer > .compare-drawer.source-preview, .compare-drawer, .server-panel) {
+  border-top: 0;
+  border-right: 0;
+  border-bottom: 0;
+  border-left: 2px solid color-mix(in srgb, var(--line-strong) 76%, transparent);
+  border-radius: 0;
+  box-shadow: -12px 0 38px rgba(90, 59, 36, 0.2);
+}
+
+:where(html[data-active-skin="animal-island"] body[data-page="workspace"]) :is(.ws-modal, .source-preview-layer > .compare-drawer.source-preview, .server-panel)::before,
+:where(html[data-active-skin="animal-island"] body[data-page="workspace"]) .ws-modal::after {
+  content: "";
+  position: absolute;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse at 18% 46%, var(--island-mint-dark) 0 9%, transparent 10%),
+    radial-gradient(ellipse at 38% 69%, var(--island-mint) 0 12%, transparent 13%),
+    radial-gradient(circle at 53% 35%, var(--island-yellow) 0 7%, transparent 8%),
+    radial-gradient(circle at 72% 60%, var(--island-coral) 0 4%, transparent 5%);
+  -webkit-mask-image: linear-gradient(125deg, black 36%, transparent 84%);
+  mask-image: linear-gradient(125deg, black 36%, transparent 84%);
+}
+
+:where(html[data-active-skin="animal-island"] body[data-page="workspace"]) :is(.ws-modal, .source-preview-layer > .compare-drawer.source-preview, .server-panel)::before {
+  top: 0;
+  right: 0;
+  width: min(32%, 196px);
+  height: 76px;
+  opacity: 0.46;
+  transform: scaleX(-1);
+}
+
+:where(html[data-active-skin="animal-island"] body[data-page="workspace"]) .ws-modal::after {
+  bottom: 0;
+  left: 0;
+  width: min(30%, 184px);
+  height: 72px;
+  opacity: 0.4;
+  transform: scaleY(-1);
+}
+
+:where(html[data-active-skin="animal-island"] body[data-page="workspace"]) :is(.ws-modal > *, .source-preview-layer > .compare-drawer.source-preview > *, .server-panel > *) {
+  position: relative;
+  z-index: 1;
+}
+
+:where(html[data-active-skin="animal-island"] body[data-page="workspace"]) :is(.ws-modal__head, .compare-drawer__head, .server-panel__head) {
+  background: linear-gradient(180deg, rgba(255, 250, 224, 0.78), rgba(248, 239, 201, 0.56));
+  border-bottom-color: color-mix(in srgb, var(--line-strong) 48%, var(--line));
+}
+
+:where(html[data-active-skin="animal-island"] body[data-page="workspace"]) .ws-modal__body :is(.temporary-dropzone, .overview-notice, .settings-subblock) {
+  background: color-mix(in srgb, var(--surface-2) 84%, transparent);
+}
+
+:where(html[data-active-skin="animal-island"] body[data-page="workspace"]) :is(.ws-menu, .month-picker__popover, .col-picker__menu, .rail-tools-menu, .company-popover, .dir-sync-menu__list, .home-layout-menu) {
+  border-color: color-mix(in srgb, var(--line-strong) 76%, transparent);
+  background-color: var(--surface);
+  background-image:
+    linear-gradient(180deg, rgba(255, 250, 224, 0.94), rgba(248, 239, 201, 0.92)),
+    url("textures/paper-grain.png");
+  background-size: auto, 180px;
+}
+
+:where(html[data-active-skin="animal-island"] body[data-page="workspace"]) .bank-drawer {
+  border-left: 2px solid color-mix(in srgb, var(--line-strong) 76%, transparent);
+  background-color: var(--surface);
+  background-image:
+    linear-gradient(180deg, rgba(255, 250, 224, 0.93), rgba(247, 236, 193, 0.95)),
+    url("textures/leaf-confetti.png"),
+    url("textures/paper-grain.png");
+  background-size: auto, 240px, 180px;
+}
+
+:where(html[data-active-skin="animal-island"] body[data-page="workspace"]) .rail-power {
+  border-color: color-mix(in srgb, var(--line-strong) 78%, transparent);
+  background: var(--surface-2);
+  box-shadow: 0 2px 0 rgba(131, 91, 49, 0.14);
+}
+
+:where(html[data-active-skin="animal-island"] body[data-page="workspace"]) :is(.overview-bank-nums, .settings-font-preview) {
+  background: color-mix(in srgb, var(--surface) 88%, var(--surface-2));
+  border-color: color-mix(in srgb, var(--line-strong) 56%, var(--line));
+}
+
+@media (max-width: 640px) {
+  html[data-active-skin="animal-island"] body[data-page="workspace"]::before,
+  html[data-active-skin="animal-island"] body[data-page="workspace"]::after {
+    opacity: 0.12;
+  }
+
+  :where(html[data-active-skin="animal-island"] body[data-page="workspace"]) .home-workbench::before,
+  :where(html[data-active-skin="animal-island"] body[data-page="workspace"]) .home-workbench::after {
+    height: 44px;
+    opacity: 0.24;
+  }
+
+  :where(html[data-active-skin="animal-island"] body[data-page="workspace"]) :is(.ws-modal, .source-preview-layer > .compare-drawer.source-preview, .server-panel)::before,
+  :where(html[data-active-skin="animal-island"] body[data-page="workspace"]) .ws-modal::after {
+    height: 52px;
+    opacity: 0.24;
+  }
+}
+
+html[data-active-skin="animal-island"] body[data-page="workspace"] input:is([type="checkbox"], [type="radio"]) {
+  accent-color: var(--island-mint-dark);
+}
+
+html[data-active-skin="animal-island"] body[data-page="workspace"] .document-table,
+html[data-active-skin="animal-island"] body[data-page="workspace"] .document-table th,
+html[data-active-skin="animal-island"] body[data-page="workspace"] .document-table td {
+  background: #ffffff;
+  color: #1f2328;
+  border-color: #cfd6dc;
 }

@@ -32,22 +32,120 @@ export interface BookReconciliationRow {
   expected_quantity?: string; expected_amount?: string; book_quantity: string | null; book_amount: string | null;
   quantity_difference: string | null; amount_difference: string | null;
 }
+export interface CostInventoryOpening {
+  source?: "zero" | "confirmed_snapshot" | "ledger" | string;
+  month?: string | null;
+  read_months?: string[];
+  files?: string[];
+  error?: string;
+}
+export interface CostInventoryItem {
+  key: string;
+  name: string;
+  unit: string;
+  account_code?: string;
+  open_qty?: string | null;
+  open_amount?: string | null;
+  end_qty?: string | null;
+  end_amount?: string | null;
+}
 export interface CostSnapshot {
   company_id: string; pricing_date: string; revision: string; rules_revision: number; rules: Record<string, PricingRule>;
   legacy_migrated: string[]; customers: string[]; default_markup_percent: string; items: CostItem[]; complete: boolean;
   warnings: CostWarning[]; basis_label: string;
   sources: Record<string, { freshness?: { state: string; message?: string } }>;
   book_reconciliation: { state: string; message: string; missing_months: string[]; items: BookReconciliationRow[] };
+  inventory?: {
+    opening?: CostInventoryOpening;
+    first_month?: string | null;
+    items?: CostInventoryItem[];
+  };
 }
 export interface MarketReference { unit_price: string; price_basis: PriceBasis; observed_on: string; valid_to: string; source: string }
-export interface QuoteLine { key: string; quantity: string; output_tax_rate_percent?: string; tier_amount?: string; market_reference?: MarketReference }
+export interface ContractReference { unit_price: string; price_basis: PriceBasis }
+export interface ContractComparison extends ContractReference {
+  compared_unit_price: string | null; difference_unit_price: string | null; deviation_percent: string | null;
+}
+export interface QuoteLine {
+  key: string; quantity: string; output_tax_rate_percent?: string; tier_amount?: string;
+  market_reference?: MarketReference; contract_reference?: ContractReference;
+}
 export interface QuoteRow {
   key: string; name: string; spec: string; unit: string; cost_unit_price: string | null; rule: AppliedRule; overridden_rules: AppliedRule[];
   quantity: string; output_tax_rate_percent: string; net_unit_price: string | null; gross_unit_price: string | null;
   net_amount: string | null; tax_amount: string | null; gross_amount: string | null; markup_percent: string | null;
   gross_margin_percent: string | null; state: "priced" | "needs_review"; warnings: string[]; steps: string[];
   tier?: { basis: string; metric: string; from: string; to: string | null; kind: string; value: string };
-  market_reference?: MarketReference | null; minimum_net_unit_price?: string;
+  market_reference?: MarketReference | null; contract_reference?: ContractComparison | null; minimum_net_unit_price?: string;
+}
+
+export type StockInvoicingState = "unissued" | "estimate_only" | "auto_reconciled" | "actual_only" | "mismatch" | "oversold" | "needs_review";
+export interface StockInvoicingRow {
+  key: string; name: string; spec: string; unit: string;
+  purchase_quantity: string; estimated_quantity: string | null;
+  has_sales_invoices: boolean; sales_invoice_count: number; actual_issued_quantity: string | null;
+  effective_issued_quantity: string | null; effective_source: "none" | "manual_estimate" | "sales_invoices" | "unknown";
+  remaining_quantity: string | null; quantity_difference: string | null; legacy_v1_invoiced_quantity: string | null;
+  state: StockInvoicingState; state_label: string; mismatch_reason: string | null;
+  highlight_danger: boolean; diff_fingerprint: string | null; alert_acknowledged: boolean; alert_pending: boolean;
+  closing_weighted_unit_cost: string | null; output_tax_rate_percent: string; warnings: string[];
+}
+export interface StockInvoicingAlert {
+  key: string; name: string; spec: string; unit: string;
+  state: StockInvoicingState; state_label: string; mismatch_reason: string | null;
+  purchase_quantity: string; estimated_quantity: string | null; actual_issued_quantity: string | null;
+  quantity_difference: string | null; diff_fingerprint: string; message: string;
+}
+export interface StockInvoicingSummary {
+  total: number; unissued: number; estimate_only: number; auto_reconciled: number;
+  actual_only: number; mismatch: number; oversold: number; needs_review: number;
+  danger_count: number; unacknowledged_count: number;
+}
+export interface StockInvoicingView {
+  company_id: string; pricing_date: string; revision: number; source_revision: string; complete: boolean;
+  estimates: Record<string, string>; acknowledged_diffs: Record<string, string>;
+  items: StockInvoicingRow[]; unacknowledged_alerts: StockInvoicingAlert[];
+  summary: StockInvoicingSummary; sources: CostSnapshot["sources"]; warnings: CostWarning[]; basis_label: string;
+}
+export interface StockInvoicingChange {
+  key: string; name: string; spec: string; unit: string;
+  purchase_quantity: string; before_estimated: string | null; after_estimated: string | null;
+  actual_issued_quantity: string | null; after_effective_quantity: string | null;
+  after_remaining_quantity: string | null; after_state: StockInvoicingState;
+  after_state_label: string; highlight_danger: boolean;
+}
+export interface StockInvoicingPreview {
+  company_id: string; pricing_date: string; revision: number; source_revision: string; preview_hash: string;
+  before_estimates: Record<string, string>; after_estimates: Record<string, string>;
+  changes: StockInvoicingChange[]; unacknowledged_alerts: StockInvoicingAlert[]; summary: StockInvoicingSummary;
+}
+
+export interface InvoicingFindingExplanation {
+  title: string; beginner: string; intermediate: string; reference: string; policy_reviewed: boolean;
+}
+export interface InvoicingFinding {
+  code: string; severity: "block" | "warn" | "info"; message: string;
+  line_no: number | null; facts: Record<string, unknown>; explanation: InvoicingFindingExplanation;
+}
+export interface InvoicingStockWarning {
+  key: string; name: string; spec: string; requested_quantity: string; remaining_quantity: string; message: string;
+}
+export interface InvoicingPackageLineInput {
+  key: string; item_name?: string; spec?: string; unit?: string; tax_code: string;
+  rate_kind: "taxable" | "exempt" | "non_taxable" | "zero_rate";
+  quantity: string; unit_price: string; tax_rate?: string; discount_amount?: string;
+  preferential_policy?: string; coal_type?: string;
+}
+export interface InvoicingTaskPackage {
+  ok: boolean; schema: string; package_hash: string; company_id: string; company_name: string;
+  pricing_date: string; source_revision: string; recommended_channel: string;
+  recommended_channel_reason: string; skill_ref: string; blocked: boolean;
+  gate: { blocked: boolean; findings: InvoicingFinding[] };
+  batch_findings: InvoicingFinding[];
+  stock_warnings: InvoicingStockWarning[];
+  totals: { total_with_tax: string; tax: string; amount_without_tax: string };
+  invoice: Record<string, unknown>;
+  safety_boundary: string;
 }
 export interface QuoteRequest { revision: string; pricing_date: string; customer: string; lines: QuoteLine[] }
 export interface RulesPreviewRequest extends QuoteRequest { rules_revision: number; rules: Record<string, PricingRule>; legacy_migrated?: string[] }
@@ -133,4 +231,36 @@ export async function downloadPost(path: string, body: unknown, filename: string
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export interface TemplateExportMeta {
+  version: string;
+  kind: string;
+  sha256: string;
+}
+
+export async function exportInvoicingTemplatePost(path: string, body: unknown, fallbackFilename: string): Promise<TemplateExportMeta> {
+  const response = await fetch(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    credentials: "same-origin",
+  }).catch(() => { throw new ApiError("无法连接本机服务", 0); });
+  if (!response.ok) {
+    const payload = await response.json().catch(() => null) as { detail?: string; error?: { code?: string }; findings?: InvoicingFinding[] } | null;
+    throw new ApiError(payload?.detail ?? `官方模板填充失败（HTTP ${response.status}）`, response.status, payload?.error?.code ?? "", payload?.findings);
+  }
+  const version = response.headers.get("X-InvoiceHub-Template-Version") ?? "";
+  const kind = response.headers.get("X-InvoiceHub-Template-Kind") ?? "";
+  const sha256 = response.headers.get("X-InvoiceHub-Output-Sha256") ?? "";
+  const filename = version ? `etax-${kind || "template"}-${version.replace(/[:;]/g, "_")}-ready.xlsx` : fallbackFilename;
+  const url = URL.createObjectURL(await response.blob());
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return { version, kind, sha256 };
 }

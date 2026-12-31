@@ -2,5 +2,4 @@
 
 from invoice_hub.version import PYTHON_PACKAGE_VERSION
 
-
 __version__ = PYTHON_PACKAGE_VERSION

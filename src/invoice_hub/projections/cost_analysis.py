@@ -5,13 +5,13 @@ import hashlib
 import json
 import os
 import re
-import xml.etree.ElementTree as ET
 import unicodedata
+import xml.etree.ElementTree as ET
 import zipfile
 from collections import defaultdict
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from pathlib import Path
 from typing import Callable, Iterable
 
@@ -27,7 +27,6 @@ from invoice_hub.extraction.classification import (
     INVOICE_TYPE_SPECIAL,
 )
 from invoice_hub.targets.companies import taxpayer_type_for
-
 
 COST_DETAIL_CSV_NAME = "成本发票明细.csv"
 COST_PARSER_VERSION = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
@@ -859,7 +858,7 @@ def merged_status_item(
             parts.append((item, Decimal("1")))
     covered = {member for member in members if lookup(member) and sorted(lookup(member).get("member_keys") or [member]) == [member]}
     # Members that were saved inside a bigger merged group that no longer exists: take their share.
-    for saved_key, saved in status_items.items():
+    for _saved_key, saved in status_items.items():
         if not isinstance(saved, dict):
             continue
         saved_members = saved.get("member_keys") or []
@@ -2154,6 +2153,25 @@ def _normalize_metadata_index(invoice_metadata: object) -> dict[str, dict]:
     return index
 
 
+# Older status files used these names; the workbook rebuild and the /costs page
+# (projections/costs.py) both read them, so the mapping lives in one place.
+STATUS_FIELD_ALIASES = {
+    "locked_reference_amount": "invoiced_reference_amount",
+    "locked_reference_tax_amount": "invoiced_reference_tax",
+    "locked_reference_total_with_tax": "invoiced_reference_total_with_tax",
+    "markup_rate": "reference_markup_rate",
+}
+
+
+def normalize_status_fields(item: dict) -> dict:
+    """Copy of one saved status with blank current fields filled from their legacy names."""
+    normalized = dict(item)
+    for old_field, new_field in STATUS_FIELD_ALIASES.items():
+        if _clean_text(normalized.get(new_field)) == "" and _clean_text(normalized.get(old_field)) != "":
+            normalized[new_field] = normalized[old_field]
+    return normalized
+
+
 def _load_reference_status(path: Path) -> dict[str, dict]:
     path = Path(path)
     if not path.exists():
@@ -2172,18 +2190,8 @@ def _load_reference_status(path: Path) -> dict[str, dict]:
         normalized_key = _clean_text(item.get("reference_key")) or _clean_text(key)
         if not normalized_key:
             continue
-        normalized = dict(item)
+        normalized = normalize_status_fields(item)
         normalized.setdefault("reference_key", normalized_key)
-        field_aliases = {
-            "locked_reference_amount": "invoiced_reference_amount",
-            "locked_reference_tax_amount": "invoiced_reference_tax",
-            "locked_reference_total_with_tax": "invoiced_reference_total_with_tax",
-        }
-        for old_field, new_field in field_aliases.items():
-            if _clean_text(normalized.get(new_field)) == "" and _clean_text(normalized.get(old_field)) != "":
-                normalized[new_field] = normalized[old_field]
-        if _clean_text(normalized.get("reference_markup_rate")) == "" and _clean_text(normalized.get("markup_rate")) != "":
-            normalized["reference_markup_rate"] = normalized["markup_rate"]
         items[normalized_key] = normalized
     return items
 
@@ -2380,7 +2388,7 @@ def _select_cost_analysis(candidates: list[tuple[Path, dict]], cache=None) -> tu
     attempts: list[dict] = []
     for source_path, metadata in sorted(candidates, key=lambda item: (_cost_source_priority(item[0]), str(item[0]).casefold())):
         version = COST_PARSER_VERSION + hashlib.sha256(json.dumps(metadata, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
-        raw = (cache.read("cost", source_path, version, lambda: analyze_cost_invoice(source_path, metadata=metadata))
+        raw = (cache.read("cost", source_path, version, lambda: analyze_cost_invoice(source_path, metadata=metadata))  # noqa: B023 -- cache.read calls it synchronously
                if cache else analyze_cost_invoice(source_path, metadata=metadata))
         analysis = _finalize_cost_analysis(dict(raw))
         analysis["source_format"] = source_path.suffix.lower().lstrip(".")
@@ -2488,12 +2496,16 @@ def _invoice_reference_summary(
     deductibility = input_tax_index(check_rows)
     grouped: dict[tuple, list[dict]] = defaultdict(list)
     for row in canonical_reference_rows(rows, item_catalog, exclusions):
-        key = (
-            _clean_text(row.get("发票代码(**内文字)")),
-            _clean_text(row.get("内部项目名称")),
-            _clean_text(row.get("规格型号")),
-            _clean_text(row.get("单位")),
-        )
+        # The page groups by `_reference_key` (which collapses internal whitespace),
+        # while this summary used raw `_clean_text` values. Two names differing only
+        # by repeated spaces therefore became two rows sharing one saved snapshot
+        # (BUG-08). Use the same normalized grouping tuple as the page.
+        key = tuple(_reference_key_values(
+            row.get("发票代码(**内文字)"),
+            row.get("内部项目名称"),
+            row.get("规格型号"),
+            row.get("单位"),
+        ))
         grouped[key].append(row)
     result = []
     for key, group_rows in sorted(grouped.items()):
@@ -2507,7 +2519,7 @@ def _invoice_reference_summary(
         member_raw = {row["_member_key"]: row["_raw_values"] for row in group_rows}
         status_item = merged_status_item(
             status_items, status_key, dict(member_quantities),
-            lambda alias: _reference_status_item(status_items, alias, *member_raw.get(alias, ())),
+            lambda alias: _reference_status_item(status_items, alias, *member_raw.get(alias, ())),  # noqa: B023 -- merged_status_item calls it synchronously
         )
         rate_percent = group_rows[0].get("_output_tax_rate_percent") or ""
         output_tax_rate = _tax_rate_from_percent(rate_percent) if rate_percent else tax_profile.output_tax_rate
@@ -2787,6 +2799,8 @@ def build_cost_analysis_outputs(
     outbound_items: dict[str, dict] | None = None,
     company_taxpayer: Callable[[], dict | None] | None = None,
     *, cache=None, source_files: list[Path] | None = None,
+    on_checks: Callable[[list[dict]], None] | None = None,
+    source_identity: Callable[[Path], str] | None = None,
 ) -> dict:
     watch_folder = Path(watch_folder)
     output_folder = Path(output_folder)
@@ -2820,6 +2834,12 @@ def build_cost_analysis_outputs(
             if progress:
                 progress(index, total_sources)
             continue
+        if source_identity is not None:
+            # The selected path disambiguates equal filenames in different
+            # server folders before detail rows and tax checks share an identity.
+            identity = source_identity(Path(analysis["source_path"]))
+            analysis = {**analysis, "source": identity,
+                        "rows": [{**row, "源文件": identity} for row in analysis.get("rows") or []]}
         analyses.append(analysis)
         detail_rows.extend(analysis.get("rows") or [])
         if on_rows:
@@ -2828,6 +2848,8 @@ def build_cost_analysis_outputs(
             progress(index, total_sources)
 
     check_rows = _check_rows(detail_rows, analyses)
+    if on_checks:
+        on_checks(check_rows)
     detail_csv = output_folder / COST_DETAIL_CSV_NAME
     summary_xlsx = output_folder / COST_SUMMARY_XLSX_NAME
     status_json = output_folder / COST_REFERENCE_STATUS_NAME

@@ -9,7 +9,10 @@ from openpyxl import load_workbook
 
 from invoice_hub.api.app import create_app
 from invoice_hub.bookkeeping.catalogs import canonical_ledger_identity
-from invoice_hub.bookkeeping.import_file import load_jierui_import_facts, write_jierui_import_xlsx
+from invoice_hub.bookkeeping.import_file import (
+    load_jierui_import_facts,
+    write_jierui_import_xlsx,
+)
 from invoice_hub.bookkeeping.mapping import MappingStoreBinding, write_mapping
 from invoice_hub.bookkeeping.paths import company_bookkeeping_paths
 from invoice_hub.bookkeeping.repository import canonical_sha256, file_sha256

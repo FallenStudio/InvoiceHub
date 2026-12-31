@@ -21,9 +21,19 @@ from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
-from invoice_hub.extraction.classification import INVOICE_TYPE_ORDINARY, INVOICE_TYPE_SPECIAL
+from invoice_hub.extraction.classification import (
+    INVOICE_TYPE_ORDINARY,
+    INVOICE_TYPE_SPECIAL,
+)
 from invoice_hub.services.company_bank import CachedFolderReader
-from invoice_hub.services.company_ledger import CENT, TOLERANCE, _families, _money, _single, invoice_month
+from invoice_hub.services.company_ledger import (
+    CENT,
+    TOLERANCE,
+    _families,
+    _money,
+    _single,
+    invoice_month,
+)
 from invoice_hub.services.invoice_selection import selection_money_value
 
 LIST_SHEET = "发票"
@@ -61,6 +71,51 @@ class DeductionInput:
     unrecognized: list[dict]
 
 
+def statistics_period(root: Path, path: Path) -> str | None:
+    """Only an explicit single tax month in a deduction statistics PDF is evidence."""
+    import fitz
+
+    from invoice_hub.services.company_files import read_relative
+
+    try:
+        raw = read_relative(root, path.relative_to(root).as_posix())
+        with fitz.open(stream=raw, filetype="pdf") as doc:
+            if not 1 <= doc.page_count <= 100 or doc.needs_pass:
+                return None
+            text = "\n".join(page.get_text() for page in doc)
+    except (OSError, ValueError, RuntimeError):
+        return None
+    lines = [re.sub(r"\s+", "", line) for line in text.splitlines() if line.strip()]
+    text = "".join(lines)
+    if not re.search(r"(?:抵扣|勾选|用途确认)[\u4e00-\u9fff]{0,12}统计(?:表|确认单)?", text):
+        return None
+    periods = set()
+    # 此版勾选统计结果按“所属月份”标注。只认独立月份行，不取打印日期或文件夹名。
+    # 月度核对和移动建议共用这里的结果，多页或两种标签有冲突时必须保持未知。
+    if "抵扣类勾选统计结果" in text:
+        for index, line in enumerate(lines):
+            if "所属月份" not in line:
+                continue
+            month = re.fullmatch(r"所属月份[：:](20[0-9]{2})年(0?[1-9]|1[0-2])月", line)
+            # PDF 可能把区间分隔符挤至下一行或下一页。
+            if not month or (index + 1 < len(lines) and re.match(r"[至到~～—–、\-]", lines[index + 1])):
+                return None
+            periods.add(f"{month[1]}-{int(month[2]):02d}")
+    for label in re.finditer(r"(?:税款|税收)所属期(?:间)?[：:]?", text):
+        # A date range or a malformed second label must not collapse to its first month.
+        value = text[label.end():]
+        match = re.match(r"(20[0-9]{2})[-年./]?(0?[1-9]|1[0-2])月?(?![0-9月./\-至到~～—、])", value)
+        if not match:
+            return None
+        periods.add(f"{match[1]}-{int(match[2]):02d}")
+    return periods.pop() if len(periods) == 1 else None
+
+
+def statistics_pdfs(root: Path, paths: list[Path]) -> list[dict]:
+    return [{"file": path.relative_to(root).as_posix(), "period": statistics_period(root, path)}
+            for path in paths if path.suffix.lower() == ".pdf"]
+
+
 def _text(value: object) -> str:
     return "" if value is None else str(value).strip()
 
@@ -82,10 +137,12 @@ def parse_deduction_workbook(path: Path, name: str = "") -> DeductionList:
     try:
         if LIST_SHEET not in workbook.sheetnames:
             raise DeductionFormatError("没有“发票”工作表，不是用途确认信息导出文件")
-        rows = [tuple(row) for row in workbook[LIST_SHEET].iter_rows(values_only=True)]
+        sheet = workbook[LIST_SHEET]
+        # 部分导出把范围写成 A1 或漏掉尾行。按实际单元格读取，避免抵扣核对和属期检查把有明细的表当作空表。
+        sheet.reset_dimensions()
+        rows = [row for row in sheet.iter_rows(values_only=True) if any(_text(cell) for cell in row)]
     finally:
         workbook.close()
-    rows = [row for row in rows if any(_text(cell) for cell in row)]
     if not rows or _text(rows[0][0]) != LIST_TITLE:
         raise DeductionFormatError("“发票”工作表首行不是“发票清单”")
     if len(rows) == 1:
@@ -242,7 +299,7 @@ def build_deduction_check(cost_items: list[dict], data: DeductionInput, *, start
             tax_mismatch.append(entry)
 
     listed = set(selected) | {item["invoice_number"] for item in not_selected}
-    not_listed = {"special": [], "ordinary": 0, "unknown_type": []}
+    not_listed: dict = {"special": [], "ordinary": 0, "unknown_type": []}
     for number, invoice in sorted(invoices.items()):
         if number in listed or not in_range(invoice["month"]):
             continue

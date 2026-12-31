@@ -9,7 +9,6 @@ from fastapi.testclient import TestClient
 
 from invoice_hub.services.background_sync import BackgroundSyncService
 
-
 ROOT = Path(__file__).resolve().parents[1]
 
 

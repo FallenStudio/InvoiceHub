@@ -2,11 +2,19 @@
 
 本页是 [AGENTS.md](../../../AGENTS.md) 按任务引用的强制功能规则；命中本专题时须在修改前完整读取。规则维护在本页，入口摘要不能替代正文。
 
-- 适用问题：税务设计、公司绑定、Decimal、政策规则、CalculationTrace 与自定义税率。
-- 代码与验收定位：完整政策引擎仍为设计；工作区 B8 手工基础见 company_tax.py、CompanyTax.vue 和 test_workspace_p2.py；任务导航税务设计行、docs/TAX_WORKBENCH_DESIGN.md、docs/TAX_ALGORITHMS_AND_POLICY.md、docs/TAX_POLICY_SOURCES_AND_REVIEW.md、docs/TAX_WORKBENCH_VALUE_AND_READINESS.md。Python 模块目录（extraction/projections/monitoring/services/bookkeeping/runners/platform/release）相对 `src/invoice_hub/`，其余路径相对仓库根。
+- 适用问题：税务设计、公司绑定、Decimal、政策规则、CalculationTrace、自定义税率、公开法规知识库、12366 问答与税务 MCP 联动。
+- 代码与验收定位：完整政策引擎仍为设计；公开知识库 K1 / K1.5（W0-4）、2026-12-15 公司三字段与公司级笔记（已合流本地 N2）及 2026-12-16 三源补齐与低门槛交互优化（`codex/tax-kb-three-sources-and-ux`，已合流 N2）包含后端底座（`storage/tax_kb_cache.py`、`storage/tax_kb_notes.py`、`services/tax_kb_providers.py` 含 36 省 `znhd:8443` 精确白名单 + 免登录总局法规库 `search5` 在线检索与 `.arc_cont` 正文净化 + 2 MiB gzip 解压 + 9 位 `ssjg` 官方编码 `12366` 办税日历、`services/tax_kb.py`、`api/routes/tax_kb.py` 21 条路由〔16 条全局 + 5 条公司级笔记〕、`test_tax_kb.py`、`test_tax_kb_notes.py`）及 Vue 3 起始页办税日历卡、双栏双标签阅读器与设置中心 `#tax-kb`（`frontend/src/{taxKbMarkdown.ts,stores/taxKb.ts}`、`TaxFilingCalendarCard.vue`、`TaxKnowledgeBase.vue`、`TaxKbReader.vue`、`TaxKbNoteViewer.vue`、`TaxKbNoteEditorModal.vue`、`TaxKbInsightModal.vue`、`TaxKbMarkdownView.vue`、`SettingsTaxKbPanel.vue`、`tax-kb.spec.ts`、`wave0_sources_taxkb_e2e.mjs`〔三外观〕），MCP 工具（`TAX-02`）有合成测试，真实公网站点全量联调另验；工作区 B8 手工基础见 company_tax.py、CompanyTax.vue 和 test_workspace_p2.py；任务导航税务设计行、docs/TAX_WORKBENCH_DESIGN.md、docs/TAX_ALGORITHMS_AND_POLICY.md、docs/TAX_POLICY_SOURCES_AND_REVIEW.md、docs/TAX_WORKBENCH_VALUE_AND_READINESS.md、docs/TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md。Python 模块目录（extraction/projections/monitoring/services/bookkeeping/runners/platform/release）相对 `src/invoice_hub/`，其余路径相对仓库根。
 - 导航：[任务入口](../AGENT_TASK_MAP.md#task-tax) · [架构总入口](../../DEVELOPMENT_ARCHITECTURE.md) · [文件地图](../FILE_MAP.md) · [接口与流程](../INTERFACES_AND_FLOWS.md) · [数据与算法](../DATA_AND_ALGORITHMS.md) · [设计原因](../COMMENT_RATIONALE_MAP.md)。
 
 ## 税务工作台与税务计算器规则
+
+### AUTO-04 本地只读证据（2026-12-14）
+
+候选版展示规则。知识库本机画像匹配只列“本公司政策候选”，历史抵扣转到抵扣核对查资料，不以当前身份直接判定。电税状态未返回时不展示统计，缺少异常清单显示“—”，已暂存时才计算未解除数量。回执先预览再确认，明确标示本机写入范围和退款仅备查。测试见 `etax-readonly.spec.ts` 和 `etax_readonly_e2e.mjs`。
+
+[电税后端](../AGENT_TASK_MAP.md#task-etax)只接受七类显式本地快照。凭据与红区完整模块名全局递归拒绝；短动作词只拦截键名、控制字段与独立动词值，放行只读证据字段里的正常业务描述；拒绝载荷不得回显或记录。先验身份切换与主体指纹再建锁，换绑隔离旧证据。任何未解除异常票阻断抵扣，只查固定关键词的本地缓存。缺清单、缺金额、无证据栏次均待复核。`warnings` 须明示目录 stale、never_built 与日期未识别，不得把过期缓存当作最新对平。调表与正式申报完全由人工完成。
+
+仅 postfiling_receipts 可预演。确认按 DRAFT_WRITE_LOCK、B8 公司 bookkeeping_write_lock 顺序重验双版本、内容、目录和预览哈希。单文件不超过 2 MiB，损坏或链接拒写。保留手工测算与工资，退款不自动抵减。税种变更前把原税费字节原子备份为普通文件（不依赖硬链接），第二步失败用备份回滚。仅社保回写不递增税费 revision，也不创建或改写税费记录。中断标志存在时人工核查，不重放。不得接入外网或 MCP 写工具。前端工作台（`AutomationEtaxReadonlyView` / `etax/EtaxDesk`）同样只接受本地公司、拒绝服务器只读来源与裸数字金额、空值显式标为「未知 / 待核对」不冒零，换绑主体与确认回写均须 `WsModal` 二次勾选确认，超时/5xx/409 锁写并只读核查 `applied_previews` 绝不盲重试，错误提示零回显提交载荷。
 
 - 完整税务工作台仍是设计阶段：其真值为[交互与架构设计](../../TAX_WORKBENCH_DESIGN.md)、[算法与政策规格](../../TAX_ALGORITHMS_AND_POLICY.md)和独立合成[原型](../../design/tax-calculator-prototype.html)。它们不注册 API、不读取公司资料、不进入 `web/` 或包资源清单；旧计算器 MVP 只保留在本机草稿，不属于 `main` 能力，也不得当作已验收基线引用。
 - 按 D0—D5 分阶段实施，每阶段独立分支、独立验收，前一阶段集成后再开展依赖它的功能。正式实现时必须在同一阶段同步 API、前端消费、静态版本参数、build/package data 与握手能力清单；源码界面验证不等于双平台成品、原生窗口或申报结果。
@@ -32,3 +40,27 @@
 ## B8.1 待复核候选与完整合计（2026-11-17）
 
 `company_tax_rules.py` 的附加税/印花税来源与 Decimal 样例仅为未签署候选，reviewer/verified_at/coverage_through为空，不是可放行的规则包；实时 API 只返回候选说明，不调用其算术函数。教育费3%原文、地方适用、资格证据、有效期与表式舍入仍待复核。税率/计税依据未知不能填默认值；VAT手工税额净额不能冒称销售额。完整税费合计排除企业所得税，但其余每月叶节点缺任何一项都须null/needs_review，不能拿VAT已知小计代替。相关独立预期与来源见[核验记录](../../TAX_POLICY_SOURCES_AND_REVIEW.md#p3-review-candidates)。
+
+## 公开知识库、12366 问答与 Agent MCP 联动边界（2026-12-03 修订）
+
+2026-12-18 补充。提问模板移除当前公司名称。全局提案的编号、标签与正文均在入队、批准时复核，标签与页面共用 20 项、每项 30 字上限。审批后只刷新全局笔记，钉选晚于保存。缺缓存只能标为无法核对。官网标题中的字面命中可另列候选原因，不能推断适用性、写入公共标签或向外发送公司维度。
+
+税务工作台公开知识库采用**「联网优先按需访问 + 适量有界离线缓存」**（2026-12-03 修订，取代全量离线 SQLite 整包：缓存存于 `runtime/local_state/tax_kb/cache.sqlite`，默认 64 MiB LRU + 手动钉选豁免淘汰）与模式 1（三层预解读卡 + 外部 Agent MCP 深度问答，不内置大模型），详见[公开知识库与 MCP 设计](../../TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md)（2026-12-06 起 K1 后端底座、2026-12-07 起 Vue 双栏阅读器与设置面板、2026-12-09 起 TAX-02 后端 MCP 工具组已在开发线实现；已接入三源适配器与页内审批，实站端到端和 K3/K4 仍待完成）。必须遵守：
+- 联网仅允许按用户显式检索/阅读动作触发，硬编码官方域名白名单与防 SSRF 校验，严禁后台无人值守全网爬虫；**任何公网出站请求严禁携带公司名称、税号或业务账面明细**；断网降级为本地已缓存子集时须明确提示，禁止伪称已覆盖全部官方政策。
+- 公开 Git 仓库与测试夹具不得提交大批量抓取的政策网页全文或 `cache.sqlite` 缓存库；本地缓存容量必须严格有界、可清空；HTML 正文入库/渲染前须清洗脚本防 XSS。
+- 严格区分 `A_STATUTE`（法定/规范性原文）、`B_OFFICIAL_QA / B_INTERPRETATION`（12366 问答与官方解读）与 `ai_draft` 预解读草稿；C/D 级自媒体永不入库；B 级问答与 `ai_draft` 不得自动进入可计算规则包或视觉冒充官方定论；预解读实操/避坑条目须通过原文条款号存在性机检。
+- 单篇政策经前端或 MCP 提供给外部 Agent 时必须全文直塞（不切片防漏“但书”）并置顶返回关联的修订/废止/部分失效关系，离线且未缓存时返回显式错误而不是残缺文本。
+- K1 后端实现约束（2026-12-06；2026-12-08 补充）：仅在检索、主动浏览目录或栏目、阅读原文或引文、查询办税日历或 `probe=true` 时联网；新增官方入口或主机须先实站核验并补合成夹具，测试禁止连公网；公开知识库更新必须保持**免登录、零 Chrome 桥接**（严禁依赖已登录电子税务局会话或后台批抓全库）；启用统一「税费知识库」`znhd.<省>.chinatax.gov.cn:8443` 时仅放行精确枚举的 36 省公开主机（禁止通配符）、gzip 解压严格上限 2 MiB、出站检索词过零 PII 校验，且页面文字不推断效力状态与修订关系（默认 `UNKNOWN`、无关系），无文号的非 12366 页面一律 B 级；公司清单不可读时停止联网。
+- 税务知识 MCP 工具归属 L0 只读并严格遵守 `AGENT-01` 脱敏与范围控制；严禁由大模型口算税额、替具体公司拍板优惠资格或生成筹划/节税方案，涉及具体金额测算须外包给后端 Python `Decimal` 确定性引擎。
+- 全局外部 Agent 解读留存边界（2026-12-08 补充）：全局 `.md` 解读笔记存于 `runtime/local_state/tax_kb/notes/*.md`，与 `cache.sqlite` 物理分离（清缓存不删除、不进公开 Git 树；2026-12-15 在 `codex/v1.2-closure` 另建独立公司资料夹笔记域见下方），写入前须过防企业 PII 校验；单篇导读卡经 `put_insight` 强制 `clause_ref` 逐字存在性机检；外部 Agent 仅可提交待确认提案（`propose_tax_*`）；当前后端用 `agent_tax_proposal` 任务提供 approve/deny 管理 API，批准后才落盘，税务页有纯文本审批卡片，N1 全局审批与税务页共用请求锁，未知结果只读核查原请求。全局审批与管理界面已有合成 Chrome 回归记录，真实客户端联调另验；过期与重启任务必须分别终结为 `proposal_timeout` / `approval_interrupted`，不恢复写入；打开笔记须核对所引法规哈希与修订/废止状态并在变化时显式告警；所有导读卡与解读笔记永远只作 `ai_draft` / `human_reviewed` 辅助参考，不得自动升格为 A 级规则包或进入算税链。
+
+- 2026-12-15（TAX-01 维度与公司级笔记 / AUTO-04→02 衔接，已合流本地 N2）：公司清单可选 `region_code`（ASCII 6 位数字字符串，拒收非字符串与全角数字）、`accounting_standard`（`small_business` / `enterprise`）、`industry`（≤60 非控制字符含拒 `\x7f`），创建/检测预校验（`company_detection.py` 建目录前）/更新/读回统一校验；`company_matches` 按本地精确地区码 + 本省 `XX0000` + 全国 `000000` 与 `taxpayer_label`/`accounting_standard_label`/`industry` 字面文档标签命中，缺失维度继续列入 `unavailable_dimensions`（税费种认定仍未知），只读本地缓存、不联网、不推断。公司级解读笔记存于 `<公司资料夹>/税务解读笔记/*.md`，沿用同一 Frontmatter、`PUT`/可选 `DELETE ?revision=` CAS、`stale_refs` 与 `[依据：...]` 规则，强制经 `company_views.require_local_source` 拦截只读服务器来源（`409 TAX_KB_COMPANY_SOURCE_READONLY`）、按规范目录共享 `RLock` 防并发 CAS 失效、回收站失败拒降级永久 `unlink()`（`409 TAX_KB_NOTE_TRASH_UNAVAILABLE`）、在 `exists()` 前检查悬空与祖先符号链接、拒空串 `company_id=""`（404）与 JSON 重复键（400）、写成功后再执行全局 `pin_related_docs`；前端显式传递 `noteCompanyId` 并在打开编辑器时快照 `draftCompanyId` 漂移锁存。公司级允许含本公司名称与税号，全局笔记零 PII 校验绝不放宽。单票草稿 `DraftPlan.vue` 只读展示本公司电税 `state.snapshots.credit_quota`（重载先清旧值、卸载防晚到、非本期标警示、遇 `ETAX_RECOVERY_REQUIRED` 给独立提醒），不自动填入 `available_credit`、不写入开票档案。
+- 2026-12-16（TAX-01 三源补齐、起始页办税日历与低门槛交互，`codex/tax-kb-three-sources-and-ux` 已合流 N2）：补齐三源闭环——① 总局法规库通过白名单 `www.chinatax.gov.cn/search5/search/s`（单栏目 `政策法规`）免登录在线检索，仅对精确白名单主机升级 `http://→https://` 并再经 `validate_url()` 校验，详情页优先提取 `<meta name="ArticleTitle">` 与 `<div class="arc_cont">` 正文；② 修复全部 36 省 `12366` 办税日历官方 9 位 `ssjg` 编码、支持地市 6 位码回退所属省并按当月截止优先排序；③ 检索新增 `scope=auto|online|local`（`local` 严格跳过上游网络），前端在起始页无打开标签时顶部挂载 `TaxFilingCalendarCard`（欢迎区整体下移，离线态提供一键开启联网不自动外连）并在侧栏提供常驻直达按钮，当前默认「税费知识库」页签，提供「联网查询 / 本地缓存」开关，阅读器右栏首屏置顶 3 步免配置 AI 辅助卡并默认附带原文全文（仍保留 `doc_id` 与 MCP 提示及 A/B 权威隔离）。
+
+- TAX-03/04/05 接续：月历格只标官方当月真实截止日，无日期及跨期事项单列。知识库只向用户呈现「联网查询」与「本地缓存」，显式本地搜索及阅读都不得联网。新增专项目录与原文只访问已核对的 12366 路径，正文须有官方容器才入库。在现有 `znhd` 白名单内复用统一知识库栏目。浏览器官网直达仅公布已验证的固定入口或白名单核对的文档链接。`etax.*` 不进入服务端出站白名单。日期排序严禁把创建或更新时间填为政策发布日期。12366 的列表日期仅能从有效期内相同文档和网址的候选补入。无正文不缓存标题冒充全文。切换联网不自动外发本地检索词。日历来源故障与用户选择本地缓存必须区分。
+- TAX-04 分页与详情复核。单源按用户动作请求目标页，禁止自动追页。上游页码或行数矛盾不得当成空结果或写入快照。浏览器直达须在隔离无登录环境确认页面与同地区列表。统一库详情链接与内部文档键分开，注释引用不能充当自身文号。综合检索明示有限候选。12366 指南标题排除打印工具栏，正文页明确日期优先。税法查询列表和详情只对法规类型提取自身文号。税法查询动态正文必须校验 `ZLCODE` 和 `ZLFLAG`，拒绝空正文或错文档。
+- 12366 税法查询字段按已核对的官方页面脚本映射。发文日期按 `ZLFLAG` 区分 `ZLBFRQ` 与 `ZLFBRQ`，已知效力值 `0/1/2` 分别映射有效、全文无效、部分有效，未知值保留 `UNKNOWN`。`flag=5` 的页面路由为 `/sscx/bzdsDetail`，须核对列表标题、正文编号、类型、表证单书分类及含标题的表格。不得据数字或栏目名称推断“税收协定”、效力状态或适用范围。混合类别不使用单一日期字段做官网跨页排序。
+- 连接复用仅限同一目标与代理，逐次执行出站校验。禁止为提速预取关键词或重放发送结果不明的请求。复制模板取原文地区和税种，检索站点不能决定文档适用范围。全文可直接交接，精简提问须在同一实例确认工具和原文可用。
+- 空关键词浏览只接受主动选择的主源栏目或指南目录。主题须取自所选站点近期目录，禁止直接转发客户端任意编号。地区树用于节点核对，业务与场景分别占用 `Ztfl` 两个位置。网络状态记录须区分站点和检查时间。新列表明确改变同篇正文的标题、日期或效力时，旧正文的过期标记必须在检索快照淘汰后仍然有效。读取旧副本不得覆盖新列表日期。
+- 正文引用只在主动点击后核对官网父文档、链接、目标编号及可读路径。附件仅保存经过精确路径校验的元数据，静态下载站不加入服务端出站名单。缓存扩展列纳入预算，旧库迁移失败需回滚，AUTO-04 保持只读。
+- 2026-12-22（TAX-06 财税双路检索编排与只读 Prompts）：`mcp/prompts.py` 封闭注册 5 个只读财税固定提示词并强化「A 级法规 + B 级 12366/统一库问答」双路并行检索、全文与修订核对、四段式输出及禁口算/禁拍板/禁筹划红线；`invoicehub.get_tax_calendar` 复用 `TaxKnowledgeService.calendar(..., local_only=...)`，官方空月或离线必须诚实提示暂未公布、不可视作无需申报；前端 `taxKbPrompts.ts` 与 `TaxAgentPromptExamples.vue` 提供通用脱敏「试试这样用」一键复制模板，严禁自动拼入公司名、税号、票号或金额。

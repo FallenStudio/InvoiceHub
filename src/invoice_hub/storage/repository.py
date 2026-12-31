@@ -3,10 +3,25 @@ from __future__ import annotations
 import json
 import sqlite3
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from invoice_hub.domain.models import utc_now_text
+
+FIRST_OPENED_AT = "app.first_opened_at"
+
+
+def valid_opened_at(raw: str, now: datetime) -> datetime | None:
+    """Only timezone-aware instants can be compared with the local clock safely."""
+    try:
+        stamp = datetime.fromisoformat(raw)
+        if stamp.tzinfo is None:
+            return None
+        stamp = stamp.astimezone(UTC)
+        return stamp if stamp <= now else None
+    except (TypeError, ValueError, OverflowError):
+        return None
 
 
 class SQLiteRepository:
@@ -62,6 +77,16 @@ class SQLiteRepository:
                   payload_json TEXT NOT NULL,
                   updated_at TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS notifications (
+                  id INTEGER PRIMARY KEY AUTOINCREMENT,
+                  category TEXT NOT NULL DEFAULT 'info',
+                  title TEXT NOT NULL,
+                  message TEXT NOT NULL,
+                  payload_json TEXT NOT NULL DEFAULT '{}',
+                  read INTEGER NOT NULL DEFAULT 0,
+                  created_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_notifications_read_id ON notifications(read, id DESC);
                 """
             )
 
@@ -92,6 +117,31 @@ class SQLiteRepository:
             return json.loads(raw)
         except json.JSONDecodeError:
             return default
+
+    def ensure_first_opened_at(self) -> str | None:
+        """Backfill once, before this launch adds its own events."""
+        with self.session() as conn:
+            query = "SELECT value FROM settings WHERE key = ?"
+            saved = conn.execute(query, (FIRST_OPENED_AT,)).fetchone()
+            if saved is None:
+                now = datetime.now(UTC)
+                # Compare instants, not ISO strings with different offsets. Only upgrades scan history.
+                events = conn.execute("SELECT created_at FROM events")
+                earliest = min(
+                    ((stamp, row["created_at"]) for row in events
+                     if (stamp := valid_opened_at(row["created_at"], now)) is not None),
+                    default=None,
+                )
+                candidate = earliest[1] if earliest else now.isoformat()
+                conn.execute(
+                    "INSERT OR IGNORE INTO settings(key, value, updated_at) VALUES(?, ?, ?)",
+                    (FIRST_OPENED_AT, candidate, utc_now_text()),
+                )
+                # Another process may have won the insert. Never overwrite or return our losing value.
+                saved = conn.execute(query, (FIRST_OPENED_AT,)).fetchone()
+            if saved and valid_opened_at(saved["value"], datetime.now(UTC)) is not None:
+                return saved["value"]
+            return None
 
     def create_task(self, task_id: str, task_type: str, status: str, detail: dict | None = None) -> dict:
         with self.session() as conn:
@@ -168,7 +218,133 @@ class SQLiteRepository:
             for row in rows
         ]
 
+    def scoped_event_headers(self, after_seq: int, target_id: str, types: tuple[str, ...], limit: int,
+                             *, newest: bool = False) -> list[dict]:
+        if not types:
+            return []
+        placeholders = ",".join("?" for _ in types)
+        order = "DESC" if newest else "ASC"
+        with self.session() as conn:
+            # SQLite performs the scope filter before the limit. Other targets and
+            # unrelated events cannot crowd out the subscribed target or reach MCP.
+            rows = conn.execute(
+                f"SELECT seq, event_type, created_at AS ts FROM events WHERE seq > ? "
+                f"AND event_type IN ({placeholders}) "
+                "AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.target_id') END = ? "
+                f"ORDER BY seq {order} LIMIT ?",
+                (after_seq, *types, target_id, limit),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def list_agent_activity(self, before_seq: int | None, limit: int, types: tuple[str, ...]) -> list[dict]:
+        with self.session() as conn:
+            placeholders = ",".join("?" for _ in types)
+            cursor_filter = "AND seq < ? " if before_seq is not None else ""
+            params = (*types, before_seq, limit) if before_seq is not None else (*types, limit)
+            rows = conn.execute(
+                f"SELECT seq, event_type, payload_json, created_at AS ts FROM events "
+                f"WHERE event_type IN ({placeholders}) {cursor_filter}ORDER BY seq DESC LIMIT ?",
+                params,
+            ).fetchall()
+        return [dict(seq=row["seq"], event_type=row["event_type"], ts=row["ts"],
+                     payload=json.loads(row["payload_json"])) for row in rows]
+
     def event_bounds(self) -> dict[str, int]:
         with self.session() as conn:
             row = conn.execute("SELECT COALESCE(MIN(seq), 0) min_seq, COALESCE(MAX(seq), 0) max_seq FROM events").fetchone()
         return {"min_seq": int(row["min_seq"]), "max_seq": int(row["max_seq"])}
+
+    @staticmethod
+    def _row_to_notification(row: sqlite3.Row) -> dict:
+        try:
+            payload = json.loads(row["payload_json"] or "{}")
+        except json.JSONDecodeError:
+            payload = {}
+        return {
+            "id": int(row["id"]),
+            "category": str(row["category"] or "info"),
+            "title": str(row["title"] or ""),
+            "message": str(row["message"] or ""),
+            "payload": payload if isinstance(payload, dict) else {},
+            "read": bool(row["read"]),
+            "created_at": str(row["created_at"] or ""),
+        }
+
+    def unread_notification_count(self) -> int:
+        with self.session() as conn:
+            row = conn.execute("SELECT COUNT(*) AS cnt FROM notifications WHERE read = 0").fetchone()
+        return int(row["cnt"]) if row else 0
+
+    def create_notification(
+        self,
+        title: str,
+        message: str,
+        *,
+        category: str = "info",
+        payload: dict | None = None,
+        max_items: int = 200,
+    ) -> dict:
+        now = utc_now_text()
+        with self.session() as conn:
+            cursor = conn.execute(
+                """
+                INSERT INTO notifications(category, title, message, payload_json, read, created_at)
+                VALUES(?, ?, ?, ?, 0, ?)
+                """,
+                (
+                    str(category or "info"),
+                    str(title or ""),
+                    str(message or ""),
+                    json.dumps(payload or {}, ensure_ascii=False),
+                    now,
+                ),
+            )
+            new_id = int(cursor.lastrowid)
+            if max_items > 0:
+                conn.execute(
+                    "DELETE FROM notifications WHERE id NOT IN (SELECT id FROM notifications ORDER BY id DESC LIMIT ?)",
+                    (int(max_items),),
+                )
+            row = conn.execute("SELECT * FROM notifications WHERE id = ?", (new_id,)).fetchone()
+            unread_row = conn.execute("SELECT COUNT(*) AS cnt FROM notifications WHERE read = 0").fetchone()
+        item = self._row_to_notification(row) if row is not None else {
+            "id": new_id,
+            "category": str(category or "info"),
+            "title": str(title or ""),
+            "message": str(message or ""),
+            "payload": payload or {},
+            "read": False,
+            "created_at": now,
+        }
+        item["unread_count"] = int(unread_row["cnt"]) if unread_row else 1
+        return item
+
+    def list_notifications(self, limit: int = 50) -> dict:
+        bounded = max(1, min(200, int(limit or 50)))
+        with self.session() as conn:
+            rows = conn.execute(
+                "SELECT * FROM notifications ORDER BY id DESC LIMIT ?",
+                (bounded,),
+            ).fetchall()
+            unread_row = conn.execute("SELECT COUNT(*) AS cnt FROM notifications WHERE read = 0").fetchone()
+        return {
+            "items": [self._row_to_notification(row) for row in rows],
+            "unread_count": int(unread_row["cnt"]) if unread_row else 0,
+        }
+
+    def mark_notifications_read(self, ids: list[int] | None = None) -> int:
+        with self.session() as conn:
+            if ids is None:
+                conn.execute("UPDATE notifications SET read = 1 WHERE read = 0")
+            else:
+                clean_ids = [int(item) for item in ids if int(item) > 0]
+                if clean_ids:
+                    placeholders = ",".join("?" for _ in clean_ids)
+                    conn.execute(f"UPDATE notifications SET read = 1 WHERE id IN ({placeholders})", clean_ids)
+            unread_row = conn.execute("SELECT COUNT(*) AS cnt FROM notifications WHERE read = 0").fetchone()
+        return int(unread_row["cnt"]) if unread_row else 0
+
+    def clear_notifications(self) -> int:
+        with self.session() as conn:
+            conn.execute("DELETE FROM notifications")
+        return 0

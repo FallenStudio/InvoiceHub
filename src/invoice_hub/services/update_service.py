@@ -18,6 +18,10 @@ from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_ope
 import certifi
 from packaging.version import Version
 
+from invoice_hub.release.manual_update_metadata import (
+    MANUAL_UPDATE_FEED_SCOPE,
+    validate_manual_update_feed,
+)
 from invoice_hub.release.update_metadata import (
     UpdateMetadataError,
     api_contract_date,
@@ -28,8 +32,12 @@ from invoice_hub.release.windows_alpha_metadata import (
     validate_windows_alpha_feed,
 )
 from invoice_hub.storage import atomic_write_json, read_json_object
-from invoice_hub.version import API_CONTRACT_VERSION, PRODUCT_VERSION, UPDATE_CHANNEL, UPDATE_FEED_URL
-
+from invoice_hub.version import (
+    API_CONTRACT_VERSION,
+    PRODUCT_VERSION,
+    UPDATE_CHANNEL,
+    UPDATE_FEED_URL,
+)
 
 UPDATE_STATUSES = {"idle", "checking", "up_to_date", "available", "offline", "invalid", "unsupported"}
 UPDATE_ERROR_CODES = {
@@ -525,29 +533,55 @@ class UpdateService:
 
         return self._busy_result()
 
-    def _artifact_key(self) -> str:
+    def _artifact_candidates(self) -> tuple[str, ...]:
+        """Return ordered Feed artifact keys accepted by this installation identity.
+
+        Unsigned preview targets (Windows NSIS preview and macOS preview DMG)
+        prefer their exact artifact key and fall back to the compatible manual
+        artifact when a release only ships portable/DMG.  Signed macOS targets
+        (``dmg`` / ``sparkle``) never downgrade to ``preview-dmg``.
+        """
+
         target_platform = str(self.package_manifest.get("platform") or "")
         architecture = str(self.package_manifest.get("architecture") or "")
         package_type = str(self.package_manifest.get("package_type") or "")
-        if target_platform == "windows" and architecture == "x86_64" and package_type == "portable":
-            return "windows-x86_64-portable"
-        if target_platform == "macos" and architecture == "arm64" and package_type in {"dmg", "preview-dmg", "sparkle"}:
-            return "macos-arm64-dmg"
-        return ""
+        if target_platform == "windows" and architecture == "x86_64":
+            if package_type == "portable":
+                return ("windows-x86_64-portable",)
+            if package_type == "nsis":
+                return ("windows-x86_64-nsis", "windows-x86_64-portable")
+        if target_platform == "macos" and architecture == "arm64":
+            if package_type == "preview-dmg":
+                return ("macos-arm64-preview-dmg", "macos-arm64-dmg")
+            if package_type in {"dmg", "sparkle"}:
+                return ("macos-arm64-dmg",)
+        return ()
+
+    def _artifact_key(self) -> str:
+        candidates = self._artifact_candidates()
+        return candidates[0] if candidates else ""
 
     def _evaluate_feed(self, feed: object, checked_at: str) -> dict:
         try:
             if isinstance(feed, dict) and "scope" in feed:
-                if feed.get("scope") != WINDOWS_ALPHA_FEED_SCOPE:
+                scope = feed.get("scope")
+                if scope == WINDOWS_ALPHA_FEED_SCOPE:
+                    normalized = validate_windows_alpha_feed(
+                        feed,
+                        allowed_hosts=self.allowed_hosts,
+                        url_validator=_validate_https_url,
+                    )
+                elif scope == MANUAL_UPDATE_FEED_SCOPE:
+                    normalized = validate_manual_update_feed(
+                        feed,
+                        allowed_hosts=self.allowed_hosts,
+                        url_validator=_validate_https_url,
+                    )
+                else:
                     raise UpdateMetadataError("UPDATE_FEED_INVALID", "更新元数据 scope 无效")
-                normalized = validate_windows_alpha_feed(
-                    feed,
-                    allowed_hosts=self.allowed_hosts,
-                    url_validator=_validate_https_url,
-                )
             else:
-                # Keep the complete dual-platform finalizer unchanged. The
-                # narrow alpha schema is opt-in through its explicit scope.
+                # Keep the complete dual-platform finalizer unchanged. Narrower
+                # unsigned schemas are opt-in through their explicit scope.
                 normalized = validate_update_feed(
                     feed,
                     allowed_hosts=self.allowed_hosts,
@@ -560,8 +594,8 @@ class UpdateService:
         current = Version(PRODUCT_VERSION)
         minimum_contract = normalized["minimum_api_contract"]
         release_notes_url = normalized["release_notes_url"]
-        artifact_key = self._artifact_key()
-        if not artifact_key:
+        artifact_candidates = self._artifact_candidates()
+        if not artifact_candidates:
             return {
                 **self._idle_state(),
                 "ok": False,
@@ -572,11 +606,16 @@ class UpdateService:
                 "message": "当前平台或包类型不支持自动更新检查",
             }
         artifacts = normalized["artifacts"]
-        artifact = artifacts.get(artifact_key)
+        artifact = None
+        for candidate_key in artifact_candidates:
+            candidate = artifacts.get(candidate_key)
+            if isinstance(candidate, dict):
+                artifact = candidate
+                break
         if not isinstance(artifact, dict):
-            # A Windows-only alpha Feed is intentionally not a macOS Feed.
-            # Treat the absent platform asset as unsupported rather than
-            # leaking a KeyError through the update check.
+            # A single-platform or mismatched Feed is not an error for other
+            # platforms; treat the absent platform asset as unsupported rather
+            # than leaking a KeyError through the update check.
             return {
                 **self._idle_state(),
                 "ok": False,

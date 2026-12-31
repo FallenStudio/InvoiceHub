@@ -1,10 +1,10 @@
 import errno
-import os
 import multiprocessing
-from pathlib import Path
+import os
 import sys
 import threading
 import time
+from pathlib import Path
 
 from openpyxl import Workbook
 
@@ -13,7 +13,10 @@ from invoice_hub.domain.models import TargetProfile
 from invoice_hub.monitoring.daemon import _update_daemon_status
 from invoice_hub.monitoring.state import LOCK_FILE_NAME, MonitorState, is_pid_alive
 from invoice_hub.monitoring.sync import MonitorSynchronizer
-from invoice_hub.projections.summary import SUMMARY_HEADERS, summary_schema_needs_refresh
+from invoice_hub.projections.summary import (
+    SUMMARY_HEADERS,
+    summary_schema_needs_refresh,
+)
 from invoice_hub.services.monitor_bridge import MonitorBridge
 from invoice_hub.storage import SQLiteRepository, read_csv_rows, write_csv_rows
 from invoice_hub.targets import ensure_runtime_layout, load_config, target_profile_for
@@ -123,24 +126,24 @@ def test_monitor_sync_write_lock_serializes_same_profile_across_processes_and_re
         target=_hold_monitor_sync_write_lock,
         args=(profile.model_dump(), str(db_path), entered, release),
     )
-    process.start()
-    assert entered.wait(timeout=10)
-
     second_entered = threading.Event()
 
     def acquire_second_lock() -> None:
         with MonitorState(profile, db_path).sync_write_lock():
             second_entered.set()
 
-    thread = threading.Thread(target=acquire_second_lock)
-    thread.start()
+    thread = threading.Thread(target=acquire_second_lock, daemon=True)
+    process.start()
     try:
+        assert entered.wait(timeout=10)
+        thread.start()
         assert not second_entered.wait(timeout=0.25)
         release.set()
         assert second_entered.wait(timeout=10)
     finally:
         release.set()
-        thread.join(timeout=10)
+        if thread.is_alive():
+            thread.join(timeout=10)
         process.join(timeout=10)
         if process.is_alive():
             process.terminate()
@@ -495,9 +498,9 @@ def test_monitor_daemon_picks_up_new_file_event(tmp_path: Path, monkeypatch) -> 
     bridge = MonitorBridge(config, layout, profile, repo)
 
     started = bridge.start()
-    assert started["ok"] is True
-    assert started["status"]["ready"] is True
     try:
+        assert started["ok"] is True
+        assert started["status"]["ready"] is True
         watch = Path(profile.watch_dir)
         (watch / "event-sample.xml").write_text(_sample_xml(), encoding="utf-8")
         summary_csv = Path(profile.workspace_dir) / "发票汇总.csv"
@@ -516,6 +519,7 @@ def test_monitor_sync_auto_rebuilds_when_parser_version_changes_or_manifest_miss
     tmp_path: Path, monkeypatch
 ) -> None:
     import json
+
     from invoice_hub.projections import summary as summary_module
 
     config = load_config(tmp_path)
@@ -569,3 +573,75 @@ def test_monitor_sync_auto_rebuilds_when_parser_version_changes_or_manifest_miss
     after_upgrade = synchronizer.run_sync("periodic_sync")
     assert after_upgrade["ok"] is True
     assert after_upgrade["rebuilt"] is False
+
+
+def test_notify_invoice_change_records_sqlite_notification_and_sse_event_without_subprocess(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.delenv("INVOICE_HUB_DISABLE_NOTIFY", raising=False)
+    config = load_config(tmp_path)
+    layout, _notes = ensure_runtime_layout(config)
+    profile = target_profile_for(config)
+    repo = SQLiteRepository(layout.db_path)
+    repo.init_db()
+    state = MonitorState(profile, layout.db_path)
+
+    state.notify_invoice_change("event_sync", {"added": 2, "updated": 1, "deleted": 0, "blocked": 0})
+    notifs = repo.list_notifications(limit=10)
+    assert notifs["unread_count"] == 1
+    assert len(notifs["items"]) == 1
+    assert "新增 2，更新 1，删除 0" in notifs["items"][0]["message"]
+
+    bounds = repo.event_bounds()
+    events = repo.list_events_after(0)
+    assert bounds["max_seq"] >= 1
+    assert any(ev["event_type"] == "notification.created" for ev in events)
+    assert "NOTIFY_IN_APP" in state.log_path.read_text(encoding="utf-8")
+
+
+def test_monitor_bridge_base_env_includes_package_src_outside_root(tmp_path: Path) -> None:
+    import os
+
+    config = load_config(tmp_path)
+    layout, _notes = ensure_runtime_layout(config)
+    profile = target_profile_for(config)
+    repo = SQLiteRepository(layout.db_path)
+    repo.init_db()
+    bridge = MonitorBridge(config, layout, profile, repo)
+
+    py_path = bridge._base_env()["PYTHONPATH"].split(os.pathsep)
+    assert str((tmp_path / "src").resolve()) in py_path or str(tmp_path / "src") in py_path
+    assert any(Path(entry).name == "src" and (Path(entry) / "invoice_hub").is_dir() for entry in py_path)
+
+
+def test_monitor_bridge_stop_reaps_child_across_instances_without_forced_timeout(tmp_path: Path) -> None:
+    """Stopping a monitor from a fresh MonitorBridge must reap the POSIX child immediately."""
+    import time
+
+    from invoice_hub.services.monitor_bridge import _SPAWNED_PROCESSES
+
+    config = load_config(tmp_path)
+    layout, _notes = ensure_runtime_layout(config)
+    profile = target_profile_for(config)
+    repo = SQLiteRepository(layout.db_path)
+    repo.init_db()
+
+    starter = MonitorBridge(config, layout, profile, repo)
+    started = starter.start()
+    try:
+        assert started["ok"] is True
+        pid = int(started["pid"])
+        assert pid > 0
+        # Mirror MonitorControlService.monitor_bridge(), which constructs a fresh
+        # MonitorBridge on each HTTP request.
+        stopper = MonitorBridge(config, layout, profile, repo)
+        t0 = time.monotonic()
+        stopped = stopper.stop(timeout=8.0)
+        elapsed = time.monotonic() - t0
+        assert stopped["ok"] is True
+        assert stopped["running"] is False
+        assert stopped["forced"] is False
+        assert elapsed < 5.0
+        assert pid not in _SPAWNED_PROCESSES
+    finally:
+        MonitorBridge(config, layout, profile, repo).stop(timeout=5.0)

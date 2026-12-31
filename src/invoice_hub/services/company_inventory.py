@@ -54,7 +54,10 @@ from invoice_hub.projections.cost_analysis import (
 )
 from invoice_hub.services.company_bank import _months_between
 from invoice_hub.services.company_ledger import _money, invoice_month
-from invoice_hub.services.company_vouchers import ledger_location, newest_ledger_snapshot
+from invoice_hub.services.company_vouchers import (
+    ledger_location,
+    newest_ledger_snapshot,
+)
 
 ZERO = Decimal("0")
 KEY_SEPARATOR = "\x1f"
@@ -154,7 +157,7 @@ def _line_ref(row: dict, direction: str, reason: str = "") -> dict:
         "unit": str(row.get("单位") or ""),
         "quantity": str(row.get("数量") or ""),
         "amount": str(row.get("金额(除税)") or ""),
-        "source_file": str(row.get("源文件") or ""),
+        "source_file": str(row.get("源文件名") or row.get("源文件") or ""),
         **({"reason": reason} if reason else {}),
     }
 
@@ -167,7 +170,7 @@ def _record_id(row: dict, direction: str) -> str:
 def _invoice_ref(row: dict, direction: str, record_id: str, month: str) -> dict:
     return {"id": record_id, "invoice_number": str(row.get("发票号码") or ""), "invoice_date": str(row.get("开票日期") or ""),
             "month": month, "counterpart": str(row.get("销售方" if direction == "input" else "购买方") or ""),
-            "source_file": str(row.get("源文件") or ""), "_amount": ZERO}
+            "source_file": str(row.get("源文件名") or row.get("源文件") or ""), "_amount": ZERO}
 
 
 def _ids(refs: dict[str, set[tuple[str, str]]], in_range) -> dict[str, list[str]]:

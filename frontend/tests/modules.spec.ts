@@ -29,6 +29,9 @@ function moduleView() {
 }
 
 describe("cached classic module bridge", () => {
+  it("keeps the standalone cost destination for compatibility", () => {
+    expect(frameLocation("/costs", false)).toMatch(/workspace_embed=1/);
+  });
   it("accepts only a matching origin, frame window and live view token", async () => {
     const { wrapper, post } = moduleView();
     post("ready", {}, "https://example.org"); post("ready", {}, location.origin, window); post("ready", { token: "expired" });
@@ -90,6 +93,31 @@ describe("cached classic module bridge", () => {
     useModulesStore().open("costs", "/costs?source=test#reference"); await flushPromises();
     const url = new URL(frame().src, location.href);
     expect(url.searchParams.get("source")).toBe("test"); expect(url.searchParams.get("workspace_embed")).toBe("1"); expect(url.hash).toBe("#reference");
+  });
+
+  it("heals escaped iframe locations (/workspace/*, /, un-embedded /settings, /website/) on load", async () => {
+    const { wrapper, frame } = moduleView();
+    const replaced: string[] = [];
+    const loc = {
+      origin: location.origin,
+      href: `${location.origin}/workspace/settings#about`,
+      pathname: "/workspace/settings",
+      search: "",
+      hash: "#about",
+      replace: (url: string) => { replaced.push(url); },
+    };
+    Object.defineProperty(frame().contentWindow!, "location", { value: loc, configurable: true });
+    await wrapper.get("iframe").trigger("load");
+    expect(wrapper.emitted("navigate")).toEqual([["/settings#about"]]);
+    expect(replaced.at(-1)).toMatch(/^\/costs\?workspace_embed=1&workspace_view=/);
+
+    // Classic settings without workspace_embed=1 is healed in place without losing its hash.
+    Object.defineProperty(frame().contentWindow!, "location", {
+      value: { ...loc, href: `${location.origin}/settings#appearance`, pathname: "/settings", hash: "#appearance" },
+      configurable: true,
+    });
+    await wrapper.get("iframe").trigger("load");
+    expect(replaced.at(-1)).toMatch(/^\/settings\?workspace_embed=1&workspace_view=.*#appearance$/);
   });
 });
 

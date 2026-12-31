@@ -5,8 +5,11 @@ from pydantic import BaseModel, Field, StrictBool, StrictInt
 
 from invoice_hub.platform import host_rpc
 from invoice_hub.platform.windows import pick_temporary_files
-from invoice_hub.services.temporary_recognition import TemporaryRecognitionError, TemporaryRecognitionService
 from invoice_hub.services.file_preview import FilePreviewError
+from invoice_hub.services.temporary_recognition import (
+    TemporaryRecognitionError,
+    TemporaryRecognitionService,
+)
 
 
 class Selection(BaseModel):
@@ -95,6 +98,12 @@ def router(service: TemporaryRecognitionService, require_write, require_picker) 
     @routes.get("/files/{file_id}/preview/text")
     def preview_text(file_id: str, session_id: str | None = None):
         return run(lambda: service.preview(file_id, session_id, text=True))
+
+    @routes.get("/files/{file_id}/preview/pages/{page_number}/layer")
+    def preview_layer(file_id: str, page_number: int, session_id: str | None = None):
+        from fastapi.responses import JSONResponse
+        result = run(lambda: service.preview(file_id, session_id, page=page_number, layer=True))
+        return JSONResponse(result, headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
 
     @routes.get("/files/{file_id}/preview/pages/{page_number}")
     def preview_page(file_id: str, page_number: int, session_id: str | None = None):

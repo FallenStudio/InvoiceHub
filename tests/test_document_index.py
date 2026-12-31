@@ -1,8 +1,8 @@
 import sqlite3
 import time
 
-from fastapi.testclient import TestClient
 import pytest
+from fastapi.testclient import TestClient
 
 from invoice_hub.services import document_index as module
 from invoice_hub.services.document_index import DocumentIndex, build_index
@@ -108,7 +108,7 @@ def test_cache_revalidates_changed_deleted_files_and_survives_service_restart(tm
 
 
 def test_changed_source_identity_is_rejected_without_cache_authority(tmp_path):
-    from invoice_hub.projections.documents import build_outbound_preview, DocumentError
+    from invoice_hub.projections.documents import DocumentError, build_outbound_preview
     source = tmp_path / "invoice.xml"
     source.write_text(_cost_xml_text("10000000000000000002"), encoding="utf-8")
     with pytest.raises(DocumentError, match="身份"):

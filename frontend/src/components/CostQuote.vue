@@ -7,10 +7,15 @@ import {
 } from "../api/costV2";
 import type { Company } from "../api/types";
 import { errorText, money } from "../format";
+import { showUndoSnackbar } from "../snackbar";
 import { toast } from "../toast";
 import WsModal from "./WsModal.vue";
 
-interface DraftLine { key: string; quantity: string; rate: string; tierAmount: string; market: boolean; marketPrice: string; marketBasis: "net" | "gross"; observedOn: string; validTo: string; marketSource: string }
+interface DraftLine {
+  key: string; quantity: string; rate: string; tierAmount: string;
+  market: boolean; marketPrice: string; marketBasis: "net" | "gross"; observedOn: string; validTo: string; marketSource: string;
+  contract: boolean; contractPrice: string; contractBasis: "net" | "gross";
+}
 interface RecordPreview { records_revision: number; preview_hash: string; content: { pricing_date: string; cost_revision: string; rules_revision: number } }
 
 const props = defineProps<{ company: Company; snapshot: CostSnapshot | null; busy: boolean }>();
@@ -34,10 +39,22 @@ const choices = computed(() => {
 let generation = 0;
 
 function blank(key: string): DraftLine {
-  return { key, quantity: "1", rate: "", tierAmount: "", market: false, marketPrice: "", marketBasis: "net", observedOn: "", validTo: "", marketSource: "" };
+  return {
+    key, quantity: "1", rate: "", tierAmount: "",
+    market: false, marketPrice: "", marketBasis: "net", observedOn: "", validTo: "", marketSource: "",
+    contract: false, contractPrice: "", contractBasis: "gross",
+  };
 }
 function add(key: string): void { if (key && lines.value.length < 500) lines.value.push(blank(key)); search.value = ""; }
-function remove(index: number): void { lines.value.splice(index, 1); }
+function remove(index: number): void {
+  const [removed] = lines.value.splice(index, 1);
+  if (!removed) return;
+  const label = items.value.get(removed.key)?.name ?? removed.key;
+  showUndoSnackbar(`已移除报价品目「${label}」`, () => {
+    const pos = Math.min(index, lines.value.length);
+    lines.value.splice(pos, 0, removed);
+  });
+}
 
 function payloadLine(line: DraftLine): QuoteLine | string {
   const label = items.value.get(line.key)?.name ?? "品目";
@@ -56,6 +73,10 @@ function payloadLine(line: DraftLine): QuoteLine | string {
     // prices and the archive freezes exactly what was entered here.
     if (!decimalText(line.marketPrice) || !line.observedOn || !line.validTo || !line.marketSource.trim()) return `${label}：市场参照须填写单价、采价日、有效截止日和来源。`;
     result.market_reference = { unit_price: line.marketPrice.trim(), price_basis: line.marketBasis, observed_on: line.observedOn, valid_to: line.validTo, source: line.marketSource.trim() };
+  }
+  if (line.contract) {
+    if (!decimalText(line.contractPrice) || Number(line.contractPrice) <= 0) return `${label}：合同参照单价须为正数。`;
+    result.contract_reference = { unit_price: line.contractPrice.trim(), price_basis: line.contractBasis };
   }
   return result;
 }
@@ -137,7 +158,7 @@ async function confirmArchive(): Promise<void> {
     if (mine !== generation) return;
     archive.value = null;
     archiveUnknown.value = "";
-    toast(`报价已归档（${pending.id}），可在“报价记录”查看和导出。`);
+    toast(`报价已归档，可在“报价记录”查看和导出。`);
     emit("changed");
   } catch (cause) {
     if (mine !== generation) return;
@@ -162,13 +183,13 @@ async function checkArchive(): Promise<void> {
   try {
     await request(`${base.value}/records/${id}`);
     if (mine !== generation) return;
-    toast(`记录 ${id} 已归档。`);
+    toast(`本次报价已归档。`);
     archiveUnknown.value = "";
     error.value = "";
     emit("changed");
   } catch (cause) {
     if (mine !== generation) return;
-    if (cause instanceof ApiError && cause.status === 404) { archiveUnknown.value = ""; error.value = `记录 ${id} 未归档，可重新试算后再归档。`; }
+    if (cause instanceof ApiError && cause.status === 404) { archiveUnknown.value = ""; error.value = `本次报价未归档，可重新试算后再归档。`; }
     else error.value = errorText(cause);
   } finally { if (mine === generation) archiving.value = false; }
 }
@@ -190,7 +211,7 @@ onBeforeUnmount(() => { generation += 1; });
   <section class="cost-quote" aria-label="定价助手">
     <p class="overview-notice">先选客户、计划开票日（上方）和数量，再给参考价。规则按 单行 &gt; 客户×品目 &gt; 客户 &gt; 品目 &gt; 公司默认 取用；每行列出命中规则与代入式。试算不写盘，归档须预览确认。</p>
     <p v-if="error" class="banner banner--error" role="alert">{{ error }}</p>
-    <p v-if="archiveUnknown" class="banner banner--error" role="alert">归档结果待核对（{{ archiveUnknown }}），请查询该记录；不会自动重发。 <button type="button" :disabled="archiving" :aria-busy="archiving" @click="checkArchive">查询归档结果</button></p>
+    <p v-if="archiveUnknown" class="banner banner--error" role="alert">归档结果待核对，请查询该记录。系统不会自动重发。 <button type="button" :disabled="archiving" :aria-busy="archiving" @click="checkArchive">查询归档结果</button></p>
     <div class="toolbar">
       <label class="field">客户<input v-model="customer" list="cost-quote-customers" aria-label="客户" placeholder="不选则按品目/公司默认规则" maxlength="200"></label>
       <datalist id="cost-quote-customers"><option v-for="name in snapshot?.customers ?? []" :key="name" :value="name" /></datalist>
@@ -201,7 +222,7 @@ onBeforeUnmount(() => { generation += 1; });
     </ul>
     <p v-else-if="search.trim()" class="muted">没有匹配的品目。</p>
     <div v-if="lines.length" class="overview-table-wrap"><table class="grid" aria-label="报价输入">
-      <thead><tr><th>品目</th><th class="num">数量</th><th>税率%（可选）</th><th>阶梯金额（可选）</th><th>市场参照</th><th></th></tr></thead>
+      <thead><tr><th>品目</th><th class="num">数量</th><th>税率%（可选）</th><th>阶梯金额（可选）</th><th>市场参照</th><th>合同价对照</th><th></th></tr></thead>
       <tbody>
         <tr v-for="(line, index) in lines" :key="line.key">
           <td>{{ items.get(line.key)?.name }} · {{ items.get(line.key)?.spec || "无规格" }} · {{ items.get(line.key)?.unit }}</td>
@@ -216,6 +237,13 @@ onBeforeUnmount(() => { generation += 1; });
               <input v-model="line.observedOn" type="date" :aria-label="`采价日 ${index + 1}`">
               <input v-model="line.validTo" type="date" :aria-label="`有效截止日 ${index + 1}`">
               <input v-model="line.marketSource" :aria-label="`市场来源 ${index + 1}`" placeholder="来源（网站/报价单）" maxlength="200">
+            </div>
+          </td>
+          <td>
+            <label><input v-model="line.contract" type="checkbox" :aria-label="`启用合同价对照 ${index + 1}`"> 对照</label>
+            <div v-if="line.contract" class="cost-quote__market">
+              <input v-model="line.contractPrice" :aria-label="`合同单价 ${index + 1}`" placeholder="合同单价" inputmode="decimal" size="8">
+              <select v-model="line.contractBasis" :aria-label="`合同价口径 ${index + 1}`"><option value="gross">含税</option><option value="net">除税</option></select>
             </div>
           </td>
           <td><button type="button" class="ghost" @click="remove(index)">移除</button></td>
@@ -245,7 +273,16 @@ onBeforeUnmount(() => { generation += 1; });
               <td class="num">{{ money(row.gross_amount) }}</td>
               <td class="num">{{ row.markup_percent ?? "—" }}</td>
               <td class="num">{{ row.gross_margin_percent ?? "—" }}</td>
-              <td>{{ row.state === "priced" ? "已出价" : "待核对" }}</td>
+              <td>
+                <span>{{ row.state === "priced" ? "已出价" : "待核对" }}</span>
+                <template v-if="row.contract_reference && row.contract_reference.deviation_percent !== null">
+                  <br>
+                  <small class="muted">
+                    合同{{ row.contract_reference.price_basis === "gross" ? "含税" : "除税" }} {{ money(row.contract_reference.unit_price) }} · 偏差
+                    {{ row.contract_reference.deviation_percent.startsWith("-") || row.contract_reference.deviation_percent === "0.00" ? row.contract_reference.deviation_percent : `+${row.contract_reference.deviation_percent}` }}%
+                  </small>
+                </template>
+              </td>
             </tr>
             <tr class="cost-quote__explain"><td colspan="12">
               <details><summary>代入式（税率 {{ row.output_tax_rate_percent }}%）<template v-if="row.warnings.length"> · {{ row.warnings.join("；") }}</template></summary>
@@ -259,7 +296,7 @@ onBeforeUnmount(() => { generation += 1; });
       </table></div>
     </template>
     <WsModal v-if="archive" title="归档报价" @close="!archiving && (archive = null)">
-      <p>记录标识 {{ archive.id }} · 计划开票日 {{ archive.preview.content.pricing_date }} · 客户 {{ archive.request.customer || "未指定" }} · {{ archive.request.lines.length }} 行</p>
+      <p>计划开票日 {{ archive.preview.content.pricing_date }} · 客户 {{ archive.request.customer || "未指定" }} · {{ archive.request.lines.length }} 行</p>
       <p class="muted">冻结本次输入、成本行、规则版本（{{ archive.preview.content.rules_revision }}）、来源与结果，写入公司根目录「成本报价记录.json」。归档后可导出 XLSX；同一记录不会被覆盖。</p>
       <div class="actions"><button type="button" class="primary" :disabled="archiving" :aria-busy="archiving" @click="confirmArchive">{{ archiving ? "归档中…" : "确认归档" }}</button><button type="button" :disabled="archiving" @click="archive = null">取消</button></div>
     </WsModal>

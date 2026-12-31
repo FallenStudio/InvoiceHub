@@ -19,7 +19,7 @@ public final class InvoiceHubSparkleUpdater: NSObject, ObservableObject, SPUUpda
         guard let feed = Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") as? String,
               let feedURL = URL(string: feed),
               feedURL.scheme == "https",
-              feedURL.host == "lyc1126.github.io",
+              feedURL.host == "fallenstudio.github.io",
               let publicKey = Bundle.main.object(forInfoDictionaryKey: "SUPublicEDKey") as? String,
               !publicKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         else {

@@ -2,6 +2,1159 @@
 
 ## 未发布
 
+### 2026-12-31 修正银行流水跨期余额校验
+
+- 同一账户上期期末与本期期初不符时，即使本期逐笔余额和页脚均相符，银行流水也会提示余额链校验未通过。保留原始金额和差异来源。包含该期初月份的合计标记为不完整、不可信。
+- 按银行、账号和币种分开核对。合成对账单覆盖正常衔接、期初差额、跨月单、账户与月份筛选、缺月及重叠，回归银行底稿、凭证和月度核对。未使用真实账套。双端成品须按修复后的提交重新验收。
+- 更新旧版升级说明。使用 v1.0.0 的用户请在新版公开后从 GitHub Releases 手工下载。
+
+### 2026-12-30 打包二进制隐私门禁、全仓命名空间迁至 `FallenStudio`、历史净化与 README/13 图更新（协同 Codex `gpt-6.3-astra high`）
+
+- **打包二进制与字节码宿主路径脱敏门禁（REL-PRIVACY-01，Codex 实现）**：
+  - 扩展 `src/invoice_hub/release/content_scan.py` 新增 `CARGO_ENCODED_RUSTFLAGS` 构造器（`\x1f` 编码兼容含中文与空格路径、宽泛宿主路径在前/具体工具链与 staging 在后匹配 `rustc` 最后命中语义，并覆盖原始与解析后路径）以及项目可执行文件（含 UTF-16LE）、`.pyc`/`.pyo` 字节码、嵌套 `.zip`/`.egg`/`.whl` 归档、目录树与 ZIP 归档的宿主路径扫描（仅在确认 `GITHUB_ACTIONS=true` 且通过兄弟 `*.dist-info/RECORD` SHA-256 哈希核验时对锁定依赖放行公共 CI 默认主目录 `runner`/`runneradmin`，非 CI 同名个人账户、未证明来源二进制、自研宿主与字节码保持零容忍），并在 `runtime_manifest.normalize_windows_runtime()` 剔除 Windows 运行时内无业务用途的 `Lib/test` 标准库测试夹具；
+  - 接入 `scripts/dev/tauri_{alpha_release,public_preview,windows_portable}.py`、`scripts/dev/verify_tauri_{alpha,public_preview}.py`、`src/invoice_hub/release/verify_tauri_windows_portable.py`（解压与运行探针前直调兜底）、`scripts/dev/{build,verify}_windows_portable.ps1`、`macos/InvoiceHubMac/script/prepare_release_runtime.sh` 及 `.github/workflows/windows-{portable-zip,public-preview}.yml`（同步将 `codex/v1.2-ux-redesign` 纳入 `windows-portable-zip.yml` 自动触发，并修复 `tests/test_company_payroll_template.py` 在 Windows 下的 2 MiB 参数化 `ids=` 超限与无 `dir_fd` 竞态清理断言），强制 `-B` 禁止内嵌 Python 生成字节码并在验包期零容忍拦截残留缓存或宿主路径；新增 `tests/test_release_binary_privacy.py` 守护。
+- **全仓活跃引用迁至 `FallenStudio`（含 `NOTICE`，42 文件 88 处）**：
+  - 将 `src/invoice_hub/version.py`（官网、开发者、源码、更新源与允许主机白名单）、`update_metadata` / `manual_update_metadata` / `windows_alpha_metadata`、`pyproject.toml`、`src-tauri/Cargo.toml`、`.github/FUNDING.yml`、`integrations/feedback-relay/`、`NOTICE`、`frontend/src/components/{FeedbackDialog,SettingsAboutPanel}.vue`、`website/`、`macos/InvoiceHubMac/` 及对应文档与测试统一迁至 `FallenStudio/InvoiceHub` 与 `fallenstudio.github.io` 并重建 `web/static/app/`；确认保留 `WS-18` 自愿赞赏离线双码。
+- **README 重写、13 张脱敏截图刷新、staging 清理与本地重构历史净化**：
+  - 全面梳理 `v1.0.0 → v1.2.0` 候选版更新特点、11 大主要新增能力与 4 组重点修复，更新 7 张原有板块并新增 6 张新板块 `2880×1800` 零元数据全脱敏截图（同步 `docs/screenshots/README.md`、`FILE_MAP.md`）；按所有者授权清理 `src-tauri/.public-preview-staging/`、将未推送重构历史整理为不含历史敏感字样的干净提交后推送至远端。
+- **验证范围与未覆盖项**：
+  - **已验证**：`vue-tsc --noEmit`（0 错误）、全量 **46 组 361 项 Vitest**、`vite build`、官网 **16 项 Node 测试**、macOS Swift `BackendPathResolverTests` **68 项**、Python 身份/更新/反馈/契约/二进制脱敏回归全通、Ruff、`py_compile`、Rust 1.85.0 隔离 Tauri release `cargo check` 与真实含中文空格路径 `--remap-path-prefix` 实测、合成含私路径 ZIP 验包阻断实测、13 张截图逐张视觉目检 13/13 PASS 与 `git diff --check`。
+  - **未覆盖**：真机 Windows 执行、正式 Windows BAT/PowerShell 实跑、签名 NSIS、基于本次修复重打的全新 macOS DMG / Windows ZIP 双平台真机验收、真实默认配置 `8766`、浏览器前台拉起与原生选择器弹窗。
+
+### 2026-12-30 全系统可视化交互导览、多标签独立滚动与三方走查协同增强（协同 Codex `gpt-6.3-astra high`）
+
+- **全系统三层可视化导览与内联引导瘦身（`gemini-frontend-design`，五套皮肤原色不变）**：
+  - 新增 `frontend/src/guides/{guideRegistry,guideContext,guide.css}`、`frontend/src/composables/useGuideTour.ts` 与 `frontend/src/components/guide/{VisualAtlas,GuideDiagram,FolderRouteMap,LedgerFormula,SpotlightTour}.vue`，在 `icons.ts` 新增专属三折图谱 `guide` 图标并接入 `WorkspaceSidebar.vue` 顶栏（与行内 `WsInfoTip` 的圆圈问号 `help` 图标区分），同时在 `App.vue` 接入 `?` 快捷键（避开输入框与输入法）；
+  - **Layer 1 全系统交互图谱（`VisualAtlas`）**：以交互式业务流图覆盖全部 9 大模块（核心闭环 `资料 → 总览 → 经营 → 做账 → 核对` + 日常工具 `首页 / 临时识别 / 工具与 AI / 设置`），每模块配定制 SVG 示意图、3～4 个可交互热点与「输入 → 操作 → 去哪看」三段极简流向，并在「资料」内嵌实时 6 类目录路由板（零扫盘请求）、「总览」内嵌票面公式与同票合并图解；
+  - **Layer 2 实景气泡导览（`SpotlightTour`）**：支持「总览 → 资料 → 经营 → 做账」核心 4 模块连贯实景高亮与单模块局部导览；严格只读不触发任何业务写操作或切换监控，遇打开弹窗、未保存输入、多公司选择墙或只读绑定自动降级为示意图，捕获阶段 `Esc` 优先退出，切换公司/来源自动撤回旧锚点，390px 窄屏自动切换底部教学抽屉；
+  - **Layer 3 瘦身 `FolderGuide` / `LedgerGuide`**：改为紧凑结构化条并外置「全系统图解 →」入口，消除 `LedgerGuide` 同名路径重复（如 `成本发票 · 成本发票`）与零值噪音，同时完整保留 `details.folder-guide` 权限与既有测试契约。
+- **多标签独立滚动修复与目录单行操作收口**：
+  - 修复 `HomeView.vue` 与 `CompanyPanel.vue` 共用 `.ws-content` 导致各标签页与公司子页签滚动位置同步串扰的问题，改为按标签与公司子页签同步保存与恢复独立 `scrollTop`/`scrollLeft`（新开标签及双击 `hi.` 刷新自动归零，关闭标签自动回收缓存）；
+  - 收口 `CompanyDirectories.vue` 行操作列为单行齐平（主操作 + 增量更新/重新汇总 + `⋯` Teleport 菜单收纳设为监控目录、重命名/指向与移除/删除），并微调侧栏顶栏呼吸间距。
+- **三方走查高收益项前后端协同落地（Codex `gpt-6.3-astra high` 负责后端，Antigravity 负责前端）**：
+  - **BK-02 工资社保模板独立初始化与重生成引导**：新增 `src/invoice_hub/services/company_payroll_template.py` 及 `GET /api/v1/companies/{id}/payroll-template/preview`、`POST /api/v1/companies/{id}/payroll-template/initialize`（共享写锁 + 无覆盖原子硬链接创建，不生成凭证草稿、不覆盖已有/损坏文件，兼容后续首次与跨月草稿生成）；前端 `CompanyPayroll.vue` 与 `CompanySalary.vue` 接入预览/确认初始化弹窗与受影响月份重生成引导条；
+  - **COST-10 成本期初依据与参考金额拆分**：`src/invoice_hub/services/cost_ledgers.py` 在 `view=reference` 新增 `Decimal` 口径 `actual_gross` / `estimated_gross` / `estimated_gross_unit_price` 与互斥汇总 `issued_actual_gross` / `issued_estimated_gross`；`CostLedgers.vue` 在版本与日期一致时同步展示 `inventory.opening` 期初依据与品类共用期初；
+  - **WS-23 已汇总单票去向只读查询**：`company_ledger.py` 抽离同源单票家族判定纯函数，`api/routes/companies.py` / `company_views.py` 新增 `GET /api/v1/companies/{id}/directories/{key}/invoices/{invoice_key}/ledger-trace`（仅查稳定投影、不刷新缓存目录时间、不返回本机绝对路径、`409 INVOICE_TRACE_STALE` 过期拦截）；`DirectoryInvoices.vue` 在票号列与右键菜单接入只读去向弹窗（保持状态列单胶囊不变）；
+  - **WS-20 / WS-21 / WS-22 / AGENT-05 轻量落地**：`stores/homeTasks.ts` 与 `HomeTaskBoard.vue` 新增逾期/即将截止两组独立「加载更多」分页；`stores/workspace.ts`、`WorkspaceConsistency.vue`、`DirectoryPanel.vue` 与 `MonthReview.vue` 接入按公司隔离的跨模块返回条与隐藏公司路由隔离；`WorkspaceSettings.vue` 与 `SettingsAgentPanel.vue` 增加作用域提示与 Agent 三步就绪状态条。`TAX-07/08`、历史引用全扫描、离线系统通知与独立录入练习态留待下版本。
+- **验证范围与未覆盖项**：
+  - **已验证**：`vue-tsc --noEmit`（0 错误）、全量 **46 组 361 项 Vitest**（含新增 `guide-and-ux-wave.spec.ts`）、`vite build` 重建 `web/static/app/`；Codex 后端指定与相邻回归 **809 项全通过**（1 项 Windows 独占跳过，含新增 `test_company_payroll_template.py`）+ 前后端/API/文档契约回归全通、`ruff check` / `compileall` / 仓库 `mypy` / OpenAPI 基线对比（336 原路径一致 + 3 新增路径、`API_CONTRACT_VERSION` 不变）与 `git diff --check` 全绿；隔离实机 Chrome E2E（`wave4_native_skins_e2e.mjs` 五外观 × 三视口、`month_review_e2e.mjs`、`wave0_ux_e2e.mjs`）全通并清理临时产物；`http://127.0.0.1:18769/workspace/` 实屏全链路走查通过（多标签独立滚动、全系统图谱与实景导览、单行目录、单票去向 HTTP 200、`COST-10`、`BK-02` 预览 HTTP 200、`AGENT-05`、墨潮与 390px 窄屏零溢出零报错）。
+  - **未覆盖**：本机真实默认配置（`8766`）、真实企业资料（严格未触碰）、正式 Windows BAT、浏览器前台拉起、系统原生选择器、网络盘、原生 OFD、实机扫码及双平台成品打包；未推送、未合入 `main`，候选继续冻结。
+
+### 2026-12-30 从文件放置到票面核对的新手引导
+
+- 从首次录入流程复核公司层级、文件格式和结果出处。向导、公司设置、资料目录与本地目录详情提供[六类资料放置说明](docs/USER_GUIDE.md#folder-guide)。区分设置草稿、候选、主目录、自定义与只读来源。预览可提示缺少支持格式，登记回执按预览或实际计划显示数量。
+- 目录表分开显示路径、发票汇总与其他资料的核对方式，抵扣目录改为「查看抵扣资料」。总览和发票账簿可查来源、时间、计入与合并张数、含税与不含税口径。缺汇总时保留可用侧，未核对与金额出入分开显示。编辑日期和查询失败不改变上次账簿的期间说明。
+- 重建 `web/static/app/`。未改业务计算、接口契约版本或五种外观原色。逐文件去向与隔离练习分别记入 [WS-23](docs/PRODUCT_BACKLOG.md#ws-23) 与 [WS-24](docs/PRODUCT_BACKLOG.md#ws-24)。
+- 合成回归通过前端类型检查、Vitest 353 项、Node 41 项、Rust 选择器相关 4 项、Python 业务与契约 793 项、编译、Ruff 及项目范围 mypy。无头 Chrome 覆盖五种外观的引导、单侧与双侧汇总、月度核对、开票草稿、工作区、成本、经典入口、首页及 Agent 设置。保留的合成预览核对当前和恢复入口的构建资源及六类引导，登记防重使用独立新后端验证。
+- 未使用真实资料进行系统录入。未验实际默认配置启动、正式 Windows BAT、浏览器前台拉起、原生选择器弹窗、网络盘、原生 OFD 或双平台打包成品，候选继续冻结。
+
+### 2026-12-30 公司资料夹识别与录入预览
+
+- 登记已有资料夹时按六类用途展示路径、可见文件格式和登记动作。凭证、银行整理底稿与做账草稿保留原位。已登记公司显示原映射，处理同一目录的系统路径别名。窄屏可同时查看目录与操作。
+- 选主目录前可按候选比较流水和抵扣月份。对账单、回单、未识别文件分别计数。抵扣区分无属期空表、有属期零笔和统计 PDF，单月识别拒绝跨行或跨页冲突。候选检查避免重复统计无关目录。公司设置只按点击填入映射草稿，保护人工修改与自定义目录。
+- 更新[用户指南](docs/USER_GUIDE.md#start)并重建 `web/static/app/`。历史凭证引用核查与副本去重留在 [WS-22](docs/PRODUCT_BACKLOG.md#ws-22)。五种外观原色、公司清单结构和接口契约版本不变。
+- 隔离合成公司通过登记、资料目录、月度核对、前端及相邻业务测试，完成类型检查、编译、Vitest、Node、Rust 选择器与来源契约检查。无头 Chrome 完成五种外观的桌面及窄屏向导、月度核对、开票草稿、工作区、成本及经典首页回归。既有合成服务核对当前入口与恢复入口的静态资源和表格布局，新后端使用独立合成服务验证。
+- 未用真实资料登记或做账，未验默认配置启动、网络盘、正式 Windows BAT、浏览器前台拉起、原生选择器弹窗、原生 OFD 和双平台成品。候选继续冻结。
+
+### 2026-12-30 候选版三方走查与跨期、核对提示修正
+
+- 在 `codex/v1.2-ux-redesign@7d7d1ee` 上以 SaaS/ERP 产品经理、一线会计师和税务师视角走查合成工作区。[评审表及后续事项](docs/PRODUCT_BACKLOG.md#ux-review-120)衔接 WS-19 和 WS-20。保留五种外观原色、现有接口版本、账务算法与电税只读边界。
+- 首页四布局的跨期提醒和当日活动按任务所属周期定位。切换周期清空旧清单，跨过最近截止时刻后重读提醒。展开时说明实际可见数量，窄屏保留时钟按钮和完整输入提示。日历地区与税费入口跟随选中公司，监控目录和后台运行状态分别说明。
+- 总览按所选期间末月打开独立月度核对，保留全部待办。区分期间余额相符、整月证据不足、读取失败及校验错误。异常与一致性页分列错放文件和待核实目录，标明无属期目录，银行提示纳入页签计数，切换公司后不保留旧报告。
+- 历史进项情况直达抵扣核对，本机政策匹配改称候选。电税明确区分缺清单、零异常和未解除记录，说明本机回写与退款范围，拆分凭证和工资社保核对入口。
+- 更新浏览器用例并重建 `web/static/app/`。类型检查、Vitest 342 项、Node 41 项、编译、项目规定的 Ruff 与 mypy 检查通过。隔离 Chrome 完成三轮工作区、成本与经典首页回归，检出了故意注入的整表重绘，另跑首页、原生模块与外观、知识库、月度核对、电税、Agent 和凭证七组专项。合成预览的脚本和样式与重建结果逐字节一致。
+- Python 按 CI 设置源码导入路径后，扩大回归通过 2,192 项、跳过 18 项，排除依赖既有删除项的 OFD 源码指纹测试。唯一失败的文档契约要求提交号集中在分支记录，调整后文档 19 项复跑通过。交接无全仓库起点快照，另按本轮起点与实际差异核对文档。
+- 未使用真实业务或默认配置，未验正式 Windows BAT、浏览器前台拉起、系统原生选择器、原生 OFD 组件、真实客户端或税务站点、实机扫码、双平台安装包和用户签收。既有预览源文件删除保持原状，候选继续冻结。
+
+### 2026-12-30 首页待办轻量日程确认、精确划去完成时刻与截止前持续提醒（协同 Codex `gpt-6.3-astra max`）
+
+- **后端无损升级与原记录撤销恢复（Codex `gpt-6.3-astra max` 独立交付）**：
+  - `src/invoice_hub/services/home_tasks.py` 与 `src/invoice_hub/api/routes/home_tasks.py`：在 `BEGIN IMMEDIATE` 事务内通过 `PRAGMA table_info` 逐条执行无损增量迁移，为 `home_tasks.sqlite3` 补齐 `scheduled_time`、`deadline_date`、`deadline_time` 三列与局部表达式索引 `home_tasks_open_deadline`（保持 14 列旧库零数据丢失、空新增字段与 0 新增计数省略序列化、不改动 `API_CONTRACT_VERSION`）；补充严格 24 小时 `HH:MM`、日期依赖与 `deadline >= schedule` 校验（`422 HOME_TASK_INVALID_TIME / HOME_TASK_TIME_REQUIRES_DATE / HOME_TASK_DEADLINE_BEFORE_SCHEDULE`）；定时任务按日程时刻升序排列（无时间任务保原序、完成后原地划去不跳动）。
+  - `GET /api/v1/workspace/tasks` 新增可选 `deadline_limit=0..50` / `deadline_offset>=0`，按本机当前时间返回与当前维度/周期解耦的跨周期 `deadline_reminders`（`as_of`、`overdue`、`upcoming` 独立计数与分页）；`calendar_days` 新增 `scheduled_pending` 与 `deadline_pending`，`date_activity` 扩展纳入当日未完成截止事项并去重。
+  - `DELETE` 与 `POST /clear-completed` 新增可选 `?with_undo=1` 返回 5 分钟有界短期 `undo_token`，通过 `POST /api/v1/workspace/tasks` 提交 `{"restore_token": "..."}` 单事务原样恢复原 ID、排序、日程/截止与原始 `completed_at`（过期返 `410`、冲突返 `409`）。
+  - `tests/test_home_tasks.py` 新增 17 项合成测试（共 32 项），覆盖旧 14 列表无损迁移、时间与截止边界校验、同日定时排序、跨周期分钟级逾期分界与原记录撤销恢复。
+- **前端渐进式日程录入、截止提醒区与日历三态标记**：
+  - `frontend/src/homeTasksMarkdown.ts` 与 `frontend/src/stores/homeTasks.ts`：新增日程/截止一致性校验、本地化精确完成时刻格式化（当日 `HH:MM 完成` / 同年跨日 `MM-DD HH:MM 完成` / 跨年完整日期时刻 + 秒级 `v-tooltip`）、分钟级实时截止倒计时（与后端同口径）、一键「延至明天」顺延校验、全页共享 30 秒分钟时钟（支持切回标签页立即校准、跨午夜自动刷新与临近 15 分钟一次性温和提醒）、每月份请求代次防竞态缓存以及 12366 办税征期一键转待办自动填入 `deadline_date`。
+  - `frontend/src/components/HomeTaskBoard.vue`、`TaxFilingCalendarCard.vue`、`HomeView.vue`、`prototype.css`：输入框保持默认单行轻盈感，聚焦或点「定时间」渐进展开日程日期/时刻预设（`今天 / 明天 / 09:00 / 14:00 / 17:00`）与按需「+ 设置截止」行（`今日 18:00 / 明天 / 3 天后 / 本月末`），跨日定日程后就近提供「立即查看 →」；清单上方新增可收起/展开的跨周期「截止提醒」细线区（支持直接勾选划去与点击跳转）；任务行展示前置日程时刻、动态截止状态与一键「延至明天」；日历月格与嵌入式 7 天周历区分普通待办黄点、定时日程黄短线、个人截止红空心菱形及当日实心/跨日空心完成绿点，并将征期徽标字号提至 `11px` 提升可读性；适配 400px 窄分栏容器换行、390px 移动端与五套皮肤原色。
+  - 同步更新 `frontend/tests/home-tasks.spec.ts`、重建 `web/static/app/`，并同步 `docs/architecture/{INTERFACES_AND_FLOWS,DATA_AND_ALGORITHMS}.md`、`docs/architecture/rules/WEB_UI.md` 与 `docs/design/WORKSPACE_UI_STANDARD.md`。
+- **验证范围与未覆盖项**：
+  - **已验证**：`vue-tsc --noEmit`（0 错误）、全量 **45 组 339 项 Vitest**、`vite build`、后端与契约 pytest（`test_home_tasks.py` 32 项、`test_api_contract.py`、`test_workspace_frontend.py`、`test_frontend_contract.py`、`test_development_documentation.py`）、`ruff check`、`git diff --check`、实机 Chrome E2E（`wave4_native_skins_e2e.mjs` 五外观 × 三视口、`wave0_ux_e2e.mjs`）及 `18769` 实屏日程/截止提醒/精确划去/原记录撤销与多布局多皮肤复检。
+  - **未覆盖**：本机真实默认配置（`127.0.0.1:8766`）、真实企业数据、正式 Windows BAT、浏览器前台拉起、系统原生选择器、应用关闭后的离线系统通知以及双平台重打包成品；未推送、未合入 `main`。
+
+### 2026-12-29 首页清空标签页与双栏办税日历 / Notion 风格 Markdown 待办工作台
+
+- **左上角 `hi.` 清空标签页与刷新协同**：
+  - 在 `stores/workspace.ts` 新增 `clearTabs()`、`restoreTabs()` 与一次性 `suppressNextAutoOpen` 守卫；在 `App.vue` 保留左上角 `.rail .brand`（`hi.`）双击只刷新当前标签页/模块的能力（240ms 防抖避免与双击冲突，空标签起始页双击同步刷新日历与待办），新增单击清空当前工作区标签页并回到首页起始工作台；在 `HomeView.vue` `.ws-tabbar` 右侧配套新增显式「清空标签」按钮，两种入口清空后均弹出 7 秒底部撤销条（`Undo Snackbar`），支持一键恢复全部已关标签与原激活项。
+- **首页日/周/月/年 Markdown 待办独立 SQLite 后端（协同 Codex `gpt-6.3-astra high` 完成）**：
+  - 新增 `src/invoice_hub/services/home_tasks.py`（独立 `runtime/local_state/home_tasks.sqlite3`，WAL 模式 + 进程打开锁 + RLock + `BEGIN IMMEDIATE` + 表级完成态 `CHECK` 约束，不存发票主数据、不改 `AppState` 与 `API_CONTRACT_VERSION`）与 `src/invoice_hub/api/routes/home_tasks.py`（5 条 `/api/v1/workspace/tasks*` 接口，同源写保护、JSON 415/413/400 重复键校验、`Cache-Control: private, no-store`），接入 `src/invoice_hub/api/app.py` 并在 `lifespan` 关闭连接。
+  - 支持 `day` / `week`（ISO-8601 周一首日跨年周）/ `month` / `year` 四维度分期、单条与最多 50 行批量 Markdown 清单导入、办税日历来源幂等去重、完成日期与 UTC 时间记录、按月日历打卡统计（区分待办与跨维度当日完成）、单日联动活动列表、删除返回原项支持撤销及按桶清理已完成项；新增 `tests/test_home_tasks.py`（15 项纯合成测试）。
+- **首页起始工作台重构（`gemini-frontend-design` 五皮肤零改色适配）**：
+  - 移除 `HomeView.vue` 旧版 `.ws-start-welcome`（「今天处理哪家公司？」与三步引导卡片；空公司首次启动仅在底部保留单行精简入口），在五套皮肤原色不变前提下构建单面双栏细线工作台 `.home-workbench`（`<= 1080px` 自动单栏堆叠），同步更新 `ink-pulse` 与 `animal-island` 装饰角标适配至 `.home-workbench`。
+  - 新增 `homeTasksMarkdown.ts`、`stores/homeTasks.ts`、`HomeMarkdownText.vue` 与 `HomeTaskBoard.vue`：左侧提供 Notion 风格 `日 / 周 / 月 / 年` 零 `v-html` 安全 Markdown 待办清单（支持加粗/斜体/代码/删除线/安全 HTTPS 链接、原地勾选划掉与完成日记录、点击内联编辑与备注、多行 `- [ ]` 粘贴批量导入、隐藏/清理已完成及复制 Markdown）。
+  - 重构 `TaxFilingCalendarCard.vue`（保留 12366 联网/离线、地区切换、月切换、300ms 悬停与点击固定征期明细及常年事项）：首页模式支持逐日点击同步切换待办周期与单日联动记录、展示待办黄点与完成绿点、高密征期折叠防重复展开、支持将官方征期一键幂等转为当日待办，并修复跨视图切回时的 `loadStatus` 并发误报。
+  - **首页可拖拽分割条与 4 款布局切换（与 Codex `gpt-6.3-astra high` 联合设计落地）**：新增 `frontend/src/homeLayout.ts`（`invoicehub.home.layout.v1` 持久化与安全最小像素夹紧计算），在空标签顶栏右侧复用「清空标签」位置提供「布局 ⌄」单选菜单（`待办在左`、`日历在左`、`上下排列`、`周历嵌入` + `恢复默认比例`），全程单实例组件渲染确保切换布局不丢失未保存待办草稿；左右两款布局采用 3 轨道 Grid 独立 12px 分割条（`setPointerCapture` + `rAF` 拖拽、实时占比浮标、双击/`Home` 复位、`Esc` 取消、方向键 16px/Shift+4px 微调、`ResizeObserver` 窄宽自动降级不覆写偏好）；「周历嵌入」在 820px Notion 单栏顶部内嵌支持跨月缓存（`stores/homeTasks.ts::ensureMonthSummary`）的 7 天周历条并可一键展开/收起完整月历；同步升级 `ink-pulse` / `animal-island` 布局菜单皮肤协调与首屏 13px 最小字号细节。
+  - 同步更新 `docs/architecture/{FILE_MAP,INTERFACES_AND_FLOWS,DATA_AND_ALGORITHMS}.md`、`docs/architecture/rules/WEB_UI.md`、`docs/design/WORKSPACE_UI_STANDARD.md` 及 `scripts/dev/{wave4_native_skins_e2e,wave0_sources_taxkb_e2e}.mjs`。
+- **验证范围与未覆盖项**：
+  - **已验证**：`vue-tsc --noEmit`（0 错误）、全量 **45 组 335 项 Vitest**（含新增 `home-tasks.spec.ts` 与 `app.spec.ts` 清空标签/撤销/双击防抖单测）、`vite build` 重建 `web/static/app/`、后端与契约测试（`test_home_tasks.py`、`test_api_contract.py`、`test_workspace_frontend.py`、`test_frontend_contract.py`、`test_development_documentation.py` 全通过）、`ruff check` 零告警、`git diff --check`、实机 Chrome E2E（`wave4_native_skins_e2e.mjs` 五外观 × 三视口、`wave0_ux_e2e.mjs`、`month_review_e2e.mjs`）以及 `18769` 实屏交互与多皮肤/390px 视觉复检（含精修后复核）。
+  - **未覆盖**：本机真实默认配置（`127.0.0.1:8766`）、真实企业数据、正式 Windows BAT、默认浏览器前台拉起、系统原生选择器弹窗、WS-18 实机扫码及基于最新代码重打的 macOS DMG / Windows ZIP 双平台成品；暂未推送、未合入 `main`。
+
+### 2026-12-29 冻结 v1.2.0 发布并完成工作区产品体验重构（M0a / M1 / M2 / M3）
+
+- **冻结放行与工作分支**：核实远端与本地 `main@b44f1f2` 仍停留在 `v1.0.0`（无 `v1.2.0` Tag、无 GitHub Release/Draft、GitHub Pages 为 404）；正式取消既有本地候选包 `dist/candidates/20261229-v1.2.0-{macos,windows}-a5cb95f/` 的发布资格，从 `codex/n3-unified-integration@a5cb95f` 切出 `codex/v1.2-ux-redesign` 实施四阶段重构（含下文 `bf97feb` 迁回的 M0b / WS-18）。
+- **M0a 与 M1-Wave B（发票目录止血、工具栏收敛与工程文案清理，`1718e52`、`56ece9b`）**：
+  - 删除破坏工具栏对齐的 `.directory-toolbar button:first-of-type { margin-left: auto }`，隐藏正常态孤立「已有」，视图切换改为下划线 Tab 并用外层 `<div>` 包裹多根节点 `DirectoryInvoices` 的 `v-show` 保活筛选与滚动；
+  - 将 `DirectoryInvoices.vue` 的 `td.status-cell` 恢复原生 `table-cell`（内层 `.status-cell__content` 渲染唯一可点击状态胶囊），彻底删除独立「编辑」文字并修复表格底线错位；
+  - 在 `DirectoryPanel.vue` 将长磁盘路径收进折叠区并附复制按钮，退场健康非监控目录黄条，收敛为动态单主按钮（`读取数据` / `更新数据` / `＋ 添加发票`）+ 统一「更新 ▾」下拉菜单（保留增量更新 / 重新汇总 / 检查变动三通道）；
+  - 清理 `AutomationInvoicingView.vue`、`AutomationEtaxReadonlyView.vue` 中的内部工程代号（`BE-P4-06` / `AUTO-04` / `INV-B01` / `SKILL.md`）与规划中占位槽位（`extensions`）。
+- **M1-Wave A（五模块导航、唯一公司上下文与单业务宿主，`926fad4`、`2e50efc`、`e11f0d0`）**：
+  - 同步更新 [工作区设计标准](docs/design/WORKSPACE_UI_STANDARD.md) 与 [页面规则](docs/architecture/rules/WEB_UI.md)；
+  - 一级导航收敛为五大业务柱（`总览 / 资料 / 核对 / 做账 / 经营`）+ 全局「工具」菜单（Teleport 弹层与键盘上下键/Esc）+ `设置`，取消公司右上角 `.company-tools` 隐藏齿轮与一级「自动化」悬停菜单，兼容全部旧路由与 `?workflow=`/`?no_skin=1`/`?batch=inbound`；
+  - 在 `stores/companies.ts`（`invoicehub.workspace.context.v2`）建立全局唯一当前公司 `selectedId` 与多公司首次显式选公司墙（`.company-wall`，不切监控目录），在 `stores/workspace.ts` 保留每家公司独立顶部标签组；
+  - 新建 `CompanyBusinessHost.vue` 统一承载凭证/工资/成本/核对/税费/单据唯一业务实例，消除双挂载；为 `WorkspaceSidebar.vue` 补齐文档级 `Escape` 监听关闭通知中心/菜单/切换器。
+- **M2（银行流水独立只读接口、受控对账单 PDF 预览与四页签主视图，`d10b40c`）**：
+  - 新增 `src/invoice_hub/services/company_bank_transactions.py` 与 `company_bank_previews.py`，修复 `company_bank_layouts.py` 精确银行目录绑定，并在 `api/routes/companies.py` 注册 `GET /api/v1/companies/{id}/bank/transactions`（`include_in_schema=True`，支持 `X-InvoiceHub-Bank-Snapshot` 409 隔离、原始 `StatementRow` 收支不翻转、全快照 `match_receipts()`、独立完整性标记、同尾号消歧与多币种禁求和）与 `/bank/statement-preview-jobs*`（HMAC 绑定、PDF-only、全路径符号链接/stat/SHA-256 校验，CSV/XLSX 返回 `page: null` + `source_row`）；保持 `API_CONTRACT_VERSION` 与 Tauri 强制握手清单不变；
+  - 前端新增 `BankWorkspace.vue`（`逐笔流水 / 回单匹配 / 月度汇总 / 文件与导入` 四页签）、`BankAccountSummary.vue`、`BankSourceIssues.vue`、`BankTransactionTable.vue`、`BankReceiptList.vue` 与右侧 `BankTransactionDrawer.vue`，并接入 `DirectoryPanel.vue` 与 `SourcePreview.vue`（动态标题「对账单原件 / 回单原件 / 原票」）；银行首屏不再常驻版式表与属期说明。
+- **M3（公司总览瘦身、独立 `/review/monthly` 全宽月度核对与四级提示层级，`e79cb93`）**：
+  - 瘦身 `CompanyOverview.vue`：迁出嵌入式月度核对矩阵、完整按月大表、完整项目表与原始凭证缩略图墙，保留页面独立期间切换（明确年月，不门控核对）、6 张票面口径 KPI 卡与税费条、新增最近银行余额摘要卡（直读 `ledger.bank`）、最多 5 条优先待办卡及直达「月度资料核对」入口；
+  - 新增独立全宽路由 `/review/monthly` 与 `/review/monthly/:month/:kind?until=YYYY-MM`，拆分 `composables/useMonthReview.ts`、`MonthReviewMatrix.vue`、`MonthReviewDetail.vue`、`MonthReviewBankDetail.vue`、`MonthReviewInvoiceDetail.vue`、`MonthReviewDeductionDetail.vue` 与 `MonthReviewEvidence.vue`；
+  - 银行与回单核对明细直连 M2 `BankTransactionTable` / `BankReceiptList` / `BankTransactionDrawer`（12/12 单次渲染 12 笔流水，不再重复渲染应收/应付两套流水；无发票目录的纯银行公司可独立核对）；待办改用结构化数字生成（废弃 `"12/12 笔"` 正则解析）；保留后端 `review.sources` 无发生校验；返回矩阵恢复 `until`、滚动位置、焦点单元格与草稿选择；
+  - 解除 `CompanyVouchers.vue` 内嵌核对弹窗，改由统一路由跳转至 `/review/monthly/...?from=voucher` 并拆离失活监听，返回 `/bookkeeping` 时完整保留已选凭证、筛选与未保存分录改动；修复 `CompanyBusinessHost.vue` 首入 `monthly` 账簿 watcher 缺少 `{ immediate: true }` 隐患。
+- **预览走查微调（`575b249`、`4dc1fd5`、`7a39cce`）**：修复总览「优先待办」胶囊拉伸与操作按钮三行折行、消除 `/review` 重复标题；按用户预览反馈还原左栏「临时识别」（总览下方）与侧栏最顶部固定置顶三项快捷入口（`全局搜索发票 ⌘K`、`服务器链接（试验版）`、`税务知识库 · 办税日历`，位于公司切换器上方），将左栏「经营」与「核对」对调位置，精简「工具」菜单为 `单文件 OCR / 电税只读核对 / Agent 与 MCP`。
+- **工作区视觉去 AI 味升级、字体设置与全皮肤动效跟进（`5b68bfa`）**：
+  - 在完整保留现有 4+1 套皮肤原色设计、原 `hi.` 品牌块、原 WS-18 3D 咖啡杯与侧栏清晰字号的前提下，按极简台账排版重构 `CompanyPanel.vue` 与 `CompanyOverview.vue`：移除套娃卡片与重复双主按钮，收口为单一主操作「月度资料核对」，构建非对称双栏台账（三项大字号 `tabular-nums` 票面往来 + 直读 `ledger.periods` 的近 6 月票面节奏柱 + 右侧竖线税务台账）与细线双栏待办/银行账户布局；同步升级 `BankAccountSummary.vue` 细线 4 栏指标带与圆点状态条。
+  - 新增 `frontend/src/typography.ts`，在 `main.ts` 首屏挂载前同步应用字体变量，并在 `SettingsPreferencesPanel.vue` 新增「系统正文字体与字号」配置（4 套预设 + 13–16px 挡位 + 可选本机自定义字体与实时预览，纯浏览器端持久化）。
+  - 重设计 `App.vue` + `prototype.css` 左下角 `.rail-power` 系统开关为带状态圆点的多皮肤硬件按键风格，为全站按键、分段切换、下划线页签、浮层菜单与右侧抽屉补齐显式属性缓动动效（遵守 `prefers-reduced-motion`），并同步适配 `web/static/skins/ink-pulse/skin.css` 与 `web/static/skins/animal-island/skin.css`。
+- **与 Codex 联审收口（彻底脱敏、回单超 100/200 条服务端分页、409 全入口锁死、窄屏补丁与多模块精修，`98a4146` 及本补强提交）**：
+  - **严格脱敏**：清除 `SettingsPreferencesPanel.vue` 字体实时预览、`frontend/tests/{month-review-navigation,bank-workspace,companies}.spec.ts` 与 `tests/test_source_move.py` 中全部真实公司名称、金额、支行、账号及尾号并重建 `web/static/app/`，已跟踪源码、测试与构建产物（`git grep`）脱敏复扫达 0 命中（本机被忽略的旧打包暂存目录 `src-tauri/.public-preview-staging/snapshot/` 与旧未推送提交历史残留另行披露，待用户授权清理）。
+  - **银行回单服务端分页与按月独立计数**：扩展 `/api/v1/companies/{id}/bank/transactions` 的 `match_status` 支持回单视图专属 `standalone` / `undated`，并对 `view!=receipts` 传 `standalone|undated` 与 `view=receipts` 传 `ambiguous` 均严格返 422（保持 `API_CONTRACT_VERSION` 不变），新增范围/关键词过滤后的全量 `receipt_counts` 与按月精确 `standalone_receipts_by_month`（消除 `MonthReview.vue` 200 条截断）；将 `BankReceiptList.vue` 重构为受控服务端分页组件并接入 `BankWorkspace.vue` 与 `MonthReviewBankDetail.vue`。
+  - **409 `BANK_SNAPSHOT_STALE` 全入口锁死**：在 `BankWorkspace.vue` 与 `MonthReviewBankDetail.vue` 发生 409 时立即清定时器、递增请求代次、归零加载态、清空旧载荷与选择并锁死行点击、预览、翻页、筛选、页签、账户/月份下拉、关联折叠区、外部 `＋ 添加文件`（联动 `DirectoryPanel.vue`）与「确认无发生」（联动 `MonthReviewDetail.vue`），显式重读时自动清空失效 `account_ref` 防止 422 恢复死锁，重读失败保持锁定直至新快照成功返回。
+  - **窄屏、铃铛防挤压、左栏浮层防遮挡与 5 项模块一致化精修**：合入 Codex `bank-mobile.patch`（`.bank-workspace / .review-bank-detail` `minmax(0,1fr)` 防止宽表挤出筛选栏，并在 `month_review_e2e.mjs` 增 `390px / 786px` 容器边界断言）；锁定 `.ws-head-button` 为 `flex: none; 32×32px` 并将 `.ws-icon-badge` 外移至右上角，消除窄侧栏下红点盖住通知铃铛的问题；修正 `tooltip.ts` 使桌面左栏 `.rail` 内按钮的 `v-tooltip` 统一向右弹出并垂直居中（附五皮肤协调样式），同时收敛 `.brand`/`.rail-link`/`.appearance-toggle`/`.rail-power`/`.rail-sponsor` 悬停缩放上移，避免覆盖相邻图标；修复 `button.link.review-cell-btn--ok/warn/muted` 优先级、`CompanyOverview.vue` 节奏柱负值/零值展示与 `aria-label`、`CompanyPanel.vue` 剪贴板不可用误报；同步精修 `WorkspaceSettings.vue`（补齐 `.settings-nav > a.link` 主题样式与筛选框占位）、`CompanyCostsV2.vue`（两级页签层级与窄屏横滚）、`CompanyVouchers.vue`（细线步骤条与静默资料覆盖入口）、`WorkspaceConsistency.vue`（细线 KPI、语义变量、等宽数字与 `aria-pressed`）及 `TaxKnowledgeBase.vue`（精简次要元信息层级）。
+- **验证范围与未覆盖项**：
+  - **已验证**：`vue-tsc --noEmit`（0 错误）、全量 **44 组 329 项 Vitest**（含新增 `bank-workspace.spec.ts` 409 全锁/失效账户防 422 死锁/失败保锁与 110 条回单分页测试、`typography-and-overview.spec.ts` 脱敏示例断言）、`vite build` 重建 `web/static/app/`、**8 组后端与契约测试（180/180，含 `test_company_bank_transactions.py` 220 条回单分页与双向跨视图 422 校验、OpenAPI/Tauri 生命周期、前后端契约与 19 项文档契约）**、`ruff check` 零告警、已跟踪源码与构建产物（`git grep`）脱敏复扫 0 命中、`git diff --check`；以及 **4 组隔离实机 Chrome E2E**（`month_review_e2e.mjs` 含 `390px/786px` 银行容器断言、`wave0_ux_e2e.mjs`、`n1_automation_agent_e2e.mjs`、`wave4_native_skins_e2e.mjs`，覆盖五外观与 `1440/1280/390` 视口）和 `18769` 实屏视觉复核。
+  - **未覆盖**：本机真实默认配置（`127.0.0.1:8766`）、真实企业数据走查（`18766` 保留不动）、正式 Windows BAT、默认浏览器前台拉起、系统原生选择器弹窗、WS-18 实机四张收款码扫码、独立 `bank_transactions_e2e.mjs` / `sponsor_e2e.mjs` 专项浏览器脚本，以及基于重构后代码重新构建的 macOS DMG / Windows ZIP 双平台成品验收；旧未推送提交 `d10b40c`/`e79cb93`/`5b68bfa`（及本机被 git 忽略的旧暂存目录 `src-tauri/.public-preview-staging/snapshot/`）中仍残留历史测试/预览敏感字样，推送远端或重打成品前须经用户授权净化清理；未推送、未合入 `main`、未发布。
+
+### 2026-12-29 迁回开源支持与离线赞赏（M0b / WS-18）
+
+- 在 `codex/v1.2-ux-redesign@1718e52` 从本地 `codex/ws18-sponsor-hold@f8e3ef6` 定点迁回[开源支持](docs/SPONSOR_DONATION_DESIGN.md)。保留 1.2.0、M0a 目录界面、下载条件和官网滚动观察优化。未发布。
+- 导航与关于页共用一个由用户打开的弹窗，官网和仓库入口指向 `#sponsor`。切换档位立即移除旧码，失败时提示缺图。重建工作区静态产物。测试核对应用 10 项、官网 7 项、7 对镜像及 4 张收款码的固定 SHA-256。
+- 启动时在首次事件前记录首次启用时间，旧库从有效历史事件回填。关于接口只读，异常时隐藏陪伴天数。反馈沿用字段白名单，诊断支持包排除相关字段和可能暴露金额的访问日志行。
+- 本地通过前端类型检查、313 项前端测试、构建、16 项官网测试及指定 9 个 Python 文件的 191 项测试。补测反馈、文档、经典页面交互和隔离 localhost 下五种外观的资源响应。构建提示字体在运行时解析及大文件，发行测试有 SWIG 弃用警告。
+- 系统 Chrome 启动退出，内置浏览器不可用。未完成五种外观和 390px 的浏览器目检、实机扫码、真实默认配置、Windows BAT、浏览器前台拉起、系统原生选择器或双平台成品验收。
+
+### 2026-12-29 修复 macOS 监控僵尸回收与关机超时，新增 Windows x64 便携 ZIP 构建工作流
+
+- **macOS 真机预览包实测缺陷修复**：
+  - `src/invoice_hub/services/monitor_bridge.py`：新增模块级 `_SPAWNED_PROCESSES` 登记与 `_reap_spawned_process()`（在 `status()` / `stop()` 检查 `is_pid_alive()` 前调用 `proc.poll()`），根治 `MonitorBridge` 跨请求重建导致 POSIX 监控子进程优雅退出后沦为僵尸（`Z`）、`bridge/stop` 硬等 20.5 秒并误报 `forced=True` 的真机问题；新增跨平台回归单测 `tests/test_monitoring.py::test_monitor_bridge_stop_reaps_child_without_forced_timeout`。
+  - `src/invoice_hub/api/main.py`：`uvicorn.run()` 增加 `timeout_graceful_shutdown=5`，防止桌面 WebView 长连接在 `/api/v1/server/shutdown` 发送 `SIGTERM` 后拖住 `127.0.0.1:8766` 释放；同步在 `tests/test_api_contract.py` 锁定该参数，并在 `docs/architecture/COMMENT_RATIONALE_MAP.md` 记录设计原因。
+- **Windows 临时识别跨进程并发共享冲突修复**：
+  - `src/invoice_hub/services/temporary_recognition.py`：为 `_read()` 与 `_write()` 增加参照 `document_index._write_cache_json` 的 Windows 瞬态 `PermissionError`（`winerror in {5, 32, 33}`）有界短重试，根治 `edaeeed` 远端 Windows CI 捕获的父进程轮询与子进程原子替换会话 JSON 撞锁误报 404 问题；新增 `tests/test_temporary_recognition.py::test_session_read_and_write_retry_windows_sharing_without_hiding_permanent_errors`，并在 `docs/architecture/COMMENT_RATIONALE_MAP.md` 同步设计原因。
+- **Windows x64 无签名便携 ZIP 自动构建工作流**：
+  - 新增 `.github/workflows/windows-portable-zip.yml`（同步登记至 `docs/architecture/FILE_MAP.md`），支持 `workflow_dispatch` 与发版分支定向触发，在官方 `windows-latest`（x64）上准备纯净 Python `3.14.6` x64 运行时与 Java 21 OFD 预览组件，执行 `scripts/dev/tauri_windows_portable.py build/verify` 及隔离无头后端/监控/原生 OFD 渲染烟测，并仅上传 5 项发行产物与烟测报告至 Actions Artifact（不签名、不创建 Release、不修改 Pages）。
+- **验证范围与未覆盖项**：
+  - **已验证**：`tests/test_temporary_recognition.py`、`tests/test_document_index.py`、`tests/test_monitoring.py`、`tests/test_api_contract.py`、`tests/test_development_documentation.py`、`tests/test_windows_release_contract.py`、`tests/test_tauri_windows_portable.py`、`ruff`、`mypy`、`compileall`、`build_core._collect_source_files()`（359/359）与 `git diff --check`；`edaeeed` 已在 `windows-latest` x64 跑通 `Windows portable ZIP #52454175882` 全流程与本机双端收据/双 Feed 锁步门禁，本轮修复将随新 RC 提交复跑远端 7/7 CI 与同源双端成品闭环。
+  - **未覆盖**：本轮新增工作流须待推送远端在 `windows-latest` x64 实跑验证；真实 Windows 10/11 交互实机（正式 BAT、浏览器前台、系统原生选择器、中文空格路径与升级回退）、真实脱敏业务副本（三轮余 22 项）及签名公证仍待后续补验。
+
+### 2026-12-29 独立升版至 v1.2.0 并同步全量派生清单与真值文档
+
+- **产品与派生身份同步至 `1.2.0 / stable`**：
+  - 在 `codex/n3-unified-integration@00c4c66` 通过全部 6 类 7 项远端 CI（`#52348669599`）并收口 `AUTO-06A/B` 待办记录（`38ce7dd`）后，经用户授权执行独立升版提交：将 `src/invoice_hub/version.py` 的 `PRODUCT_VERSION` 与 `PYTHON_PACKAGE_VERSION` 由 `1.0.0` 升至 `1.2.0`（保持 `RELEASE_PYTHON_VERSION = 3.14.6`、`UPDATE_CHANNEL = stable`、`MACOS_BUILD_NUMBER = 1` 与 `updater.enabled = false` 不变）。
+  - 执行 `scripts/dev/tauri_version_sync.py --check → --write → --check`，同步全部 20 个派生目标（`package.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock` 仅宿主包版本、5 份 `src-tauri/tauri*.conf.json`、`docs/release/WINDOWS_{REPACKAGE,PUBLIC_PREVIEW}_CONFIG.json`、`THIRD_PARTY_NOTICES.md`、`.github/workflows/windows-public-preview.yml` 及 8 份双端构建/验证/烟测脚本，PowerShell 脚本保持纯 CRLF）。
+  - 按 Wave 2 独立复核清单同步 `IMPLEMENTATION_STATUS.md`、`docs/BRANCH_STATUS.md`、`docs/DEVELOPMENT_ARCHITECTURE.md`、`docs/architecture/PLATFORM_ARCHITECTURE.md` 与 `docs/release/RELEASE_READINESS.md`，明确开发线版本源为 `1.2.0 / stable`、公开下载与 `main@b44f1f2` 仍保持 `v1.0.0`（首页 `README.md` 留待双端实机成品与正式发布阶段再切）。
+- **验证范围与未覆盖项**：
+  - **已验证**：`tauri_version_sync.py --check`（`1.2.0`）、`ruff check src tests scripts`、`mypy`（5 模块）、`compileall`、`build_core._collect_source_files()`（**359/359**）；29 组发行/更新/双 Feed/Tauri/About/迁移/文档/API/MCP Python 回归全通（含 `tests/test_development_documentation.py` **19/19**，11 项 Windows 专属在 macOS 跳过）；四阶段跨版本演练 `scripts/dev/rehearse_upgrade.py`（`v1.0.0@ba259c3 → v1.2.0 → 重启 → 回退`）；Rust 1.85.0 `cargo fmt --check` / `cargo clippy --locked --all-targets -- -D warnings` / `cargo test --locked`（**115/115**）；`vue-tsc --noEmit`、36 文件 **309/309 Vitest**、双次 `vite build` 与既有 `web/static/app/` 逐字节一致；官网 Node **15/15**、经典前端 Node **41/41**、经典 JS 语法检查、`stage_pages_site.py`（10 项官网资产）与 `git diff --check`。
+  - **未覆盖**：本笔 `1.2.0` 升版提交尚未推送远端复跑 CI、未合并 `main`、未打 Tag、未部署 Pages；真实脱敏业务副本（三轮 15/37 余 22 项）、真实默认配置 `8766`、正式 Windows BAT、浏览器前台拉起、系统原生选择器、签名公证以及双端实际成品打包、安装、升级与回退验收仍待执行。
+
+### 2026-12-28 登记外部清单转开票预备与本地税编赋码待办（AUTO-06A/B）
+
+- **待办规划登记（纯文档，无代码变更）**：
+  - 在 `docs/PRODUCT_BACKLOG.md` 新增 [AUTO-06](docs/PRODUCT_BACKLOG.md#auto-06)（拆分两期）：
+    - [AUTO-06A](docs/PRODUCT_BACKLOG.md#auto-06a)（一期，先入待办择机更新）：纯后端 + MCP 底座——用户自备官方《商品和服务税收分类编码表》10 级列无损拼 19 位解析与 SHA-256 缓存、扩展 `invoicing_suggestions.py` 纳入本公司进项 XML 与本地税编表冷启动多级召回（A/B/C 分级且不静默入核准档案）、新增 `invoicehub.tax_code_search` 与 `invoicehub.invoicing_prep_preview` 两个纯 L0 只读 MCP 工具，以及免购方 `mx;20250501` 明细导入表与受控录票 JSON 后端输出。
+    - [AUTO-06B](docs/PRODUCT_BACKLOG.md#auto-06b)（二期，目标版本 `v1.2.x`）：工作台 UI 闭环——「清单转开票预备」页面（Excel/Tab 粘贴/`COST-08` 三源入模）、A/B/C 核对高亮、只读税编树侧栏浏览器、显式「记住到核准档案」以及 `mx;20250501` / `pt:20260401`（含限额拆票）/ 受控录票 JSON 三出口一键交付。
+  - 同步更新 `docs/PRODUCT_BACKLOG.md` 的「近期交付与开发顺序」与「待办总览」表；严格遵守公开脱敏与零第三方未授权二进制入仓红线。
+- **验证范围与未覆盖项**：
+  - **已验证**：`tests/test_development_documentation.py` 文档契约与本地链接检查、`git diff --check` 与脱敏/路径检查。
+  - **未覆盖**：本轮仅登记待办文档，未修改任何产品代码、未运行无关全量回归，未提交或推送。
+
+### 2026-12-28 拆出 WS-18 打赏至本地保留、完成推前收口与首轮跨平台 CI 修复
+
+- **分支拆分与零个人码历史净化**：
+  - 按用户要求将 `WS-18` 开源打赏模块（3D 翻转热咖啡杯、弹窗、本地陪伴天数、官网 `#sponsor`、`.github/FUNDING.yml` 与 4 张个人收款码）完整保存在纯本地分支 `codex/ws18-sponsor-hold`（不推送），并即时删除此前已推送的 `origin/codex/n3-unified-integration`；从 `963776c` 干净重建 `codex/n3-unified-integration`，完整保留无签名双平台手工下载更新、GitHub Pages 门禁与 `codex/release-readiness@b7366e4` 合流成果并从干净 Vue 源码双次重建 `web/static/app/`（`app.js` `11170136...`、`app.css` `f5ba6fef...`，逐字节一致），全提交历史零个人收款码对象。
+- **推前护栏、REL-02 许可、隔离 `HOME` OFD 与跨平台 CI 修复**：
+  - 应用 Rust 1.85 格式修复（`src-tauri/src/host_rpc.rs`、`main.rs`）并修复首轮 Windows Rust CI 检出的 `src-tauri/src/askpass.rs:121` 冗余 `mut`/`&mut` Clippy 告警。
+  - 修复第二轮远端 CI 检出的两项跨平台问题：① 还原 `src/invoice_hub/services/about.py` 宿主更新锁冲突分支直接返回 `busy_result()`，消除 `macOS ARM64 Python` 上 `tests/test_tauri_host_rpc.py` 的唯一失败；② 用手动重置 Win32 关闭事件（`_winapi.CreateEventW`）与 `WaitForMultipleObjects` 重写 `src/invoice_hub/platform/agent_pipe.py::PipeListener`（消除关闭与 `ConnectNamedPipe` 竞态死等并校验 `GetOverlappedResult` 995 错误码）、在 `src/invoice_hub/mcp/transport.py::Channel` 为 Windows 管道补充 `CancelIoEx` 与 0.25s 分片轮询、在 `tests/test_agent_activity.py` / `tests/test_mcp_stdio.py` 增加子进程超时强杀防孤儿句柄，并在 `.github/workflows/ci.yml` 的 Windows 作业启用 `PYTHONUNBUFFERED=1` 及 `tests/conftest.py` 可选单测超时看门狗（经 `os.dup(2)` 绕过 `--capture=fd` 吐全线程堆栈），补齐 `tests/test_agent_gateway.py` 管道关闭竞态单测。
+  - 修复 Windows CI 看门狗定位的跨平台性能与环境根因：① 将 `src/invoice_hub/storage/parse_cache.py::ParseCache` 改为每 512 次写盘批量提交（`prune()`/`close()` 自动 `flush()`，60 秒内命中跳过 `last_used` 写盘，保持无 `-wal`/`-shm` 伴随文件的 `DELETE` 日志模式），将 Windows 万文件用例从 >20 分钟压至 44.6 秒，并补齐 `tests/test_cache_governance.py` 批量提交持久化单测；② 修正 `src/invoice_hub/platform/agent_pipe.py` 在 CPython 3.14 Windows 下误调 `_winapi.CreateEvent` 为 `_winapi.CreateEventW(0, True, False, None)`；③ 修正 `src/invoice_hub/mcp/transport.py::connect()` 传整数 `_winapi.NULL`（`0`）调用 `_winapi.CreateFile` 并补充 `ERROR_PIPE_BUSY`/`ERROR_SEM_TIMEOUT` 建连重试（新增 `test_agent_gateway.py` 跨平台单测）；④ 修正 `src/invoice_hub/cli.py::_write_json_line()` 直接向 `sys.stdout.buffer` 写 UTF-8 字节，避免 Windows `cp1252` 管道输出中文触发 `UnicodeEncodeError`（`ValueError` 子类）被误报为 `INVALID_ARGUMENTS`（新增 `test_mcp_stdio.py` 回归单测）；⑤ 为 `tests/test_mcp_stdio.py` 2 MiB 越界帧参数化用例补齐短 `ids=`（消除 Windows `PYTEST_CURRENT_TEST` 32 KiB 越界与 31 分钟控制台打印冻结）、为 11 个测试文件全部 104 处 `read_text()`/`write_text()` 补齐 `encoding="utf-8"`、为 5 处 `SKILL` 测试写入补齐 `newline="\n"`、为 3 组无外网 socket 测试仅对 `os.name == "nt"` 放行 `127.0.0.1`/`::1` 本机回环，并加固 `monitor_bridge.py` `stdin=DEVNULL` 与 `test_monitoring.py` `try/finally` 清理。
+  - **远端 6 类 7 项 CI 全绿（`00c4c66`，`CI #52348669599`）**：`Python static analysis`（19s）、`Workspace frontend (Vue)`（37s）、`Tauri host Rust (macos-15)`（49s）、`Tauri host Rust (windows-latest)`（73s）、`Synthetic browser regressions (Linux)`（215s）、`macOS ARM64 Python and release static checks`（664s）、`Windows Python and release contracts`（1549s，2,142 通过 / 12 跳过 + 全部 8 步）全部通过；另有 `macOS reference shell`（`#52241162891`）在 `dc7f629` 上通过。
+  - 修复首轮 Linux `browser-e2e` CI 检出的 `scripts/dev/cost_v2_e2e.mjs:193` 跨导 `pytest` 测试文件缺陷，在 `scripts/dev/cost_v2_fixture.py` 内置无 `pytest` 依赖的合成 `pt:20260401` 模板生成器；同步修复 `scripts/dev/classic_home_e2e.mjs` 按页面锁定 `page-bookkeeping.js` / `page-settings.js` 版本，以及 `scripts/dev/smoke_windows_portable.ps1`（保留 CRLF）和 `tests/test_windows_release_contract.py` 的动态模板/图标校验，动态化 `tests/test_update_service.py` 与 `tests/test_manual_update_metadata.py` 下一补丁版本号。
+  - 加固 `src/invoice_hub/release/manual_update_metadata.py` 强制三类收据 `verification.complete=true`；加固 `scripts/dev/stage_pages_site.py` 新增 `_validate_output_dir()` 防误删非专用/非空未知目录、按文件存在性用 `_read_json_object()` 阻断 JSON `null` 绕过，并在 `.github/workflows/pages.yml` 启用 `--require-paired-feeds`。
+  - 修正 `THIRD_PARTY_NOTICES.md` 与 `src/invoice_hub/about_documents.py` 的 `Pillow 12.3.0` 许可为 `MIT-CMU`，在 `web/static/skins/animal-island/fonts/` 补齐 `OFL-Nunito.txt`、`OFL-ZenMaruGothic.txt`、`OFL-NotoSansSC.txt` 并登记汇总表（含 `ZCOOL KuaiLe`）；在 `src/invoice_hub/services/ofd_rendering.py` 新增 `_font_loader_user_and_roots()`，通过匹配 `Path.home()` 的 `-Duser.name` 最小权限修复隔离 `HOME` 下原生 OFD 字体扫描权限边界（不改 Java 适配器，保持 `COMPONENT_SOURCE_FINGERPRINT` 不变）。
+- **验证范围与未覆盖项**：
+  - **已验证**：`git rev-list --objects main..HEAD` 零赞助/收款码审计通过；`build_core._collect_source_files()` **359/359** 通过；`vue-tsc --noEmit`、36 文件 **309/309 Vitest**、双次 `vite build` 逐字节一致、官网 Node **15/15**、经典前端 Node **41/41**、`node --check web/static/js/page-settings.js`；Rust 1.85.0 `cargo fmt --check` / `cargo clippy --locked --all-targets -- -D warnings` / `cargo test --locked`（**115/115**）；隔离 `HOME` 下 `tests/test_ofd_rendering.py`（**29/29**，含 6 项原生渲染）+ 15 组关联 Python 回归合计 **306 通过 / 11 项 Windows 专属跳过**；`tauri_version_sync.py --check`（`1.0.0`）、`stage_pages_site.py --require-paired-feeds`（10 项官网资产）、`ruff`、`mypy`（5 模块）、`compileall`、`git diff --check`；隔离无头 Chrome `browser_e2e.mjs --repeat 1 --verify-refresh-guard`（`workspace`/`costs`/`classic` + 整表重绘守卫）与 `wave0_ux_e2e.mjs` 全部通过。
+  - **未覆盖**：本轮保持 `version.py = 1.0.0`，待推送干净分支跑通远端 6 类 7 项 CI 后再统一升版 `1.2.0`；另仍未覆盖真实业务副本（三轮 15/37）、真实默认配置（`8766`）、正式 Windows BAT、浏览器前台拉起、系统原生选择器、签名公证及双端成品实机安装与升级回退。
+
+### 2026-12-26 支持无签名双平台手工下载更新与双文件兼容 Feed
+
+- **无签名双平台手工下载更新与双文件锁步生成**：
+  - 在 `src/invoice_hub/version.py` 拆分主更新源 `UPDATE_FEED_URL`（`.../updates/stable/manual.json`）与旧版兼容源 `LEGACY_UPDATE_FEED_URL`（`.../updates/stable/latest.json`）；新建 `src/invoice_hub/release/manual_update_metadata.py`（`scope="dual-platform-manual"`，禁含 `macos-arm64-sparkle`，强制收据 `verification.complete=true` 与同源 `source_commit`/`core_build_id` 校验），一次性锁步生成并复核 `manual.json` 与 `v1.0.0` 兼容 `latest.json`。
+  - 升级 `src/invoice_hub/services/update_service.py`、`src/invoice_hub/services/about.py`（新增 `POST /api/v1/about/links/download` 白名单直下与 `can_direct_download`/`can_auto_install` 标记）、`frontend/src/components/SettingsAboutPanel.vue` 与经典 `web/templates/settings.html` / `web/static/js/page-settings.js?v=20261226-manual-update-1`；新建 `scripts/dev/stage_pages_site.py`（含 `output_dir` 误删保护、JSON 对象存在性校验与 `--require-paired-feeds` 成对门禁）及 `.github/workflows/pages.yml`。
+  - 注：`WS-18` 开源打赏方案（含个人收款码）已按用户要求单独拆出保存在纯本地分支 `codex/ws18-sponsor-hold`，不进入本发版候选与公开远端分支。
+
+### 2026-12-24 演练新版合流、升级和回退并保护旧版设置
+
+- 在 `codex/release-readiness@5249000` 将[原清单剩余 22 项](docs/release/RELEASE_READINESS.md#open-22)分为 3 项只读、12 项副本、7 项平台验收。增加合成样本生成与实际读回测试。两家公司 102 个成本文件去重后 101 张，核对三项金额、标签、同号、银行、抵扣、工资与社保。真实验收勾选不变。
+- 对照公开 v1.0.0 与当前宿主，区分两端桌面用户状态和 Windows 包内设置。独立安装导入曾在偏好损坏后留下新配置，缺少运行目录键时也与启动器解析不一致。现先校验再暂存备份，拒绝嵌套包、共享运行目录及设置链接，第二份替换失败时回滚首份。保持原白名单。断电、外部并发修改与恢复失败仍需检查备份。
+- 旧版建档、新版重建和重启、旧版复读使用四个隔离进程。独立分支通过 298 项、跳过 11 项 Windows 测试。另在临时副本合入 `9dbbc4a` 预演，698 项通过、12 项 Windows 专属跳过，四组无头 Chrome 通过。叠加 `963776c` 后 45 项通过。两次前端快照各通过类型检查和 308 项 Vitest、重复构建及核心归档比对。保留 Vite 体积和 Python SWIG 弃用提示。
+- 只使用合成资料与 macOS 上的 Python 3.14.7。未测试真实默认配置、正式 BAT、浏览器前台、原生选择器、签名公证、双端成品安装与回退、真实业务及远端 CI。未冻结版本、合入 main、推送或发布。
+
+### 2026-12-24 独立准备新版发行并修复核心组包扫描阻断
+
+- 先建立[新版发版清单](docs/release/RELEASE_READINESS.md)，列出独立准备、冻结后顺序、发布说明草稿、双端升级与回退、业务副本及验收证据。独立工作树基于 N3 已提交快照 `bc9e892`，保留在建工作。产品版本仍为 1.0.0，未开启公开更新。
+- 扩展版本同步校验，覆盖桌面锁、Windows 覆盖配置、验包器、构建脚本、工作流和第三方声明。写入前检查缺失和歧义，保护依赖版本与换行。临时 Git 副本模拟 1.2.0，125 项通过，11 项 Windows 专属测试跳过。演练不构成定版。
+- 真实组包输入扫描命中 SFTP 私钥示例。改为描述首尾行并重建工作区，原扫描规则不变，新增实际核心收集和反向拦截测试。关于页缺版本时不再显示旧版号。同步联网日历、外部客户端读取与吊销说明，补齐四项 macOS 依赖声明并自动核对组件版本。官网修正旧候选文案，表格读屏标签改为相对局部容器定位，避免 390 像素视口出现整页横滚。
+- 本地 macOS、Python 3.14.7 聚焦回归 495 项通过、11 项 Windows 专属跳过，另在带独立虚拟环境的副本通过 15 项 MCP 测试。通过前端类型检查、307 项 Vitest、两次构建字节对照、354 个核心输入扫描、15 项官网测试、Ruff 与编译检查。隔离无头 Chrome 覆盖来源与税务、工作区、皮肤、经典首页、成本、官网和离线说明。保留 Vite 体积提示。
+- 未覆盖真实业务与默认配置、正式 Windows BAT、浏览器前台拉起、原生选择器、双端打包成品、签名公证、升级回退实机与远端 CI。未推送、合并或发布。
+
+### 2026-12-24 落地发票 10 字段待核对核对闭环与公司级一致性中心（WS-17）
+
+- **登记待办与 10 字段发票核对后端闭环（[WS-17](docs/PRODUCT_BACKLOG.md#ws-17)）**：
+  - 在 `docs/PRODUCT_BACKLOG.md` 正式登记 `WS-17`（全本地目录 10 字段发票核对补录 + 激活公司级「一致性」中心与银行流水一致性核查）。
+  - 在 `src/invoice_hub/monitoring/state.py` 将 `MANUAL_OVERRIDE_FIELDS` 扩至 10 个票头字段（`销售方`、`购买方`、`开票金额`、`发票号码`、`开票时间`、`税率`、`发票类型`、`特定业务类型`、`除税价`、`税金`），同时严守 `EDITABLE_FIELDS`（Excel 自动同步保护边界）维持 3 字段不变；人工补全 `发票类型` / `特定业务类型` 后同步收口 `类型识别状态` 为 `ok` 并清除待核对说明，并留存 `original_fields` 原始识别快照支持一键恢复。
+  - 在 `src/invoice_hub/storage/generations.py` 升级 `publish_exports()` 支持透传 `source_exported` 与原子暂存文件，确保对非监控本地目录的修订仅更新本机工作区投影、绝不向未监控源目录写出汇总文件；在 `src/invoice_hub/projections/costs.py` 新增 `CostProjectionService.sync_invoice_header_override()`，保存手改后在同把 `sync_write_lock()` 内轻量同步既有 `成本发票明细.csv` 票头并重算 `发票校验` 与 `开票参考`（不重扫原始发票、不改 `成本开票状态.json`）。
+  - 在 `src/invoice_hub/services/invoice_list.py` 统一使用 `canonical_path()` 归一化手改路径键（兼容历史原键），补充 `review_reasons` 与 `ledger_warnings`，增加合法票种/金额格式与 `|除税价 + 税金 − 开票金额| <= 0.01`（提交除税价或税金时）的 `422` 校验（兼顾历史仅改金额调用）以及 `reset: true` 一键恢复原始识别；在 `src/invoice_hub/services/company_views.py` 与 `src/invoice_hub/api/routes/companies.py` 开放面向全部本地公司发票目录的详情、10 字段手改与只读原票预览/打开接口（远端只读来源继续拒绝写入与本地预览）。
+- **激活公司级「一致性」与银行流水核查中心**：
+  - 新建 `src/invoice_hub/services/company_consistency.py` 并注册 `GET /api/v1/companies/{company_id}/consistency`，面向任意已登记公司只读聚合四类核查：全目录待核对发票与缺除税价/税金清单、银行流水一致性（复用 `company_bank`、`bank/checks.py` 与 `BankLayoutService.index(..., files=True)` 暴露逐笔余额断链、期末不符、页脚合计、跨月断档/重叠/期初衔接、重复行、整月证据不全及未识别/断链文件，并支持一键跳转银行流水目录）、跨目录同票多格式差异，以及目录刷新状态与 `bank_flow_dir` / `input_deduction_dir` 属期放错检查；旧版 `/api/v1/consistency-report`、经典 `/consistency` 与 MCP `consistency_report` 保持兼容。
+- **前端左右分栏核对弹窗、目录入口、公司级一致性页与经典详情页**：
+  - 将 `frontend/src/components/InvoiceManualEditModal.vue` 升级为宽屏左右分栏核对弹窗（左侧复用 `InvoicePreviewZoomStage` 支持 PDF/OFD 缩放划词与 XML 原文，右侧 10 字段表单支持任意两项金额实时推算第三项、法定税率一键采纳、三项守恒状态条、原始识别值对照、「保存并核对下一张」及「恢复原始识别」，`<= 860px` 自动切为分标签页）。
+  - 在 `frontend/src/components/DirectoryInvoices.vue` 将顶部「待核对」统计卡与行内 `待核对` 胶囊改为直接可点击入口（悬停展示逐项 `review_reasons`，待核对行仅留胶囊标、不重复叠加「核对」文字），增加 `已手改` 标记并为非待核对行保留紧凑「编辑」按钮，同时对所有本地目录解锁核对与只读原票预览（保留原「只读 · 上次汇总」提示与重命名/删除仅限监控目录的边界）。
+  - 在 `frontend/src/components/WorkspaceModule.vue` 对任意选中公司解锁 `WorkspaceConsistency.vue`，并在首次切入「一致性」时自动带入当前活跃/监控/首个公司（避免空状态拦截，仍保留侧栏手动切换记忆）；在 `WorkspaceConsistency.vue` 实现四张可点击 KPI 统计卡与四页签（待核对发票 / 银行流水一致性 / 同票多格式 / 属期与目录）、页内直接核对及旧后端 404 重启引导；同步将经典详情页 `web/templates/detail.html` 与 `web/static/js/page-detail.js?v=20261224-ws17-manual-1` 升级至 10 字段与「恢复原始识别」，重建提交 `web/static/app/`（`app.css?v=67b9162ba04e`、`app.js?v=c7d1427b6ccb`），并同步 `FILE_MAP.md`、`INTERFACES_AND_FLOWS.md`、`MONITORING.md` 与 `WEB_UI.md`。
+- **验证范围与未覆盖项**：
+  - **已验证**：`vue-tsc --noEmit`、36 文件 308 项 Vitest、`vite build`、`ruff check src tests scripts`、`compileall`、`mypy`（5 项类型检查模块）、41 项 Node 交互测试、`git diff --check`；12 组 Python `pytest`（含新增 `tests/test_invoice_review_and_consistency.py` 3 项集成测试、工作区/契约/银行/成本/预览/网关/文档契约回归）；4 套既有隔离无头 Chrome E2E（`wave0_ux_e2e`、`wave4_native_skins_e2e`、`classic_home_e2e`、`month_review_e2e`）；新增隔离实时后端真 Chrome E2E（验证非监控本地公司的「一致性」中心、银行未识别 CSV 检出、分栏 XML 对照 + 自动推算 `除税价=1000.00` + `13%` 税率采纳、保存清零且非监控源目录零写入、`已手改` 与 `恢复原始识别` 往返及 `390×844` 零横向溢出，零控制台与 HTTP 错误）；并在本机 `http://127.0.0.1:18766` 实时核验新版前端资源、`ink-pulse` 与 `?no_skin=1` 下的四张 KPI 卡对齐、行内 `待核对`/`核对` 按钮、分栏弹窗 XML 对照及经典 `/invoices/0` 10 字段表单（附真实截图审阅）。
+  - **未覆盖**：本机外部 `18766` 联调进程尚未重启（重启 `~/.invoicehub/dev/启动 InvoiceHub 联调.command` 后新后端路由将在 `18766` 生效）、真实默认配置（`8766`）、真实企业发票与银行流水样本、正式 Windows BAT、浏览器前台拉起、系统原生选择器弹窗、双平台打包成品与远端 CI；未推送远端、未合入 `main`。
+
+### 2026-12-24 完善系统切换器图标同步并联动工作区左上角图标块
+
+- **桌面端系统切换器图标同步加固（macOS `⌘+Tab` / Dock 与 Windows `Alt+Tab` / 任务栏）**：
+  - 在 `src-tauri/src/main.rs` 的 `RunEvent::Ready` 阶段补充 `app_icon::apply(app_handle, app_icon::Change::Restore)`（仅在 `setup` 成功时执行），确保应用图标在 OS 事件循环启动完成及 Tauri 自身 macOS `Ready` 钩子之后重新应用，避免启动或开发态下 Dock 与 `⌘+Tab` 切换器被回写回默认图标；
+  - 在 `src-tauri/src/app_icon.rs` 的 `restore_window()` 中对 macOS 同步刷新 `set_dock_icon`，补齐 `tao` 在 macOS 上 `window.set_icon` 为空实现导致的隐藏/托盘重开未刷新问题；对 Windows 将大图标 `ICON_BIG` 尺寸下限提升至 `64px`（上限 `256px`，小图标保持精确 `SM_CXSMICON`），并在写入 `WM_SETICON` / `SetClassLongPtrW` 后调用 `SetWindowPos(..., SWP_FRAMECHANGED)` 及将 `WM_SETICON` 同步到独立根属主窗口（`GetAncestor(..., GA_ROOTOWNER)`），提升 `Alt+Tab` 与任务栏刷新稳定性。
+- **仅工作区左上角 `hi.` 图标块随应用图标联动（其它页面保持文字 `hi.`）**：
+  - 在 `src/invoice_hub/api/app.py::app_icon_favicon_link()` 为 `#appIconLink` 注入 `data-app-icon` 与 `data-app-icon-preview`，使工作区首屏即可零闪烁同步已选图标；
+  - 在 `frontend/src/stores/notifications.ts`、`frontend/src/components/SettingsAppearancePanel.vue`、`frontend/src/App.vue`、`frontend/src/prototype.css` 与 `frontend/src/styles.css` 中，仅将工作区左侧栏顶部 `.rail .brand` 接入当前应用图标联动（切换为 `orange`/`teal`/`violet` 时即时展示对应 44×44 PNG 图标，切回 `website` 恢复默认 `hi.` 块），起始页欢迎卡、关于页与全部经典页顶栏保持文字 `hi.`；同步更新外观说明文案、重建提交 `web/static/app/` 产物，并补齐 Rust/Python/前端测试。
+- **验证范围与未覆盖项**：通过 Rust 1.85.0 `cargo test`（115 项）与 `cargo clippy --all-targets -- -D warnings`、`vue-tsc --noEmit`、36 文件 307 项 Vitest、`vite build`、88 项 Python 契约/图标测试、`ruff check`、`git diff --check`，以及隔离无头 Chrome `wave0_ux_e2e` 与 `wave4_native_skins_e2e`；并在本机 `http://127.0.0.1:18766` 实时核验当前皮肤与 `?no_skin=1` 下的图标切换、还原及边界隔离。**未覆盖**：macOS 真实打包 `.app` 内 `⌘+Tab` / Dock 实机目视验收、Windows 实机 `Alt+Tab` / 任务栏（及固定快捷方式边界）验收、真实默认配置（`8766`）、正式 Windows BAT、原生选择器与远端 CI；未推送远端、未合入 `main`。
+
+### 2026-12-24 优化侧栏目录比较按钮与提示卡样式
+
+- **修复侧栏「⇄ 比较」按钮撑破行高与视觉突兀问题**：
+  - 修复 `frontend/src/prototype.css` 全局 `button { min-height: 36px }` 外溢到侧栏 `.ws-compare` 与 `.ws-compare-hint button.link` 导致的 36px 按钮溢出 34px 行高、多行纵向粘连及提示卡「取消」行距拉大问题；
+  - 将 `frontend/src/styles.css` 与 `frontend/src/prototype.css` 中的 `#app .ws-compare` 调整为 `22px` 高、与右侧 `.ws-kind` 齐平且右缘对齐的紧凑描边微章按钮，默认采用各皮肤的 `--ws-selected` 柔和底色与 `--ws-active-line` 边框，仅在悬停或键盘聚焦时高亮主题强调色 `--accent`；同步收紧 `.ws-compare-hint` 侧栏边距/边框并柔和化 `.ws-row--base` 虚线框；重建提交 `web/static/app/` 产物，并在 `scripts/dev/wave0_ux_e2e.mjs` 增加 `.ws-compare` 高度（`<= 24px`）、相邻间距（`>= 8px`）与提示卡「取消」按钮高度守护断言。
+- **验证范围与未覆盖项**：通过 `vue-tsc --noEmit`、36 文件 306 项 Vitest、`vite build`、`pytest`（`test_workspace_frontend`、`test_browser_e2e`、`test_development_documentation`）、`git diff --check`，以及隔离无头 Chrome `wave0_ux_e2e` 与 `wave4_native_skins_e2e`；实时核验本机 `http://127.0.0.1:18766/workspace/` 当前皮肤（`ink-pulse`）与 `?no_skin=1` 恢复入口均已载入新版 `app.css?v=078c52324535` 并人工审阅实时截图。**未覆盖**：真实默认配置（`8766`）、正式 Windows BAT、浏览器前台拉起、系统原生选择器、双平台打包成品与远端 CI；未推送远端、未合入 `main`。
+
+### 2026-12-24 预览反馈 UI 统一优化、PDF/OFD 预览文字层补齐与 MCP 协议 `hi.` 图标
+
+- **提示图标全站统一（圆圈 `?` 线条风格）**：
+  - 在 `frontend/src/icons.ts` 新增 `help` 细线条圆圈 `?` SVG，统一替换 `WsInfoTip.vue`、`WorkspaceModule.vue`（移除零散 `<span class="info">i</span>`）以及经典 `web/templates/costs.html`（`.cost-formula-help` 由 `!` 升级为同款 SVG）；修复 `prototype.css` 中 `.overview-section__head button` 特异度压变形 `.ws-info-tip` 的问题，确保全部标题旁提示图标保持紧凑 `18×18px` 正圆，刷新经典静态样式版本至 `app.css?v=20261224-ui-polish-1` 与 `workspace-embed.css?v=20261224-ui-polish-1`。
+- **工作区弹窗、抽屉与浮层接入装饰皮肤纹理/蒙版**：
+  - 为 `web/static/skins/ink-pulse/skin.css`（印刷底纹 `panel-print-v1.webp` + 双角喷墨蒙版 `ink-splatter-atlas-v1.png` + 暗紫毛玻璃遮罩）与 `web/static/skins/animal-island/skin.css`（纸纹/叶片底纹 + 双角柔和植物蒙版 + 暖棕毛玻璃遮罩）补齐 `.ws-modal`、`.source-preview`、`.compare-drawer`、`.server-panel` 与菜单浮层规则；角标严格约束在弹窗内边界（零负偏移、零旋转外扩，确保 `scrollWidth <= clientWidth`），并保持 `.ws-modal__x`、`button.primary` 对比度及白底票面/单据表不受干扰。
+- **PDF / OFD 原票预览缩放与鼠标选字复制全入口补齐**：
+  - 扩展 `ofd_rendering.py::ofd_text_layer()` 递归读取无 `CTM` 变换的 `<PageBlock>` 嵌套文字对象（仍跳过含 `CTM`/隐藏/非横排对象）；新增银行回单 `GET /api/v1/companies/{company_id}/receipt-preview-jobs/{job_id}/pages/{page_number}/layer` 与服务器只读来源 `GET /api/v1/sources/{sid}/previews/{job_id}/[files/{file_number}/]pages/{page}/layer` 接口；同步接入 `SourcePreview.vue`、`ServerPreviewDrawer.vue`，并将 `ServerSourcesPanel.vue` 单文件预览升级为 `InvoicePreviewZoomStage`；为经典预览 `#filePreviewTextLayer` 补齐仅文字命中与选区高亮样式。
+- **MCP 协议 `serverInfo.icons` 补齐 `hi.` 品牌图标**：
+  - 在 `src/invoice_hub/mcp/protocol.py` 为 MCP `2025-11-25`（SEP-973）`initialize` 响应的 `serverInfo` 补充 `title` 与内联 64×64 官方 `hi.` PNG + 矢量 SVG `icons`（零外网与本地路径暴露，旧协议版本保持精简字段）；另实查确认本机 WorkBuddy 5.13.1 桌面端「MCP 服务管理」自定义列表映射函数尚未读取 `serverInfo.icons` 或 `mcp.json` 图标字段，因此该版本 WorkBuddy 仍会回退首字母方块，需待客户端侧支持 SEP-973 或自定义图标字段。
+- **验证范围与未覆盖项**：通过 `vue-tsc --noEmit`、36 文件 306 项 Vitest、`vite build`、13 组相关 Python `pytest`（含新增 MCP 图标、OFD `PageBlock`、回单与服务器 `/layer` 单测及文档契约）、`ruff`、`mypy`、`compileall`、41 项 Node 交互测试、`git diff --check`，以及隔离无头 Chrome 实跑 `wave4_native_skins_e2e`、`wave0_ux_e2e`、`cost_v2_e2e`、`classic_home_e2e`、`month_review_e2e`（五外观 × 桌面/窄屏、弹窗纹理蒙版零溢出、提示图标尺寸与 PDF 划词复制均通过）；实时核验本机 `http://127.0.0.1:18766` 当前皮肤与 `?no_skin=1`。**未覆盖**：真实默认配置（`8766`）、真实企业业务副本与真实复杂 OFD 发票、正式 Windows BAT / 命名管道、浏览器前台拉起、系统原生选择器、双平台打包成品与远端 CI；未推送远端、未合入 `main`。
+
+### 2026-12-23 修复经典首页顶栏布局与窄按钮溢出（BUG-10）
+
+- **问题根因与修复**：
+  - 经典首页（`/`）顶栏 `<header class="topbar">` 含 `.brand`、`<nav>`、`#enterWorkspaceBtn`（「新版工作区」）与 `#systemPowerBtn` 四个直接子元素，但 `web/static/css/app.css` 仍使用三列网格（`minmax(200px, 1fr) auto 44px`），导致 `#enterWorkspaceBtn` 被压入 44px 电源列产生文字溢出、电源键被挤至第二行撑高顶栏（143–152px）。现通过 `body[data-page] .topbar:has(#enterWorkspaceBtn)` 分配四列单行网格（`minmax(200px, 1fr) auto auto 44px`），并在 `<= 1180px` / `<= 640px` 收敛为两行布局（首行 `.brand` + `#enterWorkspaceBtn` + `.system-power`，次行横向滚动 `<nav>`）。
+  - 为 `.business-dossier__head` 补充 `flex-wrap: wrap` 与 `.business-dossier__head .btn` 不折行保护（`flex: 0 0 auto; white-space: nowrap`），同步调整 `web/static/skins/ink-pulse/skin.css` 的 `.business-dossier--wide` 栅格占比与 `.table-shell` `max-width: 100%`，防止「打开公司资料夹」文字竖向换行与列表容器右缘越界。
+  - 将全部 10 份经典 HTML 模板的静态资源版本升级至 `app.css?v=20261223-bug10-topbar-1`，同步更新静态契约测试并在 `scripts/dev/classic_home_e2e.mjs` 补充五外观 × 三视口（`1440×900`、`1280×800`、`390×844`）顶栏单行高度、不遮挡 `.page-head`、`#enterWorkspaceBtn` 零溢出、`.table-shell` 不越界及 `app.css` 哈希核验断言。
+- **验证范围与未覆盖项**：通过 166 项 Python 契约/API/文档 `pytest`、`ruff check src tests scripts`、`mypy`、`compileall`、41 项 Node 前端交互测试、36 文件 306 项 Vitest、`vue-tsc --noEmit`、`git diff --check`，以及隔离无头 Chrome 实跑 `classic_home_e2e.mjs`、`wave4_native_skins_e2e.mjs`、`cost_v2_e2e.mjs`（五外观全通，零控制台错误）；桌面端顶栏高由 143–152px 收敛至 79–88px，`#enterWorkspaceBtn` 溢出由 15–18px 归零。**未覆盖**：真实默认配置、真实业务副本、正式 Windows BAT、浏览器前台拉起、系统原生选择器与双平台打包成品；未推送远端、未合入 `main`。
+
+### 2026-12-23 WorkBuddy / Codex 桌面端真机联调、启动器 realpath 修复与财税工作台交互优化
+
+- **桌面端真机问题定位与 `realpath` 兼容修复**：
+  - 按授权将本机合成联调实例 `127.0.0.1:18766` 切至统一集成线 `codex/n3-unified-integration` 并在设置页对 WorkBuddy / ChatGPT/Codex / Claude Code 完成官方 `refresh` 升级后，在 WorkBuddy 5.13.1 桌面端实测定位三项真机行为：1) 本地 `~/.workbuddy/mcp.json` 条目位于「连接器 › 自定义连接器」弹窗且默认 `trust-pending` 需手动信任；2) WorkBuddy 5.13.1 桌面壳 `@genie/agent-harness` 未向 `/` 输入框代理 MCP `prompts/list`；3) WorkBuddy 5.13.1 在 `session/new` 前通过 `resolveHarnessMcpServers` 对 stdio `command` 执行 `fs.realpath()`，导致 `.venv/bin/python` 被解引用为宿主 Python、跳过 `pyvenv.cfg` 而在建连网关前以退出码 `1` 失败。
+  - 在 `scripts/tools/invoicehub.py` 新增 `_restore_sibling_venv_site_packages()`：仅当 `sys.prefix == sys.base_prefix` 且同核 `.venv`、`pyvenv.cfg`、`site-packages` 均非符号链接、路径严格收敛在 `.venv` 内且 Python 主次版本匹配时恢复 `site-packages`（不改动客户端 `mcp.json`、不触发二次信任审批、打包发行版无操作），补充 `test_mcp_stdio.py` 两条回归测试并通过 WorkBuddy 5.13.1 Electron 执行器实测恢复 29/29 工具；随后在真实 **WorkBuddy 5.13.1 桌面端**（查询 2026-12 江苏官方办税日历 `online_live` + 核对办税指南）与 **Codex 桌面端**（双路检索跨月红字数电票 + 核对 2024 年第 11 号公告）均成功跑通调用。
+- **四项桌面 GUI 反馈优化**：
+  1. **移除正式版权限模拟器**：在 `SettingsAgentPanel.vue` 移除面向排障的「权限模拟器」卡片（保留后端只读 `/simulate` 接口供测试/诊断，精简设置页噪音）。
+  2. **默认脱敏权限固化为「脱敏视图」**：在 `stores/agents.ts` 将 `脱敏视图（推荐）`（`redacted`）调至 `AGENT_DETAIL_LEVELS` 首项，并在 `SettingsAgentPanel.vue::openPairWizard()` 显式重置默认级别为 `redacted`，与后端 `Rule` / `Arguments` 默认值保持一致。
+  3. **修复政策阅读器参差错位与右侧文字裁切**：在 `prototype.css` 为 `.tax-kb-insight`、`.tax-kb-isolation-header`、`.tax-kb-card`、`.tax-kb-md`、`.tax-kb-alert`、`.tax-kb-quick-asks` 等网格容器补齐 `grid-template-columns: minmax(0, 1fr)` 与 `min-width: 0`，放开 `.tax-kb-right-tabs` 与 `.tax-kb-checkbox`/`.tax-kb-ai-toggle` 自动换行与宽度收敛，并将 `.tax-kb-status-bar` 改为顶对齐；重建 `web/static/app/` 后在 `1200×800` 与 `1440×900` 实测嵌入式阅读器 98 个子元素零横向溢出、零文字裁切。
+  4. **打通 AI 解读经 MCP 回写生成笔记闭环**：在 `src/invoice_hub/mcp/tools.py` 为 `propose_tax_note` / `propose_tax_insight` 补全参数 Schema 说明；在 `taxKbMarkdown.ts`、`TaxKbReader.vue` 与 `TaxKbNoteEditorModal.vue` 新增默认开启的 MCP 回写引导与一键「复制 MCP 解读并回写笔记指令」按钮（仍严格经由应用内「批准并保存」二次确认，零绕过）；并在 `TaxKnowledgeBase.vue::refreshApprovedNotes()` 补齐批准后自动刷新当前打开阅读器的关联笔记与导读卡。
+- **验证范围与未覆盖项**：`vue-tsc --noEmit`、36 文件 306 项 Vitest、`vite build`、150 项 Agent/MCP/税务后端 `pytest`、`test_development_documentation.py`、`ruff`、`compileall`、`git diff --check`、两套真机 Chrome E2E（`n1_automation_agent_e2e.mjs` 与 `wave0_sources_taxkb_e2e.mjs` 含阅读器右侧包围盒零溢出断言）、WorkBuddy 5.13.1 Electron `realpath` 执行器实测，以及内置浏览器对 `127.0.0.1:18766` 的 `1200×800` / `1440×900` 实测与真实 WorkBuddy / Codex 桌面端窗口提问调用均通过。**未覆盖**：Claude 桌面端正常 API Key 推理轮次、真实客户端触发 `propose_tax_note` 后的应用内弹窗端到端人工批准与旧会话刷新、真实企业业务副本、本机真实默认配置、正式 Windows BAT / Windows SID 命名管道、默认浏览器前台拉起、系统原生选择器弹窗及 macOS DMG / Windows ZIP 打包成品。
+
+### 2026-12-23 统一任务线合流（N3）与 TAX-06 实站、协议及三客户端验收
+
+- **统一任务线收口（N3）**：在主工作区自 `codex/n2-unified-integration@d087860` 建立本地统一集成线 `codex/n3-unified-integration`，依次非快进合入 `codex/month-review-import@2b5a345`（`f9b4eef`，WS-16 / BANK-01 / AUTO-03A/B/C）与 `codex/tax-06-prompts-and-integration@c2899be`（抵扣维度修复、`agent-preset-tasks` 与 `TAX-06`），业务源码零冲突合流（工具总数汇合为 29 项 + 5 个只读财税 Prompts），融合测试、前端构建产物及 13 份文档冲突；完整保留 `main@b44f1f2`、`codex/n2-unified-integration@d087860`、各特性分支及独立工作树（含常驻 `18766` 实例所依赖的 `agent-preset-tasks` 工作树）原样未改，未推送或合入 `main`。
+- **TAX-06 四层实测验收**：
+  - **阶段 A · 真实 stdio 进程**：独立启动 `scripts/tools/invoicehub.py mcp`，实测 `initialize`（`capabilities.prompts == {}`）、`tools/list`（29 项）、`prompts/list`（5 项）、5 项合法 `prompts/get`（仅 `role: "user"` 数据边界）及 7 项非法/注入参数（含全角地区码 `３２００００`、非法月份 `2026-13`、换行、Unicode 行分隔符 `\u2028`、未知 Prompt、缺必填项、超 120 字）均严格返回 JSON-RPC `-32602`。
+  - **阶段 B · 真实官方公网站点**：经真实 MCP `tools/call`（默认 `redacted`）连查 `12366.chinatax.gov.cn` 与 `znhd.jiangsu.chinatax.gov.cn:8443`：`get_tax_calendar` 实测 2026-04 全国（143 条）/江苏（3 条）/上海（1 条）及 2026-12 江苏（3 条，`online_live`）、`local_only=True`（`cache_fresh`）、空月诚实提示“不可视作无需申报”及 `period` 冲突拦截（`SCOPE_DENIED`）；A/B 双路检索（`180` 法规 1,895 命中 / `181` 问答 362 命中 / 12366 指南 86 命中）与 `get_tax_policy_full` 完整透出正文（250 / 8,167 / 1,340 字）且零合成公司 PII 泄露；`get_company_tax_profile` 脱敏返回准入维度与 `missing_fields`；17 条活动审计日志零 PII 留痕。
+  - **阶段 C · 隔离 `HOME` 三代官方 `SKILL.md` 升级**：在独立临时 `HOME` 逐一验证 WorkBuddy、Codex、Claude Code 三款适配器的 v3 全新安装、v1→v3 与 v2→v3 平滑 `refresh` 升级、用户手改 `SKILL.md` 时 `refresh`/`remove` 均返回 `409 ADAPTER_ENTRY_CONFLICT`，以及洁净移除后无关 MCP 条目逐字节保留。
+  - **阶段 D · 三款本机客户端实测**（全隔离临时配置与透明 stdio 记录器，未触碰用户真实配置与常驻 `18766` 实例）：
+    - **WorkBuddy 内置客户端 2.185.0**：发现全部 29 项工具，**原生调用 `prompts/list`** 并将 5 个财税 Prompt 注册为 `/invoicehub:tax_*` 斜杠命令；实测触发 `prompts/get`、`get_tax_calendar` 与逐字粘贴前端「试试这样用」双路检索（并行 A 级法规 + B 级问答 + 12366 指南并拉取 16 篇官方全文，输出四段式实操答复）。
+    - **Claude Code 2.1.280**：发现全部 29 项工具，**原生调用 `prompts/list`** 并将 5 个财税 Prompt 注册为 `/mcp__invoicehub__tax_*` 斜杠命令（后续模型推理轮次因当前本机 Claude API Key 返回 `403 API Key 所属分组已停用` 未完成对话答复，MCP 接入与协议发现正常）。
+    - **Codex CLI 0.177.4**（`app-server`）：发现全部 29 项工具与 1 项资源，启动时**未调用 `prompts/list`**（实证 `TAX-06` 配套双路 `SKILL.md` + 前端「试试这样用」三层互补设计的必要性）；通过 `mcpServer/tool/call` 实测 `get_tax_calendar`（江苏 2026-12，`online_live` 3 条）与 `search_tax_kb(category="181")`（B 级问答，`online_live` 2 条）通过。
+- **验收期发现并收口复验的三处真实缺陷**：
+  1. **`search_tax_kb` 传 `category` 缺 `source_id="chinatax_znhd"` 说明**：首轮 WorkBuddy 实测因此触发 14 次 `TAX_KB_FILTER_INVALID` 重试。现于 `src/invoice_hub/mcp/tools.py` 补全参数 Schema 描述，并同步更新 `prompts.py`、`agent_adapters.py`（`SKILL.md`）与 `frontend/src/taxKbPrompts.ts`；WorkBuddy 复测 `TAX_KB_FILTER_INVALID` 降至 **0 次**。
+  2. **新会话直接触发 `/invoicehub:tax_*` 或「试试这样用」缺少 `target_id`**：`AUTO-03B-8` 收起界面原始 `target_id` 后，首轮 WorkBuddy 调用 `/invoicehub:tax_filing_deadline_check` 盲猜导致 35 次 `SCOPE_DENIED`。现新增 `TaxArguments`（仅 9 项 `tax_kb`/`tax` 工具可选省略 `target_id`，由已认证 `AgentGateway` 严格绑定配对目标 `agent["target_id"]`；显式传错目标或活动 `watch_dir` 切换后仍返 `SCOPE_DENIED`，15 项基础工具与 `wait_for_events` 仍强制必填 `target_id`）并补守护单测；WorkBuddy 复测零 `target_id` 仅发 2 次精准调用、**0 次 `SCOPE_DENIED`**。
+  3. **公开法规附件名误触 `REDACTION_BLOCKED`**：实测 `chinatax_12366_law` 带官方附件的公告（如《国家税务总局公告 2024 年第 11 号》附 `数电发票样式.doc`、`红字发票信息确认单.doc`）在默认 `redacted` 模式下因 `document.attachments[].name` 被误登记为敏感词并在正文命中而整篇阻断。现于 `agent_redaction.py` 仅对 `invoicehub.get_tax_policy_full` 的 `document.attachments[].name` 与 `size_bytes` 定向放行（不放宽 `insight`、顶层 `document.name`、`summary_only`、`denied_fields` 及其他工具）并补守护单测；实站复验 3 篇原本被阻断的官方公告（含 2024 年第 11 号 11,801 字全文与附件列表）全部正常透出。
+- **验证范围与未覆盖项**：统一集成线全套跨模块后端回归、静态门禁（`ruff`、`mypy`、`compileall`、`git diff --check`）、文档契约、前端 `vue-tsc` / 36 文件 306 项 Vitest / `vite build`、两次隔离无头 Chrome 回归（`n1_automation_agent_e2e.mjs` 与 `wave0_sources_taxkb_e2e.mjs` 五外观 × 1440/390）以及上述四阶段实测全部通过（1 项 Windows 专用文件占用测试在 macOS 跳过；保留既有 SWIG 弃用警告）。**未覆盖**：Claude Code 模型推理轮次（受本机 API Key 403 限制）、三款桌面 GUI 客户端窗口手工点击/粘贴/应用内审批确认、真实企业业务副本、本机真实默认配置、正式 Windows BAT / Windows SID 命名管道、默认浏览器前台拉起、系统原生选择器弹窗及 macOS DMG / Windows ZIP 打包成品；用户现有三客户端配置文件与常驻 `18766` 实例未作改动。
+
+### 2026-12-22 财税 MCP 双路检索编排、固定提示词与「试试这样用」引导（TAX-06）
+
+- **任务需求与起点**：在独立工作树 `codex/tax-06-prompts-and-integration`（起点 `codex/n2-unified-integration@d087860`，不触碰主工作区 `codex/month-review-import` 与 `main`）完成 `codex/fix-deduction-dimensions` 与 `codex/agent-preset-tasks` 双分支合流后，接续实现 [TAX-06](docs/PRODUCT_BACKLOG.md#tax-06) 全部前后端与协议能力。
+- **后端与 MCP 协议**：
+  - 新增静态只读模块 `src/invoice_hub/mcp/prompts.py` 并在 `mcp/protocol.py` 声明 `"prompts": {}` 能力、实现 `prompts/list` 与 `prompts/get`；封闭注册 5 个财税固定提示词（`tax_clause_lookup`、`tax_policy_compare`、`tax_qa_and_solution`、`tax_company_check`、`tax_filing_deadline_check`），统一使用 ASCII `[0-9]` 校验地区码与年月、禁止换行及控制字符/Unicode 行分隔符、返回 JSON-RPC `-32602` 非法参数错误，仅输出 `role: "user"` 数据边界消息，不读私有文件且不绕过 `tools/call` 配对、策略、脱敏与审批。
+  - 在 `mcp/tools.py`、`services/tax_kb.py`（`calendar(..., local_only=...)`）、`services/agent_gateway.py` 与 `services/agent_redaction.py` 新增 L0 只读工具 `invoicehub.get_tax_calendar`（拒绝通用 `period` 冲突，仅对该工具放行公开办税日历字段并豁免 `authority_name` 避免误报脱敏阻断，继续遵守 `denied_fields` 与 `summary_only`，官方空月与离线/仅查本机均诚实说明“不可视作无需申报”）。
+  - 在 `services/agent_adapters.py` 升级随客户端分发的 `SKILL.md`，固化脱敏拆词、A/B 双路检索、全文与修订核对、四段输出及禁口算/禁拍板/禁筹划红线；保留 `_LEGACY_SKILL` / `_PRESET_SKILL` / `SKILL` 三代官方哈希集合，确保旧版未改动安装仍可安全 `refresh` 或 `remove`，用户手改文件继续返回 `409 ADAPTER_ENTRY_CONFLICT`。
+- **前端「试试这样用」引导与构建**：
+  - 新增 `frontend/src/taxKbPrompts.ts` 与 `frontend/src/components/TaxAgentPromptExamples.vue`，分别挂载于 `SettingsAgentPanel.vue`（卡片区）与 `TaxKnowledgeBase.vue`（顶部默认折叠入口，不挤占 390×844 首屏），提供 5 条通用脱敏提问示例、「附带双路核验指令 / 简洁问法」切换、一键复制与剪贴板失败只读文本框兜底，严守零 `<code>` / `<pre>` / `v-html` 与零公司 PII，并同步重建 `web/static/app/`。
+- **验证范围**：后端专项与跨模块回归 342 项 `pytest`（覆盖 `test_mcp_stdio`、`test_tax_mcp_tools`、`test_agent_{policy,gateway,adapters,presets,activity}`、`test_tax_kb*`、`test_company_deduction`、`test_api_contract`、`test_workspace_frontend`、`test_frontend_contract`、`test_browser_e2e`、`test_release`、`test_appstate_service_wiring`）、`test_development_documentation`、`ruff check src tests scripts`、`mypy`、`compileall`、`git diff --check` 全通；前端 `vue-tsc`、全量 Vitest（35 文件 283 项）、`vite build` 与 `node --check` 全通；本机无头 Chrome 隔离运行 `scripts/dev/n1_automation_agent_e2e.mjs`（零控制台错误）与 `scripts/dev/wave0_sources_taxkb_e2e.mjs`（五外观 × 1440/390 窄屏及「试试这样用」展开零溢出）全部通过。
+- **未覆盖项**：WorkBuddy / Codex / Claude Code 三客户端实机对 `prompts/list` 的原生发现差异及真实提问双路触发效果、真实官方公网站点端到端联调、真实业务副本、真实默认配置、正式 Windows BAT / Windows SID 命名管道、默认浏览器前台拉起、系统原生选择器弹窗及双平台正式打包成品；未推送远端、未合入 `codex/n2-unified-integration` 或 `main`。
+
+### 2026-12-22 独立集成分支合流抵扣修复与 Agent 预制任务
+
+- 在隔离工作树（起点 `codex/n2-unified-integration@d087860`，不触碰主工作区与 `main`）依次非快进合入 `codex/fix-deduction-dimensions@68bc24e` 与 `codex/agent-preset-tasks@3d4069e`，融合 `agent_gateway.py`、`agent_redaction.py` 与 `test_development_documentation.py` 冲突，保留双边架构锚点、文档导航与 N2 增量并重建前端产物。
+- 本次合流通过 Agent/MCP/税务/抵扣清单及前端全量（281 项）合成回归、Ruff 与 Vue 类型检查/构建；未覆盖真实三客户端实机、真实业务副本、真实默认配置、Windows BAT/管道、前台浏览器拉起、原生选择器与双平台打包成品，未推送或合入 `main`。
+
+### 2026-12-22 凭证功能本地归档与稳定版本隔离
+
+- 从 `codex/month-review-import@6c3c81c` 收尾，将 AUTO-03B-5 至 8、AUTO-03C-1 至 6a 的代码、构建资源和测试归档到 `17c3559`。同步分支记录与实际导入待办。未改稳定分支、版本号、标签、发布流程或发行包，未推送。
+- 本轮 Mac 相关后端与页面契约 231 项、前端 303 项通过，跳过 Windows 文件占用测试一项。类型检查、Python 编译及差异检查通过。保留既有 SWIG 弃用提示。仅复测合成资料，未重新跑浏览器流程，未验真实默认配置、网络盘、第三方入账、正式 Windows BAT、浏览器前台拉起、原生选择器或打包产物。
+
+### 2026-12-22 完整票号与供应商明细核对（AUTO-03C-6a）
+
+- 为解决短摘要无法区分同税额发票的问题，凭证编辑页增加“各行摘要追加票号”，保留原摘要和前导零，可放弃，须手动保存。九列读回可另附独立供应商明细，重复、跨期、错户及不唯一均不能判为一致。
+- Mac 合成资料短测覆盖前后端、同额反序读回、缺号、辅助歧义及无头 Chrome 五种皮肤的凭证流程。类型、构建通过。未使用真实业务资料或默认配置，未测实际导入、正式 Windows BAT、前台拉起、原生选择器、网络盘或发行包。
+
+### 2026-12-22 捷锐导出与序时账隔离核对（AUTO-03C-6）
+
+- 按本轮范围只做本地隔离演练。用合成发票和对账单生成工作区草稿，审核后预览、写出捷锐格式 XLSX，换接号再次导出仍跳过同一业务。新增开发核对脚本，按文件原名和实际导出号对照导出快照，再和独立构造的导入前后序时账逐张比较。未改变产品行为或外部执行能力。
+- 接原 001 号导出 002 号，三行借贷各 1,130.00 元。空基线连续导出两张，六行借贷各 2,034.00 元。核对换序、同额错科目、一分差额转移、漏张、重复行及改号。九列读回缺供应商时提示待核对。重生成时，默认短摘要缺票号触发同税额保护，进项税行明确完整票号后排除已记发票。
+- Mac 上隔离演练 30 项、相邻做账与凭证回归 366 项、文档契约 16 项通过，跳过一项 Windows 文件占用测试。独立运行命令核对文件一致和辅助证据不足两种结果，静态检查和编译通过，保留既有 SWIG 弃用警告。未接触真实业务资料、默认配置、网络盘或第三方账套，未验证外部导入、正式 Windows BAT、浏览器前台拉起、系统原生选择器和打包产物。
+
+### 2026-12-22 月末结账前核查（AUTO-03C-5）
+
+- 在 `codex/month-review-import@6c3c81c` 接续。先以四个接口用例确认原有逐张审核和月度资料核对缺少统一入口，再复用月度记录、往来和抵扣核对、凭证来源重建及导出历史，实现本地公司只读清单。
+- 两处“结账前核查”入口按月展示资料缺口、未决差异、待更正和待处理事项，可筛选检索、查看分录、定位凭证或资料。未保存改动须先处理。重新核验从已保存资料重算，切换月份和公司时不沿用旧结果。
+- 对应收应付两侧流水和回单去重，保留空月份缺单、抵扣清单缺票、失效分摊、申报和库存差异。多份审核表只统计所选表的凭证，另列其他现行表未办结更正。核查期间换表时拒绝混用新旧数据。没有写入业务资料、自动审核、导出或结账操作。
+- 在 Mac 上使用合成资料逐字节核对读取前后的公司文件，验证更正办结、跨表提示、失效分摊解除及换表冲突。相关后端 825 项通过，跳过一项 Windows 文件占用测试。前端 302 项、文档契约 16 项、类型检查、构建、静态检查和编译通过。无头 Chrome 完成凭证、月度核对、工作区、成本、开票草稿、经典首页及模块皮肤七组走查。保留既有 SWIG 弃用、字体解析和包体积警告。未用真实公司、默认配置、网络盘或账套，未验第三方实际导入、正式 Windows BAT、浏览器前台拉起、原生选择器和发行包。
+
+### 2026-12-22 人工科目建议与分歧复核（AUTO-03C-4）
+
+- 接续 `codex/month-review-import@6c3c81c`。先用三个失败用例确认旧逻辑会把默认分录计作人工选择，仅改摘要也记录两条。工作区改为只在成功导出时保留有来源、经人工修改和审核的科目。预览与重复导出不增加记录，已有旧习惯和映射保持原样。
+- 凭证页可筛选科目建议和分歧，查看往来单位、人工改用次数、原科目、最近导出期间、凭证号及修改说明。填入只产生待保存改动，可放弃，不复制历史供应商或审核状态。存在分歧、失效科目或采购品目映射时须人工核对。
+- 跨月建议复查原审核表，已登记更正的选择退出统计。每次最多额外核对八份相关原表。历史不完整时只提示受影响的业务，不用残余样本判定一致。
+- 在 Mac 上使用合成资料，相关后端 747 项通过（含八个专项用例），跳过一项 Windows 文件占用测试。前端 299 项、文档契约 16 项、类型检查、构建、静态检查和编译通过。无头 Chrome 走查凭证五种外观、宽窄屏建议填入与放弃、中断恢复、月度核对及工作区。保留既有 SWIG 弃用、字体解析和包体积警告。未用真实公司、默认配置、网络盘或账套，未验第三方实际导入、正式 Windows BAT、浏览器前台拉起、原生选择器和发行包。
+
+### 2026-12-22 多账户、多税种与跨期冲销凭证（AUTO-03C-3）
+
+- 在 `codex/month-review-import@6c3c81c` 继续。先用五个失败用例复现跨户同额流水、混合税费、单独生成勾选月漏转待认证及进销项部分冲销问题。随后增加内部转账、缺单、全额红冲、旧申报来源和历史手续费回归。
+- 完整本方账号与银行末级科目逐一对应。回单、序时账和手续费分户核对，逐户汇总期初期末，同日同额且双方账号互指的唯一转账只生成一张。部分账户缺单时保留核查信息并暂停该月审核通过和导出。新增账户后核实旧手续费导出记录，避免重复写出。
+- 缴税回单逐项列出税费种、所属期及金额，合计与银行支出不符即拦截。新增房产税、城镇土地使用税、车船税和环境保护税的同名科目路径。新模板不再用缴款推断申报状态，旧版按回单预填的数据须人工核实来源。单独生成抵扣月时用完整票号和前期待认证借方核对，避免重复生成采购。
+- 工作区按登记关系将同表红蓝票关联，校验购销方、累计数量及价税，生成正金额反向分录。跨月销退按原月实际结转额计算退回成本，预览和确认共同核对前置凭证。原票已读回或退货成本依据不足时保留人工核对边界。生成面板和[配置示例](docs/architecture/INTERFACES_AND_FLOWS.md#voucher-account-credit)说明填写方法。
+- Mac 隔离合成回归，相关后端 715 项通过，1 项 Windows 文件占用测试跳过。前端 297 项、类型检查、构建、文档契约 16 项、静态检查及编译通过。无头 Chrome 完成凭证五种外观、宽窄屏与中断恢复、月度核对及工作区走查。保留既有 SWIG 弃用、字体路径和包体积警告。未用真实公司、默认配置、网络盘或真实账套，未验实际第三方导入、Windows BAT、浏览器前台启动、原生选择器及发行包。
+
+### 2026-12-22 凭证审核体验与生成准确性复审（AUTO-03C-1/2）
+
+- 在 `codex/month-review-import@6c3c81c` 接续。按核对资料、生成、修改、审核、预览、导出和更正走查。凭证页可检索票号、凭证号、往来单位、摘要及科目，筛出待核实项目，查看序时账已核对或改至表外的发票。连续审核按原筛选顺序前进，预览逐月列明待审核、不导入与已导出跳过的张数，无可写计划时不能确认。
+- 先用五个失败用例复现同日同额凭证分批倒序审核漏导、同票号税额冲突被当成新票、采购科目冲突或失效仍被采用。列表、预览和写出统一按来源核对已导出记录，不同来源分别保留历史。缺少来源的旧记录仍按签名、草稿号与次序保守核对。
+- 缺当月银行资料且未确认无发生，或收支存在差额，保留草稿供查阅并拦截该月审核通过与导出。序时账读回与银行匹配有歧义时停止自动配对。采购科目不确定时留空，未知税费不默认归社保，缺成本依据时在对应销项提示核实。
+- Mac 隔离合成公司相关后端 705 项通过，1 项 Windows 专用测试跳过。前端 297 项、类型检查和构建通过。无头 Chrome 通过凭证流水线五种外观、宽窄屏、中断恢复、月度核对和工作区回归。保留既有 SWIG 弃用、字体路径与包体积警告。未用真实公司、默认配置、网络盘或真实账套，未验第三方导入、正式 Windows BAT、浏览器前台启动、原生选择器和发行包。
+
+### 2026-12-21 凭证备份空间与历史核查及业务界面显示（AUTO-03B-8）
+
+- 在 `codex/month-review-import@6c3c81c` 接续。每次生成或改期留下的配套备份会累积，写满时还可能缺件。新增“备份空间与历史”，分开统计本公司配套文件和历史审核表，优先展示当前关联与结构异常，提供保留建议。中断无表时也能打开。每页核实 8 批配套内容，审核表只统计大小并可转至同名备份核查。超限、不可读或跳过未知项目时提示部分统计，不删除、不恢复。
+- 配套恢复按公司、审核表、变更动作和前后内容说明影响，移除短摘要。同步整理月度分摊、报价和规则、单票计划、电税、账套设置、授权与部分诊断显示。配对和人工身份核验仍保留必要信息。校验值与银行试算参数可按需复制，后台仍按原始凭据核对。经典页先读取账套设置，缺少资料时不请求不可用的科目及辅助档案。
+- 合成公司验证清单缺件、内容变化、截断、权限、链接、关联变化、只读及公司隔离。千批合成目录本机单次约 0.11 秒，首页读取 8 份配套内容。后端与页面契约 1,230 项通过（含新增模板显示检查），1 项 Windows 专用测试跳过，文档契约 16 项通过。工作区类型检查、构建、296 项单元测试及无头 Chrome 桌面和窄屏走查通过，经典页面核查资源版本。未使用真实公司、默认配置或真实网络盘，未测 Windows、正式 BAT、浏览器前台启动、原生选择器和发行包。
+
+### 2026-12-21 凭证配套文件备份与人工确认恢复（AUTO-03B-7）
+
+- 在 `codex/month-review-import@6c3c81c` 接续中断核对。原有摘要无法恢复旧表配套数据，现于生成或改期发布前在公司 `做账草稿/配套备份/` 保存写入前后的生成参数和记入期调整。备份写入或校验失败则停止发布。
+- 凭证页可从版本异常进入“核对配套文件”。先查看公司、批次、实际审核表、当前与目标值，再勾选确认。恢复方向由审核表决定，写入前重验。原来没有文件时仅撤下本批新增且内容可核实的文件。工作簿、审批和导出记录不改。旧记录没有配套备份时只读。回执丢失只查原批次，恢复中断须重新核对剩余差异。
+- Mac 临时合成公司覆盖重启、首次生成无表、备份损坏、第三方另存、恢复时再次中断、跨公司及只读来源。相关后端 826 项通过，Windows 专项 1 项跳过。前端 295 项、类型检查与构建通过，无头 Chrome 走查凭证流水线五外观、恢复弹窗宽窄屏、月度核对和工作区。保留既有 SWIG 弃用、字体路径与包体积警告。
+- 同机合成 1,507 张凭证、9,136 条记录，单次读取 2.212 秒、保存 4.696 秒、重新生成 5.319 秒。核对原表备份、人工摘要、其他分录与历史均符合预期。文档契约 16 项通过。隔离服务网页加载的脚本和样式内容及版本与本次构建一致。
+- 本轮未覆盖真实默认配置、真实资料或账套、Windows 实机及正式 BAT、网络盘、断电、跨进程原子性、浏览器前台拉起、原生选择器、打包成品和第三方导入。备份随批次保留，空间统计列入 AUTO-03B-8。
+
+### 2026-12-21 凭证发布中断、Windows 占用与大表复测（AUTO-03B-6）
+
+- 沿用 `codex/month-review-import@6c3c81c` 的 AUTO-03B-5 工作树。解决重连后审核表可读、共享参数却只更新一半的问题。生成或改期前记录审核表、草稿生成参数与记入期调整的前后摘要，替换后再核对。异常撤回只处理仍匹配本次写入的配套文件。重启后若整组不一致，提示各文件版本，阻断写入、审批、导出和月度关联，仍可只读核查备份。查询不改文件，不重放请求。
+- 经授权在 Windows 11 ARM64 虚拟机用 x64 Python 运行临时合成公司占用专项。普通读句柄占用审核表时，保存、重生成和改期均被拒，配套文件与原表字节未变。另测生成参数占用。释放后重新读取、保存和改期成功。测试目录已清理，已确认虚拟机恢复挂起。结果仅覆盖该环境的文件语义。
+- Mac 上 1,507 张合成凭证各 6 条历史，单次对照读取、保存、重生成分别从 2.167、4.667、5.306 秒到 2.260、4.700、5.321 秒。另将首张扩展到 100 条历史，共 9,136 条，读取 2.276 秒、保存 4.746 秒、重生成 5.682 秒，五页查询分别为 440.53、3.15、2.53、2.38、2.42 毫秒。逐张比对人工修改、历史、备份和重生成结果。
+- 模拟替换前后断连、回滚失败、外部另存、首次生成中断、记录损坏或写满，新服务实例验证重连。Mac 后端相关回归 811 项通过、1 项 Windows 专项跳过，该项已在虚拟机单独通过。前端 293 项、类型检查、构建、无头 Chrome 凭证五外观及混合版本提示、月度核对与工作区走查通过。保留 SWIG 弃用及前端字体和包体积警告。
+- 未挂载网络盘，未实测网络盘断连、断电或跨进程原子性。未使用真实默认配置、真实业务与账套，未验第三方导入、正式 Windows BAT、浏览器前台拉起、系统原生选择器或打包成品。当前只核对文件组，不能由摘要重建配套文件。
+
+### 2026-12-21 凭证历史连续翻页和写入中断核对（AUTO-03B-5）
+
+- 从 `codex/month-review-import@6c3c81c` 接续大表工作。为减少同一凭证翻页重复解析，首次完整检查审核表后仅短时保留该凭证的分页数据。每次查询仍核对源文件版本和路径。保存、恢复及重生成独立读取原表。
+- 写入前刷新候选文件到磁盘并计算摘要。替换异常时只读核对落盘版本。确认未替换时保留原表，无法判断或保存后读回失败时返回 `VOUCHER_DRAFT_WRITE_UNKNOWN`。页面暂停重复提交，生成或调整记入期结果不明时须查询本次目标审核表。
+- 在 Mac WPS 修改并保存临时合成表的首张摘要，核对 207 张凭证及 20,700 条历史，除指定修改外无差异。旧版本请求被拒，继续保存一条复核、重新生成后摘要和历史仍在，备份与重生成前的原表一致。
+- 同规模本机合成表连续读取 5 页，每页 20 条。单次对照总耗时由 1,183 毫秒降至 332 毫秒，首屏由 271 毫秒升至 321 毫秒，后四页平均由 228 毫秒降至 2.7 毫秒。另测 WPS 保存及 LibreOffice 另存副本。该结果只反映本机查询耗时。
+- 模拟文件占用、空间不足、回执丢失、读回失败及并发冲突。相关后端回归 804 项通过，Windows 句柄测试在 macOS 上跳过。前端 293 项通过，类型检查、构建和无头 Chrome 凭证、月度核对与工作区走查通过。未覆盖真实默认配置、真实账套、第三方导入、Windows BAT、网络盘断连、断电、浏览器前台拉起、系统原生选择器或打包成品。
+
+### 2026-12-21 分支全景整理与三处工作树分步本地 DCO 提交
+
+- **起点与范围**：核对实时 Git（`main` 与 `origin/main` 均为 `b44f1f2`，45 个本地分支、7 个 worktree、15 个远端分支），待主工作区 Codex 完成 `AUTO-03B-4` 收束后，按依赖与模块边界将三处含未提交改动的工作树全部分步本地 DCO 提交（均未推送、未合入 N2 或 `main`、未删除旧分支或 worktree）。
+- **分步提交清单**：
+  - `codex/fix-deduction-dimensions`（独立 worktree，起点 `b44f1f2`）：`68bc24e`（11 文件，抵扣清单 `sheet.reset_dimensions()` 修复、单测与文档）；
+  - `codex/agent-preset-tasks`（独立 worktree，起点 `27a14b1`）：`042c563`（24 文件，Agent 预制任务、三端配置热更新与前端构建）、`4c274ef`（23 文件，`docs/README.md` 导航与状态口径对齐）、`3d4069e`（4 文件，`scripts/dev/check_doc_sync.py`、`AGENTS.md`/`CLAUDE.md` 与文档契约测试）；
+  - `codex/month-review-import`（主工作区，起点 `d087860`）：`b8b5bc8`（13 文件，PDF/OFD 预览选字与经典/临时页）、`0cdcf65`（3 文件，销项计划反查与拆票衔接后端）、`a4f2a57`（16 文件，网银 PDF 整月核对、回单匹配与 `bank_layout_preview` L0 工具）、`44546da`（25 文件，月度核对、跨月分摊、凭证流水线、复核历史、大表读写保护与基准脚本）、`79ec42b`（58 文件，Vue 前端组件、Vitest、E2E 脚本与静态构建产物）、以及本提交（18 文件，架构地图、规则、原型、`TAX-06` 设计、待办、实现状态、分支状态与变更日志同步）。
+- **验证范围与未覆盖项**：`codex/fix-deduction-dimensions` 通过 29 项 `pytest` 与 `compileall`；`codex/agent-preset-tasks` 通过 129 项 `pytest` 与 `py_compile`（保留既有 5 条 SWIG 警告，未在独立 worktree 重跑 Vitest/E2E）；`codex/month-review-import` 通过 23 个测试文件 366 项 `pytest`、`compileall`、`ruff check`、前端 `vue-tsc --noEmit`、36 个测试文件 292 项 Vitest、文档契约与链接检查、`git diff --cached --check` 及敏感路径扫描。三处均未覆盖真实默认配置、正式 Windows BAT、浏览器前台拉起、系统原生选择器与双平台打包成品，且 `config/app.local.json` 与所有 ignored 运行态均保留本地未暂存。
+
+### 2026-12-21 大型凭证工作簿读写与外部修改保护（AUTO-03B-4）
+
+- 接续 `codex/month-review-import@d087860`。原生成流程每张凭证都重复扫描已写行列，长表保存还可能在写临时文件期间覆盖外部修改。现按追加顺序记录行号，复用同一次读取核对表及凭证，长事件在内存中逐张压缩和还原。保存、恢复与重生成替换前再核对原表，冲突时保留外部修改并回滚本次配套参数。备份分块复制后验读，拒绝缺段、错位和重复表头。
+- 新增 [合成大表基准](scripts/dev/voucher_workbook_benchmark.py)，分进程测量紧凑读取、修改一个摘要并保存、同一批资料重新生成。下表为 macOS 本机单次观测，单元格为秒 / 进程峰值 MiB。两轮对比使用同规模合成数据，进程峰值含应用启动。小幅波动不作为速度保证。
+
+| 工作簿与历史条数 | 读取 | 保存 | 重新生成 |
+| --- | --- | --- | --- |
+| 原表 207 × 80，改前 | 0.549 / 121.4 | 1.405 / 214.2 | 1.590 / 215.4 |
+| 原表 207 × 80，改后 | 0.509 / 123.2 | 1.271 / 177.7 | 1.328 / 182.9 |
+| LibreOffice 207 × 80，改前 | 0.797 / 220.2 | 1.562 / 231.1 | 1.635 / 269.5 |
+| LibreOffice 207 × 80，改后 | 0.573 / 141.6 | 1.401 / 179.1 | 1.395 / 185.5 |
+| 原表 807 × 6，改前 | 1.251 / 140.9 | 2.647 / 189.7 | 7.350 / 197.6 |
+| 原表 807 × 6，改后 | 1.243 / 139.7 | 2.747 / 199.7 | 3.085 / 196.8 |
+| 原表 1,507 × 6，扩容测试 | 2.148 / 160.8 | 4.588 / 250.0 | 5.250 / 270.5 |
+| LibreOffice 1,507 × 6，扩容测试 | 2.240 / 181.1 | 4.767 / 273.8 | 5.286 / 267.1 |
+
+- LibreOfficeDev 26.8 无界面往返在系统保存前及重生成前分别另存。另用 Mac Microsoft Excel 打开 207 张、16,560 条记录的独立合成副本，修改说明页并保存。逐张比对来源、凭证号、分录、审核和记录一致。系统读回、修改单张摘要、恢复依据核查和同源重生成通过，重生成输入为系统保存后的文件。样本覆盖共享字符串、长中文与字面量 `x005F_`。不承诺其他编辑器的自定义格式往返。
+- 794 项后端回归、292 项前端测试、类型检查与构建、隔离无头 Chrome 凭证五外观、月度核对及工作区 P3 通过。未使用真实业务、默认配置、真实账套、正式 Windows BAT、产品浏览器前台启动、产品原生选择器或打包成品。未实测 WPS、网络盘及外部编辑器跨进程原子事务。历史翻页仍解析整表。
+
+### 2026-12-21 凭证复核记录按需读取与损坏审核表核查（AUTO-03B-3）
+
+- 在 `codex/month-review-import@d087860` 的原工作树接续凭证开发。打开草稿时原先会重复解析凭证页并传输所有历史。现逐行校验，复用分录计算月份统计，工作区先取条数，点「修改历史」后按凭证、月份及文件版本倒序读取，每页 20 条。保存仍使用完整记录，旧调用保留完整响应。
+- 当前表不可读时可从「核查历史备份」按同名查找两种时间戳格式的归档，每页 8 份。可按月份、凭证号和来源查分录、问题及更正记录。禁止写回、覆盖、审批、导出或从备份推断当前状态。保存冲突后重读失败保留本地输入并禁写。修复返回列表后的键盘焦点与窄屏借贷并排显示。
+- 合成审核表含 16 张凭证，每张 300 条 500 字备注。对同一版服务的完整和摘要模式分别测量，`tracemalloc` 读取峰值约 9.55 MB 和 3.36 MB，紧凑 UTF-8 JSON 分别为 7,481,567 和 13,071 字节。一次历史分页为 31,166 字节。每次读取仍解析工作簿，未测整进程驻留内存或真实公司耗时。
+- 公司、银行、凭证、做账与工作区相关 Python 回归 785 项、前端 292 项通过。前端类型检查和构建、Ruff、配置范围内 5 模块 mypy 通过。额外 `mypy src` 报 105 文件共 764 项，登记 ENG-06-1。无头 Chrome 验证五种外观的凭证基础流程、无皮肤下的分页和坏表只读核查，并回归月度核对、银行工作区、成本、经典首页与工作区皮肤。文档契约 16 项通过，已核查改动中的本地链接。保留 SWIG 弃用、字体运行时解析及构建包体积提示。未使用真实公司资料、真实默认配置、账套或第三方导入，未测正式 Windows BAT、浏览器前台拉起、系统原生选择器和打包成品。
+
+### 2026-12-21 财税 MCP 固定提示词与双路检索设计登记及项目进度整理（TAX-06，纯文档）
+
+- **起点与边界**：在当前工作分支 `codex/month-review-import@d087860` 的既有未提交工作树上执行纯文档设计与进度整理（完整保留既有 `WS-16`、`BANK-01`、`AUTO-03A/B` 等全部未提交代码与测试改动，未暂存、未提交、未推送，不改动产品运行逻辑或静态构建产物）。
+- **设计落地（[TAX-06](docs/PRODUCT_BACKLOG.md#tax-06)）**：在 [税务公开知识库、12366 问答与 Agent MCP 设计 §5.4](docs/TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md#tax-06-prompts-and-qa-design) 新增财税 MCP 双路检索编排、只读固定提示词与「试试这样用」引导设计，并同步 [Agent 接入设计](docs/AGENT_ACCESS_DESIGN.md) 与 [任务导航](docs/architecture/AGENT_TASK_MAP.md#task-tax-mcp)：
+  - 规划在 MCP 协议层增量实现只读 `prompts/list` 与 `prompts/get`（`mcp/prompts.py`，封闭注册 `tax_clause_lookup`、`tax_policy_compare`、`tax_qa_and_solution`、`tax_company_check`、`tax_filing_deadline_check` 五个财税提示词，带参数清洗与防注入边界，不绕过后续任何 `tools/call` 策略与脱敏校验）；
+  - 规划新增 L0 只读工具 `invoicehub.get_tax_calendar`（复用 `TaxKnowledgeService.calendar` 查 12366 月度办税日历）并升级随适配器分发的 `SKILL.md`（固化 A 级法规 + B 级 12366/统一库问答双路检索、全文直塞核对、分层回复与合规红线，同时要求维护历史官方 `SKILL` 哈希兼容以保证既有已安装客户端可安全移除/升级）；
+  - 规划在「设置 › Agent 与 MCP」（`SettingsAgentPanel.vue`）与「税务知识库」（`TaxKnowledgeBase.vue`）新增共享的「试试这样用」通用整句固定提示词一键复制卡（严禁拼入公司名称、税号或金额，与阅读器内单篇精读快捷按钮互补）。
+- **待办登记与全局项目开发进度整理**：
+  - 在 [未来工作总览](docs/PRODUCT_BACKLOG.md) 的设计稿索引、待办总览表与 `TAX` 章节登记 `TAX-06`（P1，已排期，目标版本 `v1.2+`）；
+  - 按实时 Git（`main@b44f1f2` 公开 v1.0.0、`codex/n2-unified-integration@d087860` 本地集成线、`codex/month-review-import` 当前活跃开发工作树）全面清理 [PRODUCT_BACKLOG.md](docs/PRODUCT_BACKLOG.md)、[IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md)、[BRANCH_STATUS.md](docs/BRANCH_STATUS.md) 与 [AGENT_TASK_MAP.md](docs/architecture/AGENT_TASK_MAP.md) 中多处已过时的“未合流 N2”表述（涵盖 `codex/v1.2-closure`、`codex/be-p4-06-etax-frontend`、`codex/tax-kb-three-sources-and-ux`、`BUG-07/08/09`、`ENG-06` 等），补齐 `codex/month-review-import` 上 `WS-16`、`BANK-01`（含第 15 个基础 L0 工具 `bank_layout_preview`）、`AUTO-03A` 与 `AUTO-03B / AUTO-03B-1/2` 的最新状态汇总。
+- **验证范围与未覆盖项**：本轮为纯文档变更，验证覆盖 `tests/test_development_documentation.py`（16 项文档契约与本地链接检查）、变更文档本地锚点与 `git diff --check`、以及零残留“未合流 N2”检索复核；未修改任何前后端代码、配置或打包资源，未运行无关产品全回归，亦未覆盖真实默认配置、Windows 正式 BAT、浏览器前台拉起、系统原生选择器、三客户端实机联调或双平台打包成品。
+
+### 2026-12-21 跨表差异与单张凭证恢复
+
+- 接续 `codex/month-review-import@d087860` 的未提交工作，落实 [AUTO-03B-1 与 AUTO-03B-2](docs/PRODUCT_BACKLOG.md#auto-03b)。复用月份索引标出多份现行审核表间的分录、来源、审核和问题差异。异常列表可筛选，单张对照可选其他草稿或历史备份。旧导出缺快照或找不到原文件时分别提示。
+- 恢复前核对公司、业务、来源、制单基准和双方文件版本。填写说明并确认后先备份，仅替换本张日期和分录，保留现有疑问及历史，清空审核结论。已导出业务只供对照。对照不自动合并各表标记。当前表无法读取时仍需人工核查备份。
+- 使用合成公司走查跨表差异、单张恢复和撤销、迟到响应、过期文件、链接拒绝、容量保护和历史导出定位。另用一张凭证的 1,000 条各 500 字备注、100 份同源备份验证首尾分页和恢复后历史完整。相关 Python 回归 768 项，补充链接检查后专项复跑 82 项，前端 289 项和文档契约 16 项通过。类型检查、构建、无头 Chrome 五种外观走查及月度核对和银行版式回归通过。保留 SWIG 弃用、字体运行时解析和前端包体积提示。未用真实默认配置、业务资料或账套，未覆盖正式 Windows BAT、浏览器前台拉起、原生选择器、打包成品或第三方导入。
+
+### 2026-12-20 凭证异常处理、复核历史与导出更正
+
+- 在 `codex/month-review-import@d087860` 的原有修改上，按 [AUTO-03B](docs/PRODUCT_BACKLOG.md#auto-03b) 先补问题标记与筛选，再做单张编辑历史、恢复与重生成，最后接入已导出凭证的更正登记。审核页可以从异常回查原票，标记未解除无法通过。解除后仍需复核。
+- 审核表首行随凭证保存分段记录和上一次分录快照。来源和制单基准相同时保留手改，依据变化后停用旧撤销、撤回审核并保留原疑问。旧表无来源校验时继续按签名及摘要规则处理。导出保存实际凭证号和快照，已导出业务不能直接改期或恢复，更正只记原因、修订及人工处理结果。
+- 隔离合成回归覆盖删除首行、超长记录分段、记录损坏、改票后标记、原票数量变化、跨草稿改期、外部改审核列、原导出与日志不变。相关 Python 回归 763 项、凭证专项复跑 37 项、文档契约 16 项、前端 288 项、类型检查及构建通过。无头 Chrome 覆盖五种外观的桌面和窄屏来源回查、窄屏标记弹窗，另走查修改、撤销、更正、月度核对和银行版式。保留 SWIG 弃用、字体运行时解析和包体积提示。未使用真实默认配置、业务资料或账套，未覆盖正式 Windows BAT、浏览器前台拉起、原生选择器、打包成品或第三方导入。
+
+### 2026-12-20 自动化凭证按月核对、逐项追溯与导出保护
+
+- 接续 `codex/month-review-import@d087860` 的月度核对。根据前次合成走查，先处理 [BUG-13 至 BUG-17](docs/PRODUCT_BACKLOG.md#bug-13)，再串联资料核对、审核草稿与确认导出。进销项分别核对主体、方向和明细，银行复用对账单自检，购入成本参考开票身份和可抵扣状态，勾选与申报分开显示。
+- 在分录、来源、银行对账中的本次凭证、导出清单和样例行点带下划线的文字或金额，可按记入期返回原票明细、流水、匹配回单或汇总依据。绑定资料变化后暂停沿用审核与导出。接号按选中月份校验。新导出记录区分同一业务更正和重复导出。
+- [BUG-18 至 BUG-21](docs/PRODUCT_BACKLOG.md#bug-18) 增加读回同月候选核对、改期生成失败恢复、无连续基线时停止推断库存更正及本期红字阻断。跨月关联、正式更正与其他未覆盖项留在 [AUTO-03A](docs/PRODUCT_BACKLOG.md#auto-03-monthly-review)。
+- 用隔离合成公司检查生成、数量变化、重复流水、抵扣期、无发生、跨月导出文件读回、读回冲突、改期回滚与红票。相关 Python 回归 755 项、文档契约 16 项、前端 287 项、类型检查、构建及无头 Chrome 五种外观的桌面和窄屏核对通过。保留 SWIG 弃用、字体运行时解析和前端包体积提示。未使用真实默认配置、业务资料、账套，未覆盖正式 Windows BAT、浏览器前台拉起、原生选择器、打包成品及第三方导入。
+
+### 2026-12-20 复核原始资料进入凭证草稿的准确性与操作流程
+
+- 在 `codex/month-review-import@d087860` 及已有未提交升级上，沿公司资料、月度核对、参考凭证、审核和导出逐段对照。只更新本记录和待办，未修改产品行为。
+- 分目录合成进销项，切换银行版式，重放重复流水、跨期勾选、同税额读回、数量变化、改记入期失败、库存跨期和正负票场景。双月审核表在取消接号后切月，浏览器预览与隔离接口实际输出均能复现月份偏差。复现方法及验收条件见 [BUG-13 至 BUG-21](docs/PRODUCT_BACKLOG.md#bug-13)，按月贯通和简化操作建议见 [AUTO-03A](docs/PRODUCT_BACKLOG.md#auto-03-monthly-review)。
+- 相关 Python 回归 419 项与前端 49 项通过，保留 SWIG 弃用警告。合成数据无头 Chrome 查看了桌面及窄屏。新发现为独立复现实验，未修复。未使用真实默认配置、业务资料或账套，未覆盖正式 Windows BAT、浏览器前台启动、原生选择器、打包产物及第三方软件实际导入。
+
+### 2026-12-19 按整月对账单核对网银 PDF 与回单字段
+
+- 在 `codex/month-review-import@d087860` 已有月度核对工作树上接续 [BANK-01](docs/PRODUCT_BACKLOG.md#bank-01)。保留既有未提交修改。`main@b44f1f2` 未变。
+- 网银文字 PDF 支持跨页单表、无框对齐流水及纵向多张标签回单。抽取表外账号、账期、期初、期末、收支合计与交易笔数，逐项和交易行核对。缺项与冲突分开提示，单笔须有独立期初。回单按双方账号、流水号、日期、方向与金额双向唯一关联。回单不重复计算收支。
+- 公司银行目录显示原始标签、样例页码、核对金额和缺项。用户可手动指定或带入 `invoicehub.bank_layout_preview` 只读试算建议。需人工预览保存，后续按公司与版式重新核对。通用 PDF 新增抬头和纸张尺寸摘要，原先仅按列名确认的 PDF 需再确认一次，已有表格档案保留。PaddleOCR 保留版式与原图证据登记为 [BANK-02](docs/PRODUCT_BACKLOG.md#bank-02)，本次未接入。
+- 验证采用隔离公司和合成 PDF。覆盖多银行同名表头、跨页正倒序、闰月、非整月、金额与笔数冲突、回单歧义、同版复用、L0 禁存和页面点选。浏览器使用独立无头 Chrome，未接触真实资料、默认配置、账套、扫描服务、正式 Windows BAT、前台启动、原生选择器、外部 MCP 客户端与打包产物。
+- Python 全量设置子进程源码路径后通过 1,921 项，跳过 17 项。另用匹配的原生组件补跑 OFD 模块 28 项通过，含所跳过的 6 项，另 11 项仅限 Windows。最后补强的跨银行指纹和匹配逻辑另跑相关回归 219 项。Vitest 287 项、Node 41 项、类型检查、构建、Ruff、项目 mypy、编译与链接检查通过。保留 SWIG 弃用、字体运行时解析和前端包体积提示。
+- 以固定种子生成 1,200 组合计 16,436 笔流水，按三类金额格式、顺逆序及两种借贷站位核对，并逐组篡改期初 1 分，均被阻断。另核对两张合成回单对应私有和脱敏底稿。隔离 Chrome 覆盖银行版式、月度核对、Agent 设置及皮肤，未做真实银行识别率统计。
+
+### 2026-12-19 补齐月度确认、收付款分摊与凭证追溯
+
+- 继续在 `codex/month-review-import@d087860` 核对 [WS-16](docs/PRODUCT_BACKLOG.md#ws-16) 余项。保留前轮未提交的目录导入、预览、开票开发与设计原型。`main@b44f1f2` 未变。
+- 公司总览“全部”按月展示进项、销项、流水、回单、抵扣、社保和费用报销。允许人工确认与撤回无发生。按有效版式读取银行 CSV、XLSX、PDF，凭唯一明确的内容属期建议归档。抵扣统计 PDF 与逐票清单分列。移动前重验来源、版式及目标，不自动搬动文件。
+- 支持从发票或流水指定跨月部分收付款，逐笔列出项目、往来单位、分摊额与余额。核对记录保存在本地公司资料夹。新增冲突会提示复核，分摊不改变账簿余额。选定审核表后可查相关草稿、分录和回单。总览去重保留可追溯到发票的回单记录。销项票号可只读反查历史计划，区分已登记票号与候选。
+- 用隔离公司验证超额拒绝、预付保护、目录和版式变更、报销附件冲突、凭证对账与丢失响应。另用固定种子生成 300 组跨月应收应付，共 6,131 条分摊，逐笔核对发票、流水和月末余额。
+- 按项目脚本为识别子进程设置 `PYTHONPATH`，加载本机匹配的原生 OFD 组件。Python 全量通过 1,912 项，跳过 11 项仅限 Windows 的集成测试。Vitest 286 项、Node 41 项、前端类型、构建、Ruff、项目配置内的 mypy、编译与脚本语法检查通过。构建保留既有字体运行时解析和大文件提示，Python 有 SWIG 弃用警告。
+- 隔离 Chrome 检查本次构建的版本参数、资源内容、健康状态，在桌面和窄屏下检查浅色、深色、墨潮、小岛及 `?no_skin=1` 的月度核对和分摊。工作区、成本与经典页各连续运行三轮，并用主动破坏局部刷新的用例验证拦截。另用合成销售发票核对票号相同、首行数量不同的历史计划，确认查询没有写入开票草稿。未用真实默认配置或实际启用皮肤，未覆盖 Windows BAT、前台拉起、系统原生选择器、系统剪贴板、扫描件 OCR 和正式打包成品。未接触真实账套、正式开具、审批或导出。
+
+### 2026-12-18 月度资料核对与开票衔接
+
+- 从 `codex/n2-unified-integration@d087860` 单独建立 `codex/month-review-import`，保留原有评估与原型。稳定线 `main@b44f1f2` 未变。
+- 新建公司可按需勾选标准目录、仅选进销项或清空，预览显示实际生成数量。成本票、开具发票可原生多选 PDF、OFD、XML，经冲突预览与确认后导入并触发对应目录更新。其他本地资料夹可批量添加 Excel 等文件，银行版式与属期检查保护未确认编辑。
+- 经典页、工作区和临时识别在原有缩放基础上叠加 PDF 与简单 OFD 文字坐标，支持选字复制。无可提取文字的页面保留图像预览，不新增 OCR。
+- 公司总览按月核对进销项、流水、回单、抵扣和社保，支持查询项目、往来方与票号。区分目录接入、资料覆盖与确认状态，补显社保汇总和目录候选影响。拆票预检后可逐票带入草稿，计划可按候选销项反查并核对行差异，未自动开票或核销。后续范围见 [WS-16](docs/PRODUCT_BACKLOG.md#ws-16)。
+- 相关 Python 回归 815 通过、6 项原生 OFD 依赖用例跳过，反查调整后复跑相关子集 113 通过。前端 281 通过，类型检查、构建和静态检查通过。隔离合成数据无头 Chrome 覆盖月度核对、批量选文件、银行表格映射、预览缩放与拖选、经典页、皮肤、拆票及草稿。未验证真实默认配置、Windows BAT、浏览器前台拉起、系统选择器弹窗及系统剪贴板、打包成品、实际开票或真实账套。
+
+### 2026-12-18 评估单据覆盖、月度核对与开票体验
+
+- 从本地集成线 `codex/n2-unified-integration@d087860` 核对进销项、成本、开票、抵扣、流水与社保的来源和页面。用隔离合成公司复现空目录提示和社保汇总不可见，登记 [BUG-11](docs/PRODUCT_BACKLOG.md#bug-11)、[BUG-12](docs/PRODUCT_BACKLOG.md#bug-12) 与 [WS-16](docs/PRODUCT_BACKLOG.md#ws-16)。仅增加评估记录和离线合成原型，未修改产品或业务资料。
+- 无头 Chrome 运行成本与开票草稿合成场景，检查原型三种宽度、月份切换、数量差异阻断及模拟核销返回。未用真实默认配置运行端到端流程，未测试正式开票、云端 OCR、真实账套、Windows BAT、浏览器前台拉起、原生选择器或打包成品。
+
+### 2026-12-18 本地 N2 合流记录
+
+- 将税务分支 `46ab6a6` 非快进合入 `codex/n2-unified-integration`，集成提交 `b9c0941` 的第一父提交为 `15f5de6`。同步本地分支、实现状态和架构入口。未改 main、正式版本号或远端。
+- 最终相关回归 302 项通过，独立暂存副本已包含目录及网络模块并通过编译与 209 项检查。合流后复核树对象、文档契约及本地链接。保留下节所列实机和发行验收缺口。
+
+### 2026-12-18 税务知识库与本机 Agent 集成收尾
+
+- 从 `codex/tax-kb-three-sources-and-ux@ca5cba5` 接续三源、日历、皮肤与检索修改，补齐目录和 HTTPS 连接模块。复制全文或精简提问时移除当前公司名。全局笔记编号、标题、正文与标签在提案和批准时均检查，导读批准时复查。默认脱敏仅对公开法规保留正文，保留后续调用需要的编号、枚举及缺项。临时访问授权仍须另行批准提案，策略变动或吊销后拒绝保存。
+- 八项税务工具接续公司画像与属期身份、导读默认版本、查询节点、来源与分页排序。笔记记录配对来源并在保存后尝试钉选，区分原文缺失和内容变化。批准或查到已保存回执后刷新当前全局列表。公司匹配增加本地官网标题线索和无标签数量。江苏官网无登录浏览器复查返回 403，保留江苏查询与北京参考，未改服务器白名单。
+- 集成过程中 Python 全套含 12 项专项复测共 1907 通过、17 跳过。前端 280 项、类型检查、构建与五组合成 Chrome 场景通过。后续收紧参数并补策略和隐私测试，另跑相关专项。未验收真实业务副本、默认配置、正式 Windows BAT、Windows 管道、正式浏览器前台、原生选择器、三客户端实机及双平台成品。未修改正式发行身份。
+
+### 2026-12-17 税费知识库主题目录提示指明“全部栏目”（TAX-04）
+
+- 在 `codex/tax-kb-three-sources-and-ux@ca5cba5` 接续预览反馈。未选具体栏目时，展开主题目录显示“请先在上方‘全部栏目’中选择一个栏目，再按业务或场景浏览。”保留读屏标签“官方栏目”和原有检索逻辑。
+- 重新构建前端。组件测试核对默认选项、提示全文与选择后的收起行为。Chrome 在本地隔离预览的默认外观和 `?no_skin=1` 下确认提示在 1440 和 390 像素宽度均完整显示，未选栏目时不请求目录。前端 280 项、相关 Python 测试 235 项、类型检查和知识库五外观双尺寸合成回归通过。未覆盖真实默认配置、正式入口前台拉起、Windows BAT、原生选择器和打包成品。
+
+### 2026-12-17 缩短税费知识库连续查询等待，支持自定义常用词（TAX-04）
+
+- 在 `codex/tax-kb-three-sources-and-ux@ca5cba5` 接续预览反馈。应用按目标站点、端口和代理复用已读完的 HTTPS 连接，仍逐次校验出站请求。隔离预览查询总局、江苏、上海的“增值税”，首次各用 3.03～3.39 秒，连续换栏 0.94～1.76 秒，立即重复同一查询命中缓存用 10～12 毫秒。首次建连仍受外网影响。
+- 常用词末尾增加“+”，支持添加、移除和当前浏览器保存。修复删除后焦点丢失导致 Esc 失效。检索和设置提供总局、江苏及 13 个已核验地方入口，保留旧日历设置。复制解读时沿用原文地区和修订提醒，全文与精简提问分开提示 MCP 条件。
+- 隔离检查确认 WorkBuddy 启动脚本可列出全文工具。客户端配对和知识库缓存属于各自运行实例，未变更配对。通过税务及相邻后端 300 项、前端 280 项、类型检查、构建与 Chrome 五外观双尺寸合成回归。未覆盖真实默认配置全流程、WorkBuddy 对话实调、正式入口拉起浏览器、Windows BAT、原生选择器或打包成品。
+
+### 2026-12-17 税费知识库优先跑通总局、江苏与上海（TAX-04）
+
+- 从 `codex/tax-kb-three-sources-and-ux@ca5cba5` 的既有工作树接续开发，保留 TAX-03/04/05 与 WS-15 混合改动。地区选择优先展示总局、江苏、上海，保留已保存的默认值。总局使用北京节点的总局范围，江苏和上海分别使用当地节点查询总局加当地。设置按地区显示探测时间和结果。
+- 统一库支持业务及场景主题，12366 支持办税指南目录、分节正文、表证单书专页和动态原文。空词浏览须主动选栏或选目录，切换与翻页不发送草稿。按栏目显示官网效力，单源自定义排序限本页，官网总数变化时提示。引文经父文档核对后按需读取，附件仅保存经校验的元数据。
+- 缓存 v3 在同一事务内增列和更新版本，失败可回滚，AUTO-04 只读保持旧库不变。列表确认标题、日期或效力变化后标记同篇旧正文过期。联网点击刷新，离线保留提示，旧副本不覆盖新列表日期。
+- 2026-12-16 独立 Chrome 使用“增值税”在三个范围各完成两页、原文、表证单书、附件信息及本地重开。江苏和上海另核对地方问答，总局和上海官网首屏各匹配 10/10 个标题。江苏网页返回 403，应用仍能读江苏公开数据，网页按钮明示北京参考。36 地抽查开放 13 地网页直达，23 地待复核。12 月 17 日补测三范围五栏目共 15 组，各核对首屏 10 条及首篇原文和本地重开。详见[实站核验记录](docs/TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md#tax-04-verification)。
+- 后端相关回归 281 项、前端 35 个文件 277 项通过。Vue 类型检查、生产构建、隔离 Chrome 五外观双尺寸合成回归、Ruff、mypy、编译与脚本语法检查通过。构建保留运行时字体解析和大文件提示，Python 测试有第三方弃用提示。
+- 未核实所有地区与全部资料、跨页全量排序、地区及税种代码表。12366 另有一篇表单读取超时、一篇问答附件清单失败。未使用真实默认配置或账套，未验收正式 Windows BAT、正式入口浏览器前台拉起、原生选择器与打包成品。MCP 参数扩展归入 [TAX-02](docs/PRODUCT_BACKLOG.md#tax-02)。
+
+### 2026-12-16 统一 Agent 开工阅读、文档回填和中断接手
+
+- 为避免功能已实现却仍标为待开发，AGENTS 与 CLAUDE 共用[开工步骤](docs/architecture/AGENT_TASK_MAP.md#task-start)和[收尾清单](docs/architecture/AGENT_TASK_MAP.md#task-closeout)。Agent 在正常结束前按差异更新相关页面，接手时复核中断后遗留的文档与验收项。
+- 新增只读检查，按任务首次快照识别本轮日志和文件地图漏改，提示需要复核的使用指南、版本和 MCP 文档。交接记录保留在仓库外，关闭窗口不会触发后台改写。
+- 核对入口、链接和锚点、初始已有改动、中间检查点、文件增删与跨工作树边界，执行文档及交接回归、静态检查与差异检查。未重测产品、真实资料与默认配置、客户端、正式 Windows BAT、浏览器前台、原生选择器和成品。
+
+### 2026-12-16 按使用任务整理文档入口，校正 Agent 与 MCP 的实现和验收范围
+
+- 首页与使用指南直达[文档导航](docs/README.md)。首次使用、日常操作、排障、客户端接入与开发查阅分开，保留原有文档路径。按[实现状态](IMPLEMENTATION_STATUS.md#agent-status)、[客户端实测](docs/AGENT_ACCESS_DESIGN.md#client-acceptance)和[待验场景](docs/MIGRATION_GAP_CHECKLIST.md#agent-gaps)分工，精简重复工单和设计说明。
+- 对照网关工具定义、设置注册表、路由与分支差异，纠正只读网关、管理页和税务工具仍写作待开发的问题。分开标明 v1.0.0、本地集成线及独立工作树，保留 Claude Code 临时许可与受限环境的区别。更新架构总图、专题索引和任务跳转。
+- 本次仅调整文档，核对文档契约、本地链接及锚点、工程文件与接口覆盖、Git 差异。未重跑客户端、业务副本、真实默认配置、Windows 管道或正式 BAT、浏览器前台拉起、系统原生弹窗及打包产物验收。
+
+### 2026-12-16 补充三客户端默认配置、升级与排障说明
+
+- 对照配置适配器、设置页和已有合成验收记录，补齐三款客户端的用户级配置位置、原位更新与跨运行目录迁移步骤。明确 Claude Code 使用默认 MCP 配置，单机启动器限制与历史临时许可分开记录。
+- 根据 Codex 收到指令后提示找不到工具的反馈，按窗口、会话工具和网关回执整理[排障步骤](docs/AGENT_ACCESS_DESIGN.md#client-troubleshooting)。同步实现状态与待验清单。本次只核对文档契约、本地链接和差异，未重测客户端或安装包。
+
+### 2026-12-16 常驻开发实例、三端配置与工具更新
+
+- Codex 收到草稿后提示找不到工具。原测试配置已移除，仅检测文件存在无法判断条目。设置页现区分缺失、匹配、待更新和冲突。托管条目可预演更新，保留其他配置和用户修改。网关重启后，旧 stdio 进程通知客户端刷新目录，重新认证后再调用，已发送的任务不重放。
+- 在专用合成实例上配置三个用户级入口，分别核对其他配置字节。两轮冷启动共 24 个回执成功。桌面自带 Codex 新会话发现 27 个工具并完成四项，模型另按原格式完成一次自检。WorkBuddy 内置客户端按用户配置完成四项。Claude 默认入口选中了自检工具，本机通道拒绝连接，未改动启动器。
+- 已验证后台重启时更换工具定义、托管更新与拒绝覆盖、合成核心归档、Python 相邻回归、前端全量测试、类型检查和构建。Chrome 验证三个入口状态和合成流程。未覆盖真实业务目录、在用聊天热刷新、正式 Windows BAT、浏览器前台自动拉起、系统原生选择器或真实成品升级。
+
+### 2026-12-16 预制任务从设置页请求系统打开客户端
+
+- 预览工作区点击 Claude Code 链接没有可见反馈。改为点击「复制并打开」时，由本机服务按回执和配对选择协议，分别显示剪贴板和系统反馈。只接受回环同源请求，每份回执只请求打开一次。系统超时后保留手动复制与查询，避免重复开窗。Claude Code 面板补充网关连接被拒和服务未运行的排查说明。
+- macOS 三个协议均匹配预期应用。合成自检请求交给 Codex 和 Claude Code 各一次，系统接受，未发送，回执保持等待。专项测试覆盖配对、跨来源、并发重复、超时与吊销。前端全量测试、类型检查和构建通过。Chrome 在隔离环境验过禁用打开提示、桌面和窄屏布局、真实 stdio 子进程及汇总回执。
+- 未修改代理、启动器权限或用户配置。系统接受不证明窗口可见或预填成功。未实测 WorkBuddy 原生打开、桌面聊天发送、真实默认配置和公司副本、正式 Windows BAT、浏览器前台自动拉起、系统选择器或成品。
+
+### 2026-12-16 TAX-04 传输纠错与续开方案复核
+
+- 在 `codex/tax-kb-three-sources-and-ux@ca5cba5` 的既有未提交工作树上局部推进，保留其它 TAX-03、TAX-04、TAX-05 与 WS-15 修改。没有暂存、提交或推送。
+- 将 gzip 解压集中到 provider 请求 hop，保留 2 MiB 上限，并在解压后清除失效的 `Content-Encoding` 与 `Content-Length`。新增 mock opener 回归，经过默认 HTTPS transport 和完整 hop 路径验证 JSON 正常读取。
+- 用公开法规样本复核官方字段后，修正 12366 法规/非法规发布日期、已知效力值、生效日与发文机关映射。地区和税种代码表、混合类型跨页排序、`flag=5` 正文契约仍待确认，详见 [TAX-04 分阶段方案](docs/PRODUCT_BACKLOG.md#tax-04-follow-up)。
+- `tests/test_tax_kb.py`、`tests/test_tax_kb_notes.py`、`tests/test_tax_mcp_tools.py`、`tests/test_appstate_service_wiring.py`、`tests/test_api_contract.py`、`tests/test_development_documentation.py` 通过。相关 Ruff 检查、`frontend/tests/tax-kb.spec.ts`（12 项）、`vue-tsc --noEmit` 与 `git diff --check` 通过。未运行全量税务测试组、生产前端构建、Chrome E2E、36 省实站联调、真实默认配置、Windows BAT 或打包产物。
+
+### 2026-12-16 税费知识库按官网翻页、分地区直达和原文核对（TAX-04）
+
+- 从 `codex/tax-kb-three-sources-and-ux@ca5cba5` 继续用户路径复核。三个来源先前固定请求第一页，单源联网现按需翻页、跳页，错页可重试。原页换序沿用已提交词，阅读返回定位原条目。综合检索仍合并有限候选。
+- 36 地隔离 Chrome 公开页面检查中，12 地能渲染并检索。其余明确标出北京参考入口，应用查询仍用所选地区。北京、上海同词同范围各两页共 40 个编号与顺序相符。三源第 2 页各取一篇验证原文和本地重开，详见[实站核验](docs/TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md#tax-04-verification)。
+- 统一库将浏览器详情地址和缓存键分开，用同一篇的官方文号与发文日避免误取注释。12366 指南排除打印栏，并优先读取详情发布日期。税法查询按官方动态接口核对编号、类型及正文。
+- 用户复核发现全国查询容易与北京站混淆，长列表要滚到底才能跳页，统一库卡片还可能隐藏文号。现将检索范围和站点分列，顶部可直接跳页，明确提示综合检索只展示部分结果。列表与阅读器区分问答、常用资料、表证单书和指南，12366 非法规条目不再将引用文号列为自身文号。
+- 未能核对原文时保留同一条目的官网入口。用合成数据模拟第 15 项正常显示、第 16 项首次正文为空，验证不会串文、空正文不入库、同一条目可重试并返回原页。五外观均检查首条标题和阅读按钮完整可见。
+- 本机通过 239 项针对性 pytest、274 项 Vitest、类型检查、生产构建、Ruff、配置范围 mypy、编译及差异检查。pytest 有 5 条 SWIG 弃用警告。独立 Chrome 合成回归覆盖五外观、桌面与 390px 知识库，以及相邻成本、工作区与经典首页。构建保留字体运行时解析和包体积提示。
+- 其余 24 地入口、完整栏目树、附件、税收协定专用详情及更多地区内容一致性待核验。未覆盖真实默认配置、正式 Windows BAT、默认浏览器前台拉起、原生选择器和发行成品。
+
+### 2026-12-16 BUG-09 两款皮肤工作区纹理与蒙版重设计（WS-15）
+
+- 从 `codex/tax-kb-three-sources-and-ux@ca5cba5` 接续。经典页品牌宽度挤占工作区导航，两款皮肤的底纹和蒙版也被隐藏。隔离品牌、外观按钮及空态规则，保留原有按钮、等宽数字、表格和票面样式。
+- Ink Pulse 1.5.0 在墨场上加深遮罩，欢迎卡两角使用喷墨图集。Animal Island 2.2.0 让叶片在正文前渐隐，加深提示和状态文字。两者都沿用包内字体、纹理与许可记录，标题字体限定在模块、空态和欢迎卡。
+- 本机隔离 Chrome 在 1440×900 和 390×844 运行五外观工作区、成本和经典首页，另测 1280×800 起始页。核对版本化样式字节、设置页切换与重置、无皮肤恢复、窄屏减少动态效果、激活导航和弹窗等，抽查截图，无意外控制台错误。
+- 设置 `PYTHONPATH=src` 供临时识别子进程导入后，整套 pytest 通过 1868 项、跳过 17 项。并行税务改动期间另跑前端类型检查、274 项 Vitest、27 项 Node、隔离构建与产物对比、Ruff、配置范围 mypy 和编译。构建仍提示字体运行时解析与大包体积。待用户视觉确认，未验真实默认配置、正式 Windows BAT、浏览器前台拉起、系统原生选择器与打包成品。
+
+### 2026-12-16 从用户操作复核办税日历与公开知识库
+
+- 在 `codex/tax-kb-three-sources-and-ux@ca5cba5` 的 30 个既有修改文件上接续。Chrome 合成复现 390px 下知识库内容宽 480px、栏目挤成竖排、搜索框落在首屏之外，以及检索被拒时上一条命中仍可点击。重排检索栏和栏目，折叠连接详情，无待审任务时把审批区放到列表后。390px 下八个栏目两行显示，搜索框与首条结果标题均进入首屏。
+- 切栏目、换序与筛选沿用已提交的词，本地转联网保留输入但清空已提交条件，须重新检索。仅在本地展示税种和效力筛选，两个 12366 专项隐藏地区选项。新请求清除旧列表，阅读后回显本机已存。按实际级别标注原文，统一知识库的省级来源站点单独标识。12366 正文没有发布日期时只补同一文档同一地址的有效检索快照日期。统一库空正文不以标题代替。
+- 月历标出所选月份下一截止日，显示申报起止日期，来源不可达时允许重试。187 项针对性 pytest、272 项 Vitest、Vue 类型检查、生产构建、Ruff、mypy 配置范围及 Python 编译通过。隔离 Chrome 在浅色、深色、无皮肤的 1440×900 与 390×844 下验证月历和列表，并实测拒绝检索、两种排序、阅读分级、笔记和设置跳转，无意外控制台错误。
+- 未复测真实官网、默认配置、Windows 正式 BAT、浏览器前台拉起、原生选择器或正式包。构建仍提示字体运行时解析与大包体积。官方分页与省份直达等缺口见 [TAX-04](docs/PRODUCT_BACKLOG.md#tax-04)。
+
+### 2026-12-16 税务日历、官方知识库与政策排序（TAX-03 / TAX-04 / TAX-05）
+
+- 从 `codex/tax-kb-three-sources-and-ux@ca5cba5` 接续待办。起始页与知识库改用周一开头的七列月历；官方截止日按当天聚合，鼠标停留 300 ms、键盘聚焦或触屏点按可查详情，跨期和未载明截止日的事项在下方展开。
+- 知识库默认打开统一税费知识库五栏目，提供已核对的北京电子税务局直达。12366 办税指南与税法查询通过公开接口查询、打开净化后的正文，并提供原文官网跳转。列表只显示「联网查询」与「本地缓存」；本地模式下打开过期缓存也不做公网刷新。原有自动回退查询仍可由兼容 API 调用。
+- 列表支持发布升降序、最新生效、综合相关、权威和钉选缓存优先。先去重再排序分页，日期空缺或无效时置后。12366 税法查询的发布升降序透传官网，排序复用已有候选或对应官方顺序的短期缓存。
+- 本地验证通过 186 项针对性 pytest、271 项 Vitest、Vue 类型检查与生产构建、Ruff、Python 编译、文档契约和差异检查。独立 Chrome 合成回归覆盖月历三种外观的桌面与 390px 视口、来源和官网链接、排序、阅读和设置，共零控制台错误。
+- 公开入口核验覆盖 36 个电税候选壳页、北京 Chrome 公开页面与列表契约、两个 12366 专项各一个检索和正文样本。其余省份渲染、门户完整栏目树与附件、税收协定专用详情、官方多页结果及逐项来源一致性继续保留在 TAX-04。未使用真实默认配置，未覆盖 Windows 正式 BAT、默认浏览器前台拉起、系统原生选择器或双平台正式包。
+
+### 2026-12-16 预览复核后登记税务日历月历形态、三类官方站点复刻桥接与政策排序待办（TAX-03 / TAX-04 / TAX-05，纯文档）
+
+- **任务需求与起点**：用户在隔离预览完成核验后提出下一阶段税务知识库与办税日历优化规划，要求关闭本地预览服务、将后续规划整理登记入待办并提交当前 `codex/tax-kb-three-sources-and-ux` 分支（本地提交，未合流 N2、未推送、未合入 `main`）。
+- **执行过程与登记内容**：
+  - 关闭端口 `18766` 隔离预览服务（不触碰本机真实配置与 `8766` 正式端口），并对用户点名的三处官方公开入口执行免登录只读 HTTP 探测确认现状：`https://12366.chinatax.gov.cn/bsznBLH/main`（办税指南，HTTP 200 HTML）、`https://12366.chinatax.gov.cn/sscx/main`（税法查询，HTTP 200 HTML）及省级电子税务局税费知识库路由形态 `etax.<省>.chinatax.gov.cn:8443/xxbg/view/sfxc/#/swxc/zsk?noHeaderAndFooter=N`（HTTP 200 免登录 Vue SPA 壳）。
+  - 在 `docs/PRODUCT_BACKLOG.md` 总览表与 `TAX` 章节新增三条正式待办并同步 `TAX-01` 关联说明：
+    1. **`TAX-03`（P1）**：起始页月度办税日历升级为真实 7 列月历网格形态，鼠标悬停日期格 `300ms` 后悬浮显示对应申报内容与申报截止期（含键盘焦点与 390px 触屏点击兜底、防边界裁切）。
+    2. **`TAX-04`（P1）**：公开税费知识库联网复刻与直达桥接重构——以**电子税务局「税费知识库」**（`etax.<省>.chinatax.gov.cn:8443/xxbg/view/sfxc/#/swxc/zsk?noHeaderAndFooter=N`）作为最完备的主复刻对象，并行接入 **12366「办税指南」**（`/bsznBLH/main`）与 **12366「税法查询」**（`/sscx/main`），解决现有内容与官方网页差距大的问题；同时明确两项交互口径：① 系统严格收敛为**「联网查询」与「本地缓存」两种模式**（移除「联网 + 本机」混合表述与混拼结果）；② **每个板块与每条政策卡片均保留点击对应「官网」进行网页查看的直达入口**，并为入口隐蔽的电税税费知识库提供软件内常驻入口与按省份自动拼接的精确白名单直达桥接（严守免登录、精确白名单枚举与出站零 PII 边界）。
+    3. **`TAX-05`（P1）**：税务知识库政策文档多维度排序显示（发布时间倒/升序、生效时间、综合相关、权威级别、本地缓存/钉选优先，空日期统一 `NULLS LAST` 不编造默认值）。
+- **验证范围与未覆盖项**：本轮为纯文档待办登记，仅修改 `docs/PRODUCT_BACKLOG.md` 与 `CHANGELOG.md`，运行文档契约/本地链接测试（`tests/test_development_documentation.py`）与 `git diff --check`；未修改前后端源码、静态构建产物或配置，未执行全量产品回归、真机/Windows 入口、原生弹窗或双平台打包验收，亦未对 36 省电子税务局接口做全量协议探测。
+
+### 2026-12-16 税务公开知识库三源补齐、起始页办税日历布局与低门槛交互优化（TAX-01）
+
+- **前置收口与合流**：按用户指令关闭隔离预览服务，在 `codex/v1.2-closure` 按显式清单完成本地 DCO 提交（`6db8c1d` 代码/皮肤/测试/构建与 `b1fd893` 17 份文档复盘及 `WS-15` 待办登记）并 `--no-ff` 合流至 `codex/n2-unified-integration@15f5de6`（同步带入 `codex/be-p4-06-etax-frontend@00b7693`；未推送、未合入 `main`）；随后从 `15f5de6` 切出特性分支 `codex/tax-kb-three-sources-and-ux` 推进本轮任务并本地提交（未合流 N2、未推送、未合入 `main`）。
+- **后端免登录三源补齐与查询范围分流**：
+  - `src/invoice_hub/services/tax_kb_providers.py`：经实站只读核验修复全部 36 省 `ZNHD_PROVINCES` 的 `12366` 办税日历 9 位官方 `ssjg_code`（`provinces.json` 口径，解决旧 11 位编码省级查询返回空列表问题），新增 `resolve_province_for_region()` 支持地市 6 位码自动回退至所属省级编码，并按当月截止征期优先于跨年常年事项排序；接入免登录总局政策法规库在线检索 `_search_fgk()`（查询白名单 `https://www.chinatax.gov.cn/search5/search/s`，单栏目 `政策法规`，仅对精确白名单主机的 `http://` 链接升级 `https://` 再经 `validate_url()` 复核，自动过滤非法规新闻与外站链接），并增强 `parse_html()` 优先提取 `<meta name="ArticleTitle">` 与 `<div class="arc_cont">` 纯净法条正文；同时丰富在线候选的 `source_id`/`issuer`/`publish_date`/`region_code`。
+  - `src/invoice_hub/services/tax_kb.py`、`src/invoice_hub/api/routes/tax_kb.py`：`GET /api/v1/tax-kb/documents` 新增 `scope=auto|online|local` 参数（`scope=local` 即使在联网开启时也严格短路本机缓存不触发外网，非法值返 422 `TAX_KB_FILTER_INVALID`）；`GET /api/v1/tax-kb/status` 增 `fgk_search_enabled`/`znhd_search_enabled`/`calendar_enabled`；`GET /api/v1/tax-kb/calendar` 增 `region_label` 并支持地市码回退。
+- **起始页蓝/红区布局改造与常驻入口**：
+  - 新建可复用组件 `frontend/src/components/TaxFilingCalendarCard.vue`（月份步进、36 省市地区切换、当月截止高亮、紧凑 4 项展开/收起、离线态一键开启联网及快捷入口），分别挂载于 `HomeView.vue` 起始页顶部（图示蓝框位，原 `hi.` 欢迎区与系统状态表 `.ws-start-welcome` 整体下移至图示红框位）与知识库「月度办税日历」页签。
+  - `WorkspaceSidebar.vue` 在「服务器链接（试验版）」下方新增常驻「税务知识库 · 办税日历」直达按钮；`modules.ts` 同步更新自动化税务子栏目说明。
+- **降低知识库、12366 问答、AI 辅助解读与设置门槛**：
+  - `TaxKnowledgeBase.vue`：默认页签改为「全部（法规 + 问答）」不再遮蔽 12366 实务问答，新增「月度办税日历」页签；顶部增实况在线/离线圆点与一键「切到仅离线 / 开启联网」按钮（CAS 乐观锁，无需跳转设置）；搜索栏内置显式「联网 + 本机 / 仅查本机（`scope=local`）」范围分段控件、可折叠「更多筛选」、一键热搜词芯片及结果来源条（标明实时联网/近期缓存/仅本机/来源站点）；空待审批提案区压缩为单行紧凑条。
+  - `TaxKbReader.vue`：`includeFullContext` 默认开启，普通用户零配置 MCP 即可一键复制含完整政策原文与回填模板的提问给任意 AI（同时保留 `doc_id` 与 MCP 提示）；将「AI / Agent 辅助解读（免配置即用）」3 步指引与「+ 把 AI 回复存为笔记」上移至右栏首屏；修复右栏双标签折行、390px 隐式网格溢出、浅/深色正文链接对比度与暗色条款高亮过渡帧对比度。
+  - `SettingsTaxKbPanel.vue`：新增「免登录官方三源总览」3 格能力状态卡并采用平实配置文案，严格保持零 `<code>` 与技术详情默认折叠；同步重建 `web/static/app/` 与全套架构/规则/真值文档。
+- **验证范围**：`ruff check src tests scripts`、`mypy`（含 `check_untyped_defs = true`）、`compileall -q src tests scripts` 全通；后端与契约回归 `test_tax_kb`（含 `fgk` 检索、`.arc_cont` 净化、9 位机关码排序与 `scope=local` 合成用例）、`test_tax_kb_notes`、`test_tax_mcp_tools`、`test_workspace_frontend`、`test_frontend_contract`、`test_api_contract`、`test_browser_e2e`、`test_appstate_service_wiring` 与 `test_development_documentation` 全通；前端 `vue-tsc`、全量 Vitest（35 文件 270 项，含起始页日历 DOM 顺序、离线一键开启、`scope=local`、热搜芯片与默认全文 AI 复制新用例）及 `vite build` 与 `web/static/app/` 一致；本机真实 Chrome 跑通扩展后的 `wave0_sources_taxkb_e2e.mjs`（带离线三源合成桩与容器右边界防溢出断言，覆盖起始页蓝/红区像素顺序、1440×900 与 390×844、浅/深/`?no_skin=1` 三外观）及邻接 `n1_automation_agent_e2e.mjs`、`cost_v2_e2e.mjs`（五外观），经三轮独立视觉 QA 审查修复全部阻断与对比度项并终签通过；`git diff --check` 零问题。
+- **未覆盖项**：全量 36 省真实公网站点端到端联调（仅在编码前对总局 `search5`、`fgk` 单篇详情与 `12366` 江苏/全国日历接口做了只读探测，自动化与 E2E 全程离线合成）、真实默认配置、正式 Windows BAT、浏览器前台拉起、系统原生选择器弹窗及双平台打包成品；装饰皮肤工作区蒙版/立绘重设计仍按用户指示保持未改并留待 `WS-15`。
+
+### 2026-12-15 Claude Code 四项任务、单次审批与客户端打开反馈
+
+- 使用 Claude Code 2.1.280、临时会话配置和合成公司。客户端可列出工具，但原有启动环境拒绝连接私有网关。获准仅对测试进程和合成通道临时放行后，中文请求正确选择四个工具，四条独立回执与直接调用逐项相同。设置页先拒绝发票汇总，旧回执为 APPROVAL_DENIED 且无摘要，新回执选择「仅这一次」后显示一张计价票、重复文件零、价税合计 1130.00 元，询问规则保留。测试后已恢复启动环境，无永久放行。
+- 原有通道访问被拒会误报未运行。MCP 与 CLI 现在把建立连接时的权限错误单独报告为 HUB_ACCESS_DENIED。恢复原环境后用 Claude Code 自检确认此码。预览页点击外部链接没有可见唤起，现将入口改为「复制并尝试打开」，提示复制状态和手动发送方法，继续以网关回执判断执行结果。
+- Python 回归 418 项通过、11 项 Windows 测试跳过，前端 258 项通过，类型检查、构建、编译、Ruff 和合成 Chrome 场景通过。前台预览核对了提示和等待状态，未核对系统剪贴板内容。未验证原生窗口成功唤起和输入框预填、真实默认业务配置、正式 Windows BAT、浏览器前台自动拉起、原生选择器、真实副本或成品。
+
+### 2026-12-15 实机验证两款客户端按中文任务名选工具与回传摘要
+
+- 在预制任务工作树中，用两款客户端当前用户的配置临时接入合成目录。先用一条中文请求提出四个任务，不提供工具标识，再向各客户端提供一组按设置页格式生成的四条带回执指令。逐次比对网关审计、参数、摘要及对应回执，未使用真实业务资料。测试后移除两处临时条目，原文件内容和权限模式均已核对。
+- Codex CLI 与 WorkBuddy 自带的无界面客户端均选中四个预制工具，开票月份正确，直接调用的四项摘要完全一致。两端各四条回执均为 completed，摘要与直接调用相同。WorkBuddy 前两组限制过严的测试没有业务调用，恢复工具搜索和延迟执行能力后才跑通。实测步骤与判据见[接入设计](docs/AGENT_ACCESS_DESIGN.md#client-acceptance)。
+- 首次带回执测试中，WorkBuddy 把重复文件数 0 复述成去重有效票数 0。为发票汇总保留第一段 JSON 和结构化结果，另从过滤后的字段生成一段中文摘要，区分重复文件数与去重计价票数。两端分别按原样本再测一次，均正确显示重复文件数 0、去重计价票数 1，与回执一致。新增测试覆盖单票、重复、空值及字段禁用。Python 专项与相邻回归 415 通过、11 项 Windows 测试跳过，Ruff 和编译通过。
+- 内置浏览器可进入合成设置页并生成任务指令，外部协议导航受限，未证实桌面唤起、预填、聊天窗口发送和客户端审批界面。Claude Code 保留先前适配器与 stdio 证据，未改代理。本轮未测 InvoiceHub 真实默认配置、正式 Windows BAT、浏览器前台自动拉起、原生选择器、成品或真实副本。
+
+### 2026-12-15 三客户端的四项只读预制任务与设置页回执
+
+- 为让用户在客户端和 InvoiceHub 两处发起固定任务，先为连接自检、发票汇总、同票核对、成本同步检查增加 MCP 摘要入口，再在「设置 → Agent 与 MCP」增加任务指令、尝试唤起客户端、手动复制和结果查询。工具从已认证配对取目标，按原有规则执行，只有网关能写回结果。客户端配置保留其他条目，卸载前按安装版本核对配套 Skill。
+- 在隔离用户目录及合成数据下，各适配器安装后按配置冷启动 stdio 三轮，36 次结果和对应回执一致，卸载后原配置逐字节恢复。另用真实 Codex app-server 三轮发现 27 项并显式调用四项，12 次收到一致回执。Chrome 经 WorkBuddy 配置的 stdio 子进程验证页面显示合成汇总、清除旧结果及相邻配对、审批和活动流程。Python 专项及相邻回归 414 通过、11 跳过，前端 258 通过，类型检查、构建、Ruff 和编译通过。
+- 未验证模型自行选工具、桌面链接实际唤起和预填、WorkBuddy 或 Claude Code 客户端完成四项、真实默认配置和公司副本、Windows SID 和正式 BAT、前台浏览器拉起、系统原生选择器或双平台打包成品。未修改真实客户端配置或代理。
+
+### 2026-12-15 v1.2 缺陷与衔接收口及独立复核加固（BUG-09/07/08、TAX-01、AUTO-02/04、ENG-06）
+
+- 起点与边界：从 `codex/be-p4-06-etax-frontend@00b7693`（上一轮电税只读前端工作的本地提交）切出 `codex/v1.2-closure`。先补 `docs/PRODUCT_BACKLOG.md` 的六组待办细化并修 `FILE_MAP` 的 etax 组件覆盖（`a825cf9`），随后按 BUG-07/08 → TAX-01 → `credit_quota` → 模板 → 公司级笔记 → 容量分卷 → BUG-09 → ENG-06 → 文档收尾推进 10 个本地提交（`00b7693..f23ab94`），并在此基础上完成独立验收复核、8 项阻断/高危与 9 组中危缺陷修复及全套文档复盘（工作树待提交）；未推送、未合流 N2/`main`。仅合成数据、本机 Chrome 与自动化，不涉及真实账套、电税门户或发布。
+- **成本参考（BUG-07/08）**：`project_reference_rows` 的 `invoice_status` 改由当前截断后的 `quantity/invoiced_quantity` 经共享 `_invoice_status()` 现算，不再优先读保存的旧状态；`_invoice_reference_summary` 的分组四元组改用 `_reference_key_values` 折叠内部空白，与页面同键，继续用 `merged_status_item` 按数量比例分摊已开快照。新增“保存旧状态 + 同键追加”“内部空白变体”回归；保存字段、舍入/容错差异与无空白差异的历史输出保持不变。
+- **TAX-01 维度与笔记**：公司清单可选 `region_code`（ASCII 6 位数字字符串）/`accounting_standard`（`small_business` / `enterprise`）/`industry`（≤60 非控制字符单行文本），创建、检测预校验（`company_detection.py` 建目录前拦截）、更新、校验与 `_public` 输出严格拒收非字符串与全角数字并兼容旧公司；`company_matches` 按本地精确地区码 + 本省 `XX0000` + 全国 `000000` 与字面文档标签匹配，缺项继续列入 `unavailable_dimensions`（税费种认定仍未知）。公司级解读笔记落 `<公司资料夹>/税务解读笔记/<note_id>.md`，新增 5 条 `/api/v1/companies/{company_id}/tax-kb/notes*` 路由（`api/routes/tax_kb.py` 共 20 条路由）与前端「全局 / 本公司」作用域切换；独立复核加固补齐 `company_views.require_local_source` 只读服务器来源拦截（`409 TAX_KB_COMPANY_SOURCE_READONLY`）、按目录共享 `RLock`、回收站失败拒降级永久 `unlink()`（`409 TAX_KB_NOTE_TRASH_UNAVAILABLE`）、可选 `DELETE ?revision=` CAS、先于 `exists()` 的悬空符号链接与祖先链接检查、JSON 重复键拒绝（`400 TAX_KB_BODY_INVALID`）、写成功后再执行全局 `pin_related_docs` 与拦截 `company_id=""` 绕过；前端按显式 `noteCompanyId`、作用域变更轮次失效、编辑弹窗打开时快照 `draftCompanyId`（漂移即锁存）与动态本公司文案消除多实例串域与错写风险；全局笔记零 PII 校验不放宽。公司设置表单新增三字段编辑。
+- **AUTO-04→AUTO-02 额度**：`DraftPlan.vue` 在选行后调用本公司 `etax/state` 读取 `snapshots.credit_quota`，在「可用额度」旁只读展示期间、可用、总额与版本；与计划开票日非同月加警示样式并标「非本期，仅参考」，重载前清空旧值并在卸载递增轮次，对 `ETAX_RECOVERY_REQUIRED` 给独立提醒。不自动填充、不进入 `PlanRequest`、不写档案；无暂存或读取失败不影响手填与预演。
+- **AUTO-02 余项**：`invoicing/templates.py` 增 `invoice_booking`（入账清册）、`invoice_verification`（批量查验）、`customs_payment`（海关缴款书）三类填充器与 `fill_template(..., all_text=...)`；复核加固补齐文本公式前缀拒绝（`= + - @ \t \r` 及去前导空白 `=`）、字符串强制 `cell.data_type = "s"`、将 `all_text` 正确传入 `_verify_round_trip`（始终拒 `data_type == "f"`，全文本模式校验 `data_type == "s"` 与 `@` 格式）、`re.ASCII` 正则、真实日历日期（`datetime.strptime`）、严格入账时间格式与拒绝 `Decimal("-0.00")`。`开票草稿暂存.json` 到 2 MiB 时先在内存中预检裁剪后活动状态 ≤2 MiB 并预规划分卷，再按绑定根目录 `expected_identity` 与 junction 校验写入 `开票草稿暂存.历史/卷-NNNN.json`（正则 `\d{4,}`）并逐卷读回验证（失败仅回滚本次新建卷），限定历史卷仅存终态 `draft_revision == 3` 且拒绝活动/历史同计划内容不一致；`GET .../invoicing/storage` 对符号链接/非普通状态文件 fail-closed 拒读；`DraftDesk.vue` / `useDraft.ts` 在写入/确认后自动刷新容量并区分 `warning` / `blocked` 与不可自动分卷文件。2 MiB 硬上限语义不变。
+- **BUG-09**：将 `ink-pulse` / `animal-island` 两款皮肤的经典裸元素（`button`/`.btn`/`.panel`/`.banner`/`.input`/`input`/`select`/`textarea`/`.tabs`/`.tab`/`.shell` 等）改为零特异度 `:where(body:not([data-page="workspace"]))` 隔离并移除底部高特异度按钮覆写锤，消除 `:not(...)` 特异度倒挂及 `.shell` 撑高视口 28–30px 问题；`animal-island` 同时将 `styles.css` `--ws-accent-ink` 与 `prototype.css` `--ws-primary-ink` 改 `#10111a`（对比度 ≥4.5:1），并修正经典首页 `.watch-dir-history__label` 低对比度（`#fff7ea` → `#5a3b24`）；日期标签行内对齐，分页下拉与按钮同为 36px，模板选项改中文全称；390px `CostCart` 抽屉满宽、模板/文件字段垂直堆叠且 6 列拆票表有界横滚并配滑屏提示；`cost_v2_e2e.mjs` 恢复五外观并强化 `boxShadow`、`borderRadius`、非激活导航透明与两款皮肤下满载抽屉 `.ws-modal__x` / `button.primary` 对比度断言及截图，移除 `HIDDEN_BUILTIN_SKINS` 并恢复 skins / wave4 / classic_home 回归；独立三轮视觉 QA 最终签收全部通过（经典首页既有的 `app.css` 顶栏遮挡与窄按钮排版另记入 `BUG-10`；2026-12-16 预览确认两款皮肤暂不变更代码、保留全部原素材，并将工作区蒙版/纹理/立绘氛围重设计登记为 `WS-15`，同步在 `TAX-01` 补记 12366 日历前端未挂载与 `fgk` 独立在线搜索余项）。
+- **ENG-06**：启用 ruff `B904`/`B905`/`E4`/`I`（保留 `api/routes/system.py` 500 兜底 `from exc` 并收窄 `services/invoice_list.py` 异常捕获）；`pyproject.toml` 新增 5 个服务模块的 mypy 配置（`follow_imports=skip`、`check_untyped_defs=true`），`requirements/lint-tools*` 加入 mypy 2.4.1 及依赖的哈希锁，CI 增 `mypy` 步骤。
+- 验证：`ruff check src tests scripts`、`compileall -q src tests scripts`、`mypy`（含 `check_untyped_defs = true`）全过；`vue-tsc`、全量 Vitest（35 文件 268 项）、`vite build` 与 `web/static/app/` 逐字节一致通过；全量 pytest（`PYTHONPATH=src`，1859 passed / 17 skipped / 0 failed，共 1876 项，含 5 条既有 SWIG 弃用警告；未加 `PYTHONPATH` 复现既有 2 项 `temporary_recognition` worker 基线失败）；本机 Chrome **五外观**通过 `cost_v2_e2e.mjs`（含 `cart-ink-pulse-desktop`/`cart-animal-island-desktop` 与新版 `cart-mobile` 视觉 QA 终签 PASS）、`wave4_native_skins_e2e.mjs`、`classic_home_e2e.mjs`，**三外观**通过 `invoicing_drafts_e2e.mjs`、`etax_readonly_e2e.mjs`、`wave0_sources_taxkb_e2e.mjs`；`test_development_documentation` 与 `git diff --check` 全通。
+- 未覆盖：真实业务副本、真实官方空白模板列位核验（三类新模板使用合成模板）、真实电税登录/浏览器采集、真实账套写入、Linux 平台 `lint-tools-py314.lock` CI 实跑、Windows BAT、浏览器前台拉起、系统原生选择器、双平台打包成品及默认配置；没有为这些合成验收宣称真实企业已验收。
+
+### 2026-12-15 核对候选范围并修复抵扣清单漏读
+
+- 从电税前端工作区 `27a14b1` 只读核对开发线，在 `main@b44f1f2` 上单独建立 `codex/fix-deduction-dimensions`。两组源码候选、三客户端实际覆盖和待验项见[分支记录](docs/BRANCH_STATUS.md)。
+- 真实副本发现导出表自报范围错误会截掉明细。只读解析先重置工作表范围，再按实际行校验表头、税款所属期、明细和合计。真正只有标题的表继续保留未知属期。合成用例覆盖 A1、截行、截列和原件字节保护。
+- 在主线加修复的隔离检出通过 583 项 Python 回归、31 项 Vue 用例、5 项 Rust 选择器与生命周期契约、16 项文档契约、Ruff 和编译检查。另在两份临时候选叠加同一修复，复验[真实副本与清单差异](docs/MIGRATION_GAP_CHECKLIST.md#deduction-dimensions)。未修改真实资料，未验真实默认配置、正式 Windows BAT、默认浏览器前台、原生弹窗和打包成品，未合入主线。
+
+### 2026-12-14 电税只读本地前端工作台（BE-P4-06 / AUTO-04）
+
+- 从 `codex/n2-unified-integration@27a14b1` 切出 `codex/be-p4-06-etax-frontend`，将「自动化 › 电税只读取数与对账」从静态边界说明页升级为本地公司电税只读核对工作台，完整消费 `GET /api/v1/etax/guardrails` 与 6 条 `/api/v1/companies/{company_id}/etax/*` 接口；永久保留不做自动申报边界与绿/黄/红三色防御性只读矩阵，不接入浏览器自动采集或 MCP 写工具。
+- 新增 `frontend/src/api/etaxReadonly.ts`（严格类型、响应完整性校验、先于 `JSON.parse` 的重复键扫描与裸 JSON 数字拒绝、零载荷回显错误码映射）与 `frontend/src/components/etax/{useEtax.ts,EtaxDesk.vue,EtaxSnapshotsPanel.vue,EtaxPrefilingPanel.vue,EtaxWritebackPanel.vue}`，并在 `AutomationEtaxReadonlyView.vue`、`WorkspaceModule.vue` 与 `modules.ts` 接入公司级挂载（按 `companySourceKey` 隔离公司并拒绝只读服务器来源）。支持主体指纹 `WsModal` 确认绑定与换绑清快照勾选、身份切换 409 熔断、离线 JSON / 预填表 / 回执与社保三模式录入（空值一律转 `null`）、申报前逐栏分差（缺清单显示「未知 / 待核对」绝不冒零、异常凭证红灯不可绕过、仅查 TAX-01 本地缓存并透出过期警告）、回执零写预演与二次勾选确认回写（纯社保回写明示不改 `税费记录.json`、退款明示仅备查）、暂存/换绑即时失效旧预演，以及超时/5xx/409 锁写后只读查 `GET /state` 核对 `applied_previews` 和 `ETAX_RECOVERY_REQUIRED` 硬锁定恢复指引。
+- 独立视觉 QA 复核三外观双尺寸截图后修复 9 项排版与层叠问题及 2 项小回归（提升步骤标签、红/琥珀警戒卡与 `#app` 禁用主按钮选择器优先级，补齐 `settings-card__head--split` 与 `.period-segment` 窄屏有界滚动、摘要网格顶部对齐、KPI `--key` 强调左线与数值列分隔间距），复检全部合格；并同步更新 `IMPLEMENTATION_STATUS.md`、`docs/BRANCH_STATUS.md`、`docs/PRODUCT_BACKLOG.md`、`docs/MIGRATION_GAP_CHECKLIST.md`、`docs/DEVELOPMENT_ARCHITECTURE.md`、`docs/BROWSER_E2E.md` 及架构地图/规则文档，重建 `web/static/app/` 并清理本次临时浏览器输出目录。
+- 验证范围：前端 `vue-tsc --noEmit`、全量 Vitest（35 文件 262 项，含 `frontend/tests/etax-readonly.spec.ts` 5 项）与 `vite build` 通过；本机真实 Chrome 跑通 `scripts/dev/etax_readonly_e2e.mjs`（浅色、`website-dark`、`?no_skin=1` 三外观 × `1440×900` / `390×844` 双尺寸零溢出零报错，校验产物与 `web/static/app/assets/app.js` 逐字节一致并经两轮独立视觉 QA 复核全部合格）以及邻接 `n1_automation_agent_e2e.mjs`、`invoicing_drafts_e2e.mjs`；后端与契约 10 组 `pytest` 共 248 项（含 `test_etax_readonly`、`test_workspace_frontend`、`test_frontend_contract`、`test_browser_e2e`、`test_development_documentation` 等，5 条既有 SWIG 弃用警告）、全仓 `ruff`、`compileall`、`node --check` 与 `git diff --check` 全通。未覆盖真实默认配置、真实电子税务局与浏览器采集端、真实业务副本、AUTO-02 额度联动、正式 Windows BAT、浏览器前台拉起、系统原生选择器弹窗及双平台打包成品；未提交、未合流 N2、未推送或合入 `main`。
+
+### 2026-12-14 电税只读暂存与确认回写后端（BE-P4-06 / AUTO-04）
+
+- 为申报前核对增加本地公司主体绑定与七类快照。拒绝敏感区域、凭据、重复键和身份漂移；`guard()` 分层拦截，短动作词只拦键名、控制字段与独立动词值，并仅对顶层 `snapshots` 下精确只读证据路径（含合法 `TAX_TYPES` 键）放行正常业务描述，防止控制字段嵌套同名后缀绕过。按月比对进销项、有效抵扣、可选 `output_sales` / `input_amount` 与凭证草稿，并透出合并 `warnings` 及 stale、never_built、日期未识别状态。异常凭证阻断抵扣，只检索 TAX-01 本地缓存。
+- 预览时绑定暂存、目录、税费与申报文件，确认后保留既有手工测算、工资和无关月份。税费原字节用普通文件原子备份（不依赖硬链接），逐文件替换，第二次失败回滚；仅社保回写不递增税费 revision、不创建或改写税费记录，只原子写申报数据。异常中断保留核对标志。退款仅暂存，不自动冲减已缴。
+- 指定 8 组 pytest 共 210 项通过（含专项 20 项，5 条 SWIG 弃用警告），全仓 Ruff、compileall 和差异检查通过。专项补充 `os.link` 不可用时的确认与回滚、绿区证据文案与动作词分层拒绝（含嵌套后缀伪装与非法税种键拒绝）、销售/进项额分差、目录新鲜度警告及纯社保回写。已通过独立复核并按用户授权本地 DCO 提交与 `--no-ff` 合流至 `codex/n2-unified-integration`（未推送、未合入 `main`）；未连接真实电税、账套、默认配置或前端，未验 Windows BAT、浏览器前台、原生选择器与成品。
+
+### 2026-12-14 本地公司单票开票草稿前端联调
+
+- 独立复核与视觉微修后，四张表的 11 个数值表头与数据统一右对齐，窄屏逐票补充项固定左侧勾选框并独立折行右侧文案，E2E 截图禁用动画以消除弹窗淡入半透明中间帧。我方独立复验构建与 `web/static/app/` 逐字节一致、`vue-tsc`、34 文件 257 项 Vitest、后端与文档契约回归及本机真实 Chrome 三外观双尺寸 E2E 均通过，三张微修截图视觉核对全绿，按用户授权本地 DCO 提交并无冲突合流至 `codex/n2-unified-integration`（未推送、未合入 `main`）。
+
+- 从统一开发分支 `4b846c5` 接续 BE-P4-05。自动化开票保留模板入口和安全协议，通道 B 通过 11 个接口接入核准档案、选行、计划、读回、暂存、回写与四态查询。金额来自服务端，购方及编码补充逐项确认。核对通过后停下等待人工开具。
+- 只读来源禁写，切换公司隔离草稿。冲突或断线后锁定写入并查询档案或原计划。成本确认弹窗展示暂存标识、票号和逐行数量。同步修正经典首页浏览器测试中仍要求启用两款已隐藏皮肤的旧断言。
+- 类型检查、257 项前端单测、构建、230 项 Python 测试通过。合成 Chrome 覆盖三外观及 1440×900、390×844 的单票流程，工作区、成本和经典首页各三轮及刷新故障检出通过。未涉及真实默认配置、业务副本、电子税务局、正式 Windows BAT、正式入口前台拉起、原生选择器或桌面成品。
+
+### 2026-12-14 暂时隐藏装饰皮肤并同步桌面与工作区图标
+
+- 为避免 BUG-09 导航不可见和控件样式异常，经典页与工作区暂时隐藏 Ink Pulse 和 Animal Island，保留文件与旧偏好，继续拒绝同名导入。样式修复后再开放。
+- 工作区首屏注入所选图标，切换和跨标签事件更新通知底图，未读清零作废旧回调。宿主改用主线程串行合成、失败回滚，补齐 macOS Dock、菜单栏和 Windows 双尺寸窗口及类图标，重显与打印窗口复用当前选择。签名文件保持默认图标。
+- 本机 Rust 115 项、检查与 Clippy、Python 206 项（含文档契约）、Ruff、编译检查、前端类型检查与 249 项单测、构建、隔离 Chrome 两组场景通过，覆盖浅色、深色、恢复入口和双标签未读换图。Windows 图标模块单独通过目标类型检查，完整交叉构建受 MSVC 头文件缺失限制。未覆盖真实默认配置、正式 Windows BAT、正式入口前台拉起、原生选择器及双平台打包真机外观。
+
+### 2026-12-14 公司成本台账与待开票清单（COST-09 / AUTO-05 波次 2）
+
+- 从 `codex/n2-unified-integration@bda9d80` 切出 `codex/cost-09-wave2-frontend`。为消除工作区成本页切换割裂，移除嵌入式经典表，保留独立 `/costs`。默认开票参考，另有三张原生台账和经营分析与规则。四台账按公司、计划日、口径和版本查询。
+- 六卡八列展示后端数量、均价和风险提示。来源和历史仅凭有效引用预览。别名、预填、行内加价率和五类规则预设均先预览再确认。保留规则参数与按参考价折算的加价率，含税、除税单价草稿分开保存。
+- 清单跨页选品，按购方、税率或限额预检。支持脱敏商编推荐、多票模板与单票高级入口。独立确认预填及撤销，结果不明仅查批次。服务器来源只读，禁止自动开具。复用锁定依赖并重建工作区静态资源。
+- 前端类型检查、33 文件 248 项 Vitest、构建、工作区与相邻 Python 回归 133 项通过。合成公司无头 Chrome 覆盖五外观、1440×900 与 390×844、拆票导出、占位撤销、行内规则和未知写入恢复。构建提示字体运行时解析及大块体积。
+- 2026-12-14 独立复核与合流 N2：逐行审阅全部新增/改动前端源码，隔离复跑 `vue-tsc`、Vitest 33 文件 248 项、`vite build` 与 `web/static/app/` 逐字节一致性比对、9 组后端契约/成本/开票/文档 `pytest` 114 项、`ruff` 与 `git diff --check` 全通；本机真实 Chrome 复跑 `cost_v2_e2e.mjs`（21 张截图，控制台错误 0）与 `wave4_native_skins_e2e.mjs` 通过。8 图像素级视觉 QA 确认标准浅色与 `website-dark` 桌面排版合格，同时定位到 `ink-pulse` / `animal-island` 装饰皮肤末尾 `(0,3,2)` 通用规则导致左侧激活导航隐形与 `.cost-link` / `.period-segment` / `.cost-cart-open` 样式穿帮，及工具栏/分页对齐与 390px 满载抽屉补图项，按用户授权先将波次 2 本地 DCO 提交并合流至 `codex/n2-unified-integration`，将视觉缺陷统一登记至 `docs/PRODUCT_BACKLOG.md#bug-09` 后续修复。未覆盖真实默认配置、企业资料副本与官方原表上传电税、Windows BAT、前台拉起、原生选择器和双平台打包产物。
+
+### 2026-12-13 公司成本四台账与多票清单后端（COST-09 / AUTO-05 波次 1）
+
+- 从本地 N2 `3eb7b87` 切出 `codex/cost-09-wave1-backend`。为统一工作台补齐四视图、三态汇总、带红冲的数量加权均价、购方与三层脱敏推荐。别名沿用核准档案，原票沿用活动目录预览校验。
+- 保留单票 /1。多票 /2 逐行校验并按上限分票，实表填充后读回。独立确认才在原预估文件写批次，双版本撤销只回退未核销量。合成数据覆盖并发重放、部分核销、单票互斥、跨公司与只读来源边界。详见[波次 1 接口](docs/architecture/INTERFACES_AND_FLOWS.md#cost-wave1)。
+- Python 全量 1819 项通过、17 项跳过（原生 OFD 与 Windows）、24 个子测试通过。随后项目规格汇总沿用经典均价函数并增加来源票排除用例，最终专项与相邻 684 项通过（含 AppState 与文档契约），5 条 SWIG 弃用警告。Ruff、compileall、差异空白与本地链接检查通过。前端隔离副本通过 vue-tsc 与 Vitest（32 文件 237 项）。未覆盖波次 2 界面、业务副本、真实官方模板与电税门户、实服、默认配置、正式 Windows BAT、浏览器前台拉起、原生选择器和双平台打包成品。
+
+### 2026-12-13 合流 N1 与 BE-P4-05 第 2 部分至统一分支 codex/n2-unified-integration
+
+- 先在独立后端工作区完成 `codex/be-p4-05-part2` 的本地 DCO 提交（`1ecd170`，含本地开票核准档案、服务端计划、读回、回采暂存、原子确认回执、四态列表恢复与同品目分批核销）；再自 `codex/n1-automation-agent-ui@6c929e5` 新建统一合流分支 `codex/n2-unified-integration` 执行非快进合流，源码与测试零冲突，6 份重叠文档逐条融合并保留双方父分支作为回退点。
+- 合流后在 `codex/n2-unified-integration` 验证：16 组跨线 `pytest`（开票工作流/规则/模板/暂存、成本核销/桥接/公司成本、来源绑定、WS-14 关于与脱敏、Agent 网关/活动审计、税务 MCP、工作区前端/契约、AppState 装配与文档契约，共 258 项）全通、`ruff check --no-cache src tests scripts` 全通、`compileall -q src tests` 通过、前端 `vue-tsc --noEmit` 与全量 Vitest（32 文件 237 项）全通、零冲突标记。
+- 未覆盖全量 Python 回归、真实业务副本、默认配置、官方税收编码树、真实电税门户、三客户端实机联调、正式 Windows BAT、浏览器前台拉起、系统原生选择器与双平台打包成品；未推送、未合入 `main`、未删除任何分支或工作区。
+
+### 2026-12-13 同品目分批核销与草稿列表恢复
+
+- 在 `codex/be-p4-05-part2@fdda079` 修正历史回执永久锁行。按票号、品目与数量核对销项，逐笔及累计对平后可按余量再开。确认写累计预估和独立回执，缺票能解释的占位差额保留告警。仅有实票时仍须先核对预估。
+- 增加本地公司只读计划列表和状态筛选。选行预览统一检查 JSON 媒体类型并拒绝服务器绑定。逐行税额保持精确相等，防止行间分差抵消。
+- 合成资料下开票、成本、公司库存、凭证、来源、投影、接口与前端契约等 592 项 pytest 通过，5 条 SWIG 依赖弃用警告。成本页 12 项 Vitest 通过。未做真实业务、默认配置、电税门户、浏览器前台、正式 Windows BAT、原生选择器与打包成品验收。
+
+### 2026-12-13 本地开票档案、读回暂存与确认核销
+
+- 在 `codex/be-p4-05-part2@fdda079` 接续只读选行。优先采用核准档案，缺项逐票补充，支持用户更改已有税收编码。单票覆盖单独复核，永久变更展示差异后另行确认。
+- 复用公司成本视图和单票规则，服务端保存绑定公司、日期、档案和来源版本的计划。读回只收实际值，人工开具后再回采。暂存不改预估，最终确认把核对数量和回执原子写入 COST-08，实票入库后按原规则接管。未改源票、工作簿、真实公司或现有前端。
+- 开票、库存、成本、来源绑定、API 和文档契约 479 项回归通过，另有 5 条 SWIG 依赖弃用警告。测试使用合成资料，覆盖冲突、并发、超时重启、损坏文件、跨公司与服务器隔离。未验证真实业务或默认配置、官方编码树、真实电税页面、前端联调、Windows 正式 BAT、浏览器前台、原生选择器和双平台成品。未接 MCP 写入或自动开具。
+
+### 2026-12-13 分批提交 N1 并更新后续安排
+
+- 在 `codex/n1-automation-agent-ui` 从 `fdda079` 分批本地提交 N1（`a5de715`）和图谱原型与离线致谢（`0834610`），修订分支、验收与任务安排。独立后端工作区已增加只读草稿选行预览，未随 N1 提交。下一步分别推进客户端验收与服务端草稿计划。
+- 两批检出副本复用本机依赖，类型检查、各 237 项前端测试与构建通过，产物一致。工作区 271 项 Python、41 项 Node、ruff、编译和图谱脚本语法检查通过。进度更新后复跑 16 项文档契约并检查本地链接与差异。无头 Chrome 覆盖 N1、皮肤、来源与税务，工作区、成本与经典首页三轮通过，刷新反向测试能拦截整表重绘。
+- 未覆盖全量 Python、真实业务、默认配置、税务网站、真实客户端或服务器、正式 Windows BAT、浏览器前台拉起、原生选择器、图谱手工视觉验收或双平台成品。未推送、合并或发布。
+
+### 2026-12-13 开票草稿只读选行预览
+
+- 从 `codex/be-p4-05-part2@fdda079` 接续 COST-08 选行绑定。新增同源 HTTP 预览，明确日期、双版本冲突和购方及编码缺项，拒绝附加字段、浮点舍入与重复键。未提供开具、提交或作废入口。
+- 开票、成本、接口、装配和文档回归共 463 项通过，5 条 SWIG 依赖弃用警告。ruff、编译、文档链接与差异检查通过。合成公司回归检查预览前后文件内容和修改时间、预估与来源分别变化后的拒绝路径。未做真实资料、税务网站、默认配置、正式 Windows BAT、浏览器前台、原生选择器、官方模板或双平台成品验收。持久化、回采、人工确认核销和 MCP 待接。
+
+### 2026-12-13 整理 N1 前端并防止跨入口重复审批
+
+- 从 `codex/n1-automation-agent-ui@fdda079` 分离自动化、设置与 Agent 界面及构建产物。税务页和全局弹窗共用审批状态，异常回执只查询原请求，其他提案在核查结束后仍可操作。
+- 新增异常回执与多提案回归。经典首页浏览器测试对齐现有 Wave 4 资源版本，保留内容哈希与刷新行为检查。工作区前端类型检查和 237 项单测通过。合成测试不覆盖真实客户端、默认配置、正式 Windows BAT、浏览器前台拉起、原生选择器或打包成品。
+
+### 2026-12-13 核对 v1.0.0 后开发进度与跨线分工
+
+- 从 `codex/n1-automation-agent-ui@fdda079` 开始，对照远端标签、主线、提交祖先、各工作区差异及交接记录。远端 `main@b44f1f2` 仅比 `v1.0.0@ba259c3` 多文档和截图，本地 N0 领先主线 26 个提交。N1 界面及设计与开票选行后端分属两处未提交改动。
+- 精简[实现状态](IMPLEMENTATION_STATUS.md)与[分支记录](docs/BRANCH_STATUS.md)，修正架构、税务审批与迁移验收说明，移除重复派发已集成工单的旧指令。[后续安排](docs/PRODUCT_BACKLOG.md#next-delivery)先整理 N1 与实测证据，后端从 BE-P4-05 选行绑定接续，保留成本两波设计、暂缓项和人工确认边界。未改产品代码、版本或原验收勾选。
+- 核对 Git、源码和文档。16 项文档契约与 1 项销项重建 API 回归通过，未复现此前的测试包导入错误。检查本地 Markdown 链接、验收勾选与 Git 差异。未做产品全回归、真实业务或默认配置、实服、客户端、Windows 正式 BAT、浏览器前台、原生选择器及双平台成品验收。未提交、推送、合并或发布。
+
+### 2026-12-10 行业财税图谱深化（可滚触发图与默认全局/企业精准关联）及「设置 › 致谢」财税数据来源与学习免责声明
+
+- **任务需求与起点**：基于当前分支 `codex/n1-automation-agent-ui`（严格保留工作树既有未提交的 `N1-1 / N1-2` 自动化与 Agent 前端改动不触碰），分两步完成：（1）深化 `AUTO-03` × `TAX-01/02`「行业财税图谱与新手成长」设计与独立交互原型，按反馈将过长 4 阶段触发图改为横向滑轨 + 泳道内部有界滚动、引入「默认全局学习态 + 可选关联本企业/项目（资料完备精准叠加《税费种认定》、资料不全诚实标缺不伪造叠层）」机制；（2）在真实产品「设置 › 关于 › 致谢」与 `THIRD_PARTY_NOTICES.md` 中正式补充税务工作台、税务公开知识库、行业财税图谱与新手成长的公开官方数据来源说明及学习/自查辅助目的免责声明。
+- **采用方案**：
+  - **「设置 › 关于 › 致谢」真实代码落地**：在 `src/invoice_hub/about_documents.py`（`GET /api/v1/about/acknowledgements`，保持零网络）新增 `public_data_sources`（覆盖 `fgk.chinatax.gov.cn`、36 省免登录 `znhd.<省>.chinatax.gov.cn:8443`、`12366.chinatax.gov.cn`、`mof.gov.cn`/`www.gov.cn`/`flk.npc.gov.cn` 与 `pt:20260401`/`mx;20250501` 公开契约，明确不分发官方二进制模板）与 `learning_disclaimer`（学习与自查辅助目的、非执业 CPA/税务师/律师意见或税务机关正式裁定、以电税《税费种认定》及现行有效 A 级原文为准、不做税收筹划与自动开票/申报、风险自担）；同步更新 `frontend/src/api/types.ts`、`frontend/src/components/SettingsAboutPanel.vue`（零 `<code>` 渲染免责提示与公开来源表）、`frontend/src/settingsRegistry.ts`（`#about` 补齐「数据来源/免责声明」筛选词）、`THIRD_PARTY_NOTICES.md`、`docs/architecture/INTERFACES_AND_FLOWS.md`，并重建 `web/static/app/`。
+  - **行业财税图谱深化设计与独立交互原型**：更新 `docs/AUTOMATION_WORKFLOWS_AND_SPECIALIZATION_DESIGN.md` §4.4、升级 `docs/design/industry-tax-atlas-prototype.html`（4 阶段单排横滑 + 每列 `max-height` 列内有界滚动且不阻塞外层 scroll chaining、默认全局学习态 + 3 家合成公司/7 项项目切换的精准叠层与缺项诚实披露、同源数据来源与免责弹窗、8 大行业 × 4 维口径 × 5 种交互视图与右侧三层知识库抽屉），并同步登记 `docs/PRODUCT_BACKLOG.md` 与 `docs/architecture/FILE_MAP.md`。
+- **验证范围与未覆盖项**：
+  - 已验证：前端 `pnpm --dir frontend run typecheck`、全量 Vitest（**32 文件 236 项全通**，含 `tests/settings.spec.ts` 致谢弹窗免责与公开来源断言及零 `<code>` 守卫）与 `pnpm --dir frontend run build` 通过；后端与契约回归 `.venv/bin/python -m pytest -q tests/test_ws14_about_and_redaction.py tests/test_sbom.py tests/test_workspace_frontend.py tests/test_frontend_contract.py tests/test_development_documentation.py`（**60 passed**）、`.venv/bin/ruff check src/invoice_hub/about_documents.py tests/test_ws14_about_and_redaction.py`、`.venv/bin/python -m compileall -q ...` 与 `git diff --check` 全部通过；Node `vm.Script` 严格校验升级后原型脚本语法、零外链、滚动 CSS 契约（含禁 `overscroll-behavior: contain`）、默认全局/完备公司/不全公司三态、7 项项目切换、免责弹窗及 8 行业 × 5 视图（80 次渲染）× 72 组决策树组合零报错。
+  - 未覆盖项：未在真实浏览器中手工逐屏截图走查原型与「设置 › 致谢」弹窗视觉，未执行全量 Python 回归、真实默认配置、正式 Windows BAT、浏览器前台拉起、系统原生选择器弹窗或双平台打包成品验收；未执行 `git commit` 或 `git push`。
+
+### 2026-12-09 N1-1 + N1-2：左栏「自动化」下拉分栏、15 项设置注册表筛选与 Agent/MCP 管理/全局审批/活动面板
+
+- **任务需求与起点**：基于统一集成基线 `codex/n0-unified-integration@fdda079` 切出功能分支 `codex/n1-automation-agent-ui`，同步推进 `N1-1`（按 `AUTO-01` 将左栏「做账」升级为「自动化」下拉分栏与 5 子工作流壳层，并按 `SETTINGS_ARCHITECTURE_DESIGN.md §6` 将扩展至 15 项的设置中心重构为声明式注册表与侧栏关键词筛选）与 `N1-2`（消费已就绪的 13 条 `/api/v1/agents/*` 管理路由，补齐设置中心 `#agent`、全局 SSE 实时询问卡片与分页 Agent 活动审计面板）。
+- **执行过程与采用方案**：
+  - **自动化下拉分栏与子工作流壳层（`N1-1 / AUTO-01`）**：在 `frontend/src/modules.ts` 将 `bookkeeping` 显示名升级为「自动化」并定义 5 项声明式 `AUTOMATION_WORKFLOWS`（凭证生成〔默认〕 / 自动化开票 / 电税只读取数与对账 / 税务测算与政策知识库 / 可扩展自动化槽位），完整保留 `/bookkeeping` 路由与原有 6 做账页签公司级 `v-show` 缓存；在 `App.vue` 实现 `Teleport` 至 `body` 且区分悬停预览与点击固定的下拉菜单（修复实测 Chrome 暴露的 `v-for` 模板 ref 数组及悬停后点击误关竞态）；新增 `AutomationInvoicingView.vue`（强调绝不自动开具红线并直连成本分析「库存与开票」与官方双模板能力）与 `AutomationEtaxReadonlyView.vue`（展示永久不做自动申报与三色只读安全矩阵）。
+  - **15 项声明式设置注册表与关键词筛选（`N1-1`）**：新增 `frontend/src/settingsRegistry.ts`（含作用域与中英文同义词关键词）并由 `settingsHelpers.ts` 重导出；升级 `WorkspaceSettings.vue` 增加侧栏实时关键词筛选、清空按钮、过滤后键盘上下/首尾导航、概览 Agent 状态卡片及第 15 分类 `#agent`，全程保持零裸露 `<code>` 与 `<dl.settings-kv>`/`<pre>` 收拢至折叠 `<details>`。
+  - **Agent & MCP 设置、全局 SSE 询问卡与分页活动审计（`N1-2`）**：新增 `frontend/src/stores/agents.ts`、`AgentClientIcon.vue`（WorkBuddy、ChatGPT/Codex、Claude Code 三款桌面客户端高清内联矢量图标）、`SettingsAgentPanel.vue`（网关运行态、两步一次性配对码向导且永不显示原始令牌、吊销确认、「一键配置外部客户端」dry-run 差异预演/应用/重启提示及 `recovery_required` 禁写、策略预设/规则 CRUD/409 CAS 重载、权限模拟器）、`AgentApprovalModal.vue`（在 `App.vue` 监听 SSE `agent.prompt_requested/resolved` 实时唤醒，支持 L0 五选一倒计时与税务提案纯文本审批、零 `v-html`，未知失败锁定按钮并只读重查 `GET /api/v1/agents/approvals/{id}` 绝不自动重发 POST）及 `AgentActivityModal.vue`（按事件过滤与 `before_seq` 游标分页）；同期优化左栏更新图标为默认隐藏、检出更新后仅显示绿色内圈图标，将左栏「自动化」展开箭头居中置于右侧并补齐 `.settings-actions` 按钮间距；联动 `TaxProposalApprovals.vue` 同步刷新并重建 `web/static/app/`。
+- **验证范围与未覆盖项**：
+  - 已验证：前端 `pnpm --dir frontend run typecheck`、全量 Vitest（**32 文件 236 项全通**，含新增 `n1-automation-agent-ui.spec.ts` 与升级后的 `settings.spec.ts`）、`pnpm --dir frontend run build` 通过；隔离临时目录与隔离 `HOME` 真实 Chrome 合成 E2E 跑通 **4 套脚本**（新增 `scripts/dev/n1_automation_agent_e2e.mjs`〔含真实网关配对、WorkBuddy 适配器 dry-run/应用、规则预设、权限模拟、活动日志、SSE 唤醒税务提案审批并验证笔记落盘及浅/深/`?no_skin=1`/390px 零报错零溢出〕、`wave0_sources_taxkb_e2e.mjs`、`cost_v2_e2e.mjs`、`wave4_native_skins_e2e.mjs`）；后端与文档门禁覆盖 `pytest`（`test_workspace_frontend`、`test_frontend_contract`、`test_browser_e2e`、`test_development_documentation`、`test_agent_gateway`、`test_agent_policy`、`test_agent_adapters`、`test_agent_activity`、`test_tax_mcp_tools`）、`ruff check src tests scripts`、`compileall -q src tests`、`git diff --check`。
+  - 未覆盖项：未执行真实 WorkBuddy / Codex / Claude Code 客户端实机端到端联调、Windows Named Pipe 与正式 Windows BAT、真实默认配置、系统原生目录/文件选择器弹窗或双平台打包成品验收；`BE-P4-05` 第 2 部分（开票草稿暂存与 MCP 工具）及 `BE-P4-06`（电税防御性只读取数后端）仍待后端落地；未执行 `git push` 或合并 `main`。
+
+### 2026-12-09 BE-P4-05 第 2 部分：COST-08 服务端来源绑定原语
+
+- **任务需求与起点**：基于 `codex/n0-unified-integration@fdda079` 推进开票暂存后端，先建立草稿选择与 COST-08 当前服务端视图的安全绑定。
+- **采用方案**：新增只读 `InvoicingAutomationService.prepare_cost_bound_selections()`，每次从 COST-08 服务重新读取品目视图，校验公司、完整性及 `revision/source_revision`，仅接受行 key 与数量；品名、规格、单位和可开数量均由当前视图回填；`estimate_only` 行按购入量判断，因为手填预估不是已开票数量，不能把 COST-08 展示中已扣除预估的 `remaining_quantity` 再扣一次。拒绝重复/过期品目、已开/差异/异常状态及超可开量数量。未新增文件写入、HTTP/MCP 路由或任何开具/提交动作。
+- **验证范围与未覆盖项**：新增合成单测覆盖来源重读、版本失配、危险状态与数量上限；本条记录不代表相关测试已通过。尚未实现持久化 `plan_hash/revision` CAS、已开票回采、用户确认回写或 API/MCP；未做真实浏览器、税务平台、官方模板与默认配置验收。
+
+### 2026-12-09 N0-1：主工作树与 Codex 后端集成分支合流（W0-4 + AUTO-05 + COST-09 + BE-P4-01/02/04/05）
+
+- **任务需求与起点**：将主工作树（`codex/tax-kb-public-sources-and-notes-design@f242ebd`，含 `W0-4`、`AUTO-05` 双实表引擎与量化 Skill、`COST-09` 第一阶段与终版重设计蓝图）与 Codex CLI 隔离集成分支（`codex/post-v1-backend-integration@a6456ef`，含 `BE-P4-01/02` MCP 网关与事件审计、`BE-P4-04 / TAX-02` 税务 MCP 工具与审批卡片、`BE-P4-05` 读回精确校验原语）合流至统一分支 `codex/n0-unified-integration`，为 `N1-1 / N1-2` 扫清重叠文件冲突。
+- **合流方案与关键协调**：
+  - **统一全局笔记双格式互通（`src/invoice_hub/storage/tax_kb_notes.py`）**：保留 REST/Vue 的 `TaxKnowledgeNotesStore` 与 MCP 审批的 `TaxKnowledgeNotes` 两套接口并统一指向同一 `runtime/local_state/tax_kb/notes/` 目录；双向互认 YAML 与 JSON Frontmatter（互认 `schema`/`format`、`source_content_hash`/`content_hash`、`source_effective_status`/`effective_status`），跨编辑保留 `approval_ids` 审批收据。
+  - **前端与文档无损融合**：保留 `W0-4` 四 Tab 双栏阅读器并融合 `TaxProposalApprovals.vue` 待审批提案卡片，合并 6 份架构/状态/变更文档冲突并重建 `web/static/app/`。
+- **验证范围与未覆盖项**：见本轮合流收尾校验结果（涵盖合并后后端专项/契约 `pytest`、全树 `ruff`、`compileall`、前端 `typecheck`/Vitest/`build`、`git diff --check` 及 `TaxKnowledgeNotesStore` ⇄ `TaxKnowledgeNotes` 互通回归；未执行真实公网/电税实网验收、三客户端真机联调、Windows 管道/BAT、系统原生选择器或双平台打包成品，未推送或合并 `main`）。
+
+### 2026-12-09 落盘新一代统一「成本分析」终版设计蓝图与待办（COST-09 / AUTO-05，纯文档）
+
+- **任务需求与起点**：基于 `codex/tax-kb-public-sources-and-notes-design` 实机预览后的 5 轮 `/grill-me` 决策结果，将跳出旧 V2 原型的终版统一「成本分析」与批量开票衔接方案沉淀入仓库设计文档与待办清单，同时停止端口 `8879` 上的临时合成预览服务。
+- **采用方案**：
+  - 新增 [docs/COST_ANALYSIS_UNIFIED_REDESIGN.md](docs/COST_ANALYSIS_UNIFIED_REDESIGN.md)，固化 5 项已锁定决策与 6 项实务护栏：（1）以 v1 台账视觉与交互为骨架原生重做多公司互通统一工作台（5 主入口 + 6 顶部金额卡 + 8 列 `1440px` 免横滚主表，彻底淘汰 V1/V2 割裂与旧 `iframe`）；（2）命令栏全局三态显式口径切换（`智能核销`/`仅看已开实票`/`仅看人工预填`）+ 行内 `实票`/`预填`/`差异·卖超` 色标胶囊 + 顶部统计卡口径构成标注；（3）单一计价真相源（结存加权成本 + 行内加价率写回 `成本定价规则.json`）+ 5 类一键规则模板 + **数量加权平均**历史开票单价/自动实际加价率/单价波动区间与逐张明细；（4）强模糊搜索（空格分词）+ 行内自定义库存检索别名（与品目合并清晰区隔、不篡改法定品名与源票）+ 购物车式多票「待开票清单」（历史购方下拉、三层只读 19 位商编推荐、按限额辅助拆票与混税率/跨单位防护、导出 `pt:20260401`/`mx;20250501` 或交付 Agent，严禁自动开具）；（5）补齐 `package_hash` 幂等防重与可撤销占位/待开批次留痕、行内与购物车即时亏本/进价倒挂警示、来源与历史开票直通原票居中预览，以及两波次实施验收门禁。
+  - 同步更新 `docs/PRODUCT_BACKLOG.md`（设计稿索引表、待办总览表及 `COST-09`/`AUTO-05` 正文）与 `docs/architecture/FILE_MAP.md`。
+- **验证范围与未覆盖项**：本轮为纯文档沉淀，已运行 `.venv/bin/python -m pytest -q tests/test_development_documentation.py` 与 `git diff --check` 验证通过；未修改源码或构建产物，未执行业务全回归、真实默认配置、Windows BAT、浏览器前台、系统原生选择器或双平台打包验收，未执行 `git commit` 或 `git push`。
+
+### 2026-12-09 成本分析 V1/V2 统一收敛重构（COST-09）与开票预估→官方模板/Agent 任务包打通（AUTO-05）
+
+- **任务需求与起点**：基于当前分支 `codex/tax-kb-public-sources-and-notes-design`（`HEAD = 812bf2f`，保留工作树既有未提交 `tax_kb` 与 12-08 开票模板引擎/Skill 改动不触碰），一次性推进两项串联需求：（1）落地 `COST-09`，消除成本分析 V1/V2 外层割裂与 9 页签平铺、默认空白报价表单的反直觉体验；（2）打通 `AUTO-05` 上下游链路，使用户在成本分析默认主表中勾选拟开品目即可执行 `INV-B01`–`B10` 合规预检、复制交付 Agent 的结构化待开票任务包，或直接上传空白官方模板（`pt:20260401` / `mx;20250501`）就地填充下载。
+- **执行过程与采用方案**：
+  - **后端只读开票桥接（`src/invoice_hub/services/cost_invoicing_bridge.py`、`src/invoice_hub/api/routes/costs.py`）**：新建 `CostInvoicingBridgeService`（不进入 `AppState`，零写盘），挂载 `POST /api/v1/companies/{company_id}/cost-analysis/v2/invoicing-package/preview`（同源保护、2 MiB 无重复键 JSON，基于与 `stock-invoicing` 同一完整代际精确 `Decimal` 计算金额/税额、提示库存卖超、跑 `INV-B01`–`B10` 与批量规则、输出含三层解释与 `skill_ref` 的 `invoicehub.invoicing_task_package/1`）和 `POST .../invoicing-package/export-template`（15 MiB 有界 JSON + `template_base64`，按隐藏 `excelVersion` 自动路由至 `pt:20260401` 四表或 `mx;20250501` 双表引擎全文本填充、读回校验并返回 `.xlsx` 附件，任一阻断返回 `422 INVOICING_TEMPLATE_REFUSED`）。
+  - **成本分析信息架构收敛（`COST-09`）**：改造 `WorkspaceModule.vue` 去除外层「成本分析 V2（本公司）| 经典成本表（v1）」割裂双页签，默认直入统一「成本分析」工作台，经典 `/costs` iframe 收拢至头部次级「历史兼容：经典表（v1）」入口并配返回条；改造 `CompanyCostsV2.vue` 将 9 个平铺页签收敛为 **3 级工作流**（`库存与开票参考`〔库存与开票 / 定价助手〕、`毛利与风控`〔毛利分析 / 价格监控 / 报价记录〕、`规则与台账设置`〔定价规则 / 品目与迁移 / 库存对照 / 服务成本〕），默认首屏直接展示「库存与开票」总表；增强 `CostStockInvoicing.vue` 同屏展示结存成本与含税参考单价，并增加行勾选与发起开票底条。
+  - **前端开票预检与模板填充弹窗（`AUTO-05`）**：新增 `frontend/src/components/CostInvoicingModal.vue` 并扩展 `frontend/src/api/costV2.ts`，支持从总表勾选品目自动带入剩余库存与参考单价、运行后端合规预检并折叠展示三层教学解释、零阻断后一键复制 Agent 任务包 JSON 或选择本地空白官方 `.xlsx` 模板实时填充下载（界面显性声明绝不自动点击开具），并重建 `web/static/app/`。
+- **验证范围与未覆盖项**：
+  - 已验证：后端 `pytest` 覆盖 `test_cost_invoicing_bridge.py`、`test_cost_reconciliation.py`、`test_invoicing_rules.py`、`test_invoicing_templates.py`、`test_appstate_service_wiring.py`、`test_workspace_frontend.py`、`test_frontend_contract.py`、`test_browser_e2e.py`、`test_development_documentation.py` 全通；`ruff check`、`compileall`、`git diff --check` 全通；前端 `pnpm --dir frontend run typecheck`、`pnpm --dir frontend test`（30 文件 230 项全通）、`pnpm --dir frontend run build` 全通；真机 Chrome + 临时合成 FastAPI 跑通 `scripts/dev/cost_v2_e2e.mjs`（8 组浅/深/390px/`?no_skin=1` 零溢出零报错，覆盖默认总表首屏、三级工作流与 `AUTO-05` 真实预检闭环，临时输出已清理）。
+  - 未覆盖项：未将导出模板上传至线上电子税务局做实网导入验收，MCP 网关直连与开具后自动暂存回流仍待 `AGENT-01` Wave 2 接通；未覆盖本机真实默认配置、Windows 正式 BAT、系统原生文件/目录选择器弹窗或双平台离线打包成品；未执行 `git commit` 或 `git push`。
+
+### 2026-12-09 税务 MCP 工具与提案审批边界（BE-P4-04 / TAX-02，开发线）
+
+- 需求与执行：在已有 Agent MCP 网关与 TAX-01 知识库/全局笔记底座上接入税务搜索、法规全文、脱敏画像、确定性测算解释、笔记读取与人工确认提案工具；补充审批超时清理及提交时的法规快照复核。
+- 实现与保护：注册 8 个税务工具；法规正文完整返回，过大响应明确失败而非切片；笔记提案在批准前不落盘，提交时再次校验 PII、revision CAS、法规哈希/效力与修订关系；超时提案持久化 `proposal_timeout` 并释放 pending 名额。新增 `tests/test_tax_mcp_tools.py`，并在税务知识库加入只读文本审批卡片；审批中先持久化 `proposal_approving`，未知响应查询原 request_id，不自动重发。
+- 验证：本轮 Ruff（改动后端与测试文件）、`compileall src/invoice_hub`、Agent Gateway/税务 MCP/税务知识库/开发文档专项测试通过；API contract 除一个既有包导入问题用例外其余通过；前端全量 Vitest 31 文件 231 项通过，Vue 类型检查通过，Vite 构建通过（仍有已知字体资源与 chunk size 警告）。专项覆盖审批提交异常收据恢复、重启收据恢复、重复批准幂等；MCP 工具目录旧断言从 15 条更新为 23 条。
+- 未覆盖与阻塞：`tests/test_api_contract.py::test_bridge_rebuild_reads_outbound_invoices_into_cost_reference` 仍因 `ModuleNotFoundError: tests` 失败；未完成税务审批卡片的真实浏览器验收、三款客户端端到端税务问答、真实官方站联调、真实默认配置、Windows 管道/BAT、打包产物与全量验收；未推送或合并。
+
+### 2026-12-09 开票草稿精确读回校验（BE-P4-05 / AUTO-02）
+
+- 需求与执行：在既有纯规则/模板领域基础上，为后续人工开票后的读回验收先实现不联网、无文件写入的确定性校验原语 `verify_draft_exact_match()`。
+- 采用方案：逐行按 `*官方分类简称*品名`、规格、单位全等比较；单价、数量、行金额与价税合计使用有限 `Decimal` 且绝对误差不超过 `0.01`；行数异常、字段差异或金额超差返回失败差异。明确不连接浏览器/电子税务局，不触发开具、提交或作废。
+- 验证：`test_invoicing_staging.py`、`test_invoicing_rules.py`、`test_invoicing_templates.py` 通过；对应 Ruff 检查通过。
+- 未覆盖：服务/API、`plan_hash + revision` 回采暂存、COST-08 回写与 MCP 尚未实现；未进行真实模板、浏览器或电税验收。
+
+### 2026-12-09 集成 MCP 本机网关与事件审计（BE-P4-01/02）
+
+- 需求与起点：按用户确认的并行研发方案，从 `812bf2f` 创建隔离集成分支，接入既有 `93ef098` Agent MCP 网关、CLI、策略/脱敏/客户端适配器、活动审计及事件订阅实现；原工作区未提交修改保持不动。
+- 采用方案：在 `src/invoice_hub/api/app.py` 合并网关启动与现有通知初始化、monitor 启动及统一关闭顺序；保留双方架构、接口、数据、文件地图和变更记录。更新 Agent 网关服务测试桩以接受当前发票列表路由的筛选参数。
+- 验证：Agent Gateway、policy、adapters、stdio MCP、activity、API contract、AppState 装配和开发文档测试通过（本地合成环境）；`git diff --check` 通过。
+- 未覆盖：未运行全量 pytest、Windows SID/Named Pipe 与正式 BAT、真实客户端审批/重启、默认真实配置、浏览器原生选择器、双平台打包产物或远端 CI；未推送或合并 `main`。
+
+### 2026-12-08 升级开票业务层支持双官方模板（pt:20260401 / mx;20250501）并提炼量化批量开票 Skill（AUTO-05）
+
+- **任务需求与起点**：基于当前分支 `codex/tax-kb-public-sources-and-notes-design`（`HEAD = 812bf2f`，保留工作树既有未提交 `tax_kb` 与待办修改不触碰），依据用户提供的最新官方《批量开票-导入开票模板》（`pt:20260401`）、《项目明细导入模板》（`mx;20250501`）与《发票电子化改革操作手册-V1.0》，完成 `src/invoice_hub/invoicing/` 规则与模板填充引擎升级，并将全部实表字段、条件规则与操作流程提炼量化为脱敏 Agent Skill。
+- **执行过程与采用方案**：
+  - **规则与解释升级（`src/invoice_hub/invoicing/explanations.py`、`rules.py`）**：新增 `INV-B10`（批量导入不支持差额/减按开具、明细单票 >2000 行预警 / >5000 行硬阻断、煤炭三类商编与单票 1000 万煤质指标互斥、自产农产品/农产品收购 0 税率+免税、电子烟/卷烟单位与整数数量约束、涉税专业服务协议编号、附加要素禁命名为「备注」）；在 `SPECIFIC_ELEMENTS` 与 `_b04` 中补齐官方 `3-特定业务信息` 全部 7 类特定业务（建筑服务、货物运输服务、不动产销售、不动产经营租赁服务、代收车船税、旅客运输服务、拖拉机和联合收割机）的字段、枚举、日期精度（含 `3040502020200000000` 12 位分钟格式）及跨字段条件互斥校验。
+  - **多表实表填充引擎升级（`src/invoice_hub/invoicing/templates.py`）**：新增隐藏 `excelVersion` 检测与双官方模板自动路由——支持 `pt:20260401` 四表联动（`1-发票基本信息` 含 `L3:O3` 报废产品收购 4 级区划合并表头、`2-发票明细信息` 兼容 `商品和服务税收编码`、`3-特定业务信息` 按 `Row 1` 合并区消除重名列歧义、`4-附加要素信息`）与 `mx;20250501` 双表联动（`1-明细模板` 自动剥离 `*分类简称*`、映射 `商品数量`/`商品单价` 及 21–22 涉税服务列、`2-特定业务信息` 不动产分区）；强制全文本 `@` 写入、折扣行折叠为正数 `折扣金额`、完整保留隐藏字典表与 `DataValidation`、写后多表逐格与 `excelVersion` 读回核对，并保持旧单表合成接口向后兼容。
+  - **量化 Skill 与文档同步**：新增脱敏版本化 Skill [docs/skills/etax-batch-invoice-template/SKILL.md](docs/skills/etax-batch-invoice-template/SKILL.md) 与官方双模板完整字段字典 [official-template-schemas.md](docs/skills/etax-batch-invoice-template/references/official-template-schemas.md)（含通道路由、成本分析「开票预估」→ 模板导入 → 核销回流 5 阶段作业流、全量下拉枚举与电税报错排查表，严禁自动点击开具）；同步更新 `docs/INVOICE_BUSINESS_LAYER_DESIGN.md`、`docs/PRODUCT_BACKLOG.md`（`AUTO-05`）、`docs/architecture/{FILE_MAP,COMMENT_RATIONALE_MAP,AGENT_TASK_MAP}.md`。
+- **验证范围与未覆盖项**：
+  - 已验证：`.venv/bin/python -m pytest -q tests/test_invoicing_rules.py tests/test_invoicing_templates.py tests/test_development_documentation.py`、`.venv/bin/ruff check src/invoice_hub/invoicing tests/test_invoicing_rules.py tests/test_invoicing_templates.py`、`.venv/bin/python -m compileall -q src/invoice_hub/invoicing tests/test_invoicing_rules.py tests/test_invoicing_templates.py`、`git diff --check`，以及基于用户上传的两份真实空白官方模板（仅内存只读、未入库）完成四表与双表端到端读写与 `DataValidation`/隐藏表完整保留冒烟。
+  - 未覆盖项：未将真实生成的模板上传至线上电子税务局做实网导入验收；未实现 `BE-P4-05` 第 2 部分（API/前端/暂存/MCP 路由），未覆盖真实默认配置、Windows 正式 BAT、浏览器前台、系统原生选择器或双平台打包产物；未执行 `git commit` 或 `git push`。
+
+### 2026-12-08 W0-4：税务知识库免登录三源在线适配与 K1.5 全局解读笔记双标签阅读器（TAX-01）
+
+- **任务需求与起点**：基于 `codex/tax-kb-public-sources-and-notes-design`（`HEAD = 812bf2f`，保留既有 `AUTO-05 / COST-09` 纯文档登记），按 2026-12-08 更新版排期中的 `W0-4` 与 `TAX-01` K1.5 设计落地免登录官方三源在线适配器、全局外部 Agent 解读笔记仓储及 Vue 3 双栏双标签对照阅读器。
+- **执行过程与采用方案**：
+  - **免登录官方三源适配（`services/tax_kb_providers.py`）**：在保留 7 个根域仅放行 `:443` 的同时，精确枚举 36 省 `znhd.<slug>.chinatax.gov.cn` 白名单并仅放行 `:8443`（禁止主机通配符）；新增 `decompress_response_body`（`zlib` 流式解压严格上限 2 MiB 防 gzip 炸弹）、`https_post_transport`、统一税费知识库检索/全文/答复依据关联解析（`listKnowledge` / `getAnswerAndQuestionByDomainId` / `getAnnotationById`，保守分级、不从正文猜效力）以及 `12366` 办税日历适配器（`getCalendarListForMonth`，空列表诚实报 `unannounced`）。
+  - **全局 `.md` 笔记仓储与服务/路由（`storage/tax_kb_notes.py`、`services/tax_kb.py`、`api/routes/tax_kb.py`）**：使用纯标准库实现 YAML Frontmatter（`invoicehub.tax_kb.note/1`）解析与序列化、`note_id` 路径安全与防符号链接、拒覆写损坏文件、`revision` 409 CAS 与与 `cache.sqlite` 物理隔离的 `runtime/local_state/tax_kb/notes/*.md`（清缓存绝不删除笔记）；在 `TaxKnowledgeService` 接入 `calendar`、`put_insight`（强制 `clause_ref` 逐字机检 + 零 PII + 联动钉选）与 5 条 `/notes*` CRUD（写入前剥离 Frontmatter 后强制过 `check_outbound_query` 零公司 PII 校验，读取实时比对原文哈希/效力与修订关系输出 `stale_refs`）。
+  - **Vue 3 双栏双标签与设置同步（`frontend/` → `web/static/app/`）**：扩展 `taxKbMarkdown.ts` 识别 `[依据：...]` 节点与「附带全文+回填模板」Prompt 构造，新增 `TaxKbMarkdownView.vue`、`TaxKbNoteViewer.vue`、`TaxKbNoteEditorModal.vue`、`TaxKbInsightModal.vue`；`TaxKnowledgeBase.vue` 新增第 4 Tab「解读笔记（全局）」，`TaxKbReader.vue` 右栏升级为「结构化导读与 12366」|「全局解读笔记（N）」同屏对照（点击笔记 `[依据：...]` 跳左栏原文高亮），`SettingsTaxKbPanel.vue` 增补全局笔记统计与路径折叠详情（保持零 `<code>`），并扩充 `TAX_KB_REGIONS` 至全国 + 36 省。
+- **验证范围与未覆盖项**：本轮通过合成夹具与进程内 HTTP mock（`no_real_network` 阻断真实 socket）验证 `test_tax_kb.py`、`test_tax_kb_notes.py`、`test_workspace_frontend.py`、`test_appstate_service_wiring.py`、`test_development_documentation.py`、`test_browser_e2e.py`、`ruff check`、`compileall`、`pnpm --dir frontend run {typecheck,test,build}`、`git diff --check` 及真实 Chrome 合成回归 `scripts/dev/wave0_sources_taxkb_e2e.mjs`（临时目录已清理，无废纸篓污染）；未在本轮自动化中连接公网执行全链路实机联调，亦未涉及真实默认配置、Windows 正式 BAT、原生文件/目录选择器弹窗或双平台离线打包产物，未执行 `git commit` 或 `git push`。
+
+### 2026-12-08 登记模板化批量开票量化 Skill 与成本分析 V1/V2 收敛重构待办（AUTO-05 / COST-09，纯文档）
+
+- **任务需求与起点**：基于当前干净分支 `codex/tax-kb-public-sources-and-notes-design`（`HEAD = 812bf2f`），响应用户提出的两项产品需求与体验反馈，将新增待办规范登记至 `docs/PRODUCT_BACKLOG.md`：（1）依据电子税务局官方教程文档量化提炼「开票 / 模板化-批量开票」标准化 Agent Skill，并打通成本分析「开票预估」板块交付 Agent 执行受控自动化开票；（2）针对成本分析 V2 与经典 v1 割裂及 V2 九页签碎片化、默认空白表单难以理解的问题，登记信息架构收敛重构待办。
+- **采用方案**：
+  - 在 `docs/PRODUCT_BACKLOG.md` 待办总览表与正文新增 `AUTO-05`（P1 / 待评估 / `v1.2`）：明确官方教程量化 Skill（模板化-批量开票优先 + `AUTO-02` 受控草稿按需增强）与成本分析「开票预估」待开任务包交付闭环、零自动开具红线及开票后回流 `COST-08` 核销的验收标准。
+  - 在 `docs/PRODUCT_BACKLOG.md` 待办总览表与正文新增 `COST-09`（P1 / 待评估 / `v1.1+ / v1.2`）：记录 V1/V2 双轨并列、9 个按后端概念平铺的顶级页签及默认空「定价助手」表单的实测根因，给出“主表回归默认首屏 + 压缩至 ≤4 个工作流视角 + 平滑收拢 v1 过渡入口”的收敛方向与兼容不变量。
+- **验证范围与未覆盖项**：本轮为纯文档待办登记，仅修改 `docs/PRODUCT_BACKLOG.md` 与 `CHANGELOG.md`，运行文档契约测试（`tests/test_development_documentation.py`）与 `git diff --check`；未修改前后端源码、静态构建产物或配置，未执行无关产品全回归、真机/Windows 入口或打包验收，未执行 `git commit` 或 `git push`。
+
+### 2026-12-08 Wave 4：原生 Vue 业务模块迁移（W4-1）与装饰皮肤协调/项目重命名历史/经典首页标签（W4-2）
+
+- **任务需求**：完成会话 `ef30e617-533c-4bc2-bbe4-833c9f4b6bfd` 规划的 Wave 4 两条主线：（1）将 `WorkspaceModule.vue` 中剩余的 `ocr`、`consistency`、`documents`（含首页批量入库 `sessionStorage` 交接）及 `bookkeeping` 的 `mapping` / `setup` 页签从 `ClassicModuleView` iframe 替换为原生 Vue 3 组件，仅保留 `costs`「经典成本表（v1）」过渡页签；（2）完成 `Ink Pulse` 与 `Animal Island` 在 `/workspace` 下的视觉协调与恢复启用，补齐项目重命名历史与别名移除，以及经典首页（`/`）发票标签与批量调整项目能力。
+- **执行过程与采用方案**：
+  - **W4-1 原生 Vue 模块**：新增 `WorkspaceOcr.vue`、`WorkspaceConsistency.vue`、`WorkspaceDocuments.vue`、`BookkeepingMapping.vue`、`BookkeepingSetup.vue`，复用 `prototype.css` 共享表格/预览/折叠细节样式并更新 `WorkspaceModule.vue` 与 `types.ts` 后重构 `web/static/app/`；`BookkeepingMapping.vue` 依据 `setup.account_catalog` / `aux_catalog` 就绪状态按需请求 `/accounts` 与 `/aux-values` 避免未初始化账套触发 400。
+  - **W4-2 皮肤协调**：在 `web/static/skins/{ink-pulse,animal-island}/skin.css` 末尾追加 `body[data-page="workspace"]` 协调规则（保留经典选择器静态契约），在 `frontend/src/prototype.css` 新增对应 `html[data-active-skin=...]` 语义令牌，并将 `api/workspace.py::WORKSPACE_ISOLATED_SKINS` 置空恢复接入（开关与 `?no_skin=1` 降级均保留）。
+  - **W4-2 项目历史与经典首页**：扩展 `company_projects.py`（`rename_history` 上限 200 条与 `remove_alias` CAS）、`company_views.py` 与 `POST /api/v1/companies/{id}/projects/aliases/remove`，并在 `CompanyProjects.vue` 接入「重命名历史与映射」`WsModal`；扩展 `GET /api/v1/invoices?tag=...` 与 `active_company`/`tag_definitions` 载荷，在 `index.html`、`selection-workflow.css` 与 `page-index.js`（均递增 `?v=20261208-wave4-tags-projects-1`）接入 `#tagFilter`、销售方色点、右键/`Shift+F10`/操作菜单三态打标签（`PUT /api/v1/companies/{id}/invoice-tags`）及 `#invoiceProjectDialog` 批量改项目。
+- **任务结果与验证范围**：已在本机分支 `codex/wave4-native-modules-and-polish` 完成代码、前端构建、文档同步与自动化回归（`pnpm --dir frontend run typecheck`、`pnpm --dir frontend test`、`pnpm --dir frontend run build`、`node --check` 与 32 项 Node CJS 交互测试、全量 `.venv/bin/python -m pytest`、`python -m compileall`、`git diff --check`），并以 `scripts/dev/wave4_native_skins_fixture.py` + `BROWSER_E2E_BROWSER=chrome node scripts/dev/wave4_native_skins_e2e.mjs` 在真机 Chrome + 临时合成 FastAPI 下跑通原生模块零 iframe、批量入库交接、重命名历史/移除映射、经典首页标签/批量改项目以及 5 种外观在 `1280×800` 与 `390×844` 下的零溢出零报错验收，临时 E2E 目录已清理。
+- **未覆盖项**：本轮未覆盖本机真实默认配置与真实客户资料夹、Windows 正式 BAT 与打包成品启动链路、系统原生文件/目录选择器弹窗、双平台离线安装包、远程 CI，以及两款装饰皮肤在工作区的人工主观视觉确认；未推送远端或合并 `main`。
+
+### 2026-12-08 税务公开知识库实站核验免登录统一源（znhd + fgk + 12366 日历）并去桥接定稿（纯文档）
+
+- **任务需求与起点**：针对用户提出“电子税务局税费知识库内容最全、但登录态更新对非登录用户与 Chrome 桥接不便”的权衡问题，在当前分支对用户提供的 3 个 `12366` URL、`fgk.chinatax.gov.cn` 以及北京/江苏新电税登录前门户的统一「税费知识库」进行只读实测与纯 Python `urllib + certifi` 裸连验证，并更新架构设计、待办与规则文档。
+- **实测发现与定稿方案**：
+  - **统一「税费知识库」本来免登录且无需 Chrome 桥接**：实测确认北京/江苏新电税登录前门户下的 `znhd.<省>.chinatax.gov.cn:8443/znhdzsknsrd` 公开开放且无 Cookie、无签名，江苏与北京 API 路径及 `Response.{RequestId, Error, Data}` 结构 1:1 一致，单节点即涵盖总局（`12703`）与各省共 63,205 条知识，覆盖 `政策法规(180)` / `问题解答(181)` / `常用资料(182)` / `表证单书(183)` / `办税指南(184)` 全部 5 栏目及 `getAnnotationById` 答复依据关联（实测检索须传 `Range=[1,2,6]` 与 `Zsqy` 地区 ID，江苏节点返回 gzip 压缩体须做 `<= 2 MiB` 限额解压，且 `:8443` 须限定 36 省精确枚举白名单）。
+  - **三源分工与弃用项**：确立 `fgk.chinatax.gov.cn`（A 级法定原文主源）+ `znhd.<省>.chinatax.gov.cn:8443/znhdzsknsrd`（B 级全景实务主源）+ `12366.chinatax.gov.cn/bsfw/calendar/getCalendarListForMonth`（36 省市月度征期日历，空月诚实标“待核实”）的免登录直连方案；弃用旧 `12366 /sscx` 失效详情页，明确禁止依赖登录态电税或 Chrome 桥接做公开知识库更新。
+- **同步文档**：`docs/TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md`、`docs/PRODUCT_BACKLOG.md`、`docs/POST_V1_BACKEND_CODEX_SPEC.md`、`docs/architecture/rules/TAX_WORKBENCH.md` 与 `CHANGELOG.md`。
+- **验证范围与未覆盖项**：本轮完成了对江苏/北京 `znhd`、`fgk` 与 `12366` 日历公开端点的只读实站 HTTP 200 验证及文档契约与 `git diff --check`；尚未编写或运行 `znhd`/`12366` 适配器代码与离线合成测试，未改动运行代码，未执行全量业务测试、前端构建、浏览器 E2E、Windows 入口或打包验收，未提交或推送。
+
+### 2026-12-08 税务公开知识库纳入全局外部 Agent 解读文件留存与双栏对照阅读设计（纯文档）
+
+- **任务需求与起点**：按所有者 2026-12-08 确认的「纳入，先全局吧」方向，在当前分支 `codex/w0-3-tax-kb-reader`（继承 K1 前后端底座）将外部 Agent 解读文件系统内留存与双栏右栏双标签对照阅读正式纳入架构设计、待办、后端规格与税务规则。
+- **采用方案**：
+  - **先全局、双轨留存**：① 单篇三层导读卡复用既有 `TaxKnowledgeCache.put_insight()`（强制 `clause_ref` 在原文逐字存在性机检），拟开放 `PUT /api/v1/tax-kb/documents/{doc_id}/insight`；② 专题实务问答与跨政策对照以标准 YAML Frontmatter（`invoicehub.tax_kb.note/1`）+ Markdown 独立存于 `runtime/local_state/tax_kb/notes/<note_id>.md`，与 `cache.sqlite` 物理隔离（清理缓存不删除笔记，不进公开 Git 树、暂不写入公司资料夹），写入前强制过零公司 PII 校验，打开时实时比对 `related_docs` 的 `content_hash` 与修订/废止状态并标出 `stale_refs` 告警。
+  - **双栏右栏双标签与 MCP 联动**：规划 Phase K1.5（列表第 4 Tab「解读笔记（全局）」、阅读器右栏升级为「结构化导读与 12366」|「全局解读笔记（N）」，复用零 `v-html` `taxKbMarkdown.ts` 渲染笔记并支持 `[依据：第X条]` 点击定位左栏法条）；同步在 Phase K2（`TAX-02` / `BE-P4-04`）补齐 `list_tax_notes` / `get_tax_note` 只读工具与须界面人工预览确认后方落盘的 `propose_tax_insight` / `propose_tax_note` 提案工具，严禁 AI 草稿升格为 A 级计税规则。
+- **同步文档**：`docs/TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md`、`docs/PRODUCT_BACKLOG.md`、`docs/POST_V1_BACKEND_CODEX_SPEC.md`、`docs/architecture/rules/TAX_WORKBENCH.md`、`docs/AGENT_ACCESS_DESIGN.md` 与 `CHANGELOG.md`。
+- **验证范围与未覆盖项**：完成 `.venv/bin/python -m pytest tests/test_development_documentation.py` 与 `git diff --check`；本轮为纯文档设计登记，未修改 Python/Vue/Rust 代码，未运行业务全量测试、前端构建、浏览器 E2E、Windows 入口或双平台打包验收，未执行 `git commit` 或 `git push`。
+
+### 2026-12-07 税务公开知识库 Vue 3 双栏阅读器与设置中心缓存管理面板（TAX-01 K1 前端）
+
+- **任务需求**：在已落地的 `BE-P4-03` 税务公开知识库 8 条 `/api/v1/tax-kb/*` 后端接口之上，补齐零 `v-html` 安全的 Vue 3 列表与 65/35 双栏阅读器、做账「税费」联动子标签与直达路由，以及设置中心 `#tax-kb` 缓存/官方源管理面板，并完成 Chrome 浏览器浅色/`website-dark`/`?no_skin=1`/390px 端到端回归。
+- **执行过程与采用方案**：
+  - **纯前端安全解析与状态库**：新建 `frontend/src/taxKbMarkdown.ts`（受控块级/行内 Markdown 解析，零 `v-html`、只放行 `https://` 链接、`compactClauseText`/`findClauseBlockIndex` 条款匹配与脱敏 `buildTaxKbAgentPrompt` 提问构造器）与 `frontend/src/stores/taxKb.ts`（8 条接口动作、请求轮次竞态保护与中文字典）；同时在 `frontend/src/api/client.ts` 为 `ApiError` 向后兼容新增 `data` 字典字段，无损保留 FastAPI `HTTPException` 返回的 `reasons` 与 `revision`。
+  - **双栏阅读与多视图联动**：新建 `TaxKbInlineRuns.vue`、`TaxKbReader.vue`（65/35 桌面双栏可折叠与 390px 分段切换、修订/废止置顶提醒、A/B 级与 `ai_draft` / `human_reviewed` / `stale` 隔离徽标、点击 `[依据：clause_ref]` 原文块定位高亮、划词与 3 组快捷 MCP 复制、钉选离线常驻、12366 问答与 `TAX_KB_OFFLINE_UNCACHED` 未缓存态）及 `TaxKnowledgeBase.vue`（联网/缓存条、三层权威 Tab、PII 422 原因警示、地区/税种/效力筛选与「本公司适用政策」；在 `embedded` 挂载与切换标签时调用 `store.clearDocument()` 防止跨视图残留旧阅读文档）。挂载于独立直达路由 `/tax-kb` 与 `WorkspaceModule.vue` 「做账 › 税费」（保留 `CompanyTax.vue` 作为默认子标签以守护既有做账/税费回归）。
+  - **设置中心第 14 项面板与样式**：新建 `SettingsTaxKbPanel.vue`（接入 `settingsHelpers.ts` 与 `WorkspaceSettings.vue` 第 14 项 `#tax-kb`，含联网开关、16—256 MiB 预算 CAS 与 409 重读、清理未钉选/弹窗确认全部清空、SHA-256 种子 JSON 导入与 7 个官方白名单源探测，遵守零 `<code>` 与默认折叠 `<details>`）；在 `prototype.css` 复用现有变量新增 `.pill-danger` 与 `.tax-kb-*` 响应式规则；补充 `frontend/tests/tax-kb.spec.ts`、`settings.spec.ts` 及独立隔离浏览器回归 `scripts/dev/wave0_sources_taxkb_{fixture.py,e2e.mjs}`。
+- **验证范围与未覆盖项**：本机完成 `pnpm --dir frontend run typecheck`、Vitest 29 组 224 项（含 `tax-kb.spec.ts` 与 `settings.spec.ts` 14 项设置断言）、`pnpm --dir frontend run build`、Node 42 项、`test_tax_kb` / `test_server_sources` / `test_sftp_source` / `test_source_bindings` / `test_source_change_cursor` / `test_workspace_frontend` / `test_development_documentation` / `test_appstate_service_wiring` / `test_browser_e2e` 专项 `pytest`、`ruff check src tests scripts`、`compileall`、`git diff --check`，以及 `BROWSER_E2E_BROWSER=chrome` 下 `wave0_sources_taxkb_e2e.mjs`（覆盖 W0-2 `#sources` + W0-3 `#tax-kb`/双栏阅读器/做账三子标签及浅色、`website-dark`、`?no_skin=1`、390px 零溢出与零报错）和 `workspace`/`costs`/`classic` 既有套件；真实官方税务站点联网检索（`search_endpoints` 默认未配置）、外部 Agent MCP 工具（`TAX-02`）、真实 SFTP 与桌面宿主系统凭据库真机存取、Playwright 自带 Chromium 二进制、Windows 正式入口与双平台打包产物均未在本轮实测（未推送 CI）。
+
+### 2026-12-07 服务器来源 SFTP 系统凭据界面、设置两步预演确认与绑定/游标只读状态 UI（WS-09 / WS-08）
+
+- **任务需求**：将已落地的 `BE-P3-01/02/03` 服务器凭据与来源状态能力接入 Vue 前端，解决设置页保存来源缺少两步预演确认的契约缺口，补齐 SFTP 密码/私钥托管与撤销入口、只读模块接线状态、游标能力标识及手动内容核验/全重建操作。
+- **执行过程与采用方案**：
+  - 扩展 `frontend/src/stores/sources.ts` 的 `ServerSource` 与 `ServerSourceCapabilities` 类型与读取、`validateCredentialInput`（1023B 密码 / 8192B OpenSSH/PEM 私钥校验）、`saveSourceCredential`、`revokeSourceCredential` 与 `saveSourceSettingsWithPreview`（`POST /settings/preview` + `PATCH confirm: true`）。
+  - 新增共享组件 `SourceCredentialEditor.vue`（SSH Agent / 密码 / 私钥 `.period-segment` 切换，提交/切换/卸载后立即清空输入、503 `credential_store_unavailable` 友好提示与 409/未知响应只读重查锁定）和 `SourceBindingStatus.vue`（快照新鲜度、离线沿用、`change_cursor` vs `目录轻量核对`、`last_verified_at`、只读已接/未接入模块徽标）。
+  - 升级 `SettingsSourcesPanel.vue`（接入两步预演确认、保留 `scope_parent_id`/`binding_revision`、未知 5xx 写入锁定+`recheckSource`、显式「刷新目录 / 校验全部内容 / 强制完整重建」、挂载凭据/状态组件并将技术详情收入默认折叠 `<details>`，保持零 `<code>`）、`ServerSourcesPanel.vue`（`auth_required` 时顶部突出凭据录入、常态置于折叠设置区、同步显示状态与最后核验时间）、`ServerConnectModal.vue`（保持无密码框、展示能力感知提示与 SFTP 收藏认证徽标）及 `ServerDirectoryPanel.vue`（显示游标模式与最后核验时间）；同步扩充 `settings.spec.ts` 与 `server-sources.spec.ts` 单测并更新对应设计/架构文档与 `FILE_MAP.md`。
+- **验证范围与未覆盖项**：完成 `pnpm --dir frontend run typecheck`、全套 Vitest（含 `settings.spec.ts` / `server-sources.spec.ts` 新增 SFTP 凭据与预演 CAS 用例）、`pnpm --dir frontend run build`、来源/文档专项 `pytest`、`ruff check`、`compileall` 与 `git diff --check`；真实 SFTP 服务器网络握手、macOS Keychain / Windows Credential Manager 桌面宿主真机凭据存取与打包产物尚未运行实测（Wave 0 最后阶段还将以合成 SFTP 来源跑 Google Chrome 端到端回归）。
+
+### 2026-12-07 发票预览居中缩放与遮罩、顶部 2 秒 Toast、删除底部撤销条、300ms Tooltip、监控自动同步与托盘未读红点
+
+- **任务需求**：
+  1. 升级原票预览交互，支持发票居中均衡放大/缩小（含鼠标滚轮控制）、左侧半透明遮罩覆盖标签页/侧栏、高亮右上角关闭按钮并支持点击左侧遮罩关闭。
+  2. 将已失效的 macOS/Windows 系统本机气泡通知统一升级为应用内顶部浮出的 2 秒 Toast 提示条与通知中心，并彻底修复 Windows 隐藏任务栏多图标残留问题，改为应用与托盘图标右上角显示未读红点数字（`1`–`99`，超出显示 `99+`，为 `0` 隐藏）。
+  3. 为发票、工作区文件、公司文件夹及公司级删除操作及可撤销草稿删除接入底部浮出 Snackbar（右侧带「撤销」按钮），支持安全还原原生废纸篓/回收站文件。
+  4. 为系统图标按钮接入 300ms 悬停 Tooltip（移出即隐），并将长段引导文案收敛为轻量化信息提示按钮。
+  5. 修复监控中文件夹放入新发票未自动增量更新、以及部分发票文件夹缺少「增量更新 / 重新汇总」双按钮的问题。
+- **采用方案**：
+  - **监控自动同步与全目录按钮**：`monitoring/daemon.py` 改为无锁事件入队、缺失原生 observer 时回退轮询、`PollingObserver` 与 `_wait_for_stable_paths()` 稳定窗口及 `(2.0, 4.0, 8.0)` 重试；`MonitorBridge._base_env()` 将包源码根加入 `PYTHONPATH`；`api/main.py` 默认随服务自动拉起 monitor（`auto_start_monitor=True`），`AppState.update_settings` 切目录保留并拉起新 monitor；`/api/v1/companies/{company_id}/directories/{key}/refresh-data` 与 `/api/v1/bridge/rebuild` 统一支持 `mode="incremental" | "full"`，所有本机监控/非监控与服务器绑定发票目录均可调用双按钮，桌面侧目录与发票列表订阅 `workspace:invoices-updated`。
+  - **通知、顶部 2 秒 Toast 与多图标修复/未读红点**：移除 `monitoring/state.py` 中的 Windows PowerShell `NotifyIcon` 子进程，改为 SQLite `notifications`（保留最近 200 条）+ `notification.created` SSE 事件；新增 `services/notifications.py`、`/api/v1/notifications*` 路由与私密 Host RPC `set_notification_badge`；`src-tauri/src/{app_icon,host_rpc,main}.rs` 使用纯 Rust RGBA 合成托盘/窗口图标右上角红点数字，前端同步渲染侧栏铃铛红点与动态浏览器 favicon 徽标；`frontend/src/toast.ts` 改为顶部居中 2000ms Toast。
+  - **居中缩放预览与左侧遮罩**：新增 `frontend/src/scrollLock.ts` 与 `InvoicePreviewZoomStage.vue`（0.50–3.00 居中对称缩放、滚轮控制、拖拽平移与重置），并在 `SourcePreview.vue`、`ServerPreviewDrawer.vue`、`TemporaryPreview.vue` 统一挂载 `.source-preview-layer`、左侧半透明 `.source-preview__backdrop` 及高亮 `.source-preview__close`。
+  - **删除撤销条与原生回收站还原**：`platform/trash.py::move_to_trash` 记录回收目标路径，新增 `restore_from_trash` 执行无覆盖与防符号链接恢复及 Windows 回收站元数据清理；新增 4 条 `/restore` 路由并在前端 `snackbar.ts` 实现底部「撤销」Snackbar（同步接入公司/文件夹/文件/发票删除及成本条目草稿移除），同时修复 `WorkspaceFileBrowser.vue` 确认移入回收站完成后因 `trashBusy` 保护导致弹窗未自动关闭的问题（改由 `closeTrashModal(true)` 显式收起弹窗并展示底部撤销条）。
+  - **300ms Hover Tooltip 与文案精简**：新增 `frontend/src/tooltip.ts`（300ms 延迟显示、移开/失焦/Esc 立即隐藏、视口边界夹取）与 `WsInfoTip.vue`，覆盖全局图标按钮并收纳侧栏、首页、目录、标签及设置页长提示文案；新增独立合成 UX 浏览器回归 `scripts/dev/wave0_ux_fixture.py` 与 `scripts/dev/wave0_ux_e2e.mjs`（并更新 `docs/architecture/FILE_MAP.md`）。
+- **验证范围与未覆盖项**：本机 macOS 完成 `pnpm --dir frontend run typecheck`、Vitest 28 组 218 项（含新增预览、Toast/Snackbar/Tooltip 与文件回收站自动关窗撤销用例）、`pnpm --dir frontend run build`（生成 `web/static/app/`）、Node 42 项（`workspace_embed` / `website/demo` / `frontend_interactions`）、`.venv/bin/ruff check src tests scripts`、`compileall`、Rust `cargo clippy -- -D warnings` 与 67 项离线 lib 测试（1.85.0 固定工具链）、专项 `pytest`（`test_workspace_frontend` / `test_development_documentation` / `test_appstate_service_wiring` / `test_notifications_and_badge` / `test_trash_restore` / `test_company_refresh` / `test_monitoring` / `test_browser_e2e`）、本机 Google Chrome（`BROWSER_E2E_BROWSER=chrome`）实跑 `wave0_ux_e2e.mjs` 及 `workspace`/`costs`/`classic` 三组既有 E2E 与 `git diff --check`；未运行非变更项 Rust 回环/集成或全量 `pytest`、未在真实 Windows 主机验收 `.bat` 启动入口、Windows COM 回收站还原、系统托盘隐藏区红点显示效果，亦未执行真实默认配置手工走查、原生选择器弹窗或正式打包安装（未推送 CI）。
+
+### 2026-12-08 Agent 事件订阅、有界等待与活动审计（AGENT-02 / BE-P4-02）
+
+- 从 `codex/agent-01-mcp-gateway@fc360ee` 创建独立工作树及 `codex/agent-02-events-audit`。`main` 和 `origin/main` 的本地引用均为 `b44f1f2`。税务开发树的既有修改保留。
+- 复用 monitor 和 SSE 使用的 SQLite `events`。`invoicehub.wait_for_events` 仅查询配对活动目录的允许类型，等待上限 60 秒，吊销立即唤醒。`invoicehub://events` 提供最新事件头及只携 URI 的更新通知。资源订阅使用独立私有连接，并在策略或活动目录变化时结束。
+- 使用固定字段记录会话、调用及授权审计。参数摘要只保存已验证字段名。`GET /api/v1/agents/activity` 按游标分页，支持包只保留审计事件序号、时间与类型。原有业务操作权限维持 L0。
+- 合成 XML 新增并同步后，等待工具和真实 MCP stdio 子进程收到同一次同步的事件。覆盖事件类型和目录隔离、分批回放、取消订阅、吊销、策略变动、审计分页及支持包脱敏。全量 pytest 1,737 项通过、17 项跳过、24 个子测试通过，报告 5 条 SWIG 弃用警告。装配/文档契约、全树 Ruff、compileall 与 `git diff --check` 通过。真实默认配置和业务资料、正式 Windows BAT 与 SID 管道、客户端界面、浏览器前台、原生选择器、成品及 CI 待单独验收。
+
+### 2026-12-07 本机 Agent MCP 只读网关与授权后端（AGENT-01 / BE-P4-01）
+
+- 需求与起点：按所有者确认的 P4-05 → P4-03 → P4-01 串行顺序，从 `codex/tax-01-kb-runtime@26a6968` 建立 `codex/agent-01-mcp-gateway`；原目录出现并行 UI/监控修改后改用隔离临时 worktree，原修改完整保留，公开 main 不变，不默认推送或合并。
+- 采用方案：独立 `AgentGateway` 挂 app.state/lifespan；macOS 私有 socket 双向 UID、Windows 当前 SID protected DACL 管道双向核验，不开 TCP、不放宽浏览器同源写校验、不加 AppState 门面。新增 MCP 换行 JSON-RPC 和单次 CLI、随包启动器与构建/验包白名单；14 个 L0 直调原服务，保留 Decimal/空值，活动目录、公司、期间、参数与调用前后策略 revision 校验，写工具物理禁暴露。
+- 控制与边界：一次性配对码确认后发私有令牌，SQLite 只存哈希与元数据；规则/吊销按领域锁→跨进程锁、lstat 与 CAS 闭环。默认询问、具体规则优先及 deny/ask/allow，五种选择与 10 分钟超时回执；限额、稳定 HMAC、汇总与白名单/未知字段保护只过滤返回，泄漏扫描拒绝整个结果。WorkBuddy 本机 5.3.14 源码已确认 stdio 支持；三客户端适配器在合成配置验证字节保留、干跑差异、私有时间戳备份、双锁 CAS、Skill 所有权和写失败回滚/歧义停止。
+- 验证：分步专项与相邻回归通过（覆盖五种授权选择、超时/吊销、读取期间规则漂移、领域过期与未知异常安全返回、全部 14 工具及入/出库两个方向的 HTTP 同服务 JSON 一致、真实合成发票期间过滤/勾选与脱敏零业务文件写入、stdio/CLI 子进程、三适配器字节保留/回滚、端点占用/崩溃遗留与 `python -O` 拒绝坏授权）。最终全量 pytest 为 1731 通过、17 跳过、24 个子测试通过，仅 5 条既有 SWIG 弃用警告；装配/文档契约、全树 ruff、compileall、diff 空白检查通过。首轮全量中 2 项 monitor 子进程因测试命令使用相对 PYTHONPATH 找不到包，核对 stderr 后改为绝对源码路径，专项及最终全量均通过，未为此改产品代码。收尾还发现既有回单测试全局替换页码时会误改随机任务 ID，改为只替换页码占位符，回单/银行/Agent 相邻 64 项通过后重新运行全量。支持包合成检查不含令牌及哈希，原默认配置/客户端配置未被读取迁移或写入。
+- 未覆盖：真实默认配置/业务资料、WorkBuddy/Codex/Claude Code 实际配置与 UI 批准/重启、Windows SID/管道和正式 BAT、默认浏览器前台拉起、系统原生选择器、双平台正式打包成品与 CI（未推送）。本票无 Vue 管理页，BE-P4-02 事件订阅/活动审计、税务 MCP 与 L1/L2 仍未实现。
+
+### 2026-12-06 税务公开知识库联网优先运行时与有界离线缓存（TAX-01 K1 / BE-P4-03）
+
+- 需求与起点：按规格 `BE-P4-03`，在 Antigravity 线程额度耗尽后由 Claude Code 经交接工具接手（P4-05 已提交为 `89be7d7`），从 `codex/p4-05-invoicing-rules@89be7d7` 切出 `codex/tax-01-kb-runtime`，按用户确认的串行顺序 P4-05 → P4-03 → P4-01 继续。
+- 采用方案：新建 `storage/tax_kb_cache.py`，在 `runtime/local_state/tax_kb/cache.sqlite`（WAL）保存设计 §3 的表，增加公开 id `doc_key`、关系目标键回填与检索候选表；按 `byte_size` 合计执行 LRU，钉选豁免且钉选总量受上限约束（默认 64 MiB，16–256 MiB）；A/B 权威级与来源类型强制一致、C/D 级拒收；预解读条款引用机检，原文变化或校验失败即置 `stale`；只有 A 级可关联计税规则；FTS5 用 trigram 分词并对短词回退 LIKE；种子包校验 schema 与 SHA-256，整包全有或全无。新建 `services/tax_kb_providers.py`：7 个硬编码官方主机，HTTPS、无凭据、默认端口；传输层不跟随重定向，由提供方逐跳复核，解析到非公网地址即在连接前阻断；单跳 8 秒加守护线程限时、2 MiB 上限；HTML 只保留文本并重新转义尖括号；保守权威分级（无文号不升 A 级），效力状态与修订关系不从网页文字推断；出站检索词含已登记公司名、税号、长数字编号或金额时直接拒绝。新建 `services/tax_kb.py` 与 `api/routes/tax_kb.py`：8 条路由挂在 `app.state.tax_kb`，联网结果写穿缓存，断网、源故障或联网关闭时降级为 `offline_cache` 并提示未全覆盖，过期文档返回旧全文并标 `stale`，未缓存且离线返回 503 `TAX_KB_OFFLINE_UNCACHED`；公司匹配只在本机缓存中按纳税人身份标签进行；设置使用 revision CAS，写端点同源校验。
+- 有意未做：官方站点在线检索入口默认未配置（`search_endpoints` 为空），因为各站检索页结构未经实站核验，检索因此报告 `TAX_KB_ONLINE_SEARCH_UNCONFIGURED` 并降级为本机缓存；打开已知官方链接、钉选与种子导入不受影响。该项及公司地区码/会计准则/税费种维度登记在 [TAX-01](docs/PRODUCT_BACKLOG.md#tax-01)。
+- 验证：`test_tax_kb` 10 项通过（合成官方页面与进程内 HTTP mock，真实 socket 与 DNS 在测试中被阻断），覆盖白名单与仿冒域名、逐跳重定向与循环、内网解析阻断、出站 PII 拦截与坏公司清单停止联网、XSS 清洗、联网写穿→断网 `offline_cache`、304 续期、LRU 保留钉选与上限冲突、修订置顶与问答挂接、种子校验与全有或全无、`clause_ref` 伪造与 `stale` 传播、HTTP 同源/CAS/415/no-store；全量 pytest 1676 项通过、17 项跳过、24 个子测试通过；`test_appstate_service_wiring`、文档契约、`ruff check src tests scripts`、`compileall`、`git diff --check` 通过。
+- 未覆盖：未连接真实官方站点（未验证真实页面解析、编码、ETag 与限流）；无 Vue 阅读器与 MCP 工具（TAX-02 / BE-P4-04）；未运行前端、Rust、浏览器与打包验收（未改动）；未覆盖真实默认配置、正式 Windows BAT、原生选择器；CI 未运行（未推送）。
+
+### 2026-12-04 开票与用票确定性业务层第 1 部分：纯规则、状态机与模板填写（AUTO-02 / BE-P4-05）
+
+- 需求与起点：按规格 `BE-P4-05` 第 1 部分（无外部依赖），用户 2026-12-04 确认 Phase 4 串行顺序为 P4-05 纯规则 → P4-03 → P4-01，从 `codex/ws-08-change-cursor@6d60f64` 切出 `codex/p4-05-invoicing-rules`。
+- 采用方案：新增纯领域包 `src/invoice_hub/invoicing/`（零浏览器、零电税、零公司文件 I/O）。`rules.py` 实现蓝字前置门禁 `INV-B01`–`B09`，只收 `Decimal`，额度口径、纳税人身份、未收录的特定业务要素等未知事实一律阻断；`red_letter.py` 实现红冲事由、单方直冲与双方确认（标签未知即双方确认）、72h 确认单、旧税控普票隔离、纸票 5 条禁作废与号段角色状态机；`usage_risk.py` 实现三色风险勾选门禁与 `INV-U01`–`U08`，农产品不内置扣除率；`explanations.py` 为全部规则码提供同源三层解释并标未签署。`templates.py` 按所有者当日决定不写死官方列：读用户提供的空白模板表头，按字段名或显式映射填写蓝字明细、批量开票与项目信息；必填列对不上、表头歧义、模板非空、含宏或任一草稿未过门禁即拒绝整批；金额须精确到分、数值 ≤15 位有效数字、19 位编码写文本，写后逐格读回核对并输出核对清单。本部分不提供任何开具/作废/提交动作。
+- 验证：`test_invoicing_rules` 32 项、`test_invoicing_templates` 12 项通过（合成模板，非官方副本）；全量 pytest 1666 项通过、17 项跳过、24 个子测试通过（含 BE-P3-03）；文档契约、`ruff check src tests scripts`、`compileall`、`git diff --check` 通过。
+- 未覆盖：未用真实电税空白模板验证表头匹配与税率列写法；政策数值（税率、扣除率、编码简称、除旅客运输外的特定业务要素）未签署；第 2 部分服务/路由/暂存/`COST-08` 衔接与 MCP 未做；未运行前端、Rust、浏览器与打包验收（未改动）；CI 未运行（未推送）。
+
+### 2026-12-04 服务器来源可选可靠变更游标与幂等事件日志（WS-08 / BE-P3-03）
+
+- 需求与起点：按后端开工规格 `BE-P3-03`，从 `codex/p2-backend-hygiene@56c90cf` 切出 `codex/ws-08-change-cursor`。上一执行者完成实现后未提交即交接，本轮经交接工具核对现场无漂移后接手复验、补齐收尾文档并提交。
+- 采用方案：`storage/source_adapters` 新增可选 `ChangeCursorProtocol`（`begin_baseline()`、`changes(cursor, scope)`、`ChangeCursor`/`SourceChange`/`ChangePage`、`ChangeCursorInvalid`），能力按适配器声明而非按协议推断；新建 `storage/source_journal.py`，校验事件页、按稳定 `file_id` 折叠 upsert/tombstone、校验最终目录树，并在 `change-journal.sqlite3` 以 `(source_id, journal_id, sequence)` 记录有界回执摘要，同序不同内容拒绝。回执不是同步进度：`committed_cursor` 只随 `sources.py` 的完整候选 `snapshot.json` 原子替换提交。首次连接先取水位再完整枚举并回放枚举期间变更；后续连接只拉日志，仅下载解析增改项。序号断档、换日志、`scope_revision` 变化、游标过期、冲突或超限回退一次完整核对，完成前不推断删除；已知权限收缩暂停旧预览与公司消费。标准挂载共享/SFTP 不实现游标，继续报告 `change_cursor=false`，API 不暴露原始游标或服务器 ID，未新增 UI。
+- 验证：合成游标适配器专项 16 项通过，覆盖首次闭合无间隙、二次连接目录枚举 0、只下载 2 项/解析 4 项、断档/过期/换日志/换范围自动回退、权限失败保留完整清单并阻断旧预览、副本失败、投影写失败不提交、清单替换前后进程中断回放不丢变化、重叠页幂等与冲突拒绝；来源/服务器相邻、`test_appstate_service_wiring` 与文档契约 73 项通过；`ruff check src tests scripts`、`compileall`、`git diff --check` 通过。
+- 未覆盖：无真实游标适配器与实服（权限、保留期、性能）验收；未运行全量 pytest、Vue、Node、Rust 与浏览器回归（未改前端与宿主）；未覆盖真实默认配置、正式 Windows BAT、浏览器前台、原生选择器与打包产物；CI 未运行（未推送）。
+
+### 2026-12-03 Windows 安装器（ENG-11 / BE-P2-02）延后并登记开工前核查（纯文档）
+
+- 所有者决定 Windows 单文件安装器等新版本稳定后再定，`BE-P2-02` 未改代码。开工前阅读锁定的 Tauri CLI `2.11.4`（`tauri-bundler 2.9.4`）NSIS 源码，发现三处须先处理：工作流设置的 WebView2 环境变量未被 bundler 读取，哈希门禁可能未绑定实际嵌入文件（待 Windows 构建日志确认）；`currentUser` 默认安装目录与桌面用户数据目录同为 `%LOCALAPPDATA%\InvoiceHub`；安装器只结束桌面主程序，后端与独立 monitor 的 Python 进程可能占用文件。详情登记在 [ENG-11](docs/PRODUCT_BACKLOG.md#eng-11)。
+- 验证：文档契约测试与 `git diff --check`；未在 Windows 构建或安装（本机无 PowerShell 7 与 NSIS）。
+
+### 2026-12-03 收敛成本参考的重复 helper，登记两处页面与工作簿口径差异（BE-P2-03）
+
+- 需求：规格 `BE-P2-03` 第 2 项，在 v1 与 V2 行为逐字节不变的前提下，把 `projections/cost_analysis.py` 与 `projections/costs.py` 重复的分组与状态归一 helper 收敛为同一实现。
+- 采用方案：两文件有 8 个同名函数，逐个比对后只合并可证明等价的部分。状态旧字段别名抽为 `cost_analysis.normalize_status_fields` 与 `STATUS_FIELD_ALIASES`，工作簿与页面的状态读取共用；`costs.py` 改为导入 `cost_analysis` 的参考键、键值归一、加价率元数据、锁定判断与票号提取，删除本地副本。`_decimal_text`（半偶与 `ROUND_HALF_UP` 舍入不同）、`_legacy_plain_reference_key`（是否保留内部不换行空格）与 `_locked_reference_part`（无法解析值的处理不同）行为不等价，保留两份并加注释说明；两个 `_write_reference_status` 职责不同（重建只保留公司设置，页面保存还写税务设置、品目表与移除清单），也不合并。
+- 第 3 项 `BUG-05` 科目映射余项：所有者确认维持待办原决定，等真实目录出现销售方规则改记非库存科目的情形再接入，本票不实施。
+- 发现并登记、本轮未修（所有者确认先登记）：[BUG-07](docs/PRODUCT_BACKLOG.md#bug-07) 页面沿用保存时的开票状态，新增同键发票后仍显示“已开具”，工作簿已显示“部分开具”；[BUG-08](docs/PRODUCT_BACKLOG.md#bug-08) 工作簿按品名原样分组而页面折叠内部空白，品名只差空格的两行共用一条已开快照，合成例中已开参考价税合计从 2440.8 变为 4881.6。两项均为合成复现，修复会改变页面或工作簿输出，不纳入本次零行为变化提交。
+- 验证：改前与改后 helper 对 20,000 组随机状态、品目键与 3,000 个随机状态文件（含平铺、损坏、非字典布局）输出全部一致；成本、分类、API、前端契约、渐进读取、V2、定价、进销存、凭证、核销与来源绑定共 481 项测试通过；`ruff`、`compileall` 与 `git diff --check` 通过。未运行浏览器回归（未改前端与接口字段）。
+
+### 2026-12-03 扩大 ruff 静态检查第一批（ENG-06 / BE-P2-03）
+
+- 需求与起点：按后端分阶段开工规格 `BE-P2-03` 第 1 项，从 `codex/ws-09-source-bindings@cd98e6f` 切出 `codex/p2-backend-hygiene`，以不改行为的单独格式化提交启用 `ruff` `E7` 与精选 `B` 规则。
+- 采用方案：`pyproject.toml` 改为 `select = ["E9", "F", "E7", "B"]`，忽略 `B904`、`B905`。拆开 61 行分号或冒号单行多语句；15 处 lambda 赋值改为局部函数，4 个随后被重绑的空操作占位 lambda 保留并加 `noqa: E731`；14 处 `l` 改名为 `line`；4 个未用循环变量加下划线或改用 `.values()`。28 处 `B023` 逐处核对，均在本轮循环内同步调用（含 `ParseCache.read` 与 `merged_status_item` 的回调），按行加 `noqa: B023` 并注明原因。
+- 未纳入本批：`B904` 83 处需逐处决定异常链写法，会改变回溯文本；`B905` 29 处需逐处决定 `zip(strict=)`；`E4`、`I` 与类型检查同样留待后续批次，登记在 `ENG-06`。
+- 验证：`ruff check src tests scripts` 全部通过；行拆分与注释所涉 17 个文件的 AST 与改前一致，其余文件归一化 lambda/函数与改名后仅剩两处循环变量改写；`compileall`、`git diff --check` 通过；全量 pytest 1606 项通过、17 项跳过、24 个子测试通过，与改前基线相同。未运行 Vue、Node、Rust 与浏览器回归（本批未改动前端、宿主或静态资源）；CI 尚未实际运行（未推送）。
+
+### 2026-12-03 按完整代际绑定公司服务器来源（WS-09 / BE-P3-02）
+
+- 从 `codex/ws-09-sftp-credentials@98b4459` 接续至 `codex/ws-09-source-bindings`，随后快进凭据分支的格式补充 `9c6ac34`。服务器来源可预览并确认绑定一家公司的进项或销项角色及目录范围。同公司同角色唯一，绑定更新与来源登记使用版本核对和原子写入。
+- 公司目录、月季年账簿、项目、成本 V2 与勾稽复用各角色同一完整汇总代际。票头与成本明细以来源条目标识对齐，跨来源同路径彼此隔离。掉线保留上次可用结果并标明新鲜度，未建立代际的金额留空。公司读取不扫绑定目录，原票操作、做账及导出维持只读来源边界。
+- 手填开票预估与定价规则保存在公司根目录。按来源及绑定版本隔离人工状态，写入前重核预览、锁定本机状态并对照修订号。旧绑定数据保留供核对。
+- 合成共享目录逐字段对照本地与远程的账簿、成本 V2 和勾稽，覆盖未绑定来源隔离、重绑拒绝旧预览、断连、缓存损坏及零写回。全量 pytest 1606 项通过、17 项跳过，Vue 210 项、Node 41 项通过。Chrome 覆盖三组连续三轮、刷新负向断言，以及 1440px 和 390px 的绑定表单、范围汇总与公司目录只读操作。Ruff、Python 编译、Vue 类型与构建、Rust 格式、Clippy 和 111 项 Rust 测试通过。
+- 前两票专项和相邻回归 255 项通过。重新离线验证 v1.0.0 macOS DMG 后执行隔离烟测，LaunchServices 返回 0 时未取得隔离 health 或启动探针。真实 SMB/SFTP、真实默认配置、正式 Windows BAT、系统浏览器前台拉起、原生选择器及当前双平台成品仍待验。
+
+### 2026-12-03 接入只读 SFTP 的系统凭据（WS-09 / BE-P3-01）
+
+- 从 `codex/fix-macos-preview-smoke-home@48aaef4` 切出 `codex/ws-09-sftp-credentials`，沿已确认的 `cce1855` 开发链完善服务器来源认证。新增同源、只写的凭据 API，macOS 使用 Keychain，Windows 使用 Credential Manager。旧来源默认沿用 SSH Agent。
+- 来源登记仅保存认证方式、不透明引用和待清理引用。替换时先记候选、再存凭据并核对 revision 后原子发布。撤销或接受变化后的主机密钥时先切断旧授权。源任务只向已核对主机按所选方式认证，失败保留上次完整快照。
+- 专项验证覆盖 API 保存/替换/撤销、版本冲突、落盘失败、主机身份变化、诊断包零泄漏和 Host RPC 授权。相邻回归覆盖 API、monitor 相关契约、缓存与 Vue 服务器来源。macOS 用合成钥匙串项目与回环 SFTP 测试了密码、错误密码单次尝试、RSA 4096 私钥和主机密钥不符阻断。Windows 新模块通过 x64 MSVC 目标类型检查。macOS 本机缺 Windows SDK 头文件，整应用 Windows 交叉检查未完成。
+- 本票交付后端 API，连接表单仍使用 SSH Agent。未覆盖真实业务服务器、Windows 凭据库与系统 OpenSSH 运行、真实默认配置、正式 Windows BAT、浏览器前台、原生选择器及本分支打包成品。
+- 复验固定 Rust 1.85.0 工具链时，补齐 Host RPC 凭据分支与授权测试的格式。 rustfmt、Clippy 与 111 项 Rust 测试通过；凭据和相邻 Python 门禁 176 项通过。
+
+### 2026-12-03 定位 macOS 预览包隔离启动提前退出（BE-P2-01）
+
+- 从 `codex/ws-14-about-and-redaction@cce1855` 开工。烟测在启动前复核固定端口及跨 HOME 共用的单实例套接字，通过 LaunchServices 明确指定 DMG 复制件。启动器提前退出时报告退出码及隔离启动探针是否存在。
+- 本机 v1.0.0 arm64 DMG 通过离线验包。实际带 quarantine 的复制件启动时，系统记录 Gatekeeper 拒绝并终止进程，`open -W` 返回 0。未取得隔离 health，monitor 与退出验收仍待具备首次打开许可的样本。本次未覆盖真实默认配置、Windows BAT、浏览器前台与原生选择器。
+
+### 2026-12-03 落盘 v1.0 后后端分阶段 Codex 开工规格并修订税务知识库为联网优先加适量离线缓存（纯文档）
+
+- 需求与起点：延续 `codex/ws-14-about-and-redaction`（提交 `cce1855`，位于 `main@b44f1f2` 之上叠加 `WS-13`、`COST-08/05` 与 `WS-14` 三项本地提交），将多阶段后端开发路线整理为可供 Codex 直接逐票开工的工程规格文档；同时按用户指示，将 `TAX-01 / TAX-02` 税务公开知识库与 12366 问答由“全量离线 SQLite 整包（原方案 A）”调整为**“联网正常访问为主 + 适量有界离线缓存”**，避免过高的本地磁盘占用与维护包体负担。
+- 采用方案：
+  - **新增后端分阶段开工规格（`docs/POST_V1_BACKEND_CODEX_SPEC.md`）**：按 `1 → 6 → 3 → 2 → 4 || 5` 顺序拆分 Wave A–D 共 19 项工程票（`BE-P2-01` 至 `BE-P5B-05`），明确基线分支确认门禁（区分已修复待实机验收的 `BUG-01/03/04/05/06` / `ENG-10` 与继续暂缓的 `AGENT-03` / 公网 `FEEDBACK-01`）、`AppState` 薄组装根（`test_appstate_service_wiring.py`）、写链路双锁 + CAS、四层存储隔离、`Decimal` 与零污染铁律，以及各票已核实源码锚点、契约、并行组合与最低测试门禁。
+  - **修订税务知识库与 MCP 架构（`docs/TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md`）**：改为可插拔 `TaxKnowledgeProvider`（默认 `OfficialWhitelistProvider` 用户按需直连官方域名白名单 + 防 SSRF/XSS + 零企业 PII 出站；预留 `RemoteIndexProvider`）配合 `runtime/local_state/tax_kb/cache.sqlite` 有界缓存（默认 64 MiB、16–256 MiB 可调 LRU + 手动钉选豁免淘汰、FTS5 仅索引已缓存子集、断网降级显式返回 `offline_cache` / `TAX_KB_OFFLINE_UNCACHED`）；完整保留模式 1（不内置大模型）、A/B 权威隔离、原文全文直塞、修订置顶、`clause_ref` 机检与禁 LLM 口算税额红线。
+  - **同步索引、待办与规则真值**：同步更新 `docs/PRODUCT_BACKLOG.md`、`docs/architecture/rules/TAX_WORKBENCH.md`、`docs/architecture/AGENT_TASK_MAP.md`、`docs/architecture/FILE_MAP.md`，以及 `TAX_WORKBENCH_DESIGN.md`、`TAX_POLICY_SOURCES_AND_REVIEW.md`、`TAX_WORKBENCH_VALUE_AND_READINESS.md`、`AGENT_ACCESS_DESIGN.md`、`SETTINGS_ARCHITECTURE_DESIGN.md` 中的关联表述与锚点。
+- 验证范围与未覆盖项：
+  - 已验证：`.venv/bin/python -m pytest tests/test_development_documentation.py`、新增/修订文档本地链接与封闭栅栏核查、`git diff --check`。
+  - 未覆盖项：本轮为纯文档规划与设计修订，未修改任何前后端代码、配置文件、打包脚本或运行态，故未执行产品全回归；未覆盖真实默认配置、正式 Windows BAT、浏览器前台拉起、系统原生选择器弹窗及双平台打包成品；未执行 `git commit`、`git push` 或合并 `main`。
+
+### 2026-12-03 落地「关于与更新」4 卡片离线弹窗升级与诊断支持包真实脱敏（WS-14）
+
+- 需求与起点：在已完成 Phase 1（`615233a` on `codex/cost-08-stock-invoicing`）后切出功能分支 `codex/ws-14-about-and-redaction`，按既定第 2 优先日程执行 [设置中心架构设计 §5](docs/SETTINGS_ARCHITECTURE_DESIGN.md#ws-14-about-design)（`WS-14`）：升级原生「关于与更新」页面信息架构并补全离线更新日志/隐私/致谢弹窗，同时修复 `diagnostics.py::export_support_package()` 尚未真实脱敏用户主目录、系统用户名、公司目录与日志敏感字段的问题，同步更新 `PRIVACY.md`、`THIRD_PARTY_NOTICES.md` 与双平台打包白名单。
+- 采用方案：
+  - **支持包确定性脱敏管道（`diagnostics.py::SupportPackageRedactor`）**：保持本机 `GET /api/v1/diagnostics/summary` 与 `config-health` 真实路径供本地用户排障；在 `export_support_package()` 中经 `AppState` 传入只读公司列表，按最长路径优先遮盖 `watch_dir`、`outbound_invoice_dir`、最近历史目录、公司目录（`<COMPANY_DIR_#N>`）、`<APP_ROOT>` 与 `<HOME>`，上下文遮盖操作系统用户名（`<USER>`）与公司名称（`<COMPANY_#N>`），并对字典密钥键及 Bearer/GitHub/API Token、邮箱、11 位手机号、大写 18 位税号与 16–19 位银行账号执行正则脱敏（大小写敏感保留小写 `sha256` 与 `target_id`）；`manifest.json` 新增 `redaction_applied: true`、`redaction_version: "1.0"`、`redacted_categories` 与 `share_review_notice`（公司清单损坏时 fail-open 仍正常导出支持包）。
+  - **随包离线关于文档源与白名单外链（`about_documents.py`、`version.py`、`about.py`、`settings.py`）**：新增 `GET /api/v1/about/release-notes`、`/privacy` 与 `/acknowledgements` 三个零网络只读端点；在 `version.py` 集中维护 `DEVELOPER_NAME = "手冻僵的Fallen"` 及 `DEVELOPER_URL`、`PRIVACY_URL`、`NOTICES_URL`，`open_about_link` 白名单扩展支持 `developer`、`website_online`、`privacy`、`notices`（继续以 HTTP 400 拒绝相对路径 `website`）；更新 `PRIVACY.md`（中英说明与支持包脱敏边界）与 `THIRD_PARTY_NOTICES.md`（版本同步至 `1.0.0` 并补全 Tauri 2 / Rust crates），并将 `PRIVACY.md` 与 `NOTICE` 纳入 `build_core.py`、`source_snapshot.py`、`verify_portable.py`、`verify_tauri_windows_portable.py`、`tauri_alpha_release.py`、`tauri_windows_portable.py` 与 `verify_release_source.ps1`。
+  - **4 卡片交互升级与反馈分流（`SettingsAboutPanel.vue`、`FeedbackDialog.vue`、`SettingsDiagnosticsPanel.vue`）**：将 `#about` 重排为「更新与日志 / 官网与开发者 / 反馈与诊断 / 隐私与致谢」4 张分组卡片 + 默认折叠「技术详情」，新增 `.settings-about-update-box` 保证发现新版本展开后仍满足主区零裸露 `<code>` 与 `<dl.settings-kv>` 不出 `<details>` 约束；新增更新日志/隐私/致谢 3 个 `WsModal` 离线阅读弹窗；同组就近内联 `auto_check_updates` 开关（无静默自动安装）、区分「报告问题」与「功能建议」（经 `App.vue` / `WorkspaceModule.vue` / `WorkspaceSettings.vue` 透传 `initialKind = "bug" | "feature"` 至 `FeedbackDialog`）及导出支持包与 `SHARE_REVIEW_NOTICE` 提醒；同步重建 `web/static/app/` 并完善架构与真值文档。
+- 验证范围：
+  - Python 与打包契约：`.venv/bin/python -m pytest -q tests/test_ws14_about_and_redaction.py tests/test_api_contract.py tests/test_sbom.py tests/test_release.py tests/test_source_snapshot.py tests/test_tauri_windows_portable.py tests/test_workspace_frontend.py tests/test_development_documentation.py tests/test_website.py tests/test_update_service.py`、`ruff check src tests scripts`、`compileall -q src tests` 与 `git diff --check`。
+  - 前端与 Node：`pnpm --dir frontend run typecheck`、`pnpm --dir frontend test`（26 组 209 项 Vitest 全通过，含扩展 `frontend/tests/settings.spec.ts`）、`pnpm --dir frontend run build`、`node --test tests/workspace_embed.test.cjs website/tests/demo.test.cjs tests/frontend_interactions.test.cjs`。
+  - 真实浏览器验收：在独立临时目录与随机回环端口启动当前仓库 FastAPI（`INVOICE_HUB_DISABLE_OPEN=1`），使用本机 Google Chrome（Playwright）实测 `/workspace/settings#about` 在 1440×900 浅/深色（`website-dark`）、`?no_skin=1` 与 390×844 窄屏下的零横向溢出、零 `iframe` / 零裸露 `<code>` / `<dl.settings-kv>` 折叠约束、3 个离线弹窗可读、报告问题/功能建议分流、导出支持包 ZIP `manifest.redaction_applied === true` 实盘验证及零控制台/HTTP 错误（临时脚本与目录已清理）。
+- 未覆盖项：未中断或替换本机既有运行中的桌面实例；未覆盖真实默认配置、正式 Windows BAT、真实系统默认浏览器前台拉起、系统原生选择器弹窗、`BUG-01~06` 真实业务副本复验及双平台重新打包成品（含 `ENG-11` 安装器与 `tauri_public_preview_smoke.py` 预览 DMG 隔离 `HOME` 烟测）；未执行 `git push` 或合并 `main`。
+
+### 2026-12-02 落地成本分析 V2「库存与开票」四态核销视图与单行合同价偏差对照（COST-08 / COST-05）
+
+- 需求与起点：先在 `codex/fix-settings-embed-and-update`（基线 `main@b44f1f2`）通过全量前端/Node/Python 门禁与脱敏扫描后，以显式文件清单完成 Stage 0 在途工作树收口提交（`3c9d22a`），随后切出功能分支 `codex/cost-08-stock-invoicing` 实现 `v1.1.0` 第 1 优先待办 `COST-08`（「库存与开票」一表展示、手填开票预估与销项自动核销/异常标红闭环）并同步收口 `COST-05` 单行合同价偏差百分比对照缺口。
+- 采用方案：
+  - **独立预估存储与确定性四态核销（`COST-08` 后端）**：新增 `src/invoice_hub/services/cost_reconciliation.py` 并在 `CompanyCostService` / `api/routes/costs.py` 挂载 `GET .../stock-invoicing`、`POST .../stock-invoicing/preview`、`PUT .../stock-invoicing` 与 `POST .../stock-invoicing/acknowledge`。手填预估与异常已阅指纹独立持久化于公司根目录 `<company_root>/成本开票预估.json`（2 MiB 有界、绑定公司实时目录身份、共享 `PRICING_LOCK` 并强制 `preview_hash + confirm: true`），绝不写入 `watch_dir`、不纳入 `CompanyCostService._fingerprint`、不污染 V2 实际毛利分析、账面库存核对、做账凭证结转或经典 v1 快照/工作簿。基于同一完整投影代际实现 `Decimal` 核销：仅有手填标「手填预估」；销项入库且 `手填 == 销项 <= 购入` 时由销项计算值自动接管（标「销项已核对」）；手填与销项不一致、销项卖超或销项数量未识别时标红并生成 SHA-256 `diff_fingerprint`，确认已阅后同一未变化差异不再列入 `unacknowledged_alerts`，后续补票或修正对平后自动清理过期指纹并恢复正常；历史 `pricing_date` 截断不可见的晚近品目预估在保存时自动保留。
+  - **单行同口径合同价偏差对照（`COST-05`）**：扩展 `cost_pricing.py`、`company_costs.py`、`cost_records.py` 与 `CostQuote.vue`，支持可选单行 `contract_reference: {unit_price, price_basis: "net" | "gross"}` 输入，严格按同口径单价计算差额与偏差百分比（`HALF_UP` 至 `0.01%`）并写入解释步骤及报价归档记录，仅作偏离核对提示、绝不改动算出的报价金额。
+  - **工作台前端与防重放保护（`CostStockInvoicing.vue`）**：在 `CompanyCostsV2.vue` 紧随默认首签「定价助手」之后新增按需懒加载的「库存与开票」页签（维持初始挂载仅单次快照请求）；提供 4 张核销概览卡片、搜索与状态过滤、经典 v1 历史已开数量一键填入草稿、行内预估编辑与「对齐销项」快捷操作、吸底未保存操作条（`Esc` 放弃、`409` 先重读保留草稿再显示冲突原因且拆分 `companyEpoch` 与读取 `generation` 防止写按钮锁死、`5xx`/网络失联锁定仅允许只读查询）、保存变更预览弹窗，以及未阅异常自动弹窗与一键「已知晓，标红保留（不再重复弹窗）」。重建提交 `web/static/app/`，扩展 `scripts/dev/cost_v2_e2e.mjs` 并同步更新全部架构地图与真值文档。
+- 验证范围：
+  - 前端与 Node：`pnpm --dir frontend run typecheck`、`pnpm --dir frontend test`（26 组 209 项 Vitest 全通过，含新增 `frontend/tests/cost-stock-invoicing.spec.ts` 4 项）、`pnpm --dir frontend run build`、`node --test tests/workspace_embed.test.cjs website/tests/demo.test.cjs tests/frontend_interactions.test.cjs`。
+  - Python 与静态门禁：`.venv/bin/python -m pytest` 覆盖 `test_cost_reconciliation.py`、`test_cost_pricing.py`、`test_company_costs.py`、`test_cost_v2_extensions.py`、`test_cost_v2_completion.py`、`test_company_inventory.py`、`test_bank_vouchers.py`、`test_summary_and_costs.py`、`test_workspace_frontend.py`、`test_development_documentation.py`、`test_appstate_service_wiring.py` 全部通过；`.venv/bin/ruff check src tests scripts`、`.venv/bin/python -m compileall -q src tests` 与 `git diff --check` 全部通过。
+  - 真实浏览器验收：在独立临时目录与随机回环端口运行 `BROWSER_E2E_BROWSER=chrome node scripts/dev/cost_v2_e2e.mjs`（本机 Google Chrome），实测 1440×900 浅/深色、390×844 窄屏与 `?no_skin=1` 恢复模式全链路（0px 横向溢出、手填保存触发异常弹窗、确认标红不重弹、按销项对齐核销恢复、合同价偏差试算与冻结归档 XLSX 导出校验、零非预期控制台/HTTP 错误），并清理全部临时输出目录。
+- 未覆盖项：未中断或替换本机既有运行中的桌面实例；未覆盖真实默认配置业务对账、正式 Windows BAT、真实系统默认浏览器前台拉起、系统原生目录选择器弹窗、Tauri 宿主附件下载及双平台重新打包成品验收；未执行 `git push` 或合并 `main`。
+
+### 2026-12-02 登记 Windows 单文件一键安装器完善待办（ENG-11，纯文档）
+
+- 需求与起点：延续当前分支 `codex/fix-settings-embed-and-update`（基线 `main@b44f1f2`，保留已有未提交工作树修改），在核实 `src-tauri/src/backend.rs`、`src-tauri/tauri.windows-preview.conf.json`、`scripts/dev/tauri_windows_preview_stage.py`、`scripts/dev/tauri_windows_public_preview.ps1` 与 `docs/release/WINDOWS_PUBLIC_PREVIEW_CONFIG.json` 的真实实现后，按用户确认以纯文档方式将纯工程体验待办登记至 `docs/PRODUCT_BACKLOG.md`。
+- 核查事实与登记内容：
+  - 确认 Tauri 桌面宿主（`backend.rs`）已实现 `%LOCALAPPDATA%\InvoiceHub\`（macOS 为 `~/Library/Application Support/InvoiceHub/`）用户数据目录分离，且仓库已有 `currentUser` Tauri NSIS 预览链，但该链当前强绑定 SignPath 两次签名并内嵌约 213 MB WebView2 `offlineInstaller`，尚缺无签名模式开关、简体中文向导与覆盖升级前优雅停 `InvoiceHub.exe`/独立 `monitor` 的闭环。
+  - 在 `docs/PRODUCT_BACKLOG.md` 待办总览表与 `工程防护（ENG）` 节新增 `ENG-11`（P2 / 待评估 / `v1.1+`），记录上述源码证据、NSIS 优先（Inno Setup 备选）的四项增量改造方案、验收标准与影响范围。
+- 验证范围与未覆盖项：
+  - 已运行并通过：`.venv/bin/python -m pytest tests/test_development_documentation.py`（文档契约、本地链接与脱敏路径检查）与 `git diff --check`。
+  - 未覆盖项：本轮仅更新 `docs/PRODUCT_BACKLOG.md` 与 `CHANGELOG.md`（纯文档），未修改任何源码、构建脚本或打包配置，故未运行无关产品全回归；未覆盖真实默认配置、正式 Windows BAT、浏览器前台拉起、系统原生选择器弹窗与双平台打包产物；未执行 `git commit` 或 `git push`。
+
+### 2026-12-02 登记「关于与更新」分组升级、离线更新日志/隐私/致谢弹窗与诊断支持包真实脱敏设计（WS-14，纯文档）
+
+- 需求与起点：延续当前分支 `codex/fix-settings-embed-and-update`（基线 `main@b44f1f2`，保留已有未提交设置中心与路线文档改动），基于用户提供的 Vibe Island「关于」页参考截图，逐项核查本仓库 `SettingsAboutPanel.vue`、`SettingsDiagnosticsPanel.vue`、`FeedbackDialog.vue`、`services/diagnostics.py`、`version.py`、`PRIVACY.md`、`THIRD_PARTY_NOTICES.md` 与 `release/build_core.py`，经用户确认本轮以纯文档方式沉淀正式设计与待办条目，供后续迭代开发接入。
+- 实测核查发现与已确认口径：
+  - 核查出五项现状缺口：更新日志仅外部 GitHub 链接且自动检查更新位于「界面与偏好」；缺少开发者署名与清晰的官网归属行，问题报告与功能建议合在单一按钮；`diagnostics.py::export_support_package()` 虽排除源发票与投影文件但尚未对用户主目录、用户名、公司目录路径与日志敏感字段做真实脱敏且缺少分享前自查提示；根目录英文 `PRIVACY.md` 未入打包清单且无应用内视图；`THIRD_PARTY_NOTICES.md` 版本停留在 `0.3.0-alpha.2`、缺 Tauri/Rust 依赖且无应用内致谢弹窗。
+  - 用户确认口径：开发者显示 `手冻僵的Fallen`（跳固定 GitHub 主页）；官网默认打开内嵌离线 `/website/` 并展示在线域名 `lyc1126.github.io/InvoiceHub`；「自动检查更新」就近纳入更新卡片（不加静默「自动安装更新」）；补齐诊断支持包真实路径/敏感字段脱敏与“分享前请检查内容”自查提示；「更新日志」「隐私政策」「致谢」全部支持应用内离线弹窗直看；明确不照搬遥测开关（「帮助改进」）、静默自动安装、「让你的 AI 来写 — 复制提示词」、「加入社区」与商业使用条款。
+- 采用方案：
+  - 在 `docs/SETTINGS_ARCHITECTURE_DESIGN.md` 增补第 5 节「『关于与更新』页面升级与诊断脱敏设计蓝图（`WS-14`，未实现）」，写明现状缺口、学习取舍红线、4 组列表卡片 + 底部折叠技术详情的完整交互规格，以及纯本地只读端点、后端固定外链白名单、`diagnostics.py` 脱敏管道与打包白名单同步契约；原第 5 节顺延为第 6 节。
+  - 在 `docs/PRODUCT_BACKLOG.md` 设计稿索引、第 2 优先路线、待办总览表与正文正式登记 `WS-14`（P2 / 已排期 / 目标版本 `v1.1.0`），并同步更新 `docs/architecture/FILE_MAP.md` 与 `docs/architecture/AGENT_TASK_MAP.md`。
+- 验证范围与未覆盖项：
+  - 已运行并通过：`.venv/bin/python -m pytest tests/test_development_documentation.py`（文档契约、本地链接与脱敏路径检查）与 `git diff --check`。
+  - 未覆盖项：本轮为纯文档规划登记，未修改任何产品前后端源码、静态构建产物、打包清单或运行态配置，故未运行无关产品全回归；未覆盖真实默认配置、正式 Windows BAT、浏览器前台拉起、系统原生选择器弹窗与双平台打包产物；未执行 `git commit` 或 `git push`。
+
+### 2026-12-01 设置中心去代码块化重构、全模块漏项汇集与后续设置规划（WS-13 深化）
+
+- 需求与起点：延续分支 `codex/fix-settings-embed-and-update`（基线 `main@b44f1f2`），响应用户预览原生 Vue 设置页后的三项意见：（1）清理页面上与真实设置无关的大段代码块、等宽路径墙与开发态状态表；（2）全仓库排查并汇集散落在其他模块的可配置项；（3）提前规划后续路线新模块、新功能的设置归属并落盘为独立设计文档。
+- 采用方案：
+  - **去代码块化与控件优先重构**：
+    - 精简 `WorkspaceSettings.vue` 页头与「概览」（移除页头路径墙、内部档案哈希、`http://127.0.0.1` 地址与英文运行态枚举，改为 4 张中文摘要卡片与快捷跳转按钮）。
+    - 重构 `SettingsPathsPanel.vue`、`SettingsRuntimePanel.vue`、`SettingsDocumentsPanel.vue`、`SettingsAppearancePanel.vue`、`SettingsPreferencesPanel.vue`、`SettingsDiagnosticsPanel.vue`、`SettingsAboutPanel.vue`：移除顶部重复或运维向 `<dl class="settings-kv">` 路径/状态墙、裸露 `<code>` 与开发者打包提示，将产物全路径、监控 PID/锁文件/停止标记/中文触发方式、本机服务地址与档案 ID、原始 `<pre>` 诊断摘要全部收入默认折叠的 `<details>` 披露区。
+  - **4 组 13 项导航与全模块漏项汇集**：
+    - 在 `settingsHelpers.ts` 与 `WorkspaceSettings.vue` 将导航整理为「常规与界面 / 业务与数据 / 连接与识别 / 系统与关于」4 组共 13 项（宽屏分组、窄屏自动折叠为横向可滚标签并保留 `Arrow/Home/End` 键盘导航）。
+    - 新增 `SettingsOcrPanel.vue`：由原只读概览升级为完整原生编辑（停用 / PaddleOCR 官方 API / 自建服务、服务地址、3—120 秒超时、Access Token 录入与清除、云端隐私确认、按公司勾选启用云端 OCR），并将原「偏好」中的 OCR 默认候选目录归位至此。
+    - 新增 `SettingsSourcesPanel.vue`：统一管理服务器只读来源（挂载共享 / SFTP）的添加、SSH 主机指纹信任、单源离线缓存上限（64 MiB—10 GiB）、关联公司与资料角色绑定、一键清空离线缓存及 `WsModal` 确认移除。
+    - 扩展 `SettingsPreferencesPanel.vue` 与 `stores/workspace.ts`、`App.vue`：汇集工作区浏览器端界面偏好（底部常驻横向滚动条实时开关、各目录发票隐藏列查看与一键恢复、侧栏宽度与置顶重置）。
+    - 新增 `SettingsCompaniesPanel.vue`（及 `workspace.openCompanySection` / `CompanyPanel.vue` 一次性分区直达通道）：在严格遵守多公司隔离红线（不跨公司写盘、不静默切换 `watch_dir`）的前提下，汇总各公司监控/纳税人身份/目录状态并提供直达「公司档案与目录 / 成本 V2 规则 / 做账与凭证模板」的快捷入口。
+  - **未来设置规划与架构文档同步**：新增 [docs/SETTINGS_ARCHITECTURE_DESIGN.md](docs/SETTINGS_ARCHITECTURE_DESIGN.md) 明确去代码块化硬标准、四级作用域模型、后续路线新模块（`COST-08`、`WS-08/09`、`ENG-09`、`AGENT-01/02/04`、`AUTO-01~04`、`TAX-01/02` 与 D0–D5 计算器/知识包、`BK-01`、`FEEDBACK-01`）的设置落位及声明式注册表演进条件；重建提交 `web/static/app/`，同步更新 `PRODUCT_BACKLOG.md`、`FILE_MAP.md`、`WEB_UI.md`、`INTERFACES_AND_FLOWS.md`、`COMMENT_RATIONALE_MAP.md` 与 `IMPLEMENTATION_STATUS.md`。
+- 验证范围：
+  - 前端与构建：`pnpm --dir frontend run typecheck`、`pnpm --dir frontend test`（25 组 205 项 Vitest 全通过，含扩充后的 `frontend/tests/settings.spec.ts` 5 项去代码块化与全模块交互断言）、`pnpm --dir frontend run build`、`node --test tests/workspace_embed.test.cjs website/tests/demo.test.cjs tests/frontend_interactions.test.cjs`（42 项通过）。
+  - Python 与文档检查：`.venv/bin/python -m pytest tests/test_workspace_frontend.py tests/test_frontend_contract.py tests/test_website.py tests/test_update_service.py tests/test_app_icon.py tests/test_build_manifest.py tests/test_tauri_lifecycle_contract.py tests/test_development_documentation.py`（120 项通过）、`git diff --check`。
+  - 真实浏览器验收：在独立临时目录与随机回环端口运行当前仓库 FastAPI 并使用本机 Google Chrome（Playwright）实测全部 13 项分类，验证桌面 1440×900 浅/深色（`website-dark`）、`?no_skin=1` 恢复模式及窄屏 390×844 下全部 13 项分类均为 0px 横向溢出、0 个 `iframe`、主区 0 个裸露 `<code>` 与 0 个未折叠 KV 表、OCR 实时保存与公司总览一键直达公司设置页均零报错，并人工复核浅/深色实测截图；临时 QA 脚本与截图目录已清理。
+- 未覆盖项：未中断或替换本机既有运行中的桌面实例；未覆盖真实默认配置、正式 Windows BAT、真实系统默认浏览器前台拉起、系统原生选择器弹窗、真实远端 SMB/SFTP 实服与双平台重新打包成品验收；暂未执行 `git commit` 或 `git push`。
+
+### 2026-12-01 全局「设置」模块原生 Vue 化（WS-13，方案三第二步）
+
+- 需求与起点：延续当前分支 `codex/fix-settings-embed-and-update`（基线 `main@b44f1f2`），在已完成“方案三第一步”（四层防套娃护栏、外链系统浏览器委托与更新键修复）的基础上，完成 `WS-13`（方案三第二步）：将 `/workspace/settings` 彻底迁移为原生 Vue 3 组件，移除 `ClassicModuleView` `iframe` 与 `100dvh` 嵌套滚动（独立经典 `/settings` 继续保留为经典回退页，其余 5 个经典嵌入模块继续保留四层防套娃护栏）。
+- 采用方案：
+  - **统一原生设置中心（11 分类、单滚动容器、零 `iframe`）**：新增 `frontend/src/settingsHelpers.ts` 与 `frontend/src/components/WorkspaceSettings.vue` 及 8 个子面板组件（`SettingsPathsPanel.vue`、`SettingsRuntimePanel.vue`、`SettingsDocumentsPanel.vue`、`SettingsAppearancePanel.vue`、`SettingsPreferencesPanel.vue`、`SettingsTemporaryPanel.vue`、`SettingsDiagnosticsPanel.vue`、`SettingsAboutPanel.vue`），将原有 `InvoiceTagsEditor.vue` 作为 `#tags` 分类融入同一设置中心左侧分类栏（宽屏吸顶竖排、窄屏横向滚动，支持 `Arrow/Home/End` 键盘导航），全部 11 分类以 `v-show` 保活，确保跨分类切换与 SSE 自动刷新不丢失任何未保存草稿。
+  - **完整复刻业务契约与设计标准**：
+    - `目录与产物`：读取 `/api/v1/settings` 展示 `watch_dir`/`workspace`/普通与成本产物状态、发票文件一键重命名（完整跳过原因中文映射）、原生目录选择器（125s 超时、返回草稿不自动保存）、目录检查、保存目录与最近目录历史管理。
+    - `运行与监控`：展示 `localhost` 与独立监控 daemon 分离状态、监控启停/重建/打开日志与运行目录、外部桌面宿主只读保护；扩展 `ShutdownDialog.vue` 支持从设置页按已记住偏好（`keep_monitor`/`stop_monitor`）在 `WsModal` 内执行单次关闭并在失败时回退选择模式不自动重发，左栏电源键仍始终二次确认。
+    - `单据`：以 `/api/v1/documents/state?selection_only=true` 读取配置而不触发无关出库扫描，保护出库目录与入/出库默认信息未保存草稿。
+    - `外观`：应用图标 4 选 1 实时更新 `favicon`；皮肤选择遵循预加载校验后再启用的安全链路与工作区皮肤隔离提示（`ink-pulse`/`animal-island` 保留偏好仅用于独立经典页），并在 `WsModal` 内原生承载「皮肤管理与导入」（二进制 ZIP 导入与替换并启用），与左栏明暗开关实时双向同步，支持 `?no_skin=1` 恢复模式。
+    - `偏好`、`临时识别`、`OCR`、`诊断`、`关于`：完整接入 8 项偏好设置（含长路径 `dataset.longPathDisplay` 与关闭偏好向运行页实时联动）、临时识别上限与自动打开设置、OCR 状态概览与直达跳转、诊断摘要复制/配置健康检查/安全支持包导出、`/website/` 与 `/backend` 经 `POST /api/v1/settings/open-local-page` 交由系统浏览器打开、默认折叠「技术详情」、建议与反馈直接弹出 `FeedbackDialog`、检查更新即时同步左栏 `↑` 状态徽标、「前往下载」走 `POST /api/v1/about/links/releases`、「安装更新」对接 `window.invoiceHubMac` / Tauri `POST /api/v1/update/install`。
+  - **外壳接入与样式**：在 `WorkspaceModule.vue` 移除 `settings` 对 `ClassicModuleView` 的挂载；`App.vue` 直接接入 `@open-feedback` 并将左栏 `↑` 滚动改为 `scrollSettingsToTop()`；在 `frontend/src/prototype.css` 新增浅/深色与 390px 窄屏样式并修复 `<details>`/路径标签窄屏溢出，重建提交 `web/static/app/`；同步更新 `FILE_MAP.md`、`WEB_UI.md`、`INTERFACES_AND_FLOWS.md`、`COMMENT_RATIONALE_MAP.md`、`PRODUCT_BACKLOG.md` 与 `IMPLEMENTATION_STATUS.md`。
+- 验证范围：
+  - 前端与 Node：`pnpm --dir frontend run typecheck`、`pnpm --dir frontend test`（25 组 204 项 Vitest 全通过，含新增 `frontend/tests/settings.spec.ts` 与更新后的 `frontend/tests/app.spec.ts`）、`pnpm --dir frontend run build`、`node --test tests/workspace_embed.test.cjs website/tests/demo.test.cjs tests/frontend_interactions.test.cjs`（42 项通过）。
+  - Python 与静态检查：`.venv/bin/python -m pytest tests/test_workspace_frontend.py tests/test_frontend_contract.py tests/test_website.py tests/test_update_service.py tests/test_app_icon.py tests/test_build_manifest.py tests/test_tauri_lifecycle_contract.py tests/test_development_documentation.py`（120 项通过）、`.venv/bin/python -m compileall -q src tests`、`git diff --check`。
+  - 真实浏览器验收：在独立临时目录与随机回环端口拉起当前仓库 FastAPI（`INVOICE_HUB_DISABLE_OPEN=1`），用本机 Google Chrome（Playwright）实测 1440×900 浅色/深色（`website-dark`）、`?no_skin=1` 恢复模式与 390×844 窄屏全部 11 个分类，验证 0 个 `iframe`、全分类 0px 横向溢出、未保存目录草稿跨切换保留、偏好↔运行关闭方式联动、应用图标与皮肤切换及导入弹窗、健康检查与支持包导出、左栏 `↑` 从首页及重复点击直达「关于」、反馈弹窗及零控制台/页面/非预期 HTTP 错误，并人工核验实测截图；临时脚本与目录已清理。
+- 未覆盖项：未中断或替换本机既有运行中的桌面实例；未覆盖真实默认配置、正式 Windows BAT、真实系统默认浏览器前台拉起、系统原生目录选择器弹窗及双平台重新打包成品验收；暂未执行 `git commit` 或 `git push`。
+
+### 2026-12-01 长列表底部常驻横向滚动条（滚底自动隐藏交回原生滚动条）
+
+- 需求与起点：延续当前工作分支 `codex/fix-settings-embed-and-update`（基线 `main@b44f1f2`），解决用户反馈的“部分栏目底部有横向滚动条，但列表过长时需下拉很久才能拖到”问题，将宽列表的横向滚动条改造为在可见区域底部常驻显示，直到滚动到达该列表底部时自动隐藏并交回原生底部滚动条。
+- 采用方案：
+  - **Vue 工作区统一方案**：新增纯几何与裁切引擎 `frontend/src/stickyHScroll.ts` 与全局浮层组件 `frontend/src/components/StickyHorizontalScrollbars.vue`（挂载于 `App.vue`，Teleport 至 `body`），无需改写任何业务表格 `<table>` DOM 或破坏 TSV 复制，自动覆盖目录发票（`.directory-invoices-wrap`）、公司总览/目录/成本 V2/工资/税费/凭证/文件清单（`.overview-table-wrap`）、社保宽表（`.payroll__scroll`）、临时识别（`.temporary-table-scroll`）、比较并排表（`.compare-sources__col .grid`）及窄屏宽表。
+    - 仅当表格实际横向溢出（`scrollWidth - clientWidth >= 2`）且表底仍位于可视底边以下（`rect.bottom > effectiveBottom + 2`）时显示；滚动到达列表底端后立即自动隐藏。
+    - 采用自定义轨道 + `setPointerCapture` 可拖滑块 + 点击轨道跳转 + 左右步进按钮 + 键盘 `Arrow/Page/Home/End` + 横向/Shift 滚轮转发（不劫持普通纵向滚轮），在 macOS 默认自动隐藏系统滚动条下亦可稳定常驻显示；并在 `frontend/src/prototype.css` 新增浅/深主题 `--ws-hscroll-*` 令牌及配套表格底部 `::-webkit-scrollbar` 样式，同步重建 `web/static/app/`。
+    - 自动避让 `.selection-bar`（上移 6px 不重叠）、裁切避让右侧抽屉（`.source-preview` / `.compare-drawer` / `.server-panel`）、弹窗打开时隔离背景表并在弹窗层服务弹窗内宽长表；支持并排双表各自独立常驻与隐藏。
+  - **经典页面同步接入**：在 `web/static/js/common.js` 新增 `bindStickyHorizontalScrollbars()` 并在 `web/static/css/app.css` 新增皮肤兼容样式（覆盖 `.document-preview-scroll`、`.table-shell`、`.temporary-table-scroll`、`.document-batch__scroll` 及 `.cost-action-bar` 避让），同步将全量经典模板静态版本升级至 `app.css?v=20261201-sticky-hscroll-1` 与 `common.js?v=20261201-sticky-hscroll-1`，并更新对应静态契约与架构文档（`FILE_MAP.md`、`WEB_UI.md`、`WORKSPACE_UI_STANDARD.md`、`COMMENT_RATIONALE_MAP.md`）。
+- 验证范围：
+  - 前端与 Node：`pnpm --dir frontend run typecheck`、`pnpm --dir frontend test`（24 组 200 项 Vitest 全通过，含新增 `frontend/tests/sticky-hscroll.spec.ts` 8 项）、`pnpm --dir frontend run build`、`node --check web/static/js/common.js`、`node --test tests/frontend_interactions.test.cjs tests/workspace_embed.test.cjs`（27 项全通过）。
+  - Python 自动化：`.venv/bin/pytest tests/test_workspace_frontend.py tests/test_frontend_contract.py tests/test_file_preview_frontend_contract.py tests/test_invoice_print_frontend_contract.py tests/test_development_documentation.py` 全部通过。
+  - 真实浏览器验收：以仓库百票合成夹具（`scripts/dev/classic_home_fixture.py`）在独立临时目录和随机回环端口拉起当前仓库 FastAPI，使用本机 Google Chrome（Playwright）实测 1280×800 浅色/深色（`website-dark`）、390×844 窄屏与 `?no_skin=1` 恢复入口，以及经典 `/documents` 长预览表；核对 `/api/v1/health` 与新版 `?v=` 资源送达、滑块真实鼠标拖拽、左右步进按钮、滚动中常驻吸底、勾选条打开后自动上移留白（约 6px 无遮挡）、滚到列表底部自动隐藏，且全流程控制台与页面零报错；并人工核验浅色与深色实机截图。
+- 未覆盖项：未中断或替换本机既有运行中的旧实例；未覆盖真实默认配置、正式 Windows BAT、真实浏览器前台自动拉起、系统原生选择器弹窗、经典独立页 Ink Pulse / Animal Island 皮肤真实浏览器目视及双平台重新打包成品验收；暂未执行 `git commit` 或 `git push`。
+
+### 2026-12-01 修复工作区设置页新旧界面嵌套套娃并完善更新键与设置按钮交互
+
+- 需求与起点：从 `main@b44f1f2`（保留工作区已有路线同步未提交文档）新建分支 `codex/fix-settings-embed-and-update`，修复用户实测反馈的设置页重大缺陷——新版工作区设置页内嵌套出现旧版顶栏首页（“新套旧”）乃至二次挂载整套新版工作区（“新套新”），按用户确认采用“两步走组合方案 + 选项 A（官方网站与高级诊断统一由系统默认浏览器打开）”，并全面体检设置页全部按钮与更新键无响应问题。
+- 根因核查：
+  - **新旧套娃链路**：`/workspace/settings` 下半部分常驻挂载 `<iframe src="/settings?workspace_embed=1...">`，仅靠 URL 携带 `workspace_embed=1` 隐藏旧 `.topbar` 并注入拦截脚本。点击 `设置 › 关于 › 官方网站`（`href="/website/"`）或 `诊断 › 打开高级诊断`（`href="/backend"`）会直接在子帧内打开未嵌入页面；其中内置官网在 localhost 下将按钮改写为「返回工作台」`href="/settings#about"`（丢失 `workspace_embed=1`），点击后在子帧内露出完整旧版顶栏，再点旧顶栏「首页」即形成“新套旧”，继而点击「新版工作区」或脱壳「建议与反馈」即在子帧内挂载第二套 Vue 工作区形成无限套娃。
+  - **更新键与设置按钮缺陷**：（1）左栏底部 `↑`（`.rail-link--update`）未读取 `/api/v1/about`，无新版本也常亮绿标；且外层已在 `/settings#about` 时再次点击（或子帧内切过标签后再点）因 `route.fullPath` 未变完全无响应，同时未将外层 `.workspace-module--settings` 滚向下方「关于」面板；（2）设置页顶部标签栏「更新使用计数」无忙态与完成提示；（3）Tauri 桌面端禁止非打印 `target="_blank"` 弹窗，导致更新卡片「前往下载」点击被静默拦截，且「安装更新」仅判断旧 `window.invoiceHubMac`、未调用后端 `POST /api/v1/update/install`，检查更新结果也仅写页顶横幅而未弹视口内浮动通知；（4）嵌入态进入 `设置 › 外观 › 皮肤管理与导入`（`/skins`）隐藏顶栏后缺少「返回设置」入口。
+- 采用方案：
+  - **四层防套娃护栏与外链修复（方案三第 1 步 + 选项 A）**：
+    - `platform/windows.py::open_local_browser_page`、`services/settings.py::open_local_page` 与 `api/routes/settings.py` 新增 `POST /api/v1/settings/open-local-page`（严格限定回环主机与 `website|backend` 固定枚举，保持 `open_external_url` 纯 HTTPS 契约不变），`page-settings.js` 将「官方网站」与「打开高级诊断 / 高级诊断直达」改为交由系统默认浏览器打开；`website/app.js` 将本机「返回工作台」更新为 `/workspace/settings#about`（`target="_top"`，资源版本 `20261201-workspace-return-1`），经典 `index.html` 的「新版工作区」补充 `target="_top"`。
+    - `frontend/src/main.ts` 增加顶层窗口守卫（`window.self !== window.top` 时将目标路由交回同源 `window.top` 并拒绝在子帧挂载 `App.vue`）；`ClassicModuleView.vue` 新增 `onFrameLoad` 同源地址核验与自愈（逃逸至 `/workspace/*` 或 `/` 时转发外层并重置子帧，允许嵌入的经典页漏参时原地补齐 `workspace_embed=1`）；`workspace-embed.js`（`20261201-embed-guard-1`）在捕获阶段统一拦截全部 `/workspace*` 链接并在 `window` 冒泡阶段兜底代理 `/website/` 与 `/backend`；`common.js`（`20261201-embed-guard-1`）首屏在 `.module-frame` 内被动隐藏 `.topbar`。
+  - **更新键与各按钮修复**：
+    - `stores/system.ts` 非阻塞读取纯本地 `/api/v1/about`，`App.vue` 监听 `updates.checked` SSE：左栏 `.rail-link--update` 默认改为中性圆钮，仅 `update.status === "available"` 时显示绿色升级徽标与圆点；点击时无论当前路由是否已在 `/settings#about` 均发送 `activate-hash` 激活「关于」面板并将 `.workspace-module--settings` 精确滚动至设置中心。
+    - `InvoiceTagsEditor.vue` 为「更新使用计数」补齐 `aria-busy` 忙态与 `toast` 结果提示。
+    - `services/about.py::open_about_link` 新增 `releases`（校验 `release_notes_url` 白名单域名后打开系统浏览器，否则回退 `RELEASES_URL`），`page-settings.js`（`20261201-settings-guard-1`）为「前往下载」接入系统浏览器打开、为「安装更新」对接 `POST /api/v1/update/install`、并为检查/安装更新补充浮动 `showSettingsOperationNotice` 反馈；`api/workspace.py` 为嵌入态 `/skins` 注入 `#embeddedSkinsBackLink`（「返回设置」），`App.vue::navigate` 处理同 `fullPath` 返回重开，重建提交 `web/static/app/`。
+  - **中期原生化待办登记（方案三第 2 步）**：在 `docs/PRODUCT_BACKLOG.md` 登记 `WS-13`（全局「设置」模块原生 Vue 化，移除 `ClassicModuleView` `iframe` 与 `100dvh` 嵌套滚动），同步更新 `WEB_UI.md`、`INTERFACES_AND_FLOWS.md`、`COMMENT_RATIONALE_MAP.md` 与 `IMPLEMENTATION_STATUS.md`。
+- 验证范围：
+  - 前端与 Node：`pnpm --dir frontend run typecheck`、`pnpm --dir frontend test`（Vitest 全量通过，含左栏更新键状态与连点激活、`ClassicModuleView` 逃逸自愈用例）、`pnpm --dir frontend run build`、`node --test tests/workspace_embed.test.cjs website/tests/demo.test.cjs tests/frontend_interactions.test.cjs` 及改动 JS `node --check` 全部通过。
+  - Python 自动化：`pytest tests/test_workspace_frontend.py tests/test_frontend_contract.py tests/test_website.py tests/test_update_service.py tests/test_build_manifest.py tests/test_development_documentation.py`、`tests/test_api_contract.py` 相关用例与 `python -m compileall -q src tests` 全部通过。
+  - 真实浏览器验收：由于本机 `127.0.0.1:8766` 正运行用户已安装的 `preview-dmg` 桌面端实例（`ba259c3`），在独立随机回环端口与临时目录启动当前仓库真实 FastAPI 实例，通过无头 Google Chrome 实测验证标签计数反馈、左栏 `↑` 滚动与重复点击激活「关于」、「官方网站」与「高级诊断」系统浏览器委托、「建议与反馈」外层弹窗、「皮肤管理与导入」连续往返、强制子帧跳 `/workspace/settings#about` 自动自愈无嵌套，以及浅色、`website-dark`、`?no_skin=1` 与 390×844 窄屏均无页面报错，临时目录与验证脚本已清理。
+- 未覆盖项：未中断或替换本机 `8766` 已运行的旧版 `preview-dmg` 进程；未覆盖真实默认配置、正式 Windows BAT、真实系统默认浏览器前台拉起（测试使用 `INVOICE_HUB_DISABLE_OPEN=1`）、系统原生目录选择器弹窗及双平台重新打包成品验收；暂未执行 `git commit` 或 `git push`。
+
+### 2026-12-01 登记税务工作台公开知识库、12366 业务问答与 Agent MCP 联动设计（TAX-01/02，纯文档）
+
+- 需求与起点：延续当前路线同步分支 `codex/v11-roadmap-backlog-sync`（起点 `main@b44f1f2`），基于用户提出的最新税务工作台开发思路（整合国家税务总局公开法规库、12366 业务问答、预解读双栏阅读与 Agent MCP 联动），结合本仓库离线单机桌面（`v1 localhost`）、外置 Agent MCP（`AGENT-01/02`）及既有税务合规红线完成架构校准；用户明确确认两项核心决策：（1）知识库采用**方案 A**（无常驻服务器，中心化构建版本化只读 SQLite 知识包，客户端验包按需拉取、离线可用，未来保留与 PG + `pgvector` 同构升级至方案 B 的兼容性）；（2）解读与问答采用**模式 1**（静态三层预解读卡片秒开 + 外部 Agent MCP 深度问答，不内置大模型，BYOK/Ollama 仅留作远期可选位）。
+- 采用方案：
+  - **新增独立设计文档 `docs/TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md`**：
+    - 确立税务工作台**「确定性算税核（B8 → D0–D3）」+「公开知识库与 12366 问答核 + MCP 联动（`TAX-01` / `TAX-02`）」**双核架构；
+    - 设计 5 组 SQLite 核心表与 FTS5 混合检索（`tax_kb_documents`、`tax_kb_relations`、`tax_kb_insights`、`tax_kb_chunks` + `tax_kb_fts`、`tax_kb_source_coverage`、`tax_kb_rule_links`、`tax_kb_meta`），严格以 `authority_level` 隔离 A 级官方原文与 B 级 12366 官方问答/解读（C/D 级永不入库），补齐条款级修订/废止图谱防全文直塞误引失效条文，强制 `ai_draft` 预解读经 `clause_ref` 原文存在性机检且不与法定结论混用，并通过 `tax_kb_source_coverage` 保障覆盖声明与防漏报；
+    - 规划中心化低频游标翻页采集与静态只读包构建线（`tax_kb_<version>.sqlite` + `manifest.json` + `.sha256`，仅存客户端 `runtime/local_state/tax_kb/`、不提交公开 Git 树）以及独立后端服务/路由草案（`storage/tax_kb.py`、`services/tax_kb.py`、`api/routes/tax_kb.py`，不扩充 `AppState`）；
+    - 定义 5 个 L0 只读税务知识 MCP 工具（`search_tax_kb`、`get_tax_policy_full`、`get_company_tax_profile`、`explain_tax_estimate` 及 D0/D1 后的 `tax_calc_preview`）与四条防幻觉铁律（全文直塞不切片 + 修订置顶、区分 A/B 权威级、严禁 LLM 口算税额而须外包给 Python `Decimal` 引擎、对企业适用性逐项核对不拍板不筹划）；
+    - 设计挂载在 `AUTO-01` 下的 Vue 3 列表与沉浸式 65/35 双栏阅读界面（左栏原文 + 修订置顶横幅 + 划词复制 MCP 提问包；右栏三层静态预解读卡 + 关联 12366 问答 + 确定性算税入口 + 390px 窄屏与主题适配）。
+  - **同步关联设计、规则、导航与待办文档**：
+    - 在 `docs/PRODUCT_BACKLOG.md` 设计稿索引、近期交付顺序、待办总览表与新增「税务工作台公开知识库与 MCP 问答（TAX）」章节中正式登记 `TAX-01` 与 `TAX-02`；
+    - 同步更新 `docs/TAX_WORKBENCH_DESIGN.md`、`docs/TAX_POLICY_SOURCES_AND_REVIEW.md`（明确运行态只读知识包与公开 Git 树边界）、`docs/TAX_WORKBENCH_VALUE_AND_READINESS.md`、`docs/AGENT_ACCESS_DESIGN.md`、`docs/AUTOMATION_WORKFLOWS_AND_SPECIALIZATION_DESIGN.md`、`docs/architecture/rules/TAX_WORKBENCH.md`、`docs/architecture/FILE_MAP.md` 与 `docs/architecture/AGENT_TASK_MAP.md`。
+- 验证范围与未覆盖项：
+  - 已运行并通过：纯文档契约与本地链接回归（`tests/test_development_documentation.py`）、新增/修改文档的本地 Markdown 链接与围栏平衡核对、`git diff --check` 与敏感路径/真实数据检查；未修改任何产品代码、前端资源或打包配置，故未运行无关产品全回归。
+  - 未覆盖项：`TAX-01` / `TAX-02` 均处于设计登记阶段，尚未创建拟议的 `tax_kb` 后端/前端代码、种子知识包、中心化抓取脚本或 MCP 工具实现；未覆盖真实默认配置、正式 Windows BAT、浏览器前台拉起、系统原生选择器弹窗与双平台打包产物；暂未执行 `git commit` 或 `git push`。
+
+### 2026-11-30 登记自动化工作台下拉分栏、MCP 首个自动化开票流程、电税防御性只读对账与财税专业化成长体系设计（AUTO-01—04，纯文档）
+
+- 需求与起点：延续当前路线同步分支 `codex/v11-roadmap-backlog-sync`（起点 `main@b44f1f2`），响应用户关于后续产品演进的四项规划：（1）将已验证的电子税务局（数电票）蓝字自动化开票流程脱敏提炼纳入待办设计，定位为 Agent MCP 成立后的第一份端到端自动化流程；（2）规划原「做账」模块演进为「自动化」下拉分栏工作台（凭证生成 / 自动化开票 / 电税只读取数与对账 / 税务准备 / 扩展槽位）；（3）明确不做自动正式申报、无公开免费电税 API，改为本机已登录 Chrome 低频防御性只读取数与申报前差异对照；（4）针对早期凭证生成过多参照单一书本技能的局限，系统补齐财税专业化六维优化框架以及面向财会小白、学生与初学者向中级实务和 CPA 严谨度进阶的渐进式教学/带教与合成演练沙箱设计。
+- 采用方案：
+  - 新增设计文档 `docs/AUTOMATION_WORKFLOWS_AND_SPECIALIZATION_DESIGN.md` 与 `docs/INVOICE_BUSINESS_LAYER_DESIGN.md`，并在 `docs/architecture/FILE_MAP.md` 与 `docs/PRODUCT_BACKLOG.md` 设计稿索引同步登记：
+    - **开票与用票业务层量化规则架构（`INVOICE_BUSINESS_LAYER_DESIGN.md`）**：提炼并量化官方《发票电子化改革（金税四期）新电子税务局版操作指引（V1.0，2022-12-12）》，显式标注 2022 版口径与 2026 现行电税的演进对照与最新 A 级政策复核门禁；确立“确定性规则引擎与 7 类官方 Excel 导入/导出模板通道优先、Chrome UI 自动化退居按需增强通道”的架构定位，沉淀蓝字前置门禁（`INV-B01`–`B09`，含专票禁免税/不征税/零税率、分类编码首位 `1–5` 免税边界、授信额度与特定业务要素）、红字与纸票状态机（`INV-R01`–`R06`，含销方免确认 3 条件、收购票特例、确认单 72 小时超时作废、纸票 5 条禁作废与号段角色流转）、用票三色风险/不可撤销勾选红线/入账标识强耦合状态机（`INV-U01`–`U08`）以及独立隔离的成品油专项规则示例。
+    - **`AUTO-01`**：规划左侧「做账」升级为「自动化」下拉分栏（兼容 `/bookkeeping` 与既有公司级视图缓存），统一 6 步受控自动化安全底座（只读探测 → 零写预演 → 人工确认 → 分段执行 → 精确等值验收 → 人工终态与审计）。
+    - **`AUTO-02`**：重构为“开票业务层量化规则底座 + 官方模板首选通道 + MCP 首条 Chrome 增强流”双通道方案（按需大批量录票/改价走 5 阶段受控闭环，硬性止步于保存草稿、严禁自动点击「发票开具」），同步挂接至 `docs/AGENT_ACCESS_DESIGN.md`。
+    - **`AUTO-04`**：补充并经已登录主门户 `/loginb/`、税务数字账户 `/szzh/`、账户查询 `/szzh/zhcx`（19 项纯只读）、合规理税 `/szzh/dailyTaxManage` 及数电发票子域 `dppt /invoice-business` 全脱敏只读结构实测校准了电子税务局防御性只读取数、申报前差异对照与申报后回写设计：修正“不可单靠 `/loginb/` 判未登录”，新增跨公司“您的身份已切换”弹窗与 `dppt` 标题主体本地指纹熔断，增设高敏凭据禁读区（物理禁读含 `发件邮箱授权码` 的发件邮箱设置与 `开用票授权管理`），完善绿/黄/红三色功能白名单与关键词黑名单，并把 `/invoice-business` 四大零跳转实务概览卡（可用额度、蓝红字开具统计、可勾选/已确认概览、**取得异常凭证风险提示**）与 `/szzh/zhcx`（纳税人/申报/缴退/财报/优惠资格/信用评价）及 `/szzh/dailyTaxManage`（历史算税/企税计税凭证）整合为七项只读实务能力（永久不做自动申报）。
+    - **`AUTO-03`**：明确财税专业化六维优化框架（多源权威知识分层与会计准则显式区分、业务实质与四流证据链驱动、税会差异显性化与四方勾稽、三层规则体系与脱敏实务黄金案例库、Agent 协同带依据链暂存纠错、专业裁量升级红线与外部自动化安全工程），并新增面向财会小白/学生/初学者的四项渐进式成长机制（三层渐进式教学解释卡、月度引导式实战清单、通用 Agent MCP「实操 + 带教」双模富语义输出与全脱敏内置合成演练沙箱）。
+  - 同步更新 `docs/PRODUCT_BACKLOG.md` 的《近期交付与开发顺序》、待办总览表与「自动化工作台与财税专业化（AUTO）」章节。
+- 验证范围与未覆盖项：
+  - 已运行并通过：本机已登录电子税务局门户、税务数字账户（`/szzh/`、`/szzh/zhcx`、`/szzh/dailyTaxManage`）与数电发票子域（`/invoice-business`）的只读脱敏结构勘测（零业务点击与填报提交、临时标签页已关闭归位、浏览器原地过滤企业/税号/人名/金额与地区信息）、纯文档契约与本地链接回归（`tests/test_development_documentation.py`）、`git diff --check` 与严格敏感信息扫描（零真实客户名、零真实票号/金额、零授权码、零地区电税地址、零私有绝对路径）；未修改任何产品代码、前端资源或打包配置，故未运行无关产品业务全回归。
+  - 未覆盖项：`AUTO-01`–`04` 均处于设计登记阶段，尚未开始代码实现；单条只读子页（如 `发票查询统计`、`申报信息查询`）内部具体表格 DOM 契约待正式开发 `AUTO-04` 时再以离线合成夹具细化；未覆盖真实默认配置、正式 Windows BAT、浏览器前台拉起、系统原生选择器弹窗与双平台打包产物；暂未执行 `git commit` 或 `git push`。
+
+### 2026-11-28 同步 v1.0.0 上线后更新路线、归档 Backlog 并保全 COST-08 规格（纯文档）
+
+- 需求与起点：确认 `v1.0.0` 已正式上线（GitHub Latest Release，tag `ba259c3`），将本地工作区从滞后的旧分支 `codex/release-v1.0.0`（`d5bbe65`）安全切回并同步至最新 `main@b44f1f2`（核实本地误删的 `tools/ofd-preview/src/main/java/com/invoicehub/ofd/Preview.java` 在 `main` 完整保留），基于 `main@b44f1f2` 新建分支 `codex/v11-roadmap-backlog-sync`，保全原本地未提交的 `COST-08` 规格文档、归档 `v1.0.0` 已上线 Backlog 状态并登记已确认的后续版本路线。
+- 采用方案：
+  - **保全与排期 `COST-08`**：将此前在旧分支本地起草的 `COST-08`（成本分析 V2「库存与开票」视图：手填开票预估与四态严格一致销项核销/差异标红，严守与实际毛利/账面核对/做账结转及 v1 快照的隔离边界）完整回填至 `docs/PRODUCT_BACKLOG.md` 与 `docs/COST_ANALYSIS_V2_DESIGN.md` §10，排期为 `v1.1.0` 第 1 优先。
+  - **登记 `v1.0.0` 上线后确认路线**：更新 `docs/PRODUCT_BACKLOG.md`《近期交付与开发顺序》为 2026-11-28 路线，明确优先顺序为 `1（COST-08）→ 6（v1.0.x 质量收尾与体验细项）→ 3（WS-09/WS-08 服务器链接深化）→ 2（AGENT-01/02 只读接入与 MCP 网关）→ 4 || 5（银行/做账/OCR/反馈实务收口与税务工作台政策引擎并行）`，并在 `AGENT-04` 记录“Agent 接入后联动深化 4、5 功能块，允许用户在 Agent 协助下辅助/创建/纠正业务数据实例（经软件确定性校验与人工确认后落盘）”。
+  - **归档 `v1.0.0` Backlog 状态**：将总览表与正文中已随 `v1.0.0` 发布的工程项（`ENG-01/02/03/04/07/08/09`）、核心功能项（`COST-01`–`06`、`WS-01`–`12`、`FEEDBACK-01` 方案 A、`OCR-01`、`ENG-05/10`）与缺陷修复（`BUG-01`–`06`）状态对齐到 `v1.0.0` 已发布基线，同时如实保留未关闭的真实业务/边角复核项与 `v1.1+` 扩展项，并补入 `WS-11`、`WS-12` 与 `COST-08` 至待办总览表、修复 `ENG-04/09` 与 `OCR-01` 表文状态不一致。
+- 验证范围与未覆盖项：
+  - 已运行并通过：纯文档契约与本地链接回归（`tests/test_development_documentation.py`）与 `git diff --check`；未修改产品代码、静态资源或打包配置，故未运行无关产品业务全回归。
+  - 未覆盖项：未开始 `COST-08` 代码实现；未覆盖真实默认配置、正式 Windows BAT、浏览器前台拉起、系统原生选择器弹窗与双平台打包产物；暂未执行 `git push`。
+
 ### 2026-11-27 准备 v1.0.0 双平台 Draft Release 并更新 README 脱敏示例预览与下载地址
 
 - 需求与起点：基于双平台同源验收通过的干净主线 `main@ba259c3f5d16b360979390b84170b26f5e6908a3`（双平台 `core_build_id` 均为 `8f698c1ebf5d2745592c9d69f336ac205bbe8c940abbcc59153a35e6fa37d212`），新建隔离文档 worktree `../InvoiceHub-v100-docs`（分支 `codex/v100-readme-release-preview`），完成两项发布准备：（1）在本地忽略目录 `dist/candidates/20261127-v1.0.0-release/` 组装双平台 `v1.0.0` 全部 10 项发布资产、交叉核对哈希并创建 GitHub `v1.0.0` Draft Release（不提前公开、不切换公开更新 Feed）；（2）按用户要求更新 GitHub 首页 `README.md`，用 100% 脱敏的 `v1.0.0` 合成示例截屏替换旧版 `v0.3.0-alpha.2` 空态截屏，展示多公司工作区、原始电子专票预览及全部新模块，并标明 `v1.0.0` 更新要点与双平台下载地址（按 `docs/architecture/rules/RELEASE.md`，纯文档更新不触发二进制重打）。

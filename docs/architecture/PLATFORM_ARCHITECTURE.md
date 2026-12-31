@@ -1,7 +1,9 @@
 # InvoiceHub 平台架构：共享核心、Windows 与 macOS
 
+[架构总图](../DEVELOPMENT_ARCHITECTURE.md#overview) · [平台责任矩阵](#platform-roles) · [启动时序](#platform-startup) · [启动排障](../STARTUP_TROUBLESHOOTING.md)
+
 > **文档状态**：当前跨平台实现的权威附录（历史日期段落已收拢至 [CHANGELOG.md](../../CHANGELOG.md)）。
-> **公共基线**：单一脱敏根提交；PR #32 已合入 `main`，版本真值见 [version.py](../../src/invoice_hub/version.py)（当前 `1.0.0` / `stable`），精确分支与提交以实时 Git 与 [分支记录](../BRANCH_STATUS.md) 为准。
+> **公共基线**：单一脱敏根提交；PR #32 已合入 `main`，版本真值见 [version.py](../../src/invoice_hub/version.py)（开发线 `1.2.0` / `stable`，公开下载仍为 v1.0.0），精确分支与提交以实时 Git 与 [分支记录](../BRANCH_STATUS.md) 为准。
 
 功能约束按需读取：[Windows](rules/WINDOWS.md)、[macOS 参考壳](rules/MACOS.md)、[Tauri 宿主](rules/TAURI_HOST.md)、[构建与发行](rules/RELEASE.md)。先按 [任务快速索引](AGENT_TASK_MAP.md#quick-lookup) 定位全部命中项，再读取规则全文及对应实现章节；AGENTS.md 保留全局必读规则。
 
@@ -9,12 +11,12 @@
 
 ## 1. 架构结论
 
-InvoiceHub 只有一套业务核心，两套桌面入口：
+当前 Windows 与 macOS 桌面包共用 Tauri 2 宿主与同一套业务核心。
 
 - 共通核心是 Python/FastAPI、`/api/v1`、Web UI、TargetProfile、文件真值、CSV/XLSX/JSON 投影、SQLite 辅助状态和独立 monitor daemon。
 - 现有 Windows 源码入口使用 BAT/PowerShell、系统浏览器和 Python/Tk 原生选择器；未来安装器选择由新 RC 发行规则决定。
 - 既有 macOS SwiftUI/WKWebView 壳继续作为共享核心边界与开发参考，但不构成公开发布资格或未来 Tauri 证据。
-- `v0.3` 使用 Tauri 2 统一窗口、托盘、单实例、原生面板、打印、后端生命周期和 updater；它仍复用 Python/FastAPI/Web/monitor，不在 Rust 中复制发票、成本、投影或做账逻辑。
+- Tauri 2 统一窗口、托盘、单实例、原生面板、打印、后端生命周期和 updater；它仍复用 Python/FastAPI/Web/monitor，不在 Rust 中复制发票、成本、投影或做账逻辑。
 - 发票识别、分类、成本、单据、做账、业务资料夹、状态语义和 API 不得按平台复制实现。
 
 ### 1.1 单仓库源码与互斥成品
@@ -78,6 +80,8 @@ flowchart TB
 - `settings.startup-surface.v1`
 - `updates.metadata-check.v1`
 
+<a id="platform-roles"></a>
+
 ## 3. 平台责任矩阵
 
 | 责任 | Windows | macOS | 共通点与边界 |
@@ -127,7 +131,7 @@ hosted check 的 host-lock 竞争直接返回 busy，不调用 `append_event` �
 3. Web 页面通过 `/api/v1` 执行业务动作；Python/Tk 只提供原生选择器适配，不承载业务逻辑。
 4. monitor 由独立 Python daemon 运行；仅停止 localhost 的 BAT 不得停止 monitor，stop-all 才能同时停止。
 5. 构建器从精确 clean commit 的 Git 快照取白名单内容，绑定 Python 3.14.6 x64 哈希 runtime/依赖锁；在线与离线都保留只读 `base-python/Doc`，裁剪产品 `python/Doc`，在固定安装时间完成依赖安装后删除内嵌 staging 路径的 `python/Scripts` 并规范 RECORD，再生成确定性 ZIP、SBOM、逐文件 SHA 和脱敏默认配置。真实发布还要验证中文空格路径、包内默认目录和包外目录切换。
-6. Windows 不在运行中的目录自替换。升级是“下载新 ZIP -> 新目录解压 -> 校验 -> 白名单导入设置 -> 从新目录启动”；源发票保持原位置，日志/PID/SQLite/cache/皮肤不跨版本复制。
+6. Windows 新 ZIP 解压到新目录。Tauri EXE 使用 `%LOCALAPPDATA%\InvoiceHub`，macOS App 使用用户 Application Support 下的 InvoiceHub，两者换包后复用各自状态。包内配置的独立 Windows core 才从旧根白名单导入设置，源发票保持原位置，日志/PID/SQLite/cache/皮肤不跨版本复制。见[升级与回退](../release/RELEASE_READINESS.md)。
 
 ## 5. macOS 架构（既有壳与迁移边界）
 
@@ -181,6 +185,8 @@ Sparkle 安装更新前先通过 delegate 延迟 relaunch，并捕获当前 exac
 打印子窗口配置中只注册 `invoiceHubMacPrint`。它不会收到目录选择、后端控制或通用 `window.invoiceHubMac` handler；覆盖后的 `window.print()` 会先派发 `beforeprint`，再由 Swift 对子 WebView、主框架、origin 和登记路径重验，才调用 `WKWebView.printOperation(with:)`。系统打印面板确认或取消后都释放 in-flight 状态并派发 `afterprint`，取消不应被报告为业务错误。
 
 WebKit 为新窗口传入的 `WKWebViewConfiguration` 必须原样复用，只把 user-content controller 缩成打印 handler，不能另造配置。关闭打印子窗口时先将其从可接收消息的 active registry 移除，再把 `NSWindow/WKWebView/handler` 保留在进程生命周期 quarantine；AppKit 没有可证明安全的 WebKit 销毁回调，因此不能在关闭/打印回调、计时器或 SwiftUI WebView 重建中清 delegate、改配置或释放这组对象。
+
+<a id="platform-startup"></a>
 
 ## 6. 启动与连接时序
 

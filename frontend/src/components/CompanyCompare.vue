@@ -61,12 +61,17 @@ async function load(): Promise<void> {
   }
 }
 
+watch(() => props.relation, value => { if (value) filters.relation = value; });
 // Switching the relation runs the new comparison right away; the old result is not reused.
 watch(
   () => filters.relation,
   () => void load(),
 );
-onBeforeUnmount(() => { loadGeneration += 1; });
+function refreshReview(event:Event) {
+  if ((event as CustomEvent).detail === props.company.id && result.value?.relation === "settlement") void load();
+}
+window.addEventListener("workspace:review-updated", refreshReview);
+onBeforeUnmount(() => { window.removeEventListener("workspace:review-updated", refreshReview); loadGeneration += 1; });
 
 watch(
   () => `${companySourceKey(props.company)}/${props.company.monitored_subdir_key}/${props.company.monitored}`,

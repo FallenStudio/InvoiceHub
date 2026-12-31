@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import threading
+import uuid
 from collections import defaultdict
 from datetime import datetime
 from decimal import Decimal
@@ -88,6 +89,42 @@ def validate_aliases(raw: object) -> dict[str, str]:
     return cleaned
 
 
+def validate_rename_history(raw: object) -> list[dict]:
+    """Validate optional project rename history list; absent defaults to empty list."""
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        raise ValueError("rename_history 必须是列表。")
+    items: list[dict] = []
+    for entry in raw:
+        if not isinstance(entry, dict):
+            raise ValueError("rename_history 条目必须是对象。")
+        entry_id = _clean(entry.get("id"))
+        action = _clean(entry.get("action") or "rename")
+        from_name = _clean(entry.get("from_name"))
+        to_name = _clean(entry.get("to_name"))
+        renamed_at = _clean(entry.get("renamed_at"))
+        if not entry_id or action not in {"rename", "remove_alias"} or not from_name or not renamed_at:
+            raise ValueError("rename_history 条目缺少必填字段。")
+        if action == "rename" and not to_name:
+            raise ValueError("rename_history 的 rename 条目缺少目标名称。")
+        counts: dict[str, int] = {}
+        for count_key in ("manual_updated", "remark_count", "service_costs_updated"):
+            val = entry.get(count_key, 0)
+            if isinstance(val, bool) or not isinstance(val, int) or val < 0:
+                raise ValueError(f"rename_history.{count_key} 必须是非负整数。")
+            counts[count_key] = val
+        items.append({
+            "id": entry_id,
+            "action": action,
+            "from_name": from_name,
+            "to_name": to_name,
+            "renamed_at": renamed_at,
+            **counts,
+        })
+    return items[-200:]
+
+
 def remark_projects(detail_rows: list[dict]) -> dict[str, set[str]]:
     """Invoice number -> project names found in 备注 across that invoice's detail lines."""
     found: dict[str, set[str]] = defaultdict(set)
@@ -136,7 +173,7 @@ class ProjectAssignmentStore:
     def load(self, root: Path) -> dict:
         path = self.path(root)
         if not path.exists():
-            return {"version": PROJECTS_SCHEMA_VERSION, "revision": 0, "invoices": {}, "aliases": {}}
+            return {"version": PROJECTS_SCHEMA_VERSION, "revision": 0, "invoices": {}, "aliases": {}, "rename_history": []}
         try:
             payload = json.loads(path.read_text(encoding="utf-8-sig"))
         except (OSError, ValueError) as exc:
@@ -151,9 +188,10 @@ class ProjectAssignmentStore:
             raise CompanyRegistryError("COMPANY_PROJECTS_UNREADABLE", f"{PROJECTS_FILE_NAME} 格式不正确，未改动。", status_code=409)
         try:
             aliases = validate_aliases(payload.get("aliases"))
+            rename_history = validate_rename_history(payload.get("rename_history"))
         except ValueError as exc:
             raise CompanyRegistryError("COMPANY_PROJECTS_UNREADABLE", f"{PROJECTS_FILE_NAME} 别名格式不正确，未改动：{exc}", status_code=409) from exc
-        return {**payload, "aliases": aliases}
+        return {**payload, "aliases": aliases, "rename_history": rename_history}
 
     @staticmethod
     def _validate_number(number: object, field: str) -> str:
@@ -209,13 +247,23 @@ class ProjectAssignmentStore:
             return current
 
     @staticmethod
-    def apply_rename(current: dict, from_name: str, to_name: str, now: str) -> tuple[dict, int]:
+    def apply_rename(
+        current: dict,
+        from_name: str,
+        to_name: str,
+        now: str,
+        *,
+        remark_count: int = 0,
+        service_costs_updated: int = 0,
+    ) -> tuple[dict, int]:
         """Rewrite manual assignments and collapse rename aliases to 1 hop (keys ∩ values == ∅)."""
+        history = list(current.get("rename_history") or [])
         updated = {
             "version": PROJECTS_SCHEMA_VERSION,
             "revision": current["revision"] + 1,
             "invoices": {},
             "aliases": {},
+            "rename_history": history,
         }
         manual_updated = 0
         for number, row in current["invoices"].items():
@@ -236,7 +284,58 @@ class ProjectAssignmentStore:
                 next_aliases[src] = target
         next_aliases[from_name] = to_name
         updated["aliases"] = validate_aliases(next_aliases)
+        history.append({
+            "id": uuid.uuid4().hex[:12],
+            "action": "rename",
+            "from_name": from_name,
+            "to_name": to_name,
+            "renamed_at": now,
+            "manual_updated": manual_updated,
+            "remark_count": max(0, int(remark_count)),
+            "service_costs_updated": max(0, int(service_costs_updated)),
+        })
+        updated["rename_history"] = history[-200:]
         return updated, manual_updated
+
+    def remove_alias(self, root: Path, payload: object) -> dict:
+        """Retire one 1-hop remark rename alias without touching existing manual overrides or invoices."""
+        if not isinstance(payload, dict):
+            raise CompanyRegistryError("COMPANY_PROJECTS_INVALID", "请求格式不正确。")
+        revision = payload.get("revision")
+        if isinstance(revision, bool) or not isinstance(revision, int):
+            raise CompanyRegistryError("COMPANY_PROJECTS_INVALID", "缺少项目归属版本号 revision。", field="revision")
+        from_name = _clean(payload.get("from_name"))
+        if not from_name:
+            raise CompanyRegistryError("COMPANY_PROJECTS_INVALID", "请指定要移除的原项目名。", field="from_name")
+        with self._lock:
+            current = self.load(root)
+            if revision != current["revision"]:
+                raise CompanyRegistryError("COMPANY_PROJECTS_CONFLICT", "项目归属已被修改，请刷新后重试。", status_code=409, field="revision")
+            aliases = dict(current.get("aliases") or {})
+            if from_name not in aliases:
+                raise CompanyRegistryError("COMPANY_PROJECTS_INVALID", f"未找到项目重命名映射：{from_name}", field="from_name")
+            removed_to = aliases.pop(from_name)
+            now = datetime.now().isoformat(timespec="seconds")
+            history = list(current.get("rename_history") or [])
+            history.append({
+                "id": uuid.uuid4().hex[:12],
+                "action": "remove_alias",
+                "from_name": from_name,
+                "to_name": removed_to,
+                "renamed_at": now,
+                "manual_updated": 0,
+                "remark_count": 0,
+                "service_costs_updated": 0,
+            })
+            updated = {
+                "version": PROJECTS_SCHEMA_VERSION,
+                "revision": current["revision"] + 1,
+                "invoices": dict(current["invoices"]),
+                "aliases": validate_aliases(aliases),
+                "rename_history": history[-200:],
+            }
+            atomic_write_json(self.path(root), updated)
+            return {"updated": updated, "from_name": from_name, "to_name": removed_to}
 
 
 def build_project_summary(
@@ -250,6 +349,8 @@ def build_project_summary(
     granularity: str = "month",
     start: str = "",
     end: str = "",
+    unavailable: set[str] | None = None,
+    read_only: set[str] | None = None,
 ) -> dict:
     if granularity not in GRANULARITIES:
         raise ValueError("汇总粒度只能是 month、quarter 或 year。")
@@ -290,7 +391,7 @@ def build_project_summary(
                 "project": project,
                 "source": source,
                 "remark_projects": found,
-                "assignable": bool(number),
+                "assignable": bool(number) and direction not in (read_only or ()),
                 "source_files": sorted({str(item.get("source_file") or "") for item in family}),
             })
 
@@ -323,8 +424,18 @@ def build_project_summary(
     if conflicts:
         warnings.append({"code": "remark_conflict", "message": f"{conflicts} 张发票各页备注的项目名称不一致，已列入未归属，可人工指定。"})
     unassigned = [item for item in invoices if item["project"] == UNASSIGNED]
-    if any(not item["assignable"] for item in unassigned):
+    if any(not item["invoice_number"] for item in unassigned):
         warnings.append({"code": "unassignable", "message": "没有发票号码的发票无法人工指定项目。"})
+    if unavailable:
+        for row in rows:
+            row["face_difference_pretax"] = None
+            for direction in unavailable:
+                row[direction] = dict.fromkeys(row[direction])
+                for period in row["periods"]:
+                    period[f"{direction}_pretax"] = None
+        for check in checks:
+            if check["code"].partition("_")[0] in unavailable:
+                check["ok"] = None
     return {
         "basis_label": "票面口径：按发票备注的项目名称、项目重命名映射或人工指定归集；差额不是项目利润。未归属的发票单列，不分摊。",
         "granularity": granularity,
@@ -338,5 +449,5 @@ def build_project_summary(
         "manual_invoices": [item for item in invoices if item["source"] == "manual"],
         "warnings": warnings,
         "checks": checks,
-        "checks_ok": all(item["ok"] for item in checks),
+        "checks_ok": False if any(check["ok"] is False for check in checks) else None if unavailable else True,
     }

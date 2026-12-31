@@ -15,15 +15,16 @@ from invoice_hub.release.package_manifest import (
     validate_package_manifest,
 )
 from invoice_hub.version import (
+    LEGACY_UPDATE_FEED_URL,
     PRODUCT_VERSION,
     PYTHON_PACKAGE_VERSION,
     RELEASE_PYTHON_VERSION,
+    RELEASE_TAG,
     UPDATE_CHANNEL,
     UPDATE_FEED_URL,
     WEBSITE_URL,
     WINDOWS_PACKAGE_ID,
 )
-
 
 BUILD_ID = "a" * 64
 COMMIT = "b" * 40
@@ -44,13 +45,14 @@ def _payload() -> dict:
 
 
 def test_release_version_identity_is_consistent() -> None:
-    assert invoice_hub.__version__ == PYTHON_PACKAGE_VERSION == "1.0.0"
-    assert PRODUCT_VERSION == "1.0.0"
+    assert invoice_hub.__version__ == PYTHON_PACKAGE_VERSION == PRODUCT_VERSION
+    assert RELEASE_TAG == f"v{PRODUCT_VERSION}"
     assert RELEASE_PYTHON_VERSION == "3.14.6"
     assert UPDATE_CHANNEL == "stable"
-    assert WEBSITE_URL == "https://lyc1126.github.io/InvoiceHub/"
-    assert UPDATE_FEED_URL.startswith("https://lyc1126.github.io/InvoiceHub/")
-    assert UPDATE_FEED_URL.endswith("/updates/stable/latest.json")
+    assert WEBSITE_URL == "https://fallenstudio.github.io/InvoiceHub/"
+    assert UPDATE_FEED_URL.startswith("https://fallenstudio.github.io/InvoiceHub/")
+    assert UPDATE_FEED_URL.endswith("/updates/stable/manual.json")
+    assert LEGACY_UPDATE_FEED_URL.endswith("/updates/stable/latest.json")
     assert API_CONTRACT_VERSION == "2026-08-02-release-update-v1"
 
 

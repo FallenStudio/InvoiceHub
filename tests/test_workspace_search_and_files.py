@@ -629,7 +629,12 @@ def test_rename_case_only_rejects_distinct_inode_and_move_rejects_remapped_desti
 
 def test_manual_edit_source_identity_guard_excel_3field_boundary_and_move_journal_recovery(tmp_path: Path, monkeypatch) -> None:
     from openpyxl import load_workbook
-    from invoice_hub.monitoring.state import EDITABLE_FIELDS, MANUAL_OVERRIDE_FIELDS, MonitorState
+
+    from invoice_hub.monitoring.state import (
+        EDITABLE_FIELDS,
+        MANUAL_OVERRIDE_FIELDS,
+        MonitorState,
+    )
 
     app, client = _create_app_client(tmp_path, monkeypatch)
     comp = tmp_path / "评审回归公司"
@@ -662,9 +667,20 @@ def test_manual_edit_source_identity_guard_excel_3field_boundary_and_move_journa
     listed = client.get("/api/v1/invoices").json()["items"]
     assert listed[0]["seller"] == "原卖方A"
 
-    # Matching source_path + target_id succeeds for all 6 API manual override fields
+    # Matching source_path + target_id succeeds for all 10 API manual override fields (WS-17)
     assert EDITABLE_FIELDS == ("销售方", "开票金额", "发票号码")
-    assert set(MANUAL_OVERRIDE_FIELDS) == {"销售方", "购买方", "开票金额", "发票号码", "开票时间", "税率"}
+    assert set(MANUAL_OVERRIDE_FIELDS) == {
+        "销售方",
+        "购买方",
+        "开票金额",
+        "发票号码",
+        "开票时间",
+        "税率",
+        "发票类型",
+        "特定业务类型",
+        "除税价",
+        "税金",
+    }
     ok_edit = client.patch(
         "/api/v1/invoices/0/manual-fields",
         json={
@@ -756,6 +772,7 @@ def test_manual_edit_source_identity_guard_excel_3field_boundary_and_move_journa
 
 def test_fallback_move_never_overwrites_and_list_search_reaches_beyond_limit(tmp_path: Path, monkeypatch) -> None:
     import errno
+
     from invoice_hub.services import workspace_files as wf_mod
 
     # 1) Cross-device / no-hardlink fallback must use O_CREAT|O_EXCL and never overwrite a concurrent dst

@@ -6,15 +6,18 @@ import hashlib
 import json
 import multiprocessing
 import os
-from pathlib import Path
 import sqlite3
 import threading
 import time
 import uuid
+from pathlib import Path
 
 from invoice_hub.domain.models import InvoiceRecord
 from invoice_hub.extraction import extract_invoice_record
-from invoice_hub.projections.documents import inbound_invoice_options, outbound_invoice_options
+from invoice_hub.projections.documents import (
+    inbound_invoice_options,
+    outbound_invoice_options,
+)
 from invoice_hub.storage.files import atomic_write_json, read_csv_rows, read_json_object
 
 # Cached InvoiceRecords are keyed by file signature only; bump when extraction fills fields

@@ -1,5 +1,287 @@
 # InvoiceHub 数据结构与算法
 
+[架构总图](../DEVELOPMENT_ARCHITECTURE.md#overview) · [接口与流程](INTERFACES_AND_FLOWS.md) · [任务导航](AGENT_TASK_MAP.md#quick-lookup)
+
+- **数据来源**　[真值层级](#sources) · [文件格式](#file-formats) · [SQLite](#sqlite) · [票头提取](#extraction) · [成本均价](#costs)
+- **Agent 与 MCP**　[授权与过滤](#agent-data) · [税务提案](#tax-proposals) · [任务回执](#agent-receipts) · [重连标识](#agent-generation)
+
+## 2026-12-30 BK-02 无覆盖模板、COST-10 十进制拆分与 WS-23 同源单票判定
+
+- **BK-02 无覆盖创建**：`company_payroll_template.py` 复用 `bank/vouchers.py` 纯模板构造，只写出空白 `做账草稿/申报数据.json`（不产生凭证审核表），在锁内通过临时文件与原子硬链接/独占检查防止并发或外部覆盖；若已有有效文件则返回 `created=false` 并保持原字节不变。
+- **COST-10 金额口径互斥累计**：`cost_ledgers.py` 在 `view=reference` 使用 `Decimal` 计算行级 `actual_gross` / `estimated_gross` / `estimated_gross_unit_price` 与汇总级 `issued_actual_gross` / `issued_estimated_gross`，按当前 `display_source` 互斥累计（智能核销下实票接管预填不重复计入），未知金额一律保留 `null`；前端严禁使用浮点重算或向规格分摊品类期初。
+- **WS-23 同源家族分类**：`company_ledger.py` 抽离单票家族分类与期间/金额判定纯函数，账簿聚合与 `/ledger-trace` 共用同一套同票多格式合并（`family_size`）、金额冲突（`amount_review`）、月份冲突（`needs_review`）、日期未识别（`undated`）与期间外（`outside_period`）规则；`generations.py` 对只读追溯禁用 `touch` 避免改动缓存目录 mtime。
+
+## 2026-12-29 银行快照完整性、唯一公司上下文与月度核对状态恢复（M1 / M2 / M3）
+
+- **银行逐笔快照与完整性口径（M2）**：`CompanyBankTransactionsService` 直接以 `Decimal` 汇总 `StatementRow` 原始收入/支出与账面余额，并独立输出五项完整性标记（`balance_chain_ok`、`period_coverage_ok`、`month_controls_verified`、`receipt_read_complete`、`source_conflict`）。账户身份结合账号、银行名与币种消歧同尾号多户；多币种查询 `multi_currency=true` 且拒绝对跨币种金额求和（返回 `null`）；缺月或重叠时范围期初、期末留空。按账户核对相邻期间，期初差异只标记后一期的起始月，保留可读金额并将相关范围合计标为不可信；范围总计 `scope_totals` 与筛选总计 `filtered_totals` 严格分离。
+- **唯一公司上下文与每公司独立标签组（M1）**：`stores/companies.ts` 使用 `invoicehub.workspace.context.v2` 持久化全局唯一选中公司 `selectedId`（单公司自动选中；多公司首次访问进入 `.company-wall` 显式选公司，绝不自动切换活动监控目录）；`stores/workspace.ts` 按 `companyId` 分组维护标签页与当前激活标签，切换公司不丢各公司已开目录/项目标签。
+- **结构化月度回单统计与返回状态恢复（M3）**：`useMonthReview.ts::aggregateBankMonthStats` 直接消费 `/bank/transactions?view=months` 返回的 `periods` 与精确按月独立回单计数 `standalone_receipts_by_month`（彻底消除 200 条分页截断），聚合逐月 `rows`/`matched`/`unmatched`/`ambiguous`/`standaloneReceipts` 结构化字段，解除银行与回单格对发票 `/compare` 的依赖并废弃对 `"12/12 笔"` 展示文案的正则解析；回单列表由后端在范围/关键词过滤后、状态切片分页前统一统计 `receipt_counts` 并执行 `page/page_size` 分页；「确认无发生」继续严格受后端 `review.sources[kind]` 与当前银行快照有效性约束（有流水月份不得因缺回单而允许确认无发生，409 过期锁定期间禁写）。每公司运行时 `MonthReviewViewState` 保留 `until`、`scrollTop`、`scrollLeft`、`focusCell`、`keyword`、`draftRef` 与 `sourceRevision`，从全宽明细返回矩阵时还原滚动位置与单元格焦点。
+
+## 2026-12-29 本地陪伴天数（WS-18）
+
+`settings` 中的 `app.first_opened_at` 缺失时，按 UTC 时刻取最早的有效带时区且非未来的 `events.created_at`，无历史时用当前时间。`INSERT OR IGNORE` 后读回。About 只读，按本地自然日差加一。无值、异常或未来时间隐藏，不修写旧值。
+
+## 2026-12-22 完整票号与供应商明细核对
+
+独立明细按记字号、同月日期、摘要、科目编码、借贷方向与分金额定位到本批九列读回。候选必须恰好一行且只使用一次，再与导出快照逐行比较供应商。重复、缺项或矛盾不能判定一致。
+
+## 2026-12-22 捷锐导出与序时账隔离核对
+
+按原文件名选取 `已导出凭证.json` 的单月快照，用实际导出号逐行核对 XLSX。标准列允许换序，拒绝缺列、重复列、公式、混合期间、借贷不平和未支持维度。只检查制单人非空且一致，历史快照不证明制单人身份。金额按分精确比较，不使用发票匹配的税额容差。
+
+前后序时账分别核对独立张数，导出首号须接原最大号。每张以日期、摘要、科目编码、借贷、数量、单位、供应商组成的分录按出现次数比较，允许换序。原号变化、少张、多号、辅助证据不足均待核对。原账出现同日同科目同方向同金额的整张组合仅提示疑似重复。文件核对不能证明账套身份、快照来源或第三方提交结果。
+
+## 2026-12-22 月末结账前核查
+
+按公司、月份、所选现行表汇总资料缺口 `missing`、未决差异 `difference`、待更正 `correction` 和待处理 `review`。计数单位是事项，一张凭证可存在多项问题。本期凭证与已记录更正结果的张数只取所选表。其他现行表的 `open_corrections` 按月列待更正编号，不能将多表凭证张数相加。
+
+无发生确认须匹配当前目录身份、资料完整且当月无记录。往来先按全期核对跨月关系，再筛当月日期。应收应付两侧按流水及回单标识分别去重。抵扣按清单所属期查缺票、重复、税额和时间差异。凭证详情的 `month_checks` 来自重建结果，按月份保留银行差额或缺单说明、申报与发票差异金额、库存异常和未对应流水，不用截断的展示页推断全月状态。
+
+## 2026-12-22 人工科目建议与分歧复核
+
+私有审核记录的可选 `account_edits` 以从零开始的分录位置保存改后编码和当时的说明。行结构改变、撤销、恢复或依据变化时清除。正式导出的 `已导出凭证.json` 可附原审核表名 `review_file` 与 `account_choices`，记录分录位置、业务摘要值、原编码、新编码、名称和辅助维度。只取生成时有唯一对应位置、金额方向和数量单位相符的发票或银行分录。
+
+按公司、业务类型、往来单位、用途、借贷方向和项目分组，只取同月或以前的导出，按业务身份去重。复用当前审核表，最多额外读取同目录八份相关原表，校验来源、快照、复核记录及更正状态。相同分组、月份和原科目共享统计。超出上限、缺表或记录错位时，受影响的业务和期间保留待核状态。
+
+## 2026-12-22 多账户、多税种与跨期冲销凭证
+
+流水去重包含本方账号，回单有本方账号时必须相符。银行科目限制序时账单笔与组合匹配，手续费分户汇总，期初、期末取每户首尾余额再求和。任一在册对账户当月缺单，其他户有单时公司首尾余额留空。多税种逐项记录名称、金额、起止日期，合计须等于支出。前期购入已读回时仅按本次抵扣月份转出待认证，不能重复生成购入。
+
+红票按原蓝票和品名、规格、单位扣减剩余价税与数量。同月销退净减出库，跨期按原月该库存科目结转成本乘以累计退回数量占原出库量的比例，按分取整后减去此前累计金额。红票保持独立来源，蓝票作为证据。跨月销退、退回成本与原成本的导出关系在按月拦截后反复核对，直至不再增加阻断月份。
+
+## 2026-12-21 凭证审核体验与生成准确性
+
+同月序时账按完整票号核对，税额接近但无法唯一配对、同票号税额冲突或对应多张凭证均需复核。银行同向同额优先核对摘要中的对方和日期，首位并列即暂停。合并流水仅检查同名候选中 2 至 6 笔组合，最多十万组，多解或超限拒绝猜测。没有结转依据的货物回到对应销售凭证提示。
+
+`jierui.export_matches` 供列表、复核、预览和写出复用。按业务身份和来源证据定位已导出记录，同一业务变更须先核对原文件。不同业务共享分录签名时分配尚未使用的序号，不覆盖原记录。缺业务身份的旧记录兼容签名与草稿号、同签名出现次序。月度待导出量为已通过减去其中已导出数，实际计划还需排除整月校验失败。
+
+## 2026-12-21 凭证备份空间与历史核查
+
+按公司资料夹分别扫描 `做账草稿/配套备份` 与 `做账草稿/历史`，每类最多扫描 10,000 个目录项。限额外补查当前核对记录关联的批次。清单与目录名、公司范围、已登记文件逐一核对，预期为空的文件允许不存在。清单未写完也统计可识别的普通文件。排除符号链接、目录联接、硬链接和未知文件，不跟随子目录递归。统计逻辑字节数，不代表磁盘可释放空间。
+
+按当前关联、结构异常、修改时间倒序排列，同时间按名称稳定排序。每页 8 项，超出则回到末页。结构异常数描述已扫描范围，内容只按页比对清单，不跨页推定无损。审核表只查时间与大小，旧自定义表名只计空间，不用文件名猜期间。整次扫描没有跨文件事务，前后核对当前关联，变化时提示重新统计。
+
+## 2026-12-21 配套文件备份与人工确认恢复
+
+新增 `.凭证发布核对.json` v2，沿用 v1 三项顺序和空值语义，另存公司 ID 与草稿目录规范路径的组合摘要 `scope`、随机 `nonce`。核对记录原字节的 SHA256 即批次号。发布前独占创建 `做账草稿/配套备份/<批次号>/`，对实际存在的生成参数和记入期调整按 `before_`、`after_` 前缀保存原字节，最后保存同一份核对记录。单份配套文件限 8 MiB，核对记录限 2 KiB，普通文件逐份刷新和读回。备份不自动清理。已有的 `历史/` 审核表备份独立保留。
+
+恢复只在当前审核表摘要唯一匹配某侧、配套文件均在两侧已知值中且备份逐一校验通过时开放。预览摘要绑定记录、现场三项内容和文件身份（设备、inode、时间、长度）。恢复前再算，写入末段与结束时复核。只改变不一致的配套文件，目标为空时只撤下已备份的本批新增文件。旧版记录继续诊断，不能推算配套内容。
+
+## 2026-12-21 凭证发布中断与重连核查
+
+`.凭证发布核对.json` v1 只记录 `version/name/before/after`，两组各三项，依次为审核表、`草稿生成参数.json`、`记入期调整.json` 的 SHA256，原本不存在用 `null`。记录限定为 2 KiB 内的普通文件，目标仅限固定年月格式的审核表名。公司共用参数，所以一次异常会影响该公司的其他审核表。缺记录沿用原流程，残留记录只在三项完全匹配同一组时放行，不选择最相近的版本。此记录不能重建原件或代替备份。
+
+## 2026-12-21 凭证连续翻页与写入中断核对
+
+`HistoryCache` 仅在公司视图实例内暂存最近一张的倒序事件页，不写磁盘。键包括公司、路径、草稿名、备份名、文件修订、设备与文件标识、长度、修改和状态变化时间、月份和凭证号。每次查前查后核对原件 SHA256 和状态。首次逐行校验整表，仅保留目标事件。超过一页才缓存，按页编码为不可变 JSON 字节，合计上限 4 MiB，120 秒后访问失效。超限仍返回请求页。响应只反序列化目标页，不与后续请求共享可变对象。保存、生成、恢复和导出均不消费缓存。
+
+## 2026-12-21 大型凭证工作簿稳定性
+
+审核表继续使用 `复核记录_v1_N` 及 `IH:` ASCII JSON，允许空尾列，拒绝中间空段、超限、缺失列头与重复业务列。写入时将字面量 `x005F_` 中的 x 用等价 JSON 转义表示，避免共享字符串读取时丢字。写入流程逐张核验事件，20 条起在进程内以 zlib 暂存原事件、新事件独立追加，写回时按原顺序展开。普通编辑只重写涉及凭证的记录，增删行和重生成仍迁移全部相关记录。生成逐行累计位置，避免每张凭证都重新扫描已写单元格。核对表读取忽略编辑器缓存的范围，按实际数据补齐空尾列。
+
+## 2026-12-21 复核记录分页与损坏审核表核查
+
+审核表用只读模式逐行解析，忽略外部编辑器残留的尺寸信息。同一遍提取显示列并校验每张凭证的完整复核记录，按请求保留总数及事件切片。月份统计复用已读分录，核对表只保留表头和前 2,000 条非空数据。事件总数非空标识只读投影，禁止写回。保存与重生成仍读取完整记录。分页减少常驻事件和传输量，每次仍需解析工作簿，单张长记录的解码成本仍在。
+
+同名备份限定在 `做账草稿/历史/`，精确匹配当前文件主名加 `_YYYYMMDD_HHMMSS` 或 `_YYYYMMDD_HHMMSS_ffffff` 及 `.xlsx`。不按文件名推断来源一致性。
+
+## 2026-12-21 跨表差异与单张凭证恢复
+
+月度索引复用本次已读凭证，按来源证据、已记录业务标识或方向与票号分组。仅在不同现行审核表间比较分录快照摘要、来源、审核及问题状态。`月份#草稿号` 只在本表定位，不能用于跨表匹配。历史页每次按修改时间倒序选取八份文件，再查找当前业务，返回所选值到当前值的差异与最近五条复核说明。
+
+恢复只取所选文件的日期和分录，需同一来源证据、同一记入期及可核实的制单基准。复用原始资料金额、数量和单位校验，复核记录、标记和撤销快照归当前凭证。历史导出缺少快照时不推测原值，`available` 仅表示同名普通文件存在。
+
+## 2026-12-20 凭证异常处理、复核历史与导出更正
+
+`凭证审核` 首行隐藏列 `复核记录_v1_N` 保存来源、制单基准、问题、事件、单级撤销快照和更正状态。每段带 `IH:` 前缀，按 ASCII JSON 每段至多 24000 字符，最多 256 段，避免单元格截断和备注被识别为公式。读取核对来源与证据，增删行时一并迁移。记录只用于复核，不提供防篡改保证。
+
+同票按方向和票号配对，其他已绑定业务优先用业务标识。只有来源证据、记入期和自动生成快照一致才恢复已绑定且有记录的手改及结论。未绑定旧表沿用签名与摘要规则，数量比较归一化。重建分录核对槽位、数量、单位的出现次数。依据变化清空撤销及结论，记录变化并保留待处理问题。新导出在 `已导出凭证.json` 增加实际编号和分录快照，旧记录缺快照不推算差异，不单凭草稿号认定原导出。
+
+## 2026-12-20 自动化凭证与当期来源核对
+
+同票逐文件比较整组明细并核对票面。按角色比登记主体，小规模或明确不可抵扣时税金计入成本。选中清单校验所属期、销方和金额。同月读回仅有税额候选时工作区暂停。新表首行隐藏“来源校验”，由公司、来源版本、业务字段、记入期、科目、方向、金额、数量、单位及依据计算。审核继承另比对分录，导出日志保留旧签名并新增 origin 与 proof。回单、分摊不重复计收入支出。
+
+## 2026-12-19 网银文字 PDF 与回单字段核对
+
+- 表格优先取单页唯一网格，无框版式按文字纵坐标聚行、横向列界还原。逐页保留页码，页码冲突或表头变化拒绝。表外标签用 `表外·` 区分，表内外字段不能互换。CSV/XLSX 继续按列名取指纹。通用 PDF 将首页尺寸、可识别的银行抬头摘要存为 pdf_signature，与列名和排序后的表外标签共同取指纹，回单另加 `receipt:` 前缀。公司 `银行版式.json` 仍为 v1，旧条目缺 kind 默认 statement，receipt 条目方向为空、本方账号不得固化。档案不保存交易样例。旧表格档案继续读取，未带来源摘要的旧通用 PDF 需要重新确认一次。
+- 企业口径逐笔核对，月初余额加收入减支出等于月末余额。原件的账号、日期范围、期初、期末、收入与支出合计、笔数逐项核对，差异阻断，完整自然月且独立金额和笔数均齐才有 `baseline.verified`。无独立期初时首笔倒推，缺项在 `missing` 列出。单笔要求独立期初支撑方向。整表合计以 StatementPage 的 page=0 表示，交易页码仍为实际 PDF 页。未提供账期时保留交易范围，不据此证明整月完整。
+- 通用回单按标题纵向切分，日期、正金额、收付款双方账号必需。本公司对账单账号只命中一侧才能确定方向。流水号保留连字符，仅中国银行专用版式按原规则取前段。先按流水号和金额，再在缺号时按日期、金额、方向核对。两端均须唯一，冲突或多候选保留未关联。
+
+## 2026-12-19 月度核对、收付款分摊与凭证追溯
+
+- 本地公司根的 `月度核对.json` 采用版本 1，限制 2 MiB，外层 `version/revision/review`，内层 `company_id/empty/splits`。拒绝重复键、损坏文件和跨公司复用。`empty` 按资料类别和年月保存目录身份。重新读取时对照当前已识别月份、目录和读取完整性，有冲突显示待复核，保留原记录直至撤回。
+- `splits` 按流水证据键保存方向、交易日和发票键到金额的映射。双方绑定公司及来源目录身份，发票还含票族、日期、双方与金额，流水还含文件摘要、账户、位置和解释后的行值。显示行号变化不能把分摊转给另一笔。单笔 1 至 500 张，每项为正数、最多两位小数。逐票和逐流水分别检查余额，保存编辑时扣除本笔旧占用。
+- 余额沿用完整发票和流水金额。部分分摊只扣可用额，`flow_match=partial`。人工关联按交易月显示，开票日及原项目跟随发票。账期末之后的分摊不提前生效。历史来源失效时暂停该方向自动对应，保留解除入口。
+- 凭证按工作簿来源与唯一月份凭证号分组，正数单边分录的借贷合计须与正向来源一致。流水行号会随文件集变化，必须补核“银行对账”的日期、收支、金额、对方及唯一性。回单按两次解析一致的流水集合连接，不用文件名猜测。无唯一证据则保留待核对。
+
+## 2026-12-18 月度资料核对与开票衔接
+
+发票按开票月，流水按交易月，抵扣和社保按所属期。回单覆盖按能关联的流水 ID 去重，双侧流水与账簿笔数不符时提示待核。空表不推测月份。saved_only 标记历史险种行，confirmed 独立展示。候选实票优先按暂存票号，否则按同购方同日列举，逐行对照品名、规格、单位、数量、除税金额与税金，含税计划按价税合计比较。无购方税号和税收编码证据时不推定核销。PDF 文字层保存未旋转页坐标和旋转角度。OFD 只使用经校验包内的简单横排文字，复杂变换跳过。
+
+## 2026-12-18 税务画像与引用
+
+按所选月份回看生效身份 `period_taxpayer_type`，当前身份独立保留。地区、会计准则与行业读登记值，未登记才列缺项。适用候选先筛地区和效力，再按标签或官网标题字面命中，标题匹配至少两个字符。返回 `untagged_count`，不持久化公司维度或推断适用性。引用原文缺失时页面以空的当前效力提示无法复核，MCP 保留 `document_missing_from_cache`。已批准笔记记录配对来源，正文与收据落盘后尝试钉选。
+
+<a id="agent-generation"></a>
+
+## 2026-12-16 网关启动标识和适配器更新
+
+私有运行目录下 `local_state/agent/generation.json` 仅含随机生成的 32 位小写十六进制 generation。它不含路径、启动命令、凭据或业务数据，不能用作授权证明。客户端观察到变化时重新认证。当前运行实例的工具定义由服务端闭集生成，不从标识文件读取。
+
+配置检测分别比较客户端条目、私有安装清单和当前启动参数。只有原托管内容仍匹配清单才允许 refresh。先在内存剔除旧条目并插入新条目，再按原文件及 Skill 的前后哈希核对，沿用备份、事务和回滚机制。只对安装时由本实例创建且用户未编辑的 Skill 提供更新。
+
+<a id="agent-receipts"></a>
+
+## 2026-12-15 预制任务摘要与回执
+
+发票汇总从分页前的 `stats.filtered` 取数。文件数与去重计价票数分列，无有效金额时合计为 null。同票核对读分组统计，成本同步读 `sync`。缺少或暂存的投影拒绝出数。仅保留允许的标量，金额维持两位小数字符串。
+
+回执键为 128 位随机值，进程内最多 64 条，按单调时钟 900 秒失效。可选的 `launch_requested` 仅标识已请求打开，锁内置位后不重置，不改变调用状态。网关在锁内核对配对、工具及月份后仅允许一次 waiting → running，随后记录失败码或过滤后的摘要与策略版本。读取复核活动目录、吊销和结果版本。无业务表、投影或日志新增，重启不恢复。
+
+## 2026-12-14 电税暂存与逐栏核对
+
+`做账草稿/电税只读暂存.json` 保存 version 1、revision、subject_fingerprint（小写 SHA-256）与 snapshots。每类保留最近快照。月份 YYYY-MM，金额最多两位小数，数量为整数字符串，费率为 0–1 十进制字符串。未知填 null。确切样例见 `tests/test_etax_readonly.py::examples`。
+
+| 快照 | 内容 |
+|---|---|
+| taxpayer_profile | period、taxpayer_type、tax_types、qualifications、credit_grade、filing_window、todos（item、period、deadline） |
+| issued_overview / deduction_overview | period、blue/red 或 selectable/confirmed（amount、tax、count），exports 仅 format、sha256、rows |
+| abnormal_invoices | 数组，逐票 period、invoice_number、invoice_date、seller_hash、amount、tax、reason、resolved。未解除项跨期阻断 |
+| prefiling_form | period、tax_type、output_tax、input_tax、deductible_tax、transfer_out、opening_credit、closing_credit、payable，可选 output_sales、input_amount（旧快照缺省为 null） |
+| postfiling_receipts | period、taxes 按 B8 税种保存 receipt_id 与 declared、paid、refunded，social 按险种保存 unit/personal 应缴明细，另存 financial_receipts、income_certificates |
+| credit_quota | period、available、total |
+
+差额为预填减账面。VAT 票面取月度非空有效投影，已勾选取当期用途清单，已申报应纳额仅取申报数据明确记录。VAT 且对应侧 count 非零、excluded_count 为零时，`output_sales` / `input_amount` 分别取 `totals.output.pretax` / `totals.input.pretax`。草稿仅显示月份状态。没有证据时 diff、matched 为 null，status 为 needs_review。退款不抵已缴，未知应缴不汇总。`warnings` 合并 `ledger.warnings` 与 `check.warnings`，并补出 `undated_invoices`；source_stale、source_never_built 等目录新鲜度状态随警告明示，不静默用过期投影对平。预览哈希包含公司、目录身份、暂存、税费原字节哈希、双版本、变更与回执键。缺申报文件用空字节 SHA-256。申报数据的电税回写回执按主体与回采内容摘要索引预览哈希。
+
+回写记录固定 `declared`、`paid`、`assessment`、`source` 四键（新记录把 `assessment` 补为 null）。`tax_changed = any(c["path"][0] == TAX for c in changes)`：仅社保变更时不递增税费 revision、不创建也不改写税费记录，只原子写 `申报数据.json`（含社保明细与电税回写回执）。税种变更时先将税费原字节原子备份到根目录 `.电税原税费记录.bak`（O_EXCL 临时文件 + fsync + 目录身份校验 + os.replace，写入后读回比对），再替换税费与申报文件；第二步失败时用 `os.replace(backup, TAX)` 回滚。该备份不依赖硬链接文件系统。
+
+## 2026-12-14 图标合成与皮肤偏好
+
+`skin_state.json` 和 `app_icon_state.json` 格式不变。皮肤清单先排除隐藏项再匹配旧选择（`codex/v1.2-closure` 已清空 `HIDDEN_BUILTIN_SKINS`，N2 合流前仍保留两款装饰皮肤隐藏）。宿主缓存最近成功的图标 ID、未读数与合成帧。以 256×256 RGBA 绘制角标，按源像素覆盖面积和 alpha 加权缩放，避免透明边缘串色。Windows 按系统大、小尺寸生成 PNG 资源与独占句柄。网页用独立的请求序号与绘制序号丢弃迟到读回和图片回调。
+
+<a id="cost-wave1-data"></a>
+
+## 2026-12-13 公司台账与批次增量
+
+- [波次 1](INTERFACES_AND_FLOWS.md#cost-wave1)按日期共用 COST-08 与 V2 投影。原名、标准名、规格和核准档案检索别名做 NFKC 与大小写归一，别名不进入分组键。按票汇总红蓝有符号金额和数量，净量正时除税、含税均价各为对应总额除净量。实际加价率百分数为 `(除税均价 / 结存成本 − 1) × 100`。缺分母返回 null，红字标待复核，同日多价不猜最近价。
+- `display_*` 与 `summary` 用所选口径，smart 沿用核销行，部分占位保留待开量和差异提示。actual_only 只取销项，manual_only 只取预估。实票用实额，预填与剩余量按 V2 规则分别试算。`purchase_gross/issued_gross/remaining_gross` 为筛选后整行含税合计，缺值不凑零，`source_counts` 标来源。
+- /2 按原顺序在商品行之间分票，折扣跟随原行。Decimal 校验数量乘单价精确到分，按原票分别核对除税金额、税和价税合计，整批复核额度和按品目合计的剩余量。单行超限或尾差拒绝，明细单价和数量不变。
+- `成本开票预估.json` 的 `stock_invoicing.pending_batches[package_hash]` 保存请求摘要、流水号、日期、版本、校验和及逐品目基数、实销量、购方基线、拟开量和撤销量。预估目标为原生效量加本批增量。流水号没有法定票号的唯一性，核销按同品目、同购方名称、自计划日起新增的净量逐购方封顶，再受全品目实际净增量限制。同名同期交易需人工复核。撤销取 `max(当前实销量, 原目标 − 未核销量)`，不改原票，留存撤销时的数量分解。
+
+## 2026-12-07 应用内通知表、原生回收站防覆盖恢复与监控无锁队列
+
+- **应用内通知持久化与有界保留**（`storage/repository.py`）：
+  - 在运行库新增 `notifications(id, category, title, message, payload_json, read_at, created_at)` 表及未读索引 `idx_notifications_unread(read_at, id)`；源发票文件与投影状态仍为业务真值，通知表仅作轻量状态镜像。
+  - `create_notification()` 采用单事务写入并在超过 200 条上限时自动裁剪最旧记录，保证库容量有界；同步通知计数由 `MonitorState.notify_invoice_change` 通过 `SQLiteRepository` 直接写库并追加 `notification.created` SSE 事件，替代 Windows PowerShell `NotifyIcon` 气球进程。
+
+- **原生回收站安全还原不变量**（`platform/trash.py`、`services/company_folders.py`）：
+  - `move_to_trash()` 在 macOS 废纸篓与 Windows Shell COM（`IShellItem::GetDisplayName`）移动成功后向内部调用方返回实际回收位置 `Path | None`（严禁对非 `IShellItem` 合成测试对象盲目调用 `CoTaskMemFree`）。
+  - `restore_from_trash(trashed_path, original_path)` 在移动恢复前严格核验：源与目标均不得为符号链接、目标父路径链不得包含符号链接、目标路径必须不存在（禁止覆盖用户后续新建文件）；Windows 回收站同步清理对应的 `$I` 元数据伴生文件。
+  - 文件夹与整公司级删除将内部回执（含原路径、回收路径与重绑元数据）隔离存放在运行时 `folder-trash/*.json` 中，公开 API 仅返回不透明 `trash_id` 与 `restorable` 布尔值。
+
+- **监控守护进程无锁事件队列与稳定窗口**（`monitoring/daemon.py`）：
+  - 文件观察器回调 `Handler.on_any_event` 与写锁彻底解耦：回调仅把归一化变更路径压入待合并集合并刷新防抖时间戳，由主循环统一持锁批处理，避免长周期增量扫描阻塞系统文件事件通知（缺失原生 observer 时回退 `PollingObserver`）。
+  - 新增 `_wait_for_stable_paths()` 在读取新写入发票前等待字节大小稳定窗口，配合有界重试退避 `(2.0, 4.0, 8.0)` 秒降低未写完文件被误跳过的概率。
+
+## 2026-12-16 税务知识库排序、分页与月历映射（TAX-03 / TAX-04 / TAX-05）
+
+- 每个官方提供方按目标主机与端口、代理路径独占借用 HTTPS 连接。同一路径只保留一条空闲连接，总计最多四条。借用时淘汰空闲满 30 秒或有未读数据的连接。只有完整读取且允许保持连接的 HTTP 200 可归还，超限、异常或关闭时丢弃。代理认证交由标准库处理，不入池。
+- `invoicehub.taxKb.quickQueries.v1` 是当前浏览器同源的自定义词数组，最多 20 项。加载和新增均拒绝控制字符、超长项和空词，合并空白后对内置词与自定义词忽略大小写去重。先保存再更新显示，不记录搜索历史。
+- 单源联网按官网页码及页长获取，核验 `PageNumber/PageSize/Total` 或 `cupage/totalRow`。总数与原始行数先匹配，再清洗、分级、去重并提示本页未显示的条数。不对已分页的结果再次按偏移切片。综合与本地维持合并切页。所有单源自定义排序只重排当前官网页。12366 法规取 `ZLBFRQ`，其他资料取 `ZLFBRQ`，不透传统一日期排序。切页时官网总数变化独立提示，保留新页的实测总数。
+- 搜索快照的键包括来源、词、栏目、主题、地区等条件和官网页码、页长及版本。单页 `results_json` 以 `{page_info:{total,rows},items}` 存储，旧列表及日历数组继续兼容。目录按来源与站点保留最多 4 份、30 分钟，最多 5000 个节点、深度 12，不写入正文候选。按精确文档键与网址在 30 分钟快照内读取元数据。统一库额外匹配标题、来源和元数据版本，用政策法规的 `fwzh/fwrq` 核对自身文号和发文日，不取正文引用。仅含总局地区标识的结果归全国。12366 税法检索列表与详情均仅在 `flag=1` 时读取自身文号，其他类别引用的文号不参与分级。
+
+- 12366 专项正文缺少发布日期时，`search_publication_date` 从现有、未过期的检索快照中按文档 ID 和网址同时匹配，复核日历日期后才随正文缓存。无匹配保留空值。统一库空正文直接报错。月历按有效截止日升序取所选月份中不早于今天的首日，不推算新征期。
+
+- SQLite 对本地候选先执行所选顺序再限量，服务去重合并后再次按选定顺序排全局候选并切页。相关顺序保留提供方结果序与缓存 FTS 顺序，日期序接受有效 ISO 日历日期，NULL 后置并以文档 ID 拆同日并列。权威序将 A 级排在 B 级之前，钉选序按钉选、本机已存、在线待读分层。切换排序复用同一页快照。
+- 缓存 schema v3 在普通打开时于同一事务增加 `tax_kb_documents.extras_json` 与 `tax_kb_source_status.last_checked_at` 并升级版本。旧行默认空对象和空时间，不降级更高版本。AUTO-04 只读路径跳过建库与迁移。官网正文的有效性说明、地区名称及附件元数据计入 LRU，导入种子不采信这些扩展字段。新列表写入时按文档键及网址核对已缓存官网正文。标题、明确日期或效力变化时将其过期时间提前，检索快照淘汰后仍然有效。点开才刷新，本地阅读标记旧副本。
+- 总局、江苏、上海依次对应北京节点 `[12703]`、江苏节点 `[12703,12717]` 与上海节点 `[12703,12716]`。节点观察按主机独立保存。统一库 `yxx` 的 963/964/965/966 分别表示全文有效、已修改、全文失效、全文废止，964 不推定部分失效。12366 的 `ZLDQMC` 按原文显示，`ZLSZ` 暂无可核对标签，`ZLWXYY` 仅在失效或部分有效时作为说明。
+- 知识库正文的创建与更新时间不能代替发布日期，发布与生效字段只从对应官方数据填充。日历仅以 12366 返回的有效 `end_date` 映射当月截止格，跨期和无准确日期单列。
+
+## 2026-12-08 税务公开知识库三源分级与 K1.5 全局解读笔记（TAX-01 / W0-4）
+
+- **三源适配、9 位机关码与分级约束（2026-12-08；2026-12-16 补齐）**：`ZNHD_PROVINCES` 精确枚举 36 个省级税务局节点，仅对 `znhd.<slug>.chinatax.gov.cn` 放行 `:8443`，常规 7 域继续只放行 `:443`；响应体先经 `decompress_response_body` 流式解压并设 2 MiB 硬上限防 gzip 炸弹。`znhd` `Field=181/182/183/184` 保守归 B 级，`180` 仅当提取到文号且非解读时归 `A_STATUTE`；`effective_status` 保持 `UNKNOWN`，仅把 `getAnnotationById` 答复依据写入 `tax_kb_relations`。总局法规库在线检索（`_search_fgk`）通过白名单 `www.chinatax.gov.cn/search5/search/s`（单栏目 `政策法规`）返回纯 JSON，仅对精确白名单主机的 `http://` 链接升级为 `https://` 再经 `validate_url()` 复核，详情页优先提取 `<meta name="ArticleTitle">` 与 `<div class="arc_cont">` 正文容器过滤导航与登录杂项。12366 月度办税日历使用官方 `provinces.json` 核验的 9 位 `ssjg_code`（地市 6 位码经 `resolve_province_for_region()` 自动回退所属省），并按当月截止征期优先于跨年常年事项排序。`search(..., scope="local")` 即使在 `online_enabled=True` 时也严格短路本机缓存不触发外网请求。
+- **全局 `.md` 笔记仓储（`storage/tax_kb_notes.py`）**：存于 `runtime/local_state/tax_kb/notes/<note_id>.md`（`schema`/`format: invoicehub.tax_kb.note/1`，REST/Vue 上限 512 KiB、MCP 提案上限 256 KiB，纯标准库互认 YAML 与 JSON Frontmatter 与原子写，编辑时保留 `approval_ids` 收据），与 `cache.sqlite` 物理分离（`clear` 缓存绝不删笔记）；写入前剥离 Frontmatter 后对 `title`/`body_md`/`tax_tags` 执行 `check_outbound_query` 零 PII 校验，读取时实时比对关联法规哈希、当前 `effective_status` 与 `revision_alerts` 计算 `stale_refs`。
+
+## BE-P4-02 事件头与活动审计
+
+复用 `events` 表，无 schema 变更。事件回放在 SQL 按 `seq`、允许类型和 `payload_json.target_id` 过滤，先过滤再分页，投影只选 `seq/event_type/ts`。内部查询可跳过已核实不匹配的历史。公共游标只随可见事件推进。活动分页按已登记审计类型过滤并倒序返回。审计 payload 只含网关生成的 Agent/会话/请求 ID 和受控元数据，业务快照与票面正文继续留在原来源。
+
+<a id="agent-data"></a>
+
+## 2026-12-07 Agent 授权设置与输出视图（BE-P4-01）
+
+- `settings.agent_gateway.v1`：version/revision、agents（agent_id → source/token_hash/revoked/target_id/level/created_at）与 rules。令牌明文在 `runtime/local_state/agent/<source>.json`，HMAC 密钥在 `<agent_id>.json`；均以私有权限原子发布。SQLite 仍只存设置、任务、事件和缓存，发票与做账文件没有新主存储。
+- 每次管理 apply 在领域 RLock → `bookkeeping_write_lock` 中重算 preview_hash、lstat 与 revision，并以 `BEGIN IMMEDIATE` 的 settings revision CAS 提交。坏 JSON/重复键/坏规则/坏凭据拒写。配对先提交元数据再发布令牌；文件发布失败不能使未提交令牌获得权限。
+- 规则维度 agent_id/target_id/company_id/period/module，通配为 `*`。先最高具体程度，再 deny > ask > allow；同等规则合并最小行数/每日限额和关闭字段并集。detail_level 限制 summary_only < redacted < full，默认未命中 ask。
+- `tasks.task_type=agent_approval`：detail 只有范围、工具名与请求粒度；状态从 pending_approval 到 approved / approval_denied / approval_timeout / agent_not_paired 等最终状态，completed_at 可查询。默认 600 秒，hour 授权 expires_at 为当前秒+3600，session 只驻内存，always 追加规则。`settings.agent_usage.v1` 保存本地日期与每 Agent 当日计数，不记录业务参数。
+- 网关不做金额算术；所有数值字符串、未知 null 复用服务。summary_only 递归筛选结构合计白名单，明细数组不保留条目；redacted 仅保留已知数值、日期、固定形状 ID，其他文字/动态键使用既有 HMAC 化名或自由文本白名单，最后全载荷扫描；full 仅删除 denied_fields。路径代号→私有路径只在会话内有界保存（1024），化名碰撞拒绝返回，不写投影与 SQLite。
+- 设置以严格运行时模型校验（不依赖 assert，`python -O` 仍拒绝坏版本/字段）；取得独占端点后将遗留 pending 授权标为 `approval_interrupted`，不会重放原工具调用。
+- 适配器 revision 是原配置与 Skill 原始字节的规范 SHA-256；after_hash 绑定两个候选。原始备份和 fragment 所有权 manifest 只在 Agent 私有目录。transaction 在首个配置写入前标 pending，正常完成 completed，可确认回滚 rolled_back，歧义 recovery_required；后两种未知状态 pending/recovery_required 拒绝继续写。原配置其他成员不重新序列化。
+- 生命周期和读取独立于 AppState 公开方法；调用前后活动 target、身份与策略 revision 必须闭合。服务读取可重建缓存不属于业务写入，但源发票、CSV/XLSX/人工 JSON 必须保持字节不变。
+
+<a id="tax-proposals"></a>
+
+### TAX-02 提案任务与全局笔记
+
+`agent_tax_proposal` 任务 detail 保存经 PII 检查的预览、Agent/工具/TargetProfile 与审批类型；状态从 `pending_approval` 先到 `proposal_approving`，再到 `proposal_saved`、`proposal_denied`、`proposal_timeout`、`approval_interrupted` 或明确错误终态；网关重启将 pending 标记为 `approval_interrupted`；对 approving 先核对目标存储中的审批收据，有收据恢复为 `proposal_saved`，无收据才标记中断，绝不自动重放。笔记在同一原子替换文件中保留 `approval_ids`，导读卡在 SQLite 同一事务中写入 `approval_id`；重复批准按收据 no-op。批准闭包不接受客户端重传提案正文；笔记以 JSON frontmatter（同时兼容 YAML frontmatter）保存于 `runtime/local_state/tax_kb/notes/`，进程锁 + 文件锁 + revision CAS 原子替换。关联法规快照包含 `doc_id/content_hash/effective_status/doc_no`；读取返回实时 `stale_refs`，批准再次核查哈希、效力与修订/废止告警。
+
+## 2026-12-06 税务公开知识库有界缓存（TAX-01 / BE-P4-03）
+
+- **存储**：`runtime/local_state/tax_kb/cache.sqlite`（WAL），表结构按[设计 §3](../TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md)，实现差异：`tax_kb_documents.doc_key`（外部键 SHA-256 前 24 位，作公开 id）、`tax_kb_relations.to_external_key`（目标未缓存时保存，目标入库后回填 `to_doc_id`）、新增 `tax_kb_candidates`（检索返回的候选 URL，最多 5000 行），`tax_kb_fts` 采用 `trigram` 分词（`unicode61` 会把连续汉字当一个词）；不足 3 字的检索词改用 `LIKE`。`tax_kb_meta` 保存 `schema_version`、`budget_bytes`、`online_enabled`、`default_region_code`、`settings_revision`。
+
+## 2026-12-29 / 2026-12-30 首页周期 Markdown 待办、日程与截止提醒存储（`home_tasks`）
+
+- **回到任务所属周期**　`taskScopeDate` 依次尝试日程日、截止日和选中日，只有按任务维度计算的周期键匹配才使用。均不匹配时取归档周期首日，ISO 周以该周年 1 月 4 日所在周的周一加整周偏移求得。完成日与截止日都可跨期。
+- **截止分组重读**　工作台共享时钟在跨日或本机最早的即将截止项变为逾期时重新读取两组数据。截止触发的自动重读每分钟至多一次，读写忙时等下一次时钟检查。服务端分别计数和分页，展开上限为每组 50 条，页面显示合计可见数与总数。存储、排序与日程校验保持原样。
+- **存储隔离与无损迁移**：独立数据库 `runtime/local_state/home_tasks.sqlite3`（WAL、`busy_timeout=5000`、进程级打开锁 + 实例 `RLock` + `BEGIN IMMEDIATE`），与 `state.repo` 物理隔离，切换活动监控目录或公司不丢待办，绝不存发票主数据。打开旧 14 列表库时在显式 `BEGIN IMMEDIATE` 事务内通过 `PRAGMA table_info(home_tasks)` 按白名单逐条 `execute()` 执行 `ALTER TABLE ADD COLUMN` 无损补齐 `scheduled_time`、`deadline_date`、`deadline_time` 三列（避免 `executescript()` 提前提交），并建立局部表达式索引 `home_tasks_open_deadline(deadline_date, COALESCE(deadline_time, '23:59'), id) WHERE completed = 0 AND deadline_date IS NOT NULL`。
+- **周期、日程、截止与联动语义**：`home_tasks` 表以 `(scope, period_key)` 归档 `day`（`YYYY-MM-DD`）、`week`（ISO-8601 周一首日 `YYYY-Www`，跨年周统一按 `date.isocalendar()` 计算）、`month`（`YYYY-MM`）、`year`（`YYYY`）；`day` 维度强制 `linked_date == period_key`，周/月/年维度允许可选 `linked_date` 落在当期内；`scheduled_time`（`HH:MM`）依赖有效 `linked_date`，`deadline_time`（`HH:MM`）依赖有效 `deadline_date`，且 `deadline` 不得早于日程日期/时刻（跨周期截止合法）；表级 `CHECK` 约束确保 `completed = 1` 必有 `completed_date` 与服务端 UTC `completed_at`、`completed = 0` 两者必为 `NULL`；全局未完成截止提醒按本机时间实时划分 `overdue`（带时刻项在次分钟逾期、全天截止项在次日零点逾期）与 `upcoming`；按月日历汇总分别聚合 `linked_date`（含 `scheduled_pending`）、未完成 `deadline_date`（`deadline_pending`）与跨维度 `completed_date`（`completed_on_day`）；短期删除快照（上限 64 份、5 分钟 TTL）保存在服务实例内存中，支持 `restore_token` 单事务原样恢复原 ID、排序与原完成时刻。
+- **容量算法**：`byte_size = 256 + 外部键/文号/标题/标签/发文机关/正文/链接 UTF-8 字节 + 关系 JSON 字节`；上限按 `SUM(byte_size)` 计（不是文件大小）。每次写入后按 `last_accessed_at ASC, id ASC` 删除未钉选行直到不超上限，刚写入的行不参与本轮回收；钉选总量不得超过上限（钉选 409、调低上限 409）。搜索 TTL 表 30 分钟过期且最多 500 行。
+- **新鲜度**：联网文档 `expires_at = fetched_at + 7 天`，种子 `NULL`（不自动刷新）；过期后带 `If-None-Match` 复核，304 只续期。`content_hash = SHA-256(issuer NUL title NUL content_md)` 变化时，同文 `tax_kb_insights` 置 `stale`；`linked_rules[].stale = last_checked_hash ≠ content_hash`。
+- **权威分级**：12366 主机 → `B_OFFICIAL_QA/FAQ`；其余白名单主机只有提取到文号且标题不含“解读/答记者问”才为 `A_STATUTE/REGULATION`，否则 `B_INTERPRETATION/INTERPRETATION`。效力状态与修订关系不从网页文字推断，默认 `UNKNOWN`、无关系；只有种子或未来索引显式提供。
+- **条款机检**：去除全部空白后，`action_steps` 每项 `clause_ref` 必须是原文子串，`pitfalls`、`cpa_notes` 有引用时同样校验；被拒的更新回滚，既有解读另起事务置 `stale`。
+- **出站防泄漏**：NFKC 归一后拒绝：已登记公司全称或去后缀名（≥4 字）、15–20 位含数字的字母数字串、≥8 位连续数字、`¥/￥` 后接数字、两位小数、≥5 位数字加“元”。公开政策阈值如“10万元”放行。
+
+## 2026-12-09 开票草稿读回验收（AUTO-02 / BE-P4-05 第 2 部分）
+
+`services/invoicing_automation.py::verify_draft_exact_match` 是纯校验，不触碰浏览器、公司目录或电税接口。预期名称仅由调用方提供的 `official_short_cat` 与 `item_name` 组成 `*简称*品名`，按原行序与实际读回名称全等比较；规格、单位也必须全等。单价、数量、行金额和价税合计均用有限 `Decimal` 比较，绝对误差最多 `0.01`；明细上限 500 行。行数不一致、任一身份字段不等或超差均返回差异，调用方必须停止而不能开具。`InvoicingAutomationService.prepare_cost_bound_selections` 每次重读 COST-08 后校验 `company_id`、状态完整性以及整数 `revision`/字符串 `source_revision`；调用方选择只允许包含 `key` 与 `quantity`，行名/规格/单位/剩余量从新读视图复制。仅 `unissued`、`estimate_only`、`auto_reconciled` 且无危险标记和未核销回执的行可选。`unissued` 与 `auto_reconciled` 以 `remaining_quantity` 为上限，`estimate_only` 以 `purchase_quantity` 为上限（手填预估不是已开数量，避免 COST-08 的展示剩余量重复扣减）。数量须为有限 `Decimal` 且大于 0、不超过对应上限。HTTP 预览要求显式日期，拒绝重复来源键和 JSON 浮点数量，防止不同截止日混用或浮点舍入掩盖超量。`actual_only` 必须先核对预估。
+
+本地公司根目录使用三份独立、有界（各 2 MiB）的 JSON 状态。均绑定公司，使用成本锁、公司写锁、目录身份检查、原子替换与写后读回。预览不写。损坏或超限保留原文件。
+- `开票核准档案.json` 保存购方和品目映射及版本。变更已有编码时重新核对简称、税率。单票补充和临时改码只进本票计划。
+- `开票草稿暂存.json` 按计划内容 SHA-256 保存计划、请求摘要、验收摘要和回采。计划绑定公司、截止日、双版本、档案版本、购方、额度和行明细。复用 AUTO-05 计算金额。验收比对购方、口径、逐行全名、规格、单位、编码、税率和税额。实开数量必须相等，逐行含税额合计守恒，含税单价以 50 位 Decimal 精度反算。
+- `成本开票预估.json` 的本地 `stock_invoicing.draft_receipts` 按计划保存票号、暂存摘要、数量、确认版本与校验值。回执只存本票增量。未开行写本次量，手填行须等量且不累加，已对平行写实票累计量加本次量。按截止日内同一品目、同一票号合计数量逐笔核对，全部吻合且行状态为 `auto_reconciled` 才解除 `draft_confirmed`。回采不生成销项实票及凭证。
+
+## 2026-12-04 开票前置门禁、红字/入账状态机与模板填写（AUTO-02 / BE-P4-05 第 1 部分）
+
+- **输入模型**：`DraftLine`（行号、品名、19 位编码、`rate_kind∈{taxable,exempt,non_taxable,zero_rate}`、`Decimal` 金额/税额/税率小数/数量/单价、优惠政策类型、折扣绑定 `discount_of`）与 `BlueDraft`（票种、整票含税口径、可用额度及口径、纳税人身份、特定业务、可选已签署编码树）。浮点数、未知票种/口径与重复行号直接 `INV-INPUT` 阻断。
+- **误差与口径**：`|数量×单价−金额| ≤ 0.01`；不含税口径 `税额≈金额×税率`，含税口径 `税额≈金额×税率/(1+税率)`，误差均 ≤ 0.01；价税合计在含税口径为金额之和、不含税口径为金额加税额。额度口径必须显式给出 `total_with_tax` 或 `amount_without_tax`，缺失即阻断。折扣行须为负、不超过被折扣行且税率一致。
+- **状态机**：红冲路径 `blocked | direct | mutual_confirmation`，任一买方标签未知即双方确认；确认单 `pending→confirmed/rejected`，创建后满 72h 仍 pending 即 `expired` 且不可再确认；号段 `assigned_to_issuer→return_pending→taxpayer_pool→cancelled/returned/blank_voided`；入账标识 `未入账→已入账⇄已入账撤销`，未入账不可调整，`已入账` 或未知锁住单方直冲。
+- **模板填写**：支持 `pt:20260401`、`mx;20250501` 及三类辅助模板（`invoice_booking` 入账清册、`invoice_verification` 批量查验、`customs_payment` 海关缴款书）。扫描前 30 行，取匹配字段数最多（≥2）的唯一行为表头；表头归一去空白与首尾 `*`，先用用户映射再用候选名。带 `*` 的未映射列、字段缺必要列、多列同字段、合并表头、表头下有内容、含宏或 >10 MiB 均拒绝。文本写入强制阻断 Excel 公式前缀（`= + - @ \t \r` 及去前导空白 `=`）并显式设 `cell.data_type = "s"`；所有编号/日期/编码正则启用 `re.ASCII`，日期经 `datetime.strptime` 校验真实日历日，入账时间严格格式，金额须精确到分且拒 `Decimal("-0.00")`，数值 ≤15 位有效数字（Excel 双精度上限），19 位编码以文本写入；`fill_template(..., all_text=...)` 将 `all_text` 透传给 `_verify_round_trip` 重新加载逐格比对（始终拒绝 `data_type == "f"`，全文本模式额外核验 `data_type == "s"` 与 `number_format == "@"`）。核对清单含模板/输出 SHA-256、表头行、列映射、未映射列、行数、`Decimal` 合计与需确认的预警。
+
+## 2026-12-03 诊断支持包确定性脱敏管道（WS-14）
+
+- **职责边界与容错**（`services/diagnostics.py::SupportPackageRedactor`、`DiagnosticsService._build_support_redactor`）：
+  - 仅在 `export_support_package()` 写入支持包 ZIP 前作用于 `diagnostic_summary`、`config_health`、`events_tail` 与 `logs/*.txt` 尾部及路径头，不改写数据库事件原值、配置文件或本机 `diagnostic_summary` 接口返回；读取 `registered_companies` 构造脱敏规则时即使公司清单损坏也 fail-open 返回空列表，保证核心支持包仍可正常导出。
+- **确定性顺序替换与模式遮盖规则**：
+  1. **路径与目录最长前缀优先替换**：同时注入 `/` 与 `\` 路径变体，按长度降序将 `watch_dir` → `<WATCH_DIR>`、`outbound_dir` → `<OUTBOUND_DIR>`、历史最近目录 → `<RECENT_WATCH_DIR_#N>` / `<RECENT_OUTBOUND_DIR_#N>`、已登记公司根目录 → `<COMPANY_DIR_#N>`、应用根 → `<APP_ROOT>`、用户主目录 → `<HOME>`，保证嵌套子目录优先于外层主目录命中。
+  2. **系统用户名上下文替换与公司名替换**：对长度 ≥ 2 且非系统保留词（`root`/`admin`/`user` 等）的当前操作系统用户名，仅在路径用户段前缀或 `USER=`/`USERNAME=` 后替换为 `<USER>`；已登记公司名称替换为 `<COMPANY_#N>`。
+  3. **敏感键值与模式遮盖**：字典键名含 `token`/`secret`/`password`/`passwd`/`cookie`/`receipt`/`api_key`/`apikey`/`authorization` 且值为非空字符串时整值替换为 `[REDACTED:SECRET]`；文本正文依次对 `Authorization: Bearer …` 与 `gh*_/sk-*` 令牌替换为 `[REDACTED:TOKEN]`、KV 密钥替换为 `[REDACTED:SECRET]`、邮箱替换为 `[REDACTED:EMAIL]`、大写 18 位税号/统一信用代码替换为 `[REDACTED:TAX_ID]`（大小写敏感匹配，避免误伤小写 64 位 `sha256` 及 `target_<hex>`）、16–19 位连续银行账号替换为 `[REDACTED:BANK_ACCOUNT]`、大陆 11 位手机号替换为 `[REDACTED:PHONE]`。
+
+## 2026-12-02 库存与开票四态核销状态机及合同价同口径偏差（COST-08 / COST-05）
+
+- **独立预估与已阅状态文件**（`services/cost_reconciliation.py`）：
+  - 存储于 `<company_root>/成本开票预估.json`：`{version: 1, revision: int, company_id: str, stock_invoicing: {estimates: {item_key: decimal_str}, acknowledged_diffs: {item_key: sha256_hex}}}`，2 MiB 有界、拒绝重复 JSON 键/未知字段/未来版本/跨公司复制，最多 5000 行非负十进制预估（15 位整数 / 8 位小数）。
+  - 按 `pricing_date` 截断过滤时未出现在当前可见 `items` 中的晚近品目，其已存 `estimates` 与 `acknowledged_diffs` 在保存和确认时自动原样保留，防止回看历史截止日误清空后续月份预估；当前可见且已恢复一致（`diff_fingerprint is None`）或指纹已变化的品目自动清理过期确认记录。
+- **确定性 `Decimal` 四态（含异常细分）核销规则**（基于同一完整代际 `purchase_quantity` $Q_{\text{in}}$、手填预估 $Q_{\text{est}}$、去重后本公司销项实票 $Q_{\text{out}}$）：
+  1. `needs_review`（销项数量待核对）：存在销项发票但票面数量缺失不可读（`out_text is None`），严禁补零，生效已开与剩余均返回 `null` 并标红告警。
+  2. `unissued`（未开票）：无手填且无销项，生效已开 `0`，剩余 $= Q_{\text{in}}$。
+  3. `estimate_only`（手填预估）：仅有 $Q_{\text{est}}$、暂无销项，生效已开 $= Q_{\text{est}}$，剩余 $= Q_{\text{in}} - Q_{\text{est}}$（若 $Q_{\text{est}} > Q_{\text{in}}$ 附行级提示）。
+  4. `auto_reconciled`（销项已核对）：同时存在手填与销项且满足 **$Q_{\text{est}} == Q_{\text{out}}$ 且 $0 \le Q_{\text{out}} \le Q_{\text{in}}$**，由销项实票自动接管生效已开 $= Q_{\text{out}}$，剩余 $= Q_{\text{in}} - Q_{\text{out}}$，不标红、不弹窗。
+  5. `actual_only`（销项实票）：未手填且存在销项、$Q_{\text{out}} \le Q_{\text{in}}$，直接采用销项实票扣减剩余，不弹窗。
+  6. `mismatch` / `oversold`（数量不符或卖超）：凡同时存在手填与销项但 $Q_{\text{est}} \ne Q_{\text{out}}$（细分为 `manual_more` / `sales_more`），或任一情形下 $Q_{\text{out}} > Q_{\text{in}}$（`oversold` / `oversold_and_mismatch`），一律置 `highlight_danger = true`，生效已开与剩余以真实销项为准计算，并对 `{key, reason, in, est, out}` 计算 SHA-256 `diff_fingerprint`；未匹配 `acknowledged_diffs[key]` 时列入 `unacknowledged_alerts`。
+  - 分批确认的例外仅限 `manual_more` 且已入库回执逐笔匹配、缺票回执之和恰等于预估超出实票的数量。此时生效量取预估，余量为购入减预估，保留实票量、差异指纹与告警。
+- **合同价同口径偏差公式（`COST-05`）**（`services/cost_pricing.py::calculate_price`）：
+  - 当请求行携带正数 `contract_reference={unit_price: P_c, price_basis: b}` 时，选取同口径报价单价 $P_q$（`b="net"` 取 `net_unit_price`，`b="gross"` 取 `gross_unit_price`）；若当前行已出价（$P_q \ne \text{null}$），计算 $\Delta P = P_q - P_c$ 与 $\text{deviation\_percent} = \text{ROUND\_HALF\_UP}((\Delta P / P_c) \times 100, 0.01)$；若成本未知导致未出价，比较值与偏差返回 `null` 绝不猜零。
+
 ## 2026-11-26 工作区 Phase 2：只读全局搜索边界、6 字段手改扩展与无覆盖文件流转
 
 - **全局检索有界与只读约束**（`services/workspace_search.py`）：
@@ -104,9 +386,17 @@
 
 SourceProfile 与 TargetProfile 独立：source_id/entry_id 为不透明 32 位 hex；profile 含协议/主机/根/已确认指纹/预算/显式公司角色绑定/revision/epoch，snapshot 含完整条目清单与已下载副本索引。连接、同步和快照状态分开，重启 running 变 interrupted/unknown。每源单任务、全局 2，30 秒无进展超时，取消/断连 epoch 拒绝迟到提交。磁盘提交先于内存快照/汇总指针。
 
+SFTP 旧档案默认 `auth_mode=ssh_agent`。系统凭据模式在 `sources.json` 仅追加 `auth_mode`、随机 `credential_id` 及可空的 `pending_credential_cleanup`。后端先记录候选，系统库写成功后借登记 SHA 与来源 revision 原子发布新句柄及清理责任。失败时保留可查询状态，后续显式凭据事务先清理待处理句柄。Windows 大于单项 2560 字节的私钥按四个以内系统条目存储，主条目最后写入并给出总长度供读取复核。[微软凭据结构](https://learn.microsoft.com/en-us/windows/win32/api/wincred/ns-wincred-credentialw)
+
 目录读取按完整子树统计 `scope.files/bytes/readable_files`；可读扩展名与受限 renderer 共用 PDF、OFD、XML 与图片集合，计数不受分页/关键词影响，不代表文件内容一定有效。不支持格式仍有元信息；失败/未完成清单不能视为空子树。
 
-服务器私有目录 `server-sources/<source_id>/objects/<sha256>/<原始文件名>` 只收完整校验副本；单文件 64 MiB，默认 1 GiB 原始副本预算。summary-generations 的 view.json 保存该来源完整只读票面/成本投影，不进入公司模块。标准 SFTP v3 仅 size/mtime 弱版本加客户端 hash，无可靠 cursor/稳定远端 file ID，不承诺远端原子快照。两次完整枚举之间任何可见版本变化拒绝发布；失败不是空目录或删除。`ENG-09` 容量治理在 `obtain()` / 预算变更 / 同步提交时自动按 `last_used_at` LRU 淘汰未固定对象（活跃预览 lease 通过 `pinned_objects` 保护，全部被固定无法腾出预算时显式报 `cache_full`）、清理孤立对象、超期 `.part` 与 `.pruning-*`，并修剪过旧 `summary-generations`；`_public()` 暴露 `cache_usage`。
+服务器私有目录 `server-sources/<source_id>/objects/<sha256>/<原始文件名>` 只收完整校验副本。单文件 64 MiB，默认 1 GiB 原始副本预算。标准 SFTP v3 使用 size/mtime 弱版本与客户端 hash，无可靠 cursor 或稳定远端 file ID。两次完整枚举之间任何可见版本变化拒绝发布，失败保留上一完整结果。`ENG-09` 容量治理在 `obtain()`、预算变更和同步提交时按 `last_used_at` LRU 淘汰未固定对象。活跃预览 lease 通过 `pinned_objects` 保护，无法腾出预算时报告 `cache_full`。同时回收孤立对象、超期 `.part`、`.pruning-*` 和过旧 `summary-generations`，公开用量为 `cache_usage`。
+
+BE-P3-03 的可选游标消费完整 upsert/tombstone，按 `file_id` 折叠并验证最终目录树。事件页最多 1,000 条、每轮最多 128 页及 10,000 条新事件；`change-journal.sqlite3` 记录 `(source_id, journal_id, sequence) → digest`，当前日志保留最近最多 20,000 条候选回执。它不是消费进度，也不存票面主数据。游标来源的 `snapshot.json` 同时存 `manifest_id`、目录 `generation`、完整 `entries`/`cached`、`summaries` 指针、根身份、`committed_cursor={token,journal_id,scope_revision,sequence}` 和本地诊断 `change_sync`。`manifest_id` 每次发布变化（目录无变化可复用 `generation`），阻断迟到候选及关联旧权限状态。对页面的条目身份为来源、日志与稳定 `file_id` 的散列；换日志不自动重绑既有子目录。游标与服务器原始 ID/版本只留本机。
+
+强版本且名称相同的副本可复用；改名换 basename 可能影响解析兜底，换日志或权限范围不沿用原副本索引。候选期间固定旧副本，空间不足则拒绝发布。完整授权清单才能调整可见范围，权限收缩本身不是 tombstone；后到事件留给下一次续接。参见[来源协议](../SERVER_CONNECTION_AND_CACHE_DESIGN.md#source-change-cursor)。
+
+BE-P3-02 的绑定由 `company_id`、`role`、`scope_parent_id` 和单调 `binding_revision` 组成。公司按已登记的精确范围及绑定读取 `summary-generations/<generation>/view.json`，一次取出票头、成本明细和进项分类证据，按不透明 `entry_id` 关联。读取缺失时账簿金额与差额为 null，成本未齐时提示待核对。已解绑的代际仍可经来源浏览。公司根目录的 `成本定价规则.json` 和 `成本开票预估.json` 以来源、范围、绑定修订摘要索引附加 `source_bindings`，既有本地状态及历史绑定数据保留。人工写入绑定完整投影指纹并拒绝损坏状态、绑定冲突和旧预演。
 
 `OCR-01` 运行态存储（`extraction/ocr_client.py`、`services/ocr.py`）：非秘密配置写入 `runtime/ocr-settings.json`（默认 `provider_mode="disabled"`，含 `endpoint_url`/`timeout_seconds`/`cloud_consent_acknowledged`/`enabled_companies`），Access Token 单独隔离保存在 `runtime/.ocr-secrets.json`（`0o600`），不写入仓库内配置或公开导出包；内容哈希缓存写入 `runtime/ocr-cache.sqlite3`（按 `sha256:provider:endpoint_hash` 键与 `last_used` LRU 有界淘汰）。扫描件发票识别经 `extract_validated_invoice_fields` 复用 PDF 规则并校验发票号、合法税率集合与 `不含税 + 税额 == 价税合计`，冲突字段留空；公司社保截图仅在启用自建 OCR 或该企业显式开启云端授权时经 `payroll_reader_for_company` 调用。
 
@@ -196,6 +486,8 @@ Windows回收在PreDeleteItem保护后，再检查PostDeleteItem返回的实际�
 
 ## 开发工具检查点模型
 
+[本仓库的收尾检查](AGENT_TASK_MAP.md#task-closeout)复用指定任务首个完整 Git 快照和现有文件摘要。路径集合按实际存在的文件计算，未暂存删除与已暂存删除同样处理。用内容哈希判断日志和文件地图是否更新，修改权限位不算回填。跨工作树或范围不完整时单独核对。无需新增私有字段。
+
 [交接协议](../AGENT_HANDOFF.md) 使用 v2 状态（含 references），兼容原字节 v1 事件；首事件完整，后续 put/edit/drop 增量通过哈希链重建状态。CURRENT 是有预算的摘要，全文仍在 journal，INDEX 是定位投影；无语义变化不提交，只更新本任务视图，日志缓存仅在单次命令内有效。所有 project 共用私有根目录写锁，实例数据只在仓库外，不进入发票或 SQLite 主数据。
 
 功能约束按需读取：[提取与分类](rules/INVOICE_EXTRACTION.md)、[成本](rules/COST_ANALYSIS.md)、[做账](rules/BOOKKEEPING.md)、[税务设计](rules/TAX_WORKBENCH.md)。先按 [任务快速索引](AGENT_TASK_MAP.md#quick-lookup) 定位全部命中项，再读取规则全文及对应实现章节；AGENTS.md 保留全局必读规则。
@@ -224,6 +516,8 @@ Windows回收在PreDeleteItem保护后，再检查PostDeleteItem返回的实际�
 > 当前发行边界：候选树、Git 对象和托管面验证已通过，公开图只含脱敏根及其后代。`v0.3` Tauri 只增加壳/安装协议，不重写业务数据链。
 > 校验规则：精确的当前本地与 GitHub HEAD 以实时 Git 引用和双向差异为准。
 > 阅读目标：理解数据为什么这样组织、算法保护什么业务事实，以及失败时为什么宁可留空或待核对。
+
+<a id="sources"></a>
 
 ## 1. 先建立真值层级
 
@@ -260,7 +554,7 @@ flowchart TD
 | 做账业务状态 | 公司资料夹 `凭证/` 下的配置、目录、映射、状态、批次和日志 | 否，必须保护 | 严格 schema、跨进程写锁、revision/CAS；异常时保留原文件并停止写入 |
 | 可重建投影 | 普通 CSV/XLSX、成本明细 CSV、成本汇总 XLSX | 是 | 缺失、源变化或 schema 过期时重建 |
 | 运行状态 | PID、lock、processed、monitor/server status、日志、偏好 | 部分可恢复 | 多个文件各有用途，不能把诊断快照当唯一进程真值 |
-| SQLite | task/event；预留 settings/cache 仓储 | 可按用途恢复 | 不存发票主数据 |
+| SQLite | 任务、事件、通知、设置与缓存 | 可按用途恢复 | 不存发票主数据 |
 
 “源发票是事实”不等于自动识别永远正确。人工校正是显式覆盖层，不改源文件；下次重建先重新提取，再把覆盖层应用到投影。
 
@@ -298,6 +592,8 @@ flowchart TD
 做账模型使用稳定 `posting_key = SHA256(company_id + event_type + anchor_business_key)` 识别业务事件；科目、日期、规则、证据和完整分录进入 `proposal_revision_hash`，不能进入 posting key。这样规则变化只产生同一事件的新 revision，不会制造第二个可执行事件。审批和导出均复用 `VoucherExecutabilityValidator` 的结构化 `blockers[]`。
 
 Pydantic 模型不是数据库表。它们主要是跨模块和 API 契约；源发票主数据仍不进入 SQLite。
+
+<a id="file-formats"></a>
 
 ## 4. 文件格式与位置
 
@@ -354,7 +650,7 @@ CSV 使用 UTF-8 BOM 方便 Excel/WPS；XLSX 的活动 sheet 为“发票汇总�
 - `local_state/support_packages`：脱敏诊断支持包。
 - `local_state/companies.json`：多公司工作区的公司清单（WS-07），结构见 §4.8；不是发票主数据，也不改变活动 `watch_dir`。
 
-macOS 将这组可写运行态映射到用户的 Application Support，而不是 `.app/Contents`；TargetProfile 和投影语义不变。Windows 正式 core 仍使用包内运行态布局。平台差异只影响根位置，不改变各文件的真值角色。
+macOS 将这组可写运行态映射到用户的 Application Support，而不是 `.app/Contents`；TargetProfile 和投影语义不变。Windows Tauri EXE 使用 `%LOCALAPPDATA%\InvoiceHub`，独立 Windows core 使用包内配置。其发行默认值显式指向 `./运行状态`，缺少 `runtime_dir` 时导入器、启动器和 Python 均默认 `./runtime`。平台差异只影响根位置，不改变各文件的真值角色。
 
 Tauri `.invoicehub-monitor-recovery.json` 是 host-local recovery marker schema，不是发票、投影、SQLite 主数据、更新候选或安装授权。L10-D 将 marker root 固定为严格 backend identity 的 `runtime_dir`，只有 updater-enabled、released owned lifecycle 才能打开平台 store；启动恢复在 gate release 与 host manage 后发生，只有 monitor `running && ready` 才清 marker。失败保留 marker 和诊断 backend，不把异常当成无恢复义务。Unix store 使用 descriptor-pinned/no-follow primitive、目录 `flock` whole-operation serialization、锁内 stale re-read 与最终目录 sync；Windows store 使用 opened-handle-relative/no-reparse 操作。Windows 最小交叉编译仍只是 source 证据，不代表 runtime。
 
@@ -386,11 +682,11 @@ Lifecycle lease 是 host 运行态授权快照，不是可持久化业务状态�
 
 | 文件（`做账草稿/`，私有） | 结构与语义 |
 |---|---|
-| `申报数据.json` | `月度增值税.{YYYY-MM}.{状态, 应纳增值税, 城市维护建设税, 教育费附加, 地方教育附加, 来源}`、`季度税费.{YYYY-Qn}.{印花税, 企业所得税}`、`已抵扣进项发票.{发票号: 抵扣月份}`、`勾选清单已登记月份[]`、`抵扣依据.{月份: 来源或推断说明}`；首次运行从缴税回单预填已缴月份 |
+| `申报数据.json` | `月度增值税.{YYYY-MM}.{状态, 应纳增值税, 城市维护建设税, 教育费附加, 地方教育附加, 来源}`、`季度税费.{YYYY-Qn}.{印花税, 企业所得税}`、`已抵扣进项发票.{发票号: 抵扣月份}`、`勾选清单已登记月份[]`、`抵扣依据.{月份: 来源或推断说明}`、`银行科目`、`红字原票`。首次生成的申报金额留空 |
 | `凭证草稿_<起>_<止>.xlsx` | 说明；凭证审核（一行一条分录：审核、月份、凭证号、日期、摘要、科目编码、科目名称、借贷金额、数量、单位、供应商、对账单、回单/发票、待处理、置信度、依据、来源、隐藏槽位；原件列为超链接；页面“凭证草稿”（WS-05）只改已有行的摘要、科目编码与科目名称、借贷、供应商和审核列，以及整张凭证的月份 / 凭证号 / 日期（移月时取目标月已占用号的最大值 + 1，按本次保存的先后依次分配），带文件 SHA-256 revision 原子写回；记入期人工调整存 `做账草稿/记入期调整.json`（`{version, revision, invoices: {发票号: {month, reason, updated_at}}}`），生成参数存 `做账草稿/草稿生成参数.json`（表名 → 起止月、月末、读回文件）；页面重新生成同期表前完整备份到 `做账草稿/历史/凭证草稿_<起>_<止>_<时间>.xlsx`，新旧凭证按来源配对，导出签名不变的沿用审核，内容变了的只沿用摘要）；银行对账（月份、日期、收/支、金额、对方、用途、凭证号、状态、凭证摘要/说明、对账单、回单）；月度核对（对账单期初/收入/支出/期末、账套已入账收支、本次凭证收支、收支差额、结论、借贷合计、销项/进项/应纳增值税、发票测算应纳、申报与发票差异）；待补科目 |
 | `账套读回/序时账_<月>.txt` | 人工从捷锐“序时账”复制的已入账分录（私有），供 `--booked` 对账与补记；公司工作区进销存在请求时只读，用其库存商品分录累计期初（§4.8） |
 | `捷锐导入_<月>_<时间>.xlsx` | 列与官方模板一致（含数量、计量单位）；凭证字默认“记”，凭证号从该月草稿最小号起连续（未读回账套的月份即 001） |
-| `做账习惯.json` | `slots.{槽位: {code, name, supplier, updated_at}}`，来自已导出凭证的最终科目 |
+| `做账习惯.json` | `slots.{槽位: {code, name, supplier, updated_at}}`，仅未绑定来源的旧表导出继续写入 |
 | `已导出凭证.json` | `vouchers.{签名: {month, draft_no, file, exported_at}}`，签名 = 日期 + 排序后的（科目、借、贷、供应商） |
 
 生成顺序与规则：
@@ -460,6 +756,12 @@ Lifecycle lease 是 host 运行态授权快照，不是可持久化业务状态�
 - 读取到非 JSON、`schema_version != 1`、revision/列表结构错误或缺少 `id/name/root_dir/subdirs/taxpayer_periods`（或可选文件夹扩展字段损坏）的条目时返回 `COMPANY_REGISTRY_CORRUPT`，保留原文件并拒绝写入。
 - 子目录补建的 `plan_hash = SHA256(company_id, registry revision, 根路径键, [key, 路径键, action]..., directory_identities)`；`directory_identities` 对根和每级前缀保存 lstat 状态及设备 / inode，不含文件内容或目录 mtime（新增普通源文件不会误伤计划）。apply 在同一锁内重算并比对，逐层 mkdir 前复核现有 / 本次已建父路径身份，共享上级只建一次；链接 / junction（即使指向根内）与父路径文件阻断，同名替换使旧计划失效。执行中变化保留已建目录并列入 `failed`，不触碰既有文件；OS syscall 级并发及 Windows / 网络盘语义仍须平台实测。
 
+登记已有资料夹（WS-02，`services/company_detection.py`）
+
+- 六类名称匹配、额外目录发现和经典导航共用 `INTERNAL_DOSSIER_DIRS` 排除一级内部底稿。规范化当前输入路径，与清单保存的根路径忽略大小写比较。命中时沿用原相对路径。其他公司目录无需逐个访问。
+- 每个预览目录一次递归统计可见普通文件，按后缀合并图片及其他格式。跳过点开头的条目、Office 临时文件、符号链接和 junction。超过 20,000 项、2 秒或发生读取错误时返回 `file_count=null` 与空格式表。完整扫描无文件才返回零。确认登记和检查单个候选复核目录身份，跳过全量计数。
+- 流水候选范围为 PDF、XLSX、CSV，抵扣为 XLSX 与 PDF。仅标题的清单属期未知，有属期的零行清单保留月份和零笔。统计 PDF 沿用明确的税款或税收所属期，另支持「抵扣类勾选统计结果」下独立一行的「所属月份」年月。格式不全、区间或多页标签冲突时不建议移动。统计表可作月份线索，不能贡献清单行。
+
 按公司只读目录（WS-07 第 2 步，`services/company_views.py`）：
 
 - 每个子目录的投影身份就是它作为 `watch_dir` 时的 `target_profile_for(config, 子目录)`，因此曾经监控过该目录留下的 `runtime/targets/<id>/workspace/发票汇总.csv` 与目录内 `成本发票明细.csv` 会被找到。`target_profile_for` 是纯函数，读取不建任何目录。
@@ -489,6 +791,8 @@ WS-02 新建工作区（`company_setup.py`）沿用 schema v1 公司清单；独
        同一发票号同时出现在进项与销项、格式间日期不一致；来源目录过期/未汇总/不可用
 ```
 
+展示规则见[资料与票面引导](INTERFACES_AND_FLOWS.md#folder-guide)。`merged_copies` 在筛选前按方向统计，不能从文件数直接减出当前期间的计入张数。无完整汇总的绑定来源返回该侧数值与差额为空，未能执行的校验为 `null`。本地路径不可用或尚无汇总时，即使空集合算术校验通过，页面仍用「—」标出缺口。已汇总且本期确实没有计入记录时保留服务端零值。
+
 公司账簿的银行流水（WS-07 第 3 步银行部分，`services/company_bank.py`）：
 
 ```text
@@ -511,7 +815,7 @@ WS-02 新建工作区（`company_setup.py`）沿用 schema v1 公司清单；独
 
 ```text
 清单   进项抵扣目录下全部 .xlsx（有界列出，跳过 . 与 ~$，签名缓存），电子税务局“用途确认信息”导出：
-       “发票”表；首行“发票清单”；第 2 行 纳税人识别号 / 税款所属期(YYYYMM) / 纳税人名称；第 3 行表头，
+       “发票”表只读重置声明范围，按实际行列取非空行；首行“发票清单”；第 2 行 纳税人识别号 / 税款所属期(YYYYMM) / 纳税人名称；第 3 行表头，
        必须含 序号、勾选状态、数电发票号码、发票代码、发票号码、开票日期、销售方纳税人名称、金额、税额、有效抵扣税额；
        数据行到“合计”行为止；金额是 Excel 数字，经 str → Decimal 到分
        只有标题一格 → 空清单（当期没有勾选），文件里没有所属期，不按文件夹名推断
@@ -568,7 +872,7 @@ WS-02 新建工作区（`company_setup.py`）沿用 schema v1 公司清单；独
 
 工资社保（WS-05，`services/company_payroll.py`）：`申报数据.json` 的 `社保明细.{YYYY-MM}` = `{单位部分, 个人部分, 来源, 险种明细[{insurance, total, unit{count, wage, base, rate, due}, personal{...}}]}`；单位部分 / 个人部分为确认时各险种应缴费额之和（Decimal 到分），草稿计提只用这两个数。费率以小数存（16% → 0.16），显示时还原百分数；`--` 为空。核对：|单位应缴 + 个人应缴 − 合计| ≤ 0.01；单人时 |基数 × 费率（四舍五入到分）− 应缴| ≤ 0.01，多人时不核对费率。
 
-属期文件夹核对（WS-05，`services/source_move.py`）：文件期间只取内容（抵扣清单税款所属期 YYYYMM；对账单起止日期同月才算单一属期），文件夹名解析为（年或空, 月）只作对照，带年份时年月都相同、只有月份时月份相同即“相符”；建议目标优先取已有的同属期文件夹，否则新建 `YYYY-MM`。移动计划与逐文件日志为运行态，不是业务数据。
+属期文件夹核对（WS-05，`services/source_move.py`）：文件期间只取内容（抵扣清单或统计 PDF 的单一税款所属期，对账单及已映射表格起止日期须同月），文件夹名解析为（年或空, 月）只作对照，带年份时年月都相同、只有月份时月份相同即“相符”；建议目标优先取已有的同属期文件夹，否则新建 `YYYY-MM`。移动计划与逐文件日志为运行态，不是业务数据。
 
 同号检查（WS-04，`services/company_same_number.py`）：只用于没有勾稽关系的两个发票目录（可跨两家公司）。每边按 `selection_family_key` 合并（发票号码 → 文件名 20 位号码 → 源文件），有号码的按号码取交集；方向按目录（开具发票 = 本公司开出，成本发票 / 费用报销 = 本公司取得），两家公司且一方开出、一方取得为 `pair`，其余同号为 `duplicate`；价税合计取各格式唯一合法金额（不一致为冲突、只按号码参与），两边金额或销售方（`normalize_party`）不同单独标出；不按金额、日期或户名关联。
 
@@ -581,9 +885,9 @@ WS-02 新建工作区（`company_setup.py`）沿用 schema v1 公司清单；独
        命中多家 → ambiguous_flows；本公司（公司清单名称、发票上本方名称、对账单户名）→ own_account；
        其余 → non_invoice_flows（手续费、税费、工资、借款等）
 匹配   0. 红字发票冲销同一单位金额正好相反的蓝字发票（同额多张按开票先后），找不到原票的只冲减余额
-       1. 一笔流水 = 一张同额发票（同额多张按开票先后）
+       1. 先保留已复核的逐票分摊。未分摊流水与发票再按一对一同额匹配（同额多张按开票先后）
        2. 一笔流水 = 唯一一组 2—3 张发票合计相等（每单位最多取前 40 张未对上的票）；多于一组 → 不对应并提示
-       3. 剩余流水为“未逐笔对应”（部分收付、预付或退款），不分摊到发票
+       3. 剩余流水和部分未分摊额保留待核对，不推算关联，不用预付款抵未来发票
 范围   只用截至 end 的数据；start 之前的发票与流水进入期初，期初按 0 起算（从最早月份起，标注）
 校验   各单位期末合计 = 截至期末全部发票 − 全部收付（从原始清单复算）；
        本期流水：对上 + 未逐笔对应 + 非发票 + 户名不唯一 = 对账单笔数；
@@ -595,9 +899,10 @@ WS-02 新建工作区（`company_setup.py`）沿用 schema v1 公司清单；独
 ```text
 项目   发票号码 → 两个目录 成本发票明细.csv 的“备注项目名称”（成本投影从 PDF 文本或 XML <Remark> 提取“项目名称：xxx”）；
        先经重命名映射 aliases 解析，同一张票只有一个解析后名称才采用，多个名称 → conflict，列入未归属
-人工   公司资料夹根目录 项目归属.json：{version: 1, revision, invoices: {发票号码: {project, unassigned?, updated_at}}, aliases?: {原名: 目标名}}；
+人工   公司资料夹根目录 项目归属.json：{version: 1, revision, invoices: {发票号码: {project, unassigned?, updated_at}}, aliases?: {原名: 目标名}, rename_history?: [{action, from_name, to_name, updated_at, remark_count?, service_costs_updated?}]}；
        优先级：人工显式 unassigned=true（移出未归属） / 人工非空 project > aliases 映射后的备注名称；
-       空字符串清除人工条目并恢复备注；aliases 保持单跳无环（keys ∩ values == ∅），重命名同步重写人工值、折叠历史别名并可选同步 服务成本归集.json；
+       空字符串清除人工条目并恢复备注；aliases 保持单跳无环（keys ∩ values == ∅），重命名同步重写人工值、折叠历史别名、可选同步 服务成本归集.json 并追加 action="rename" 历史；
+       remove_alias 按 revision CAS 移除单条 aliases 映射并记录 action="remove_alias"，rename_history 保留最近至多 200 条且不回写历史人工条目或源发票；
        写入带 revision 与锁（PRICING_LOCK -> _projects._lock），损坏文件拒绝覆盖；重新汇总不读写它，源发票只读
 消费者 公司项目汇总、监控及非监控成本/开具目录发票列表、经典首页项目列、成本 V2 毛利/服务毛利均共用 project_fields(..., aliases)
 归集   与发票账簿同一家族、同一金额规则、同一期间过滤；未归属单列，不分摊
@@ -614,6 +919,8 @@ WS-02 新建工作区（`company_setup.py`）沿用 schema v1 公司清单；独
 删除   删除定义时逐个已登记且可用的公司资料夹移除该标签的标记，不可用的列入 purge_failed（读取时仍会隐藏）
 边界   不写源发票、CSV 或任何投影字段，不影响金额、状态与勾选合计；损坏文件拒绝读写
 ```
+
+<a id="sqlite"></a>
 
 ## 5. SQLite schema 与真实使用情况
 
@@ -653,9 +960,10 @@ CREATE TABLE IF NOT EXISTS cache (
 
 | 表 | 当前仓储能力 | 当前主要消费者 | 结论 |
 |---|---|---|---|
-| `tasks` | create/update/get | 手动重建、发票重命名、任务查询 API | 已投入使用 |
-| `events` | append/list-after/bounds | monitor、AppState、SSE、诊断 | 已投入使用 |
-| `settings` | get/set 和 JSON 包装 | 当前没有主要业务调用者 | 仓储已实现，不能宣称设置已迁入 SQLite |
+| `tasks` | create/update/get | 手动重建、重命名、Agent 读取授权与税务提案 | 已投入使用 |
+| `events` | append/list-after/bounds | monitor、SSE、Agent 事件订阅与审计 | 已投入使用 |
+| `settings` | get/set 和 JSON 包装 | 开发版 Agent 配对元数据、访问规则、调用计数 | 明文令牌保存在私有文件中 |
+| `notifications` | 应用内通知与已读状态 | 侧栏红点与图标 | 与 Agent 活动审计分开 |
 | `cache` | 只有表结构，仓储没有主要读写 API | 无 | 预留能力，不是发票缓存真值 |
 
 事务由 `session()` 上下文在正常返回时 commit，最后总会 close。当前没有跨表外键；`events.task_id` 是关联信息但没有数据库级 foreign key。SQLite 任何时候都不能新增发票主表来替代源文件，除非产品边界和 `AGENTS.md` 先正式变更。
@@ -692,6 +1000,8 @@ updated = intersection 中 mtime_ns 或 size 不同的路径
 这样 60 秒周期检查不必重读全部发票正文。代价是极端情况下“内容改变但 mtime 和 size 完全相同”不会被识别；手动强制重建可绕过。Watchdog 事件也不直接决定修改结果，只触发同一签名检查，避免重复/临时事件导致无谓全量解析。
 
 关联测试：`test_monitor_sync_rebuilds_outputs_and_processed_state`、坏 processed 恢复、daemon 文件事件测试。
+
+<a id="extraction"></a>
 
 ## 7. 票头提取与准确性算法
 
@@ -819,6 +1129,8 @@ score     = int(amount_ok) + int(tax_ok)  # 0..2
 同一家族依次分析 XML/OFD/PDF，但最终选择键是：校验分数、是否有行、是否非失败/跳过、格式优先级。也就是说，结构化格式不是无条件胜出；一个金额税额都失败的 XML 不能压过校验通过的 PDF。完全并列时才按 XML > OFD > PDF。
 
 未选中的尝试仍用于诊断；最佳候选未通过时，说明中附同票候选摘要。测试：`test_same_family_prefers_candidate_passing_amount_and_tax`、并列格式优先测试、结构化 XML 优先测试。
+
+<a id="costs"></a>
 
 ## 9. 成本均价和开票参考
 
@@ -1105,3 +1417,11 @@ OFD 从 `OFD.xml/DocRoot → Document.xml/Pages` 读取真实页数，仅接受�
 [设计 §11—12](../SERVER_CONNECTION_AND_CACHE_DESIGN.md)补充 SourceBinding 按来源/公司/目录/绑定版本隔离，各领域读取同一完整 generation；未归属不计入公司，人工覆盖不是可丢弃缓存。连续授权变更日志可跳过重连枚举，新增/修改更新同一文件身份，显式 tombstone 才移出投影；游标与完整代际共同提交，断档/失效回到轻量完整核对。标准 SMB/SFTP 无可靠续接时仍可能 O(N) 元数据核对，未变正文不再解析。仅设计，当前无新增生产 schema 或业务算法。
 
 右侧原型的目录选择只在已连接根内切换读取范围，统计含该目录及子目录；路径匹配按完整段边界，不用相邻字符串前缀混合目录。目录选择不改 source_id/根或已发布缓存代际，切换/重新打开不触发正文解析。空目录/不支持内容、筛选无匹配与尚无缓存分别提示；当前没有跨模块业务接入。
+
+## 2026-12-15 收口数据口径
+
+- 开票参考分组：页面与工作簿统一用 `发票代码(**内文字)`、`内部项目名称`、`规格型号`、`单位` 的空白折叠值（`_reference_key_values`）分组并生成状态键；`merged_status_item` 在 `member_keys` 间按已开数量/合计数量分摊已开数量与三项已开快照。`invoice_status` 由当前数量经 `_invoice_status` 现算，不读保存的状态文字。`_decimal_text` 与金额解析容错仍按各模块原语义，不在本批改变。
+- 公司税务画像：`region_code` 为 ASCII 6 位数字字符串（空=未知，拒收非字符串与全角数字）、`accounting_standard` ∈ {`small_business`, `enterprise`}（空=未知）、`industry` ≤60 非控制字符（含拒 `\x7f`），创建/检测预校验/更新/读回统一校验；匹配文档时地区码取精确地区码 + 本省 `XX0000` + 全国 `000000`，标签取字面相同的纳税人标签 / 会计准则中文名 / 行业，缺失维度列 `unavailable_dimensions`。税费种认定仍未知。
+- 公司级解读笔记：`<公司资料夹>/税务解读笔记/<note_id>.md`，独立于 `runtime/local_state/tax_kb/notes`，清缓存不删；经 `company_views.require_local_source` 拒写只读服务器来源（`409 TAX_KB_COMPANY_SOURCE_READONLY`），按规范目录缓存共享 `RLock`，支持 `PUT` 与可选 `DELETE ?revision=` CAS 及 `related_docs` 内容哈希验鲜，回收站失败禁降级永久 `unlink()`（`409 TAX_KB_NOTE_TRASH_UNAVAILABLE`），在 `exists()` 前拦截悬空与祖先符号链接，写路由拒 JSON 重复键（400）与空串 `company_id`（404），写成功后再执行全局 `pin_related_docs`。可含本公司名称/税号，全局笔记仍零 PII。
+- 开票状态文件：`开票核准档案.json`、`开票草稿暂存.json`、`成本开票预估.json` 各 2 MiB 上限；`GET .../invoicing/storage` 单次 `lstat` 与 junction 检查返回 `used_bytes/limit_bytes/ratio/level`（≥0.8 warning，≥1.0 blocked），对符号链接或非普通文件 fail-closed 拒读。`开票草稿暂存.json` 到限写时，先在内存预检裁剪后活动状态 ≤2 MiB 并预规划分卷，再按绑定根目录 `expected_identity` 与 junction 校验把 `draft_revision == 3` 且 COST-08 回执 `stage_hash` 一致的已确认记录写入 `开票草稿暂存.历史/卷-NNNN.json`（正则 `\d{4,}`，每卷 ≤2 MiB，`revision` 为卷内 `draft_revision` 之和）并逐卷读回验证（失败仅回滚本次新建卷、不改活动文件），最后重算活动 `revision` 并原子替换活动文件；读取合并活动与各卷（历史卷拒绝非终态记录，且校验活动与历史重叠计划内容完全一致），写前跨卷查重票号/计划摘要。`draft_volume_count` 由该目录卷文件数只读计算。
+- 电税可用额度：`credit_quota` 来自本公司 etax `state`，页面以 `period/available/total` 与 `revision` 只读展示（非本期标警示，遇 `ETAX_RECOVERY_REQUIRED` 单独提醒，重载先清旧值且卸载防晚到覆写）；不写 `PlanRequest.available_credit`，不写回档案。

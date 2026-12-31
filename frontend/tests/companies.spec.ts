@@ -6,6 +6,8 @@ import App from "../src/App.vue";
 import { money } from "../src/format";
 import { createAppRouter } from "../src/router";
 import PeriodFolderCheck from "../src/components/PeriodFolderCheck.vue";
+import CompanyLedger from "../src/components/CompanyLedger.vue";
+import CompanyOverview from "../src/components/CompanyOverview.vue";
 import type { Company } from "../src/api/types";
 
 const SUBDIRS = [
@@ -68,13 +70,59 @@ function defaultResponse(url: string, method: string, revision: number): [number
   return [404, { detail: `unexpected ${method} ${url}` }];
 }
 
-async function mountCompanies(stubs = {}) {
+async function mountCompanies(stubs = {}, autoSelect = true) {
   setActivePinia(createPinia());
   const router = createAppRouter(createMemoryHistory());
   await router.push("/companies");
   const wrapper = mount(App, { global: { plugins: [router], stubs }, attachTo: document.body });
   await flushPromises();
+  if (autoSelect) {
+    const pick = wrapper.findAll(".company-wall button").find((item) => item.text().includes("甲公司"));
+    if (pick) {
+      await pick.trigger("click");
+      await flushPromises();
+    }
+  }
   return wrapper;
+}
+
+async function openSection(wrapper: Awaited<ReturnType<typeof mountCompanies>>, section: "directories" | "ledger" | "projects" | "settings" | "compare" | "vouchers" | "payroll") {
+  if (section === "settings") {
+    await wrapper.get(".company-settings-action").trigger("click");
+    await flushPromises();
+    return;
+  }
+  if (section === "directories") {
+    await wrapper.get('.rail a[href="/data"]').trigger("click");
+    await flushPromises();
+    return;
+  }
+  if (section === "ledger" || section === "projects") {
+    await wrapper.get('.rail a[href="/data"]').trigger("click");
+    await flushPromises();
+    const label = section === "ledger" ? "发票账簿" : "项目";
+    await wrapper.findAll(".pillar-menu button").find((b) => b.text() === label)!.trigger("click");
+    await flushPromises();
+    return;
+  }
+  if (section === "compare") {
+    await wrapper.get('.rail a[href="/review"]').trigger("click");
+    await flushPromises();
+    await wrapper.findAll(".pillar-menu button").find((b) => b.text() === "抵扣核对")!.trigger("click");
+    await flushPromises();
+    return;
+  }
+  if (section === "vouchers") {
+    await wrapper.get('.rail a[href="/bookkeeping"]').trigger("click");
+    await flushPromises();
+    return;
+  }
+  if (section === "payroll") {
+    await wrapper.get('.rail a[href="/bookkeeping"]').trigger("click");
+    await flushPromises();
+    await wrapper.findAll(".pillar-menu button").find((b) => b.text() === "工资社保")!.trigger("click");
+    await flushPromises();
+  }
 }
 
 afterEach(() => {
@@ -84,17 +132,20 @@ afterEach(() => {
 });
 
 describe("companies module", () => {
-  it("lists companies, opens the monitored one and shows directory states", async () => {
+  it("lists companies, asks for explicit multi-company selection and shows directory states", async () => {
     stubBackend();
-    const wrapper = await mountCompanies();
-    expect(wrapper.findAll(".ws-row--company .ws-label").map((item) => item.text())).toEqual(["乙公司", "甲公司"]);
-    // The monitored company opens as the first tab; the sidebar footer names the one watched folder.
+    const wrapper = await mountCompanies({}, false);
+    expect(wrapper.findAll(".favorites .ws-row--company .ws-label").map((item) => item.text())).toEqual(["乙公司", "甲公司"]);
+    expect(wrapper.find(".company-wall").exists()).toBe(true);
+    await wrapper.findAll(".company-wall button").find((item) => item.text().includes("甲公司"))!.trigger("click");
+    await flushPromises();
+    // Selecting 甲公司 opens its company tab; the sidebar footer names the one watched folder.
     expect(wrapper.get('.ws-tab [aria-selected="true"]').text()).toContain("甲公司");
     expect(wrapper.get(".ws-status").text()).toContain("甲公司 · 成本发票");
     expect(wrapper.get(".detail-header h2").text()).toContain("甲公司");
     expect(wrapper.text()).toContain("补建缺失子目录（1）");
     const states = wrapper.findAll(".fresh").map((cell) => cell.text());
-    expect(states).toEqual(["监控中", "目录缺失"]);
+    expect(states).toEqual(["当前监控目录", "目录缺失"]);
   });
 
   it("creates a company with the current revision and no assumed taxpayer type", async () => {
@@ -106,7 +157,9 @@ describe("companies module", () => {
         : undefined;
     });
     const wrapper = await mountCompanies();
-    await wrapper.get("button.ws-add").trigger("click");
+    await wrapper.get("button.company-trigger").trigger("click");
+    await flushPromises();
+    await wrapper.get(".company-popover button.ws-add").trigger("click");
     // The wizard is a prototype dialog teleported to <body>, not a home tab.
     const form = new DOMWrapper(document.body.querySelector<HTMLFormElement>('form[aria-label="新建公司"]')!);
     await form.get('[aria-label="公司名称"]').setValue("丙公司");
@@ -119,9 +172,9 @@ describe("companies module", () => {
     const post = calls.find((call) => call.method === "POST" && call.url === "/api/v1/companies");
     expect(post?.body).toEqual({ name: "丙公司", root_dir: "/合成/丙", taxpayer_periods: [], revision: 3, plan_hash: "h1", create_missing: [], subdirs: { cost_invoice_dir: "成本发票", issued_invoice_dir: "开具发票" } });
     expect(wrapper.text()).toContain("识别到 1 个已有子目录");
-    // The dialog closes, the result shows as a toast and the new company opens as a tab.
+    // The dialog closes, the result shows as a toast and the new company opens in its own tab group.
     expect(document.body.querySelector('form[aria-label="新建公司"]')).toBeNull();
-    expect(wrapper.findAll(".ws-tab__title").map((item) => item.text())).toEqual(["甲公司", "丙公司"]);
+    expect(wrapper.findAll(".ws-tab__title").map((item) => item.text())).toEqual(["丙公司"]);
   });
 
   it("reloads the list after a revision conflict instead of overwriting", async () => {
@@ -129,7 +182,7 @@ describe("companies module", () => {
       init.method === "PATCH" ? [409, { ok: false, detail: "公司清单已被修改", error: { code: "COMPANY_REVISION_CONFLICT" } }] : undefined,
     );
     const wrapper = await mountCompanies();
-    await wrapper.get("#company-tab-settings").trigger("click");
+    await openSection(wrapper, "settings");
     const before = calls.filter((call) => call.url === "/api/v1/companies" && call.method === "GET").length;
     await wrapper.get('form[aria-label="公司设置"]').trigger("submit");
     await flushPromises();
@@ -166,7 +219,7 @@ describe("companies module", () => {
     stubBackend();
     const wrapper = await mountCompanies();
     expect(calls.filter((call) => call.url.includes("/ledger"))).toHaveLength(1); // overview uses the same server ledger
-    await wrapper.get("#company-tab-ledger").trigger("click");
+    await openSection(wrapper, "ledger");
     await flushPromises();
     expect(wrapper.get(".checks").classes()).toContain("checks--failed");
     expect(wrapper.get(".checks").attributes("open")).toBeDefined(); // a failure is never collapsed
@@ -174,6 +227,82 @@ describe("companies module", () => {
     expect(wrapper.text()).toContain("1,234,567.80");
     expect(wrapper.text()).toContain("金额对不上");
     expect(wrapper.text()).toContain("票面口径");
+  });
+
+  it("distinguishes a missing local summary from an empty period and labels a stale result", async () => {
+    const input = { ...DIRECTORIES[0], active: false, relative_path: "采购/电子票", freshness: { state: "stale" } };
+    const output = { ...DIRECTORIES[1], status: "present", freshness: { state: "never_built" } };
+    const book = { ...LEDGER, checks: [], checks_ok: true, sources: { input, output },
+      totals: { ...LEDGER.totals, output: LEDGER.undated.output }, merged_copies: { input: 2, output: 0 } };
+    stubBackend(url => url.includes("/ledger") ? [200, book] : undefined);
+    const wrapper = await mountCompanies();
+    const overview = wrapper.get(".company-overview");
+    expect(overview.findAll(".overview-figure__val").map(value => value.text())).toEqual(["—", "123.46 万", "—"]);
+    expect(overview.text()).toContain("上次汇总，待更新");
+    expect(overview.text()).toContain("尚无汇总");
+    expect(overview.get(".ledger-guide").text()).toMatch(/采购\/电子票.*金额待核 1 张.*合并副本 2 份/);
+    expect(overview.find(".overview-rhythm").exists()).toBe(false);
+    await openSection(wrapper, "ledger");
+    const ledger = wrapper.get("section[aria-label=发票账簿]");
+    expect(ledger.get(".checks").text()).toContain("来源不完整");
+    expect(ledger.get(".ledger tfoot").findAll("td")[4]!.text()).toBe("—");
+    expect(ledger.get(".ledger tfoot").findAll("td")[8]!.text()).toBe("—");
+    wrapper.unmount();
+  });
+
+  it("keeps the usable side when server checks are pending, without inventing a failed check", async () => {
+    setActivePinia(createPinia());
+    const unknown = { count: null, pretax: null, tax: null, total: null };
+    const output = { ...DIRECTORIES[1], status: "present", source_kind: "server_source", source_name: "合成来源", freshness: { state: "never_built" } };
+    const book = { ...LEDGER, sources: { input: DIRECTORIES[0], output }, checks_ok: null,
+      checks: [{ code: "output_total_sum", ok: null, message: "销项核对" }],
+      periods: [], totals: { input: TOTALS, output: unknown, face_difference_pretax: null },
+      merged_copies: { input: 0, output: null }, out_of_range: { input: 0, output: null } };
+    stubBackend(url => url.includes("/ledger") ? [200, book] : undefined);
+    const overview = mount(CompanyOverview, { props: { company: { ...COMPANY, bound_source_roles: ["issued_invoice_dir"] } as Company } });
+    const wrapper = mount(CompanyLedger, { props: { company: COMPANY as Company } });
+    await flushPromises();
+    expect(overview.text()).not.toMatch(/核对有出入|立即更新|核对存在出入/);
+    expect(overview.text()).toContain("服务器尚无完整汇总");
+    expect(overview.text()).toContain("本地路径可用 1/1 个 · 只读绑定 1 个");
+    expect(overview.get(".overview-sources").text()).toContain("服务器只读");
+    expect(overview.text()).not.toContain("标准资料目录缺失");
+    expect(overview.text()).toContain("进 1 / 销 —");
+    expect(wrapper.get(".ledger-guide").text()).toContain("合成来源");
+    expect(wrapper.get(".ledger tfoot").text()).toContain("1,234,567.80");
+    expect(wrapper.text()).not.toMatch(/null|✗|金额核对有出入/);
+    expect(wrapper.get(".checks").text()).toContain("待核对");
+    overview.unmount();
+    wrapper.unmount();
+  });
+
+  it("keeps the accepted period on screen while filters are edited, refreshed, or rejected", async () => {
+    const book = { ...LEDGER, undated: { ...LEDGER.undated, input: TOTALS }, start: "", end: "" };
+    stubBackend(url => {
+      if (!url.includes("/ledger")) return;
+      if (url.includes("start=2026-08")) return [422, { detail: "开始月份不能晚于结束月份" }];
+      return [200, url.includes("end=2026-07") ? { ...book, end: "2026-07" } : book];
+    });
+    const wrapper = mount(CompanyLedger, { props: { company: COMPANY as Company } });
+    await flushPromises();
+    await wrapper.get('[aria-label="结束月份"]').setValue("2026-07");
+    expect(wrapper.text()).toContain("筛选条件已更改");
+    expect(wrapper.get(".row--muted").text()).toContain("已计入合计");
+    window.dispatchEvent(new CustomEvent("workspace:company-refreshed", { detail: { companyId: COMPANY.id } }));
+    await flushPromises();
+    expect(calls.at(-1)!.url).not.toContain("end=");
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+    expect(wrapper.get(".row--muted").text()).toContain("限定期间时不计入合计");
+    await wrapper.get('[aria-label="开始月份"]').setValue("2026-08");
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+    expect(wrapper.text()).toMatch(/最早 至 2026-07.*保留上次结果/);
+    await wrapper.get('[aria-label="开始月份"]').setValue("");
+    await wrapper.get('[aria-label="结束月份"]').setValue("");
+    expect(wrapper.text()).toContain("所选期间外");
+    expect(wrapper.get(".row--muted").text()).toContain("限定期间时不计入合计");
+    wrapper.unmount();
   });
 
   it("shows a bank month without a statement as missing, never as zero", async () => {
@@ -195,7 +324,7 @@ describe("companies module", () => {
     };
     stubBackend((url) => (url.includes("/ledger") ? [200, { ...LEDGER, checks_ok: true, checks: [], bank }] : undefined));
     const wrapper = await mountCompanies();
-    await wrapper.get("#company-tab-ledger").trigger("click");
+    await openSection(wrapper, "ledger");
     await flushPromises();
     const section = wrapper.get('[aria-label="银行流水"]');
     expect(section.get(".checks").classes()).toContain("checks--failed");
@@ -211,7 +340,7 @@ describe("companies module", () => {
     const bank = { path: "/合成/甲/银行流水", status: "missing", state: "missing_dir", message: "目录不存在或不可用。" };
     stubBackend((url) => (url.includes("/ledger") ? [200, { ...LEDGER, bank }] : undefined));
     const wrapper = await mountCompanies();
-    await wrapper.get("#company-tab-ledger").trigger("click");
+    await openSection(wrapper, "ledger");
     await flushPromises();
     const section = wrapper.get('[aria-label="银行流水"]');
     expect(section.text()).toContain("目录不存在或不可用。");
@@ -235,7 +364,7 @@ describe("companies module", () => {
     // The overview gallery reads bank-flow pairs; the 勾稽 deduction pair loads on first open.
     const deduction = (call: { url: string }) => call.url.includes("/compare") && call.url.includes("b=input_deduction_dir");
     expect(calls.some(deduction)).toBe(false);
-    await wrapper.get("#company-tab-compare").trigger("click");
+    await openSection(wrapper, "compare");
     await flushPromises();
     const url = calls.find(deduction)!.url;
     expect(url).toContain("a=cost_invoice_dir");
@@ -265,7 +394,7 @@ describe("companies module", () => {
     };
     stubBackend((url) => (url.includes("b=issued_invoice_dir") ? [200, inventory] : undefined));
     const wrapper = await mountCompanies();
-    await wrapper.get("#company-tab-compare").trigger("click");
+    await openSection(wrapper, "compare");
     await flushPromises();
     await wrapper.get('select[aria-label="比较关系"]').setValue("inventory");
     await flushPromises();
@@ -305,7 +434,7 @@ describe("companies module", () => {
     };
     stubBackend((url) => (url.includes("b=issued_invoice_dir") ? [200, inventory] : undefined));
     const wrapper = await mountCompanies();
-    await wrapper.get("#company-tab-compare").trigger("click");
+    await openSection(wrapper, "compare");
     await flushPromises();
     await wrapper.get('select[aria-label="比较关系"]').setValue("inventory");
     await flushPromises();
@@ -345,7 +474,7 @@ describe("companies module", () => {
     });
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     const wrapper = await mountCompanies({ CompareGallery: true });
-    await wrapper.get("#company-tab-compare").trigger("click");
+    await openSection(wrapper, "compare");
     await flushPromises();
     await wrapper.get('select[aria-label="比较关系"]').setValue("inventory");
     await flushPromises();
@@ -392,7 +521,7 @@ describe("companies module", () => {
     };
     stubBackend((url) => (url.includes("b=bank_flow_dir") ? [200, settlement] : undefined));
     const wrapper = await mountCompanies();
-    await wrapper.get("#company-tab-compare").trigger("click");
+    await openSection(wrapper, "compare");
     await flushPromises();
     await wrapper.get('select[aria-label="比较关系"]').setValue("payable");
     await flushPromises();
@@ -434,7 +563,7 @@ describe("companies module", () => {
       return undefined;
     });
     const wrapper = await mountCompanies();
-    await wrapper.get("#company-tab-projects").trigger("click");
+    await openSection(wrapper, "projects");
     await flushPromises();
     const table = wrapper.get('table[aria-label="项目汇总"]');
     expect(table.text()).toContain("未归属");
@@ -629,7 +758,7 @@ describe("companies module", () => {
       return undefined;
     });
     const wrapper = await mountCompanies();
-    await wrapper.get("#company-tab-vouchers").trigger("click");
+    await openSection(wrapper, "vouchers");
     await flushPromises();
     const card = () => wrapper.get('[aria-label="2026-06 第 002 号凭证"]');
     expect(card().get("tfoot").text()).toContain("借贷不平");
@@ -668,7 +797,7 @@ describe("companies module", () => {
       return undefined;
     });
     const wrapper = await mountCompanies();
-    await wrapper.get("#company-tab-vouchers").trigger("click");
+    await openSection(wrapper, "vouchers");
     await flushPromises();
     expect(wrapper.get('table[aria-label="库存核对"]').text()).toContain("7.5");
     const card = wrapper.get('[aria-label="2026-06 第 002 号凭证"]');
@@ -696,16 +825,16 @@ describe("companies module", () => {
         { key: "ningmeng", label: "柠檬云", status: "experimental", note: "表头来自第三方模板", file_suffix: ".xlsx" },
         { key: "template:缺列.xlsx", label: "缺列", status: "custom", note: "", file_suffix: ".xlsx", usable: false, missing: ["凭证号"] },
       ] }];
-      if (url.endsWith("/export") && JSON.parse(String(init.body)).dry_run) return [200, { format: "jierui", columns: ["日期", "金额"], unmatched: [], sample_rows: [["2026-05-30", "10.00"]], months: [{ month: "2026-06", approved: 1, blocked_reason: "科目不存在" }] }];
+      if (url.endsWith("/export") && JSON.parse(String(init.body)).dry_run) return [200, { format: "jierui", plan:[{month:"2026-05",count:1,total:"10.00",first:1,last:1,numbers:["001"]}], columns: ["日期", "金额"], unmatched: [], sample_rows: [["2026-05-30", "10.00"]], months: [{ month: "2026-06", approved: 1, pending: 0, excluded: 0, duplicates: 0, blocked_reason: "科目不存在" }] }];
       if (url.endsWith("/export")) return [200, { ok: true, name: NAME, files: ["捷锐导入_2026-05_20261113_101010.xlsx"], exported: 1, skipped: 1, learned: 0,
         errors: [{ voucher: "2026-06 第001号", errors: ["第 3 行 科目 1002 不存在、未启用或不是末级"] }], blocked_months: ["2026-06"], warnings: [], duplicates: [] }];
       if (url.includes("/voucher-drafts/") && (init.method ?? "GET") === "GET") return [200, payload];
       return undefined;
     });
     const wrapper = await mountCompanies();
-    await wrapper.get("#company-tab-vouchers").trigger("click");
+    await openSection(wrapper, "vouchers");
     await flushPromises();
-    const exportButton = () => wrapper.findAll("button").find((button) => button.text() === "导出已审核…")!;
+    const exportButton = () => wrapper.findAll("button").find((button) => button.text().startsWith("导出凭证（"))!;
     // Unsaved edits: export would not include them, so it waits for a save.
     await wrapper.get('input[aria-label="第 2 行摘要"]').setValue("改过");
     expect(exportButton().attributes("disabled")).toBeDefined();
@@ -713,6 +842,7 @@ describe("companies module", () => {
     await wrapper.findAll("button").find((button) => button.text() === "重新读取")!.trigger("click");
     await flushPromises();
     await exportButton().trigger("click");
+    await flushPromises();
     const panel = new DOMWrapper(document.body.querySelector<HTMLElement>('[aria-label="导出已审核凭证"]')!); // dialog teleported to <body>
     const confirm = () => panel.findAll("button").find((button) => button.text() === "确认导出")!;
     expect(confirm().attributes("disabled")).toBeDefined(); // 制单人 is required
@@ -746,18 +876,19 @@ describe("companies module", () => {
       if (url.endsWith("/voucher-drafts") && method === "POST") {
         generated = true;
         return [200, { ok: true, name: NAME, tax_file_created: false, vouchers: 12, low_confidence: 1, missing_accounts: 0, backup: "历史/凭证草稿_2026-07_2026-09_20261113_101010.xlsx",
-          carried: { kept: ["2026-07 第 001 号 购钢材-林函"], review_again: ["2026-08 第 003 号 销售钢材-银洲"], new: [], gone: [], summaries_kept: 2 } }];
+          carried: { kept: ["2026-07 第 001 号 购钢材-示例供应商"], review_again: ["2026-08 第 003 号 销售钢材-示例客户"], new: [], gone: [], summaries_kept: 2 } }];
       }
       if (url.endsWith("/voucher-drafts")) return [200, { ok: true, drafts: generated ? [{ name: NAME }] : [], inputs }];
       if (url.includes("/voucher-drafts/")) return [200, { ok: true, name: NAME, revision: "r1", books_error: "", vouchers: [], approved: 0, blocked: 0, sheets: [], current_month: "2026-11" }];
       return undefined;
     });
     const wrapper = await mountCompanies();
-    await wrapper.get("#company-tab-vouchers").trigger("click");
+    await openSection(wrapper, "vouchers");
     await flushPromises();
     expect(wrapper.text()).toContain("点“生成草稿…”生成");
     await wrapper.findAll("button").find((button) => button.text() === "生成草稿…")!.trigger("click");
-    const panel = wrapper.get('[aria-label="生成凭证草稿"]');
+    await flushPromises();
+    const panel = new DOMWrapper(document.body.querySelector<HTMLElement>('[role="dialog"][aria-label="生成凭证草稿"]')!);
     expect(panel.get('input[aria-label="结束月份"]').attributes("max")).toBe("2026-11");
     expect((panel.get('select[aria-label="科目表"]').element as HTMLSelectElement).value).toBe("科目表_2026-10-20.json"); // newest snapshot
     await panel.get('input[aria-label="起始月份"]').setValue("2026-07");
@@ -771,7 +902,7 @@ describe("companies module", () => {
     expect(result.text()).toContain("旧表已备份到 做账草稿/历史/");
     expect(result.text()).toContain("沿用审核 1 张、沿用改过的摘要 2 行");
     expect(result.text()).toContain("需要重新审核 1 张");
-    expect(calls.some((call) => call.url.endsWith(`/voucher-drafts/${encodeURIComponent(NAME)}`))).toBe(true); // the new table is opened
+    expect(calls.some((call) => call.url.endsWith(`/voucher-drafts/${encodeURIComponent(NAME)}?compact=true`))).toBe(true); // the new table is opened
   });
 
   it("rebooks an invoice to another period, regenerates and shows it as cross-period", async () => {
@@ -799,18 +930,22 @@ describe("companies module", () => {
       return undefined;
     });
     const wrapper = await mountCompanies();
-    await wrapper.get("#company-tab-vouchers").trigger("click");
+    await openSection(wrapper, "vouchers");
     await flushPromises();
     const card = () => wrapper.get('[aria-label="2026-07 第 001 号凭证"], [aria-label="2026-08 第 001 号凭证"]');
     expect(card().get(".voucher__source").text()).toContain("开票 2026-07-10");
     expect(card().get(".voucher__source .tag").text()).toBe("同期");
+    await wrapper.findAll(".voucher-list button").find((b) => b.text().includes("002"))!.trigger("click");
+    await flushPromises();
     expect(wrapper.get('[aria-label="2026-07 第 002 号凭证"] .voucher__source').text()).toContain("不能单独改记入期");
+    await wrapper.findAll(".voucher-list button").find((b) => b.text().includes("001"))!.trigger("click");
+    await flushPromises();
     await card().findAll("button").find((button) => button.text() === "改记入期")!.trigger("click");
     const group = wrapper.get('[aria-label="改记入期 2026-07 第 001 号凭证"]');
     await group.get('input[aria-label="记入期"]').setValue("2026-08");
     await group.findAll("button").find((button) => button.text() === "保存并重新生成")!.trigger("click");
     await flushPromises();
-    expect(calls.find((call) => call.url.endsWith("/rebook"))!.body).toEqual({ revision: 4, number, month: "2026-08", reason: "次月到票" });
+    expect(calls.find((call) => call.url.endsWith("/rebook"))!.body).toEqual({ revision: 4, draft_revision: "r1", number, month: "2026-08", reason: "次月到票" });
     expect(wrapper.text()).toContain("已改记入 2026-08，草稿已重新生成");
     expect(card().attributes("aria-label")).toBe("2026-08 第 001 号凭证");
     expect(card().get(".voucher__source .tag").text()).toBe("跨期");
@@ -870,7 +1005,7 @@ describe("companies module", () => {
       return undefined;
     });
     const wrapper = await mountCompanies();
-    await wrapper.get("#company-tab-payroll").trigger("click");
+    await openSection(wrapper, "payroll");
     await flushPromises();
     const table = wrapper.get('[aria-label="2026-08 社保费应缴明细"]');
     expect(table.findAll("thead tr")[0]!.text()).toContain("单位部分");

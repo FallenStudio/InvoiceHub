@@ -150,7 +150,7 @@ async function confirmCreate(): Promise<void> {
       plan_hash: createPlan.value.plan_hash,
     });
     window.dispatchEvent(new CustomEvent("workspace:company-refreshed", { detail: { companyId: props.company.id } }));
-    toast(`已新建文件夹「${createPlan.value.label}」`, "info", 3000);
+    toast(`已新建文件夹「${createPlan.value.label}」`);
     emit("done", result.folder_id);
   } catch (cause) {
     error.value = cause instanceof ApiError && cause.code === "COMPANY_PLAN_STALE"
@@ -176,7 +176,7 @@ async function confirmImport(): Promise<void> {
       role: importRole.value,
     });
     window.dispatchEvent(new CustomEvent("workspace:company-refreshed", { detail: { companyId: props.company.id } }));
-    toast(`已导入文件夹「${importLabel.value.trim() || importPath.value.trim()}」`, "info", 3000);
+    toast(`已导入文件夹「${importLabel.value.trim() || importPath.value.trim()}」`);
     emit("done", result.folder_id);
   } catch (cause) {
     error.value = errorText(cause);
@@ -192,7 +192,7 @@ async function restoreDefault(key: string, label: string): Promise<void> {
   try {
     await companies.restoreFolder(props.company.id, key);
     window.dispatchEvent(new CustomEvent("workspace:company-refreshed", { detail: { companyId: props.company.id } }));
-    toast(`已恢复显示默认文件夹「${label}」`, "info", 2800);
+    toast(`已恢复显示默认文件夹「${label}」`);
     await loadDiscover();
     if (!hiddenDefaults.value.length) emit("done", key);
   } catch (cause) {
@@ -259,7 +259,7 @@ onBeforeUnmount(() => { ++generation; ++pickGeneration; });
     </div>
 
     <div v-else-if="mode === 'import'" class="folder-modal-body">
-      <p class="overview-notice"><span>可导入公司资料夹内已有文件夹，也可跨路径导入本机其它位置的文件夹。导入只记录路径与功能指向，绝不移动、修改或删除原文件。</span></p>
+      <p class="overview-notice"><span>可导入公司资料夹内或本机其他位置的文件夹。导入只记录路径与用途，原文件留在原处。自定义目录独立查看，同用途资料不会自动并入主目录。</span></p>
 
       <div v-if="loading" class="muted" role="status" aria-busy="true">正在扫描公司资料夹内未登记的文件夹…</div>
       <div v-else-if="discovered?.candidates.length" class="folder-candidates">

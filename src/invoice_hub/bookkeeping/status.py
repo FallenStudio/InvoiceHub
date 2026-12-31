@@ -16,7 +16,13 @@ from invoice_hub.bookkeeping.repository import (
     raise_bookkeeping_state_corruption,
     strict_read_json_object,
 )
-from invoice_hub.domain.models import ImportBatch, VoucherDraft, VoucherReviewPatch, VoucherStatusItem, utc_now_text
+from invoice_hub.domain.models import (
+    ImportBatch,
+    VoucherDraft,
+    VoucherReviewPatch,
+    VoucherStatusItem,
+    utc_now_text,
+)
 
 KEY_SEPARATOR = "\x1f"
 STATUS_SCHEMA_VERSION = 2

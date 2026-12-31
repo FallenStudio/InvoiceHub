@@ -1,17 +1,122 @@
 # 页面、单据、预览、打印与皮肤规则
 
+## 2026-12-30 全系统可视化导览、多标签独立滚动与操作收口
+
+- **三层全系统交互导览（零业务写操作）**：工作区侧栏顶栏提供三折图谱 `guide` 图标入口（与行内说明 `WsInfoTip` 的 `help` 圆圈问号区分）并支持全局 `?` 快捷键（自动避开输入框、可编辑区与输入法合成），唤起覆盖全部 9 大模块（优先深耕「总览 / 资料 / 经营 / 做账」四步核心闭环）的 `VisualAtlas` 交互图谱与定制 SVG 热点示意，以及支持 `Esc` 捕获优先退出、草稿/弹窗安全降级为示意图、多公司/来源变动自动撤销的 `SpotlightTour`；内联 `FolderGuide` 与 `LedgerGuide` 改用结构化紧凑条并去重同名路径与零值噪音，同时严格保留 `details.folder-guide` 内仅本地可用主目录出现打开按钮的权限不变量。
+- **多标签独立滚动记忆**：`HomeView.vue` 与 `CompanyPanel.vue` 必须按标签与公司子页签独立保存/恢复 `.ws-content` 的 `scrollTop` / `scrollLeft`（新开标签及双击 `hi.` 刷新重置回 `0`，关闭标签清理记录），严禁多标签共享并同步滚动位置。
+- **目录单行操作、单票去向与跨模块返回**：`CompanyDirectories.vue` 行操作保持单行齐平（主操作 + 增量更新/重新汇总 + `⋯` Teleport 菜单收纳设监控/改名/移除）；`DirectoryInvoices.vue` 通过发票号码列「去向」与行右键菜单展示稳定投影单票账簿去向（不破坏状态列单胶囊约束）；`WorkspaceSettings.vue` 与 `SettingsAgentPanel.vue` 展示作用域与三步就绪条（严守 `WS-13` 零 `<code>` 与不裸露 `<dl.settings-kv>`）；从「异常与一致性」或「月度核对」跳入资料目录提供按公司隔离的返回条。
+
+## 2026-12-30 公司录入向导
+
+按资料找路径时，区分标准示例、候选冲突、设置草稿、已保存路径、自定义和服务器绑定。不得把草稿当真实入口，或从绑定指向本地操作。引导只消费已有数据。按文件扩展名可以提示格式缺口，不能推断票数或有效金额。
+
+总览和账簿应保留可用侧，缺少来源时提示原因。过期汇总须标出待更新。校验待核对和明确失败分别呈现。切换表单条件或查询失败不得改变已显示结果的期间说明。详见[接口与流程](../INTERFACES_AND_FLOWS.md#folder-guide)。
+
+向导分开展示系统用途、文件夹、可见格式与登记动作。缺失、空目录和统计不完整须可区分。已登记根目录只展示保存的映射，不再提供重复登记。重检清除失效候选，换主目录不得沿用旧补建或额外导入勾选。设置中的候选检查不得自动保存或覆盖手工草稿。五种外观下检查窄屏映射和勾选同屏可见。
+
+## 2026-12-30 候选版跨期与核对提示
+
+- 首页待办与日历共用任务所属周期，跨期截止和完成记录必须回到原清单。切换周期先撤下旧任务，读取失败保留错误。日历的默认地区和税费入口跟随当前公司。征期与个人活动可在同一天共存，读屏名称均需保留。
+- 总览进入月度核对须保留所选期间的截止月。一致性页切公司先清旧报告。当前监控目录、后台进程状态分别展示。错放文件与待核实目录不得混为一个数量。
+- 银行期间合计相符不能替代整月资料、逐笔余额和回单核查。识别不完整、无对账单、筛掉提示时均不可误报全部通过。电税清单的缺失与零值按[税务规则](TAX_WORKBENCH.md)展示。对应验证见[任务导航](../AGENT_TASK_MAP.md#task-browser-e2e)。
+
+## 2026-12-29 v1.2 工作区导航重塑、单胶囊与银行/月度核对契约
+
+本节对下文历史条目中冲突的旧 UI 布局约定生效覆盖（不放宽任何数据安全、只读隔离、手改保护、TSV 复制、原票不反色、五外观与 390px 兼容底线）：
+
+- **导航与上下文唯一性**：一级导航为「总览 / 临时识别 / 资料 / 经营 / 做账 / 核对」+ 全局「工具」菜单（单文件 OCR / 电税只读核对 / Agent 与 MCP）与「设置」，侧栏顶部保留「全局搜索发票 ⌘K / 服务器链接（试验版）/ 税务知识库 · 办税日历」快捷入口，取消一级「自动化」悬停菜单、取消「可扩展自动化槽位」占位卡片、取消公司右上角 `.company-tools` 隐藏齿轮；原 `/costs`、`/documents`、`/bookkeeping`（含 `?workflow=...`）、`/ocr`、`/consistency`、`/tax-kb`、`/temporary`、`/settings`、`/companies`、`/directory` 与 `?no_skin=1` 必须保持 100% 路由向下兼容。`companies.selectedId` 是全局唯一当前公司真值，普通导航与查询参数变化不得触发模块重建或覆盖未保存草稿；每家公司维护独立工作标签组，`CompanyBusinessHost` 确保同一公司同一业务编辑器全站单实例。单据模块仍严格绑定活动监控目录与 `target_id` 核验，切公司绝不暗切监控目录，批量入库 `sessionStorage` v1 交接契约不变。
+- **发票目录工具栏与单状态胶囊**：删除 `.directory-toolbar button:first-of-type { margin-left: auto; }` 误匹配规则，改为显式分组与标准下划线视图 Tab；正常目录不显示孤立「已有」，顶部收束为单主操作 + 单 `[更新 ▾]` 下拉（严格保留活动本地 `/bridge/rebuild`、非活动本地 `/refresh-data`、服务器只读 `/sources/{id}/tasks` 三套后端通道）；状态列 `<td>` 必须维持原生 `table-cell` 布局、每行只渲染一个状态胶囊（彻底移除拖尾「编辑」按钮与并列第二枚「已手改」胶囊），本地可修订行点击该唯一胶囊即打开 10 字段核对弹窗，远程只读来源保持静态胶囊。
+- **银行流水主视图与独立只读接口**：银行目录主视图消费独立只读银行原生流水接口与受控对账单预览接口（`snapshot_id` 绑定来源身份，严禁混用按方向翻转正负号的 `company_settlement` 往来比较数据）；回单列表采用后端 `receipt_counts` 与服务端分页（支持超 100/200 条回单与 `all/matched/standalone/undated` 筛选）；遇到 `409 BANK_SNAPSHOT_STALE` 时必须清空旧载荷/选择并锁死旧行、预览、翻页、筛选、页签、关联折叠、外部导入与无发生确认，仅保留显式重读（失败继续锁定）；版式映射与属期文件夹核对按异常驱动收纳，不常驻抢占首屏；390px/786px 下银行工作台与月度银行明细采用 `minmax(0,1fr)` 防止宽表挤出筛选栏。
+- **公司总览与月度核对工作台**：公司总览在不改动五套皮肤原色设计的前提下采用去套娃的细线双栏台账布局（单主按钮「月度资料核对」、三项核心票面大数字 + 后端 `ledger.periods` 驱动的近 6 月票面节奏条、右侧税务台账键值栏、细线待办行与银行账户金额带）；月度资料核对脱离总览 `period === 'all'` 限制，独立迁入「核对 › 月度资料核对」；点击单元格进入全宽可返回聚焦明细并恢复原月份、筛选、高亮与滚动位置（回单 `12/12` 仅渲染 12 笔唯一流水，不重复展示两套往来并排表）；提示文案执行 L1–L4 四级分层，移除面向用户的工程任务编号与半成品规划说明。
+- **系统正文字体设置、重设计电源开关与切换动效**：`设置 › 界面与偏好` 支持配置系统正文字体预设、字号（13–16px）与可选本机字体名（纯 `localStorage` 偏好，首屏挂载前应用 `--ws-font-family` / `--ws-font-size`，不影响任何财务数据或原始票面）；左栏保留原 `hi.` 品牌块与 WS-18 3D 咖啡杯，`.rail-power` 升级为带状态圆点的多皮肤协调开关；按键、分段切换、下划线页签、弹层与抽屉采用显式属性动效并在 `prefers-reduced-motion: reduce` 下停用；`ink-pulse` 与 `animal-island` 同步扩展至银行抽屉、新版总览金额带、弹层菜单与新电源开关。
+- **首页清空标签页与双栏日历/Markdown 待办工作台**：左上角 `.rail .brand`（`hi.`）保留双击只刷新本页（防抖避免误触），新增单击清空当前工作区标签页回到首页起始工作台（连同标签栏右侧「清空标签」按钮均提供 7 秒底部撤销恢复）；起始页移除旧版「今天处理哪家公司？」与三步卡片，在空标签顶栏右侧提供 4 款布局切换菜单（`待办在左`、`日历在左`、`上下排列`、`周历嵌入`；纯浏览器 `invoicehub.home.layout.v1` 持久化，全程单实例切换不丢未保存草稿），左右两款配备可指针/键盘拖拽且 `ResizeObserver` 夹紧防挤裂的 12px 分割条（双击/`Home` 复位、`Esc` 取消、实时占比提示），「周历嵌入」在 Notion 单栏内嵌可跨月缓存（带每月份请求代次防竞态与写后同步刷新）的 7 天周历条并支持一键展开/收起完整月历；左侧 `HomeTaskBoard` 提供 `日 / 周 / 月 / 年` Notion 风格零 `v-html` 安全 Markdown 待办与轻量日程（持久化于 `/api/v1/workspace/tasks` 独立 SQLite，支持渐进式确认日程日期/时刻与可选截止日期/时刻、定时任务按时刻升序、勾选原地划去并以划去本地时刻显示完成时间、一键「延至明天」顺延不改截止、服务端 `restore_token` 原记录撤销，以及跨周期「截止提醒」细线区与全页共享分钟级倒计时时钟），右侧重设计 `TaxFilingCalendarCard` 保留 12366 月度办税日历全部功能与双向联动（区分普通待办黄点、定时日程黄短线、个人截止红空心菱形与当日/跨日完成绿点，征期一键转待办自动带入 `deadline_date`），五套皮肤原色不变。
+
+## 自愿支持（WS-18）
+
+仅主动点击打开，导航与关于页共用一个弹窗。缺少有效时间隐藏陪伴天数。切换金额先移除旧码，失败提示缺图，不回退到其他金额。五外观保持原图颜色与二维码白底，减少动态时停用翻转与呼吸动画。反馈和诊断不得附带首次时间及赞赏信息。
+
+## 2026-12-22 完整票号与供应商明细核对
+
+追加票号只适用于唯一进销项原票和来源一致的可编辑凭证，保留手工摘要，已含完整号码不重复追加。操作不得触发保存、审批或导出。
+
+## 2026-12-22 月末结账前核查
+
+月度核对和凭证页共用“结账前核查”。表明公司、月份、所选表、凭证张数和事项数。更换月份或表、重查失败时清除旧清单。资料可反查到月度明细，凭证按保存版本、月份和编号定位，修订变化时要求重新核验。不得覆盖未保存编辑或把当前检查结果显示为已结账。
+
+## 2026-12-22 人工科目建议与分歧复核
+
+凭证页的“科目建议”和“科目分歧”筛选应保留待核依据。展示本公司同类业务的修改次数、原科目、最近导出期间和凭证号，有修改说明时一起展示。分歧不提供填入按钮。填入只改当前行，不覆盖未保存编辑，不复制历史供应商。需要清空原供应商时在按钮中明示。可放弃本张改动，不得自动通过。
+
+## 2026-12-22 多账户、多税种与跨期冲销凭证
+
+生成面板说明公司私有文件的账号和红蓝票登记、跨期序时账选择及申报数据来源。呈现已有来源中的原票、缴款明细和序时账信息。预览展示后端给出的关联阻断原因，不在前端推断已入账。
+
+## 2026-12-21 凭证审核体验与生成准确性
+
+审核列表按当前表和期间检索，明确显示筛选范围，连续审核按保存前的顺序前进。待核实说明与阻止通过的错误分开。按开票月说明已由序时账核对、已改至表外的发票。待导出张数扣除已有导出记录，预览分月显示跳过、未审、不导入与暂停原因。只在服务端返回非空计划后允许确认。导出回执按公司隔离，生成文件不能显示为已入账。
+
+## 2026-12-21 凭证备份空间与历史核查
+
+所有日常页面、提示、弹窗及确认说明用业务名称、期间、时间、状态或序号辨识对象，不直接展示内部批次号、摘要、随机标识或截短编码。保留票号、科目代码等业务字段。人工配对、安全核验与明确请求的技术参数只在对应操作中提供。不能把显示文案当成请求标识，不能按列表序号提交。备份清单区分已统计和完整合计，内容结论限于当前页。
+
+## 2026-12-21 配套文件备份与人工确认恢复
+
+核查历史备份与恢复配套文件分开。首次生成中断也要能核对。预览显示公司、实际中断的审核表、当前与目标、撤下影响，勾选后才能明确确认。切换公司或离开弹窗作废旧预览。回执丢失只查原批次，仍有差异必须重新勾选。
+
+## 2026-12-21 凭证发布中断与重连核查
+
+查询目标审核表得到 `VOUCHER_DRAFT_UNREADABLE`（503）时保留版本差异提示与「核查历史备份」入口。列表有目标文件不代表记入期和生成参数已一致，不得因此解除未知结果的提交锁。
+
+## 2026-12-21 凭证连续翻页与写入中断核对
+
+生成或改期返回结果未知时，查询必须绑定本次公司和目标审核表。不得用列表里其他可读文件代替目标，不自动重放。读回失败保持禁写。
+
+## 2026-12-21 复核记录分页与损坏审核表核查
+
+复核详情绑定公司、审核表、修订、月份和凭证号，核查历史另绑定备份。过期请求不能填充新页面。重读失败不得声称已刷新。保存失联或冲突后如无法读取，保留本地输入并禁止写入。备份只读入口与恢复确认分开。
+
+## 2026-12-21 跨表差异与单张凭证恢复
+
+「跨表差异」只显示当前审核表版本对应的异常提示。版本对照必须先选文件、展示差异、说明影响，再由用户填写说明并确认。切换页签或文件清空旧选择和确认，过期响应不能替换所选版本。已导出业务显示原文件定位信息，缺少原件或快照要分别提示。
+
+## 2026-12-20 凭证异常处理、复核历史与导出更正
+
+复核区分别显示系统校验、人工标记、待复核及更正状态。标记和解除均要求说明，不得通过解除人工问题消除系统校验。恢复前展示当前值与目标值，明确只影响本张。若有未保存修改，先保存或放弃，再执行单张复核。请求结果不明不得自动重复提交。已导出凭证显示实际编号和文件名，缺快照时提示查原文件。
+
+## 2026-12-20 自动化凭证与当期来源核对
+
+分栏审核保留借贷并排。来源、科目、摘要、数量与非空借贷金额使用可聚焦的链接式按钮。点击复查当前公司、审核表版本和凭证，关闭后恢复原操作位置。来源已变、旧表未绑定和加载失败分别提示。预览中的来源弹窗先于导出窗响应 Esc。
+
+## 2026-12-19 网银文字 PDF 与回单字段核对
+
+银行目录的版式弹窗分别展示交易列、表外字段与回单字段。整月证据与逐笔余额分别展示，未映射、人工选择和 Agent 建议要能区分。编辑后隐藏旧金额结论并禁存，带入 Agent 建议须重新预览，禁止替换待校验编辑。回单只展示字段校验，不标为余额链通过。
+
+## 2026-12-19 月度核对、收付款分摊与凭证追溯
+
+月度表区分空目录、待核对、人工确认与冲突。确认或撤回前展示月份、公司及类别。分摊弹窗按分校验，保留本笔旧值，改动后须先保存或重置再换流水。409 或响应丢失只重读。公司、绑定或目录可见性变化时放弃旧页面上下文。收付款方向各自筛选，未匹配回单单列，禁止用另一方向的相同行号推断匹配。
+
+## 2026-12-18 月度资料核对与开票衔接
+
+发票文字层复用预览任务及原文件校验，禁止接收客户端文件路径。选字仅在文字区域截获拖动，切页清除旧层。公司目录多选必须先核对目标与同名策略，禁止静默覆盖。目录存在只代表连接状态。
+
 本页是 [AGENTS.md](../../../AGENTS.md) 按任务引用的强制功能规则；命中本专题时须在修改前完整读取。规则维护在本页，入口摘要不能替代正文。
 
 - 适用问题：API 消费、JS/CSS、目录草稿、SSE、大列表、勾选合计、预览、打印、皮肤。
 - 代码与验收定位：web/templates/、web/static/、services/document_index.py、documents.py、file_preview.py、invoice_printing.py、preview_print.py、invoice_selection.py；任务导航第 9—11 节。Python 模块目录（extraction/projections/monitoring/services/bookkeeping/runners/platform/release）相对 `src/invoice_hub/`，其余路径相对仓库根。
 - 导航：[任务入口](../AGENT_TASK_MAP.md#task-web) · [架构总入口](../../DEVELOPMENT_ARCHITECTURE.md) · [文件地图](../FILE_MAP.md) · [接口与流程](../INTERFACES_AND_FLOWS.md) · [数据与算法](../DATA_AND_ALGORITHMS.md) · [设计原因](../COMMENT_RATIONALE_MAP.md)。
 
+- 2026-12-24 发票 10 字段待核对闭环与公司级「一致性」中心（`WS-17`）：工作区全部本地公司发票目录开放顶部「待核对」筛选卡、状态列可点击 `待核对` 胶囊按钮（悬停 `v-tooltip` 展示 `review_reasons`，待核对行直接点胶囊触发核对、不再叠加多余「核对」文字）、「已手改」标记及非待核对行的紧凑「编辑」入口，弹出左右分栏 `InvoiceManualEditModal`（左侧复用 `InvoicePreviewZoomStage` 缩放/选字对照原票，右侧 10 字段与实时金额推算/守恒校验、法定税率采纳提示、「保存并核对下一张」及「恢复原始识别」），文件改名/移动/删除仍仅限活动监控目录、远程服务器来源保持严格只读；经典详情页 `detail.html` 与 `page-detail.js?v=20261224-ws17-manual-1` 同步扩至 10 字段与恢复原始识别；左侧「一致性」模块（`WorkspaceConsistency.vue`）面向任意已选公司开放且首次切入时自动带入当前活跃/监控/首个公司（保留用户在侧栏的显式切换选择，旧后端未重启返回 404 时给出明确重启提示），汇集全目录待核对发票、银行流水一致性（余额断链/跨月衔接/页脚/重复/未识别版式与账户月度守恒）、同票多格式差异及属期/目录新鲜度核查，支持在中心内直接弹窗核对或一键跳转目标目录。
+- 2026-12-24 工作区左上角图标块与应用图标联动：后端 `#appIconLink` 注入 `data-app-icon` 与 `data-app-icon-preview`，仅工作区左侧栏顶部 `.rail .brand` 随所选桌面应用图标同步（`orange`/`teal`/`violet` 显示 `44×44` 透明圆角 PNG，默认 `website` 恢复文字 `hi.` 块）；起始页欢迎卡 `.start-brand`、关于页 `.settings-about-mark` 与经典页 `.brand-mark` 保持文字 `hi.` 不变。
+- 2026-12-24 侧栏目录比较按钮与提示卡守护：`.ws-compare` 须保持 `22px` 紧凑高度（显式覆盖全局 `button { min-height: 36px }`）并在 34px 侧栏行内保留 `>= 8px` 纵向间距，默认态复用 `--ws-selected` 柔和底色与 `--ws-active-line` 描边、仅悬停/聚焦时高亮 `--accent`；`.ws-compare-hint button.link` 须设 `min-height: 0` 防止拉大提示卡行距（由 `scripts/dev/wave0_ux_e2e.mjs` 守卫）。
+- 2026-12-24 提示图标、弹窗皮肤纹理与全入口文字层守护：全站提示按钮统一使用圆圈 `?` 细线 SVG（`WsInfoTip` 使用 `icons.ts::help`，经典成本页 `.cost-formula-help` 同源升级，静态样式版本刷新至 `app.css?v=20261224-ui-polish-1` 与 `workspace-embed.css?v=20261224-ui-polish-1`），`prototype.css` 须排除 `.overview-section__head button:not(.ws-info-tip)` 防止按钮变形；Ink Pulse 与 Animal Island 对工作区 `.ws-modal`/`.source-preview`/`.compare-drawer`/`.server-panel`/浮层菜单应用纹理与角标蒙版时，伪元素必须严格位于元素内边界（零负偏移/旋转外扩，防止增大 `scrollWidth`）且以零特异度 `:where(...)` 隔离按钮阴影与白底票面；银行回单与服务器只读来源预览均提供受租约/SHA 校验的 `/layer` 文字坐标层，`ServerSourcesPanel` 复用 `InvoicePreviewZoomStage` 支持缩放与选字复制，`ofd_text_layer()` 递归读取无 `CTM` 变换的 `<PageBlock>` 嵌套文字对象。
+- 2026-12-23 经典首页顶栏与资料夹排版守护（`BUG-10`）：经典模板 `app.css?v=20261223-bug10-topbar-1` 必须通过 `body[data-page] .topbar:has(#enterWorkspaceBtn)` 为 4 子元素顶栏提供四列单行网格（`<= 1180px` 折成首行品牌/入口/电源键、次行横向导航），避免 `#enterWorkspaceBtn` 被压入 44px 电源列或将电源键挤落第二行；`.business-dossier__head .btn` 保持 `flex: 0 0 auto; white-space: nowrap` 防竖向折行，`.table-shell` 保持 `max-width: 100%`；`scripts/dev/classic_home_e2e.mjs` 须在五外观 × 三视口（1440 / 1280 / 390）下断言顶栏不遮挡 `.page-head`、`#enterWorkspaceBtn` 零溢出且served `app.css` 哈希一致。
+
 ## 接口、资源与交互
 
 - 经典首页局部刷新（2026-11-22）：相同来源和内容的行在 SSE/读取后复用 DOM，行身份必须同时包含目标、位置键与源路径，临时结果转完整时重置可操作阶段；全选/清空只同步复选框属性，不重建表格。保留未变化行的焦点、内部滚动和未保存目录草稿；筛选/排序仍取后端全量结果，旧代次不回填。合成回归与指定重绘故障检出见[运行说明](../../BROWSER_E2E.md)，本机 Chrome 与 GitHub Linux/配套 Chromium 的结果分别记录。
 - 读取失败后恢复必须替换过期的失败提示；有目录草稿时同时说明“待保存目录尚未生效”，不得覆盖草稿，也不能因抑制例行成功提示而让恢复后的数据仍显示读取失败。
 
-- 产品反馈（2026-11-19 / 2026-11-24 方案 A）：设置 › 关于的“建议与反馈”打开 Vue WsModal，默认不带环境，先预览且明确同意公开；不自动读取/发送发票、日志、路径、配置或附件。客户端不能携带 GitHub 写凭据；中转只在显式提交后访问。未知结果锁定重复提交，只查询同一回执；未配置中转服务时明确说明未部署中转、保持直连提交禁用，并提供一键复制白名单脱敏信息并打开硬编码公开 GitHub Issue 页面（`https://github.com/lyc1126/InvoiceHub/issues/new`）的降级路径。构建身份四项默认折叠“技术详情”，保留手动展开用于诊断。协议与上线边界见[反馈设计](../../FEEDBACK_DESIGN.md)。
+- 产品反馈（2026-11-19 / 2026-11-24 方案 A）：设置 › 关于的“建议与反馈”打开 Vue WsModal，默认不带环境，先预览且明确同意公开；不自动读取/发送发票、日志、路径、配置或附件。客户端不能携带 GitHub 写凭据；中转只在显式提交后访问。未知结果锁定重复提交，只查询同一回执；未配置中转服务时明确说明未部署中转、保持直连提交禁用，并提供一键复制白名单脱敏信息并打开硬编码公开 GitHub Issue 页面（`https://github.com/FallenStudio/InvoiceHub/issues/new`）的降级路径。构建身份四项默认折叠“技术详情”，保留手动展开用于诊断。协议与上线边界见[反馈设计](../../FEEDBACK_DESIGN.md)。
 
 - 修改后端接口、服务返回结构、生成产物字段或业务状态语义时，必须同步更新：
   - 前端页面
@@ -56,6 +161,10 @@
 
 ## 皮肤系统
 
+- WS-15 保留两款皮肤的本地字体、蒙版、纹理和许可记录。经典 `.brand` 的最小宽度不得作用于工作区。工作区背景伪元素在 body 的独立层内置底，欢迎卡角标不接受点击。标题字体限模块、欢迎卡与整页空态，保留组件的按钮、数字及票面排版。窄屏减弱装饰，减少动态效果时保持静止。变更后按[皮肤任务](../AGENT_TASK_MAP.md#task-skins)实测设置页切换、恢复、样式版本和控件状态。
+- 2026-12-15（`codex/v1.2-closure`，未合流 N2；N2 仍保持临时隐藏）：BUG-09 已完成合成收口与视觉 QA 签收，Ink Pulse 与 Animal Island 恢复经典页、嵌入页和 Vue 工作区可用；`HIDDEN_BUILTIN_SKINS` 已清空，旧偏好照常生效。两款皮肤全部经典裸元素与容器规则（含 `button`/`.btn`/`.panel`/`.banner`/`input`/`select`/`textarea`/`.tabs`/`.tab`/`.shell` 等）必须使用零特异度 `:where(body:not([data-page="workspace"]))` 隔离工作区，严禁用 `:not(...)` 抬高通用规则特异度压过应用语义态与 `WsModal`；`animal-island` 的 `--ws-accent-ink` 与 `--ws-primary-ink` 须均为 `#10111a`（对比度 ≥4.5:1），经典首页 `.watch-dir-history__label` 须用深棕 `#5a3b24`。验收矩阵恢复默认浅色、website-dark、ink-pulse、animal-island、`?no_skin=1` 五外观并继续验导入；`cost_v2_e2e` 须断言非激活导航透明、`.cost-link`/`.cost-cart-open`/`.ws-modal__x` 无经典阴影或胶囊圆角、两款装饰皮肤满载抽屉 `button.primary` 对比度 ≥4.5:1，截 `cart-{skin}-desktop` 与 390×844 满宽垂直堆叠且 6 列有界横滚的满载 `cart-mobile`；工具栏日期标签与输入同基线，分页下拉与按钮等高。
+- `#appIconLink` 独立于皮肤与恢复参数。工作区切换成功及 `app_icon.updated` 读回均通过通知 store 更新基础图片，清零和换图必须作废旧图片回调。不得把带角标的 data URL 当作下一次合成底图。
+
 - 皮肤系统默认必须是“无皮肤”且可恢复；普通页面可加载当前皮肤，`/backend` 不加载皮肤，必须保留 `?no_skin=1` 作为皮肤损坏时的恢复入口。
 - 默认浅色与官网 `website-dark` 共用现有皮肤状态；明暗切换必须先加载样式、再保存并切换，保留页内草稿和勾选，失败可重试。首屏皮肤身份必须早于 body 绘制；`?no_skin=1` 固定浅色且不改写保存状态。单据和源票面不得因深色外观反色。
 - 皮肤 ZIP 只允许 `skin.json`、CSS 和静态资源；`skin.json` 必须声明 `id/name/version/entry`，`id` 只允许小写字母、数字和短横线。不得导入或执行任意 JS、HTML、脚本、可执行文件或远程资源。
@@ -66,12 +175,32 @@
 
 ## Vue 工作区前端
 
+- 税费知识库与设置仅列总局、江苏和已核验的 13 个地方入口，前三项为总局、江苏、上海。旧地区查询回退须明示，日历与笔记仍保留原地区。常用词仅显式保存到浏览器，管理词条不得触发检索，移除后保持弹窗键盘可用。联网清空保留地区，切来源、栏目、地区或本地时作废目录与浏览条件。目录展开、翻页和排序不能发送输入草稿。翻页总数变化须提示，官网页内排序标明范围。设置探测使用当前选择并显示节点和检查时间，离线禁用。未缓存引文仅在联网模式提供主动读取，附件标明点击后由官网提供。
+- 税务日历在起始页和知识库共用，保持起始页日历上置。截止事项支持鼠标延迟 300 ms 与键盘焦点，点击显示可读内联详情。校验 1440 与 390px 视口及浅色、深色、`?no_skin=1`。政策列表在同一关键词与筛选下换序，并显示发布、生效日期的缺失状态；官网外链应标明来源。检索失败不得保留上一批可点结果。窄屏须实测各栏目可见边界和搜索框首屏位置，阅读器分段按文档实际级别标注。翻页、跳页及重试只使用已提交词。官网总数与可读条数分开，换页后定位结果区，从阅读器返回定位原条目。检索范围和来源站点分列。未核验地区的参考链接须明示目标站点，禁止暗换查询地区。原文失败页只显示同一文档的已核验官网链接。
+
+- 2026-12-09 自动化下拉导航、15 项设置注册表与 Agent/MCP 管理前端（`N1-1 / N1-2`）：
+  - **「自动化」下拉分栏（`AUTO-01`）**：左栏 `bookkeeping` 显示为「自动化」但保持 `ModuleId = "bookkeeping"` 与 `/bookkeeping` 路由及 `?no_skin=1` 透传不变；`Teleport` 下拉菜单与页内 `.auto-workflow-bar` 提供 5 项子工作流（凭证生成〔默认，原 6 做账页签与公司级缓存零回退〕 / 自动化开票〔零自动开具红线，衔接成本分析「库存与开票」〕 / 电税只读取数与对账〔三色只读矩阵，不做自动申报〕 / 税务测算与政策知识库 / 可扩展自动化槽位）。下拉菜单必须区分悬停展开与点击固定，防止移入按钮点击瞬间误关。
+  - **15 项声明式设置注册表与侧栏筛选**：`frontend/src/settingsRegistry.ts` 集中定义 4 组 15 项分类（在「连接与识别」新增 `#agent`「Agent 与 MCP」），`WorkspaceSettings.vue` 提供侧栏关键词筛选与过滤后可见项键盘导航，继续严守零 `<code>`、`<dl.settings-kv>` 与 `<pre>` 仅放折叠 `<details>` 及 `v-show` 草稿保活。
+  - 全局卡片与税务页共用审批队列。回执缺失、请求号或选择不符时只读核查，保留对应请求锁，直到有效列表不再包含该请求。
+  - **Agent/MCP 设置、全局实时询问卡与活动面板**：`SettingsAgentPanel.vue` 与 `AgentClientIcon.vue` 承接两步配对（永不显示原始令牌）、吊销确认、WorkBuddy / ChatGPT/Codex / Claude Code 桌面图标与一键配置 dry-run 差异预演/应用及 `recovery_required` 禁写、规则预设/CRUD/409 CAS 重载及权限模拟；并挂接 `AgentPresetTasks.vue`（四项预制快捷任务）与 `TaxAgentPromptExamples.vue`（「试试这样用 · 财税固定提问示例」，同时以顶部可折叠入口挂入 `TaxKnowledgeBase.vue`，默认折叠不挤占 390px 首屏，严守零 `<code>` / `<pre>` / `v-html`、零公司 PII 与剪贴板失败只读文本框兜底）；`App.vue` 监听 SSE `agent.prompt_requested/resolved` 实时唤醒全局 `AgentApprovalModal.vue`（5 选 1 倒计时 + 税务提案纯文本审批，未知失败锁定按钮并只读重查原 `request_id`，绝不自动重发 POST）并提供分页 `AgentActivityModal.vue` 活动审计入口；左栏更新图标 `.rail-link--update` 默认隐藏、仅在 `update.status === "available"` 时以纯绿色内圈图标显示。
+
+- 2026-12-08 Wave 4 原生 Vue 模块化、装饰皮肤恢复与经典首页体验补丁（W4-1 / W4-2）：
+  - **W4-1 原生模块替换**：`WorkspaceModule.vue` 中 `ocr`（`WorkspaceOcr.vue`）、`consistency`（`WorkspaceConsistency.vue`）、`documents`（`WorkspaceDocuments.vue`，延续 `sessionStorage` 批量入库草稿交接与同号预览/跳过/副本导出流）以及 `bookkeeping` 的 `mapping`（`BookkeepingMapping.vue`）/ `setup`（`BookkeepingSetup.vue`）全面原生 Vue 化，成本工作台也已移除 `ClassicModuleView` 挂载；其中 `BookkeepingMapping.vue` 严格依据 `setup.account_catalog` / `aux_catalog` 就绪状态按需请求 `/accounts` 与 `/aux-values`，避免未初始化账套触发 HTTP 400 控制台报错。
+  - **W4-2 皮肤协调、项目历史与经典首页补齐**：`ink-pulse` 与 `animal-island` 通过 `body[data-page="workspace"]` 协调规则及 `prototype.css` 的 `html[data-active-skin=...]` 令牌适配工作区并将 `WORKSPACE_ISOLATED_SKINS` 清空恢复接入（保留可逆开关与 `?no_skin=1`）；`CompanyProjects.vue` 接入「重命名历史与映射」弹窗与别名移除；经典首页（`index.html` / `page-index.js?v=20261208-wave4-tags-projects-1` / `selection-workflow.css?v=20261208-wave4-tags-projects-1`）接入 `#tagFilter` 标签筛选、销售方标签色点、右键/`Shift+F10`/菜单三态打标签与 `#invoiceProjectDialog` 批量调整项目。
+
+- 凭据输入框只用文字解释要包含首尾行，不嵌入完整私钥标记。前端重建后按[发行规则](RELEASE.md)检查实际包输入。官网宽表的读屏标签须相对局部滚动容器定位，窄屏不能使整个页面横滚。
+- 2026-12-03 「关于与更新」4 卡片离线弹窗升级与诊断支持包真实脱敏（WS-14）：`SettingsAboutPanel.vue` 重排为 4 组结构化设置卡（更新与日志 / 官网与开发者 / 反馈与诊断 / 隐私与致谢）+ 默认折叠「技术详情」，新增 `.settings-about-update-box`（发现更新展开后仍遵守主区零裸露 `<code>` 与 `<dl.settings-kv>` 不出 `<details>` 约束）；集成离线 `WsModal` 直看 `release-notes` / `privacy` / `acknowledgements`（零网络请求）、就近内联 `auto_check_updates` 开关（无静默自动安装）、开发者与在线/离线官网分流，并将「报告问题 / 功能建议」分别以 `initialKind = "bug" | "feature"` 预选传给 `FeedbackDialog.vue`；支持包导出在 `services/diagnostics.py::SupportPackageRedactor` 执行路径/用户名/公司名/令牌/税号等遮盖并配合 `SHARE_REVIEW_NOTICE` 提醒分享前人工自查（本机诊断页折叠区保留真实路径排障）。
+
+- 2026-12-01 长列表底部常驻横向滚动条：Vue 工作区（`StickyHorizontalScrollbars.vue` + `stickyHScroll.ts`，挂载于 `App.vue`）与经典页面（`common.js::bindStickyHorizontalScrollbars` + `app.css`）在不改动任何 `<table>` DOM、不破坏 TSV 复制且不劫持纵向滚轮的前提下，为横向溢出且真实底边尚在视口下方的表格容器（如 `.directory-invoices-wrap`、`.overview-table-wrap`、`.payroll__scroll`、`.temporary-table-scroll`、`.compare-sources__col .grid` 及经典 `.table-shell`/`.document-preview-scroll`）在可见底边常驻显示对齐的横向滚动条（支持拖拽滑块、点击轨道、左右步进、键盘及横向/Shift 滚轮）；遇到 `.selection-bar` / `.cost-action-bar` 自动上移留白，遇到右侧抽屉自动缩窄右缘，打开弹窗时隔离背景表并在弹窗层级服务弹窗内长宽表，滚动到达列表底部（`rect.bottom <= effectiveBottom + 2`）后自动隐藏交回列表底部原生滚动条。可通过 `data-sticky-hscroll="off"` 显式关闭。
+- 2026-12-07/12-08 税务公开知识库 Vue 3 双栏双标签阅读器与设置中心 `#tax-kb`（`TAX-01` K1 / K1.5 前端，W0-4）：`/workspace/tax-kb` 独立直达路由与 `WorkspaceModule.vue` 「做账 › 税费」（默认仍停在 `CompanyTax.vue`「税费记录与手工测算」，保护既有做账流程）下均挂接 `TaxKnowledgeBase.vue` 与 65/35 双栏 `TaxKbReader.vue`。列表提供 4 个 Tab（含「解读笔记（全局）」与 `TaxKbNoteViewer.vue` 一键切双栏对照），右栏提供「结构化导读与 12366」|「全局解读笔记（N）」双标签同屏对照、导读与笔记 `WsModal` 弹窗、`stale_refs` 过期告警及「附带全文与回填模板」Prompt 复制开关。正文与笔记统一复用 `taxKbMarkdown.ts` + `TaxKbMarkdownView.vue` + `TaxKbInlineRuns.vue` 纯文本块渲染（严禁 `v-html`、`https://` 外链白名单防注入）；修订/废止置顶提醒、A/B 级与 `ai_draft` 视觉隔离、点击 `[依据：clause_ref]` 高亮原文块、`503 TAX_KB_OFFLINE_UNCACHED` 明确未缓存态，以及 960px/390px 分段切换与多实例切 tab 清理 `activeDocId` / `activeNoteId` 均已纳入；`SettingsTaxKbPanel.vue` 挂载于设置中心第 14 个分类 `#tax-kb`（连接与识别组），保持零 `<code>` 与默认折叠技术详情。
+
+- 2026-12-01 全局「设置」原生 Vue 化、去代码块化与全模块汇集（WS-13）及嵌入防套娃四层护栏：`/workspace/settings` 已由原生 `WorkspaceSettings.vue` 和独立面板组成单滚动设置中心，分组与分类见[设置注册表](../../SETTINGS_ARCHITECTURE_DESIGN.md#sections)（含 `#tax-kb` 与 `#agent`），彻底移除 `ClassicModuleView` `iframe` 与 `100dvh` 嵌套滚动（独立经典 `/settings` 保留为经典回退页）。**去代码块化与作用域硬约束**（详见 [设置中心架构设计](../../SETTINGS_ARCHITECTURE_DESIGN.md)）：普通设置主视区坚持控件优先、禁止堆放开发态 `<dl class="settings-kv">` 路径墙、裸露 `<code>`、未折叠 `<pre>` 与英文内部枚举（产物全路径、PID/锁文件/日志路径、本机端口与档案 ID、原始诊断文本、构建 Build ID 一律收进默认折叠的 `<details>`）；`SettingsOcrPanel.vue` 承接完整 PaddleOCR 服务编辑（含原「偏好」内 OCR 候选目录归位）；`SettingsSourcesPanel.vue` 集中管理服务器只读来源、SSH 指纹、单源缓存上限与清缓存；`SettingsTaxKbPanel.vue` 管理税务公开知识库模式/配额/清理/种子与官方源探测；`SettingsPreferencesPanel.vue` 汇集工作区浏览器端偏好（底部常驻横向滚动条开关、各目录隐藏列恢复、侧栏宽度与置顶重置）；`SettingsCompaniesPanel.vue` 仅做多公司配置只读总览与一键直达（严禁跨公司写入或静默切换 `watch_dir`）。读取单据状态使用 `/api/v1/documents/state?selection_only=true` 避免触发无关出库扫描；全部 14 分类 `v-show` 保活，SSE 刷新不得覆盖未保存草稿；「皮肤管理与导入」在 `WsModal` 内原生完成 ZIP 导入/替换，非隔离皮肤启用前先预加载 CSS；运行页「关闭本系统」复用 `ShutdownDialog.vue`（记住偏好时于 `WsModal` 内单次提交，失败回退选择不自动重发；左栏电源键仍始终确认）。左栏 `.rail-link--update` 按 `GET /api/v1/about`（及 `updates.checked` SSE / 手工检查更新）仅在 `update.status === "available"` 时显示绿色升级徽标，点击无论当前路由是否已在 `/settings#about` 都必须立即激活「关于与更新」分类并将 `.workspace-module--settings` 滚回顶部。对其余 5 个经典嵌入模块继续保留四层防套娃护栏：`/workspace/*` 仅允许顶层浏览上下文挂载（`frontend/src/main.ts` 检测 `window.self !== window.top`）；`ClassicModuleView.vue` 在每次 `iframe @load` 核验同源地址并自愈逃逸/漏参；`workspace-embed.js` 拦截 `/workspace*`、`/website/` 与 `/backend`；`common.js` 首屏在 `.module-frame` 内被动隐藏 `.topbar`。设置页「官方网站」与「打开高级诊断」统一调用 `POST /api/v1/settings/open-local-page`（严格回环主机与两项固定枚举），「前往下载」调用 `POST /api/v1/about/links/releases`，「安装更新」在无 `window.invoiceHubMac` 时调用 `POST /api/v1/update/install`；独立经典嵌入态 `/skins` 保留 `#embeddedSkinsBackLink`。
 - 2026-11-25 公司自定义与默认文件夹管理及按角色分发：侧栏公司 `⋯` 与「目录」页提供 `CompanyFolderCreateModal`（新建预览确认、发现根内候选、复用 `pick-directory` 跨路径导入、恢复已隐藏默认目录）、`CompanyFolderEditModal`（修改显示名/基准角色、受监控保护的硬盘改名、二次确认根内晋升主槽位）与 `CompanyFolderDeleteModal`（默认非破坏性移除/隐藏；切到系统回收站先加载文件数与外部路径警示并要求勾选确认，绝不永久删除）。侧栏过滤 `hidden` 默认槽位并按 `effectiveFolderRole` 展示图标/短标签/同号比较资格，`DirectoryPanel` 按基准角色分发刷新、属期核对、银行版式（`dir_key`）与只读工资社保预览，并以独立目标快照挂载编辑/删除弹窗、移除后经 `workspace.closeDirectory` 同步关闭目录标签页/比较标签页/置顶与比较基点；`CompanyDirectories` 表格包裹 `.overview-table-wrap` 且操作列支持换行防 1280px/窄屏裁切。
 - 2026-11-24 标签色点尺寸与紧凑结构列：`DirectoryInvoices.vue` 以 `.tag-dots` 包裹色点，`.tag-cell .tag-dot` 保持 `14px × 14px`（带 `1.5px var(--surface)` 叠放分隔环与 `-3px` 叠距，菜单内 `.tag-dot` 为 `12px`）；`.directory-invoices-table .tag-cell` 与 `.select-cell` 使用 `width: 1%` 保持紧凑不随隐藏列拉宽，`.directory-toolbar button:first-of-type { margin-left: auto; }` 保证右侧操作按钮成组贴齐。
 - 2026-11-23 工作区活动目录重算与规则过期提示：`DirectoryPanel.vue` 与 `CompanyDirectories.vue` 对当前活动监控发票目录提供「重新汇总」按钮（调用 `POST /api/v1/bridge/rebuild`，保留 busy 态与迟到响应丢弃，完成后派发 `workspace:company-refreshed`）；非监控目录因解析器版本升级进入 `freshness.parser_stale` 时明确提示“识别规则已更新”，不显示“新增 0、改动 0、删除 0”。
 - 2026-11-23 目录发票列表列宽、居中与显隐：`DirectoryInvoices.vue` 外包 `.directory-invoices-wrap` 横向滚动容器并保持真实 `<table>` 与完整文本复制；`.invoice-party__text`（196px）与 `.invoice-project__text`（180px）以 `inline-block` 单行省略加完整 `title` 约束固有宽度，避免单条超长名称在 `销售方 / 购买方` 间拉出大段空白；`.directory-invoices-table` 全部显示列（含金额列，保留 `tabular-nums`）居中对齐；数据列显隐按 `dirKey` 存本机 `localStorage`（`stores/workspace.ts::hiddenInvoiceColumns`，至少保留 1 列，不写公司资料夹或后端），支持「显示列」菜单与表头右键切换及一键恢复，菜单层级 35 高于批量选择条且隐藏 KeepAlive 标签不拦截 Esc。
 - 2026-11-23 新版工作区交互补齐与排版守护：目录发票勾选操作条点击「合计详情 ›」通过宽 `WsModal` 完整展示 `selection-summary` 的 `cost_breakdown`（按开票项目+明细税率拆组、规格型号/单位/数量/算术与加权均价表、来源发票预览入口及关键字/税率筛选），筛选只缩窄明细列表、不改顶部总额；做账页分栏 `.voucher-list button` 必须保留 `flex: 0 0 auto`（禁止 `min-height: 0` 在纵向 Flex 滚动容器内压扁行高导致重叠）。登记已有资料夹成功后自动触发 `POST /api/v1/companies/{id}/refresh-data` 并在页面内提供“读取数据 / 更新数据”入口，实时监控、通知与源文件操作继续限定在当前监控目录。
-- 2026-11-14 用户确认的外观隔离：工作区（含 `workspace_embed=1` 经典页）暂停 Ink Pulse、Animal Island；首屏与后续 Vue / 经典读回共同遵循 `api/workspace.py` 的集中名单。不重置保存皮肤、不移除原资产，单独经典页面沿用原设置，浅色 / website-dark / no_skin 保留。下述历史两款皮肤适配与验收要求在重新启用时继续适用；本阶段验收“已隔离且偏好不变”，不得把它写成视觉方案已获用户认可。
+- （历史；2026-12-15 `codex/v1.2-closure` 已完成 BUG-09 合成收口并恢复，N2 合流前仍隐藏）2026-11-14 用户确认的外观隔离：工作区（含 `workspace_embed=1` 经典页）暂停 Ink Pulse、Animal Island；首屏与后续 Vue / 经典读回共同遵循 `api/workspace.py` 的集中名单。不重置保存皮肤、不移除原资产，单独经典页面沿用原设置，浅色 / website-dark / no_skin 保留。下述历史两款皮肤适配与验收要求在重新启用时继续适用；本阶段验收“已隔离且偏好不变”，不得把它写成视觉方案已获用户认可。
 
 - 新界面（多公司工作区及其后续模块）在 `frontend/`（Vue 3 + TypeScript + Pinia + Vue Router）实现；`web/templates` 与 `web/static/js` 的旧页面在对应模块迁移完成前保持原样，不在两套界面里重复实现同一业务规则，业务口径仍以后端 API 为准。
 - `web/static/app/` 是 `frontend` 的提交构建产物，不得手改；修改前端源码后必须 `pnpm run build` 并一起提交。产物固定为 `index.html`、`assets/app.js`、`assets/app.css`，缓存刷新由构建插件写入的 `?v=` 内容哈希完成；`/workspace/*` 外壳必须 no-store。CI 以 `--frozen-lockfile` 重建并要求与提交产物逐字节一致。
@@ -80,10 +209,10 @@
 - Vue 外观（WS-01 第四阶段）：工作区首屏复用经典页面 `active_skin_link`，共用已保存皮肤与 `no_skin` 判断；Vue 色彩变量必须映射现有 `--bg/surface/surface-2/text/primary/red/green/amber`，不得给面板 / 表单 / 浮层写死白底或对源票面反色。明暗切换先以不生效的 link 加载 CSS、成功后才保存并核对皮肤身份，再替换当前 link；失败保留当前外观，保存响应未知不自动重试，卸载取消待处理请求 / 样式，不重建业务组件。`no_skin` 模式固定浅色且不保存设置，旧 / 未知深链接重定向、模块列及侧栏返回经典页面都必须保留恢复参数。守护为 `frontend/tests/appearance.spec.ts`、App 草稿 / 导航回归与 `test_workspace_frontend.py`，真实浏览器另验默认、深色、两款皮肤、恢复入口、原票面与窄屏。
 - 明暗协调（2026-11-16）：皮肤对 `button/.btn` 等裸元素的通用底色、边框与悬停只作用于经典页面，选择器以零特异度 `:where(body:not([data-page="workspace"]))` 排除 Vue 外壳，经典页面的层叠次序不变；Vue 透明按钮、选中 / 按下态只由 `prototype.css` 的变量表达，不得再被皮肤裸元素规则盖出方框。深色不得把浅色原型的墨色填充（主按钮、选择条）直接反成近白块，改用 `--ws-primary-*`、`--ws-inverse-*`；`--ws-scrim` 必须等于皮肤当前的 `.modal-backdrop`。经典对话框打开时由页面桥报告 `modal`，外壳以同色同模糊遮罩覆盖模块列、侧栏与模块标题，iframe 自身浮于遮罩之上；文档替换、重载、隐藏或卸载时遮罩必须清除，不能卡住外壳。守护为 `modules.spec.ts`、`workspace_embed.test.cjs`，真实浏览器另验浅色 / 深色的侧栏、期间切换、模块列选中态与关机确认遮罩。
 - **前端设计标准（强制，2026-11-16 用户确认）**：工作区及其后续所有新前端（Vue 与 `workspace-embed.css`）必须遵守 [工作区前端设计标准](../../design/WORKSPACE_UI_STANDARD.md)，以原型为唯一视觉真值；“打开一件事来做”的流程（向导、确认、导出、识别）一律用 `WsModal` 对话框，成功 / 中性反馈用 toast，需处理的错误留页内横幅。临时识别弹窗保留 `/workspace/temporary` 路由（桌面原生拖入目标），关闭回到打开前的视图；外壳关机确认与经典设置页沿用同一 `/api/v1/server/shutdown` 契约，失败或未知只提示、不自动重发。原型所需但后端尚缺的数据见 [开发方向](../../WORKSPACE_PROTOTYPE_BACKEND_SPEC.md)，页面不得以前端推算替代。
-- 原型视觉对齐（2026-11-16）：工作区以 `docs/design/workspace-sidebar-prototype.html` 为视觉真值。嵌入成本页只由 `workspace-embed.css` 隐藏与外壳页头重复的标题 / 路径 / 连接状态 / 最近文件夹 / 统计卡，读取进度与同步状态横幅必须保留（可诊断状态）；独立经典页不受影响。总览 KPI 的“万”显示只是格式化（整数分舍入、悬停显示精确值），不得参与计算；税率只把小数分数格式化为百分比，其它值原样显示。设置模块的标签表常驻，经典设置页保持一屏高度。结构性差异见待办 WS-10。
+- 原型视觉对齐（2026-11-16）：工作区以 `docs/design/workspace-sidebar-prototype.html` 为视觉真值。嵌入成本页只由 `workspace-embed.css` 隐藏与外壳页头重复的标题 / 路径 / 连接状态 / 最近文件夹 / 统计卡，读取进度与同步状态横幅必须保留（可诊断状态）；独立经典页不受影响。总览 KPI 的“万”显示只是格式化（整数分舍入、悬停显示精确值），不得参与计算；税率只把小数分数格式化为百分比，其它值原样显示。设置模块已于 2026-12-01 演进为原生 Vue 去代码块化单滚动设置中心（见上方 `WS-13`），不再嵌套 `100dvh` 经典 `iframe`。结构性差异见待办 WS-10。
 - Vue 外壳必须用 html/body 的 `overflow-x:clip` 覆盖皮肤 `overflow-x:hidden`，避免产生额外纵向滚动容器而使 sticky 模块列 / 侧栏失效；桌面长列表需实际滚到底后核对导航仍在视口，不能只看首屏。恢复参数遇重复值取最后一项，与服务端查询语义一致。
-- 工作区外框（WS-01）：首页与临时识别为 Vue 视图，成本分析、单据、做账、OCR、一致性、设置按用户确认方案在外壳内复用经典页面与控制器，各自常驻独立 iframe（`v-show`，不能以脱离 DOM 的缓存代替）。切换保留对象、草稿、筛选与各自滚动；首页标签只属于首页、可全部关闭，同一对象只开一个。双击 `hi.` 只重建当前首页标签或当前模块的浏览上下文，其他缓存与已保存数据不受影响；详情页刷新保留当前对象。页面桥只接受同源、当前 frame window、当前 view token 的消息，隐藏模块不能导航外壳；错误 / 超时须提供显式重试与经典入口。外壳维护单一 SSE，隐藏 iframe 只暂停 transport，恢复时由原控制器的 onopen 复核，不能占满 HTTP/1 连接。批量入库通过已有 sessionStorage 身份草稿与工作区路由交接，不离开外壳。恢复参数及皮肤变更同步各缓存页面，迟到皮肤响应不能覆盖新的恢复请求。
-- 成本模块 V2（2026-11-21）：选中公司时默认显示 Vue `CompanyCostsV2`（按公司缓存，`v-show` 保留各公司草稿），经典成本 iframe 仍常驻挂载、只在“经典成本表（v1）”标签且该公司为活动监控目录时可见。V2 只调公司 V2 接口，不得切换监控目录；换公司须丢弃迟到响应，不得显示别家公司数据。规则见[成本规则](COST_ANALYSIS.md)。
+- 工作区外框（WS-01）：首页与临时识别为 Vue 视图，原生模块按公司或模块保留状态，尚需嵌入的经典页各自常驻独立 iframe（`v-show`，不能以脱离 DOM 的缓存代替）。切换保留对象、草稿、筛选与各自滚动；首页标签只属于首页、可全部关闭，同一对象只开一个。双击 `hi.` 只重建当前首页标签或当前模块的浏览上下文，其他缓存与已保存数据不受影响；详情页刷新保留当前对象。页面桥只接受同源、当前 frame window、当前 view token 的消息，隐藏模块不能导航外壳；错误 / 超时须提供显式重试与经典入口。外壳维护单一 SSE，隐藏 iframe 只暂停 transport，恢复时由原控制器的 onopen 复核，不能占满 HTTP/1 连接。批量入库通过已有 sessionStorage 身份草稿与工作区路由交接，不离开外壳。恢复参数及皮肤变更同步各缓存页面，迟到皮肤响应不能覆盖新的恢复请求。
+- [成本工作台](../INTERFACES_AND_FLOWS.md#cost-wave2)按公司缓存，切换公司隐藏弹层并丢弃迟到的界面响应，切换绑定重置来源。工作区禁止恢复经典成本 iframe，独立 `/costs` 保留。六卡八列，1440px 主表无横滚，390px 仅表内滚动。原票不反色，空引用禁用预览，清单使用 `WsModal` 抽屉。五外观与两尺寸跑成本浏览器脚本。详见[成本规则](COST_ANALYSIS.md)。
 - 成本V2服务归类与分析补充：服务成本内用 `CostItemTypes` 的 WsModal 明确归类，预览列出前后类型，确认才沿原品目表/兼容工作簿保存；别名组联动，未知响应仅查询，来源更新保留草稿但作废确认。服务项目毛利区分别显示收入、成本、利润、来源和待核对原因，零与缺失不混淆。价格监控显示一致加价率的样本/原月金额与来源、同物异名候选及截断提示，不提供自动合并/调价。新期间查询失败清除旧结果，映射变化和卸载丢弃迟到响应。
 - 首页侧栏宽度 220—460px 且内容区至少 620px，到限位要有提示，键盘可调；名称过长省略并以悬停名片显示全名与路径。置顶、展开和宽度只是界面偏好，存 `localStorage`，不得写入公司资料夹或后端设置。侧栏标记只说明“当前监控目录”，不能从 `company.monitored` 推断 daemon 正在运行。打开目录不得切换监控目录，“设为监控目录”必须单独确认。侧栏的“选择以进行比较 → 与已选项进行比较”在同一公司有勾稽关系的两类目录之间做核对；没有勾稽关系的两个发票目录（成本发票 / 开具发票 / 费用报销，也可跨两家公司）只做同号检查，页面只显示后端的同号结果与判断，不自行关联金额、日期或户名；其它组合禁用并说明原因。
 - 目录标签的勾选（WS-01 第二阶段）：只在监控目录、且列表不是临时结果时显示勾选；勾选只保存 `invoice_key + source_path`，合计与家族去重只取 `POST /api/v1/invoices/selection-summary`，打印、删除所选、批量入库单分别走 `print-jobs`、`trash-jobs`、`/documents?batch=inbound` 的会话交接，与经典首页同一后端，页面不得自算合计或去重。删除必须先列出待处理文件、再由用户在操作条内确认；确认响应丢失时只读执行日志，不得再次确认；完成或部分完成后保留逐文件结果，不能因清空勾选而丢失。“预览”复用 `SourcePreview` 与 `preview-jobs`，传完整勾选队列、不按同票家族折叠；文件名窗口每组最多 100 项，翻组与序号跳转必须能访问完整队列。关闭或选择失效时停止续租、取消 XML 读取，迟到正文不得覆盖新文件；XML 持续失效最多立即重建一次；翻页按钮禁用导致失焦后 Esc 仍应关闭当前可见面板，隐藏缓存标签不处理窗口 Esc。开票时间排序与标签筛选都交给后端，先排序筛选再分页，不在当前页自排；异步列表和全选的旧响应必须丢弃。公司监控身份变化时重读打开的目录并清除旧选择，普通公司对象刷新不重载。发票分类与业务只显示 API 字段，不在前端推断。
@@ -126,9 +255,15 @@
 
 子树是否有可读文件以服务器 `scope.readable_files` 为准，计数不受关键词/分页影响；只有不支持格式时保留元信息并提示“无可读取的文件”，筛选无匹配另显。离线列表和已开文件标签均须标“查看离线副本”；重开收藏先回填已保存绑定及预算，再允许保存，不能用默认值覆盖。
 
-生产右栏不创建服务器公司树，不改变本机模块与侧栏上下文；常规和放大宽度均限主内容区，跟随窗口及侧栏拖宽。目录列表按不透明 parent_id 分页，汇总可按选定子目录（含其子目录）独立执行；未连接、失败、筛选为空与完整空目录分开显示。2026-11-24 起支持经独立 `ServerConnectModal` 发现系统已挂载共享卷，添加 SFTP 后自动触发主机指纹 `probe` 并规范化非根尾斜杠，表单与诊断明确区分「仅支持已解锁 SSH Agent 的只读 SFTP（试验版）」以及未连 Agent / 未 `ssh-add` / 服务器拒绝公钥 / 网络与目录权限失败；支持从右侧栏一键在主工作区打开 `server-dir` 只读标签页（`ServerDirectoryPanel`、`ServerSelectionBar`、`ServerPreviewDrawer`），复用原生四项统计、服务端筛选/排序/分页、显示列自定义、TSV 复制、同票去重合计与成本拆组及来源绑定批量原票预览；所有写入/删除仍严格禁用，公司绑定只保存身份上下文，现有公司/成本/做账/税费模块明确未接入。前端不保存密码/私钥，不执行远程命令；真实 SMB/SFTP/SSH Agent 与原生选择器不能由合成浏览器验收替代。
+生产右栏不创建服务器公司树，不改变本机模块与侧栏上下文；常规和放大宽度均限主内容区，跟随窗口及侧栏拖宽。目录列表按不透明 parent_id 分页，汇总可按选定子目录（含其子目录）独立执行；未连接、失败、筛选为空与完整空目录分开显示。2026-11-24 起支持经独立 `ServerConnectModal` 发现系统已挂载共享卷，添加 SFTP 后自动触发主机指纹 `probe` 并规范化非根尾斜杠，表单与诊断明确区分「仅支持已解锁 SSH Agent 的只读 SFTP（试验版）」以及未连 Agent / 未 `ssh-add` / 服务器拒绝公钥 / 网络与目录权限失败；支持从右侧栏一键在主工作区打开 `server-dir` 只读标签页（`ServerDirectoryPanel`、`ServerSelectionBar`、`ServerPreviewDrawer`），复用原生四项统计、服务端筛选/排序/分页、显示列自定义、TSV 复制、同票去重合计与成本拆组及来源绑定批量原票预览；服务器文件写入与删除仍禁用。前端不保存密码/私钥，不执行远程命令；真实 SMB/SFTP/SSH Agent 与原生选择器不能由合成浏览器验收替代。
 
-服务器原型按最新用户修订：入口“打开服务器文件列表”仅开右侧面板；原目录汇总标签显示当前目录名并提供下拉子目录/面包屑返回，统计限当前目录含子目录。空目录/只有不支持内容显示“无可读取的文件”，未连或请求失败不能当空目录。右上角仅开关/放大还原，普通与放大宽度都限主内容区，跟随窗口与公司栏拖宽；移除全屏和独立服务器公司树，本机模块与侧栏保持原上下文。固定合成示例可持久缓存，自填配置不能写浏览器存储；正式模块 SourceBinding 同代际接入仍为未来能力。详见设计 §4、11—12。
+BE-P3-02 在 `SettingsSourcesPanel.vue` 与 `ServerSourcesPanel.vue` 中统一通过 `POST /settings/preview` 取得 `preview_hash` 后再 `PATCH confirm: true` 确认提交，保留已选子目录范围与 `binding_revision`，未知响应只查询来源并锁定重发；`SourceBindingStatus.vue` 明确区分只读已接模块（目录/账簿/项目/成本 V2/进销存/勾稽）与未接入模块（做账/税费/全局搜索/导出/远程写入）。公司目录显示服务器只读、代际进度与上次核验时间，绑定目录隐藏打开本地文件夹、切监控、文件管理及删除入口。
+
+BE-P3-01 的凭据后端已通过共享 `SourceCredentialEditor.vue` 接入 `SettingsSourcesPanel.vue` 与 `ServerSourcesPanel.vue`（`auth_required` 时在右侧面板顶部突出显示），只发送当次输入并在提交/切换/卸载后立即清空，503 `credential_store_unavailable` 提示依托桌面宿主凭据库或改用 SSH Agent，409/未知响应只重查来源状态、绝不自动重放。`ServerConnectModal.vue` 不保存明文密码框，仍先保存连接定义并触发指纹 `probe`。
+
+BE-P3-03 为后端可选分支，页面继续依据 `sync`、`error`、`stale`、`last_verified_at` 与 `capabilities.change_cursor` 区分运行、旧快照、目录轻量核对与可靠变更游标；不存、不发送服务器游标或远端 ID。标准 SMB/SFTP 不承诺免枚举，合成游标验证不等于已上线的连接能力。
+
+服务器原型按最新用户修订：入口“打开服务器文件列表”仅开右侧面板；原目录汇总标签显示当前目录名并提供下拉子目录/面包屑返回，统计限当前目录含子目录。空目录/只有不支持内容显示“无可读取的文件”，未连或请求失败不能当空目录。右上角仅开关/放大还原，普通与放大宽度都限主内容区，跟随窗口与公司栏拖宽；移除全屏和独立服务器公司树，本机模块与侧栏保持原上下文。固定合成示例可持久缓存，自填配置不能写浏览器存储；生产绑定以已发布代际为准。详见设计 §4、11—12。
 
 ## WS-03 / WS-04 项目列与凭证墙
 
@@ -148,4 +283,12 @@
 
 WS-02 多候选下拉不得默认取第一项；每类明确选择并取得新检测计划后才允许登记，未选择项不发送空映射。WS-05 工资区域只展示后端核对结果，50 行分页、默认脱敏；关闭完整显示立即隐藏旧原值，请求失败也不残留。确认仅提交候选 ID、来源/税文件 revision 与明确费用科目，不提交可伪造的人员行；取消确认也携带 revision。409 刷新但不重放，网络/5xx 结果未知时锁定写入并显示读取结果入口。公司或映射改变时清掉旧工资/弹窗并丢弃迟到响应，工资和社保确认后刷新共享 revision。
 
-`scripts/dev/workspace_p3_e2e.mjs` 使用临时合成目录+真FastAPI/Chromium验收映射、结构保存和税费，不mock HTTP；可本机启动 Chrome，也可用 `P3_E2E_CDP` 连接外部 Chrome（只关闭自己的 context），两种方式的断言相同；默认产物位于 output/playwright/workspace-p3，收尾清理。浅/深/390px/no_skin检查不能代替真实默认配置、Windows BAT、正式入口前台、系统原生选择器或成品验收；工作区两款隔离皮肤不因本轮重新启用。
+`scripts/dev/workspace_p3_e2e.mjs` 使用临时合成目录+真FastAPI/Chromium验收映射、结构保存和税费，不mock HTTP；可本机启动 Chrome，也可用 `P3_E2E_CDP` 连接外部 Chrome（只关闭自己的 context），两种方式的断言相同；默认产物位于 output/playwright/workspace-p3，收尾清理。本脚本覆盖三外观（默认浅色、`website-dark`、`?no_skin=1`），不能代替真实默认配置、Windows BAT、正式入口前台、系统原生选择器或成品验收；五外观回归由 `cost_v2_e2e.mjs`、`wave4_native_skins_e2e.mjs` 与 `classic_home_e2e.mjs` 承担。
+
+## 工作区预览缩放、顶部 2 秒 Toast、撤销 Snackbar 与 300ms Tooltip（2026-12-07）
+
+- 发票原票预览统一渲染 `.source-preview-layer` 左侧半透明遮罩与高亮右上角 `×` 关闭按钮，点击左侧遮罩任意区域即退出预览，并通过引用计数 `scrollLock.ts` 保持多层弹窗/抽屉叠加关闭时的滚动锁定一致；页图内置 `InvoicePreviewZoomStage.vue` 支持居中对称滚轮与按钮缩放。
+- 提示反馈由顶部居中 2000ms Toast 统一承载；删除发票、工作区文件、公司文件夹、公司登记或可撤销草稿时在底部浮出带「撤销」按钮的 Snackbar，回收站还原严格由不透明 `job_id`/`trash_id` 驱动，禁止传入物理路径、禁止覆盖现有文件且拒绝符号链接。
+- 图标按钮统一接入 300ms 延迟显示的 `v-tooltip`（移出即隐，不保留原生 `title` 气泡），复杂指导文案收敛为 `.ws-info-tip` 按需查看；所有本机监控、非监控与已绑定服务器发票目录均一致提供「增量更新」与「重新汇总」双入口。
+
+- 2026-12-15 UI 衔接（`codex/v1.2-closure`，未合流 N2）：公司设置新增「公司税务画像」（地区码 / 会计准则 / 行业，均可选，留空为未知，服务「本公司政策候选」本地匹配且不回传公网）；解读笔记页签在有公司上下文时提供「全局解读笔记 / 本公司资料夹笔记」作用域切换，所有前端笔记动作必须显式传递 `noteCompanyId`（严禁依赖全局单例跨实例串域）、切域递增轮次清旧列表、编辑弹窗打开时快照 `draftCompanyId` 漂移即锁存防错写、对只读服务器来源或缺失目录公司禁用写删并明示原因，文案按当前域显示「本公司 / 全局」；单票开票「可用额度」旁只读展示电税 `credit_quota` 暂存参考（重载前清旧值、卸载防晚到、非同月加 `.overview-notice--warn` 标「非本期，仅参考」、遇 `ETAX_RECOVERY_REQUIRED` 给独立提醒，不自动填入 `available_credit`）；单票草稿工作台在写入/确认后自动刷新容量并区分 `warning`（≥80%）与 `blocked`（≥100%，`role="alert"`）及不可自动分卷文件，不静默删数据。

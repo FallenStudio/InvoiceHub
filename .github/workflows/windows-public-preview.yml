@@ -16,11 +16,13 @@ jobs:
     name: SignPath NSIS preview
     runs-on: windows-2025
     timeout-minutes: 60
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
     steps:
       - name: Require the exact release tag
         shell: pwsh
         run: |
-          if ('${{ inputs.tag }}' -ne 'v1.0.0') { throw 'Only v1.0.0 is accepted.' }
+          if ('${{ inputs.tag }}' -ne 'v1.2.0') { throw 'Only v1.2.0 is accepted.' }
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.tag }}
@@ -40,14 +42,15 @@ jobs:
           $runtimeRoot = Join-Path $env:RUNNER_TEMP 'invoicehub-public-preview-runtime'
           ./scripts/dev/prepare_windows_runtime.ps1 -OutputRoot $runtimeRoot -PythonManager pymanager
           $env:PYTHONPATH = Join-Path $PWD 'src'
-          $stage = python scripts/dev/tauri_windows_preview_stage.py --root $PWD --runtime-dir (Join-Path $runtimeRoot 'python') --source-commit (git rev-parse HEAD) | ConvertFrom-Json
+          $stage = python -B scripts/dev/tauri_windows_preview_stage.py --root $PWD --runtime-dir (Join-Path $runtimeRoot 'python') --source-commit (git rev-parse HEAD) | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { throw "Preview staging failed." }
           if (-not $stage.host_manifest_sha256 -or $stage.host_manifest_sha256 -notmatch '^[0-9a-f]{64}$') { throw 'Preview host manifest staging failed.' }
           "INVOICE_HUB_BUNDLE_MANIFEST_SHA256=$($stage.host_manifest_sha256)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       - name: Verify tag identity and prepare the hash-locked WebView2 cache
         shell: pwsh
         run: |
           $config = Get-Content docs/release/WINDOWS_PUBLIC_PREVIEW_CONFIG.json -Raw | ConvertFrom-Json
-          if ((python -c "import runpy; print(runpy.run_path('src/invoice_hub/version.py')['PRODUCT_VERSION'])") -ne $config.product_version) { throw 'Version drift.' }
+          if ((python -B -c "import runpy; print(runpy.run_path('src/invoice_hub/version.py')['PRODUCT_VERSION'])") -ne $config.product_version) { throw 'Version drift.' }
           $webview = Join-Path $env:RUNNER_TEMP $config.webview2.file_name
           Invoke-WebRequest -UseBasicParsing -Uri $config.webview2.url -OutFile $webview
           if ((Get-FileHash $webview -Algorithm SHA256).Hash.ToLowerInvariant() -ne $config.webview2.sha256) { throw 'WebView2 hash drift.' }
@@ -55,8 +58,19 @@ jobs:
       - name: Build unsigned application and write the deterministic marker
         shell: pwsh
         run: |
+          $scanner = 'src/invoice_hub/release/content_scan.py'
+          $staging = Join-Path $PWD 'src-tauri/.windows-preview-staging'
+          python -B $scanner --binary --root $staging
+          if ($LASTEXITCODE -ne 0) { throw 'Preview staging binary privacy check failed.' }
+          $flags = python -B $scanner --root $PWD --cargo-staging $staging
+          if ($LASTEXITCODE -ne 0 -or -not $flags) { throw 'Failed to construct Rust path remaps.' }
+          $env:CARGO_ENCODED_RUSTFLAGS = $flags | ConvertFrom-Json
+          Remove-Item Env:RUSTFLAGS -ErrorAction SilentlyContinue
           pnpm exec tauri build --config src-tauri/tauri.windows-preview.conf.json --no-bundle
+          if ($LASTEXITCODE -ne 0) { throw 'Preview build failed.' }
           $exe = 'src-tauri/target/release/invoicehub-desktop.exe'
+          python -B $scanner --binary --root $exe
+          if ($LASTEXITCODE -ne 0) { throw 'Preview executable binary privacy check failed.' }
           $marker = (Get-Content docs/release/WINDOWS_PUBLIC_PREVIEW_CONFIG.json -Raw | ConvertFrom-Json).nsis_marker
           $markerBytes = [Text.Encoding]::ASCII.GetBytes("`n$marker`n")
           $before = [IO.File]::ReadAllBytes($exe)
@@ -83,7 +97,10 @@ jobs:
         run: |
           $before = (Get-FileHash src-tauri/target/release/invoicehub-desktop.exe -Algorithm SHA256).Hash
           pnpm exec tauri bundle --config src-tauri/tauri.windows-preview.conf.json --bundles nsis --no-sign
+          if ($LASTEXITCODE -ne 0) { throw 'Preview bundle failed.' }
           $inside = 'src-tauri/target/release/bundle/nsis/invoicehub-desktop.exe'
+          python -B src/invoice_hub/release/content_scan.py --binary --root $inside
+          if ($LASTEXITCODE -ne 0) { throw 'Packaged executable binary privacy check failed.' }
           if ((Get-FileHash $inside -Algorithm SHA256).Hash -ne $before) { throw 'Packaged EXE differs from the signed EXE.' }
       - name: Sign the outer NSIS installer with SignPath
         uses: SignPath/github-action-submit-signing-request@v1.1
@@ -93,8 +110,8 @@ jobs:
           project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
           signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
           artifact-configuration-slug: ${{ vars.SIGNPATH_INSTALLER_ARTIFACT_CONFIGURATION_SLUG }}
-          input-artifact-path: src-tauri/target/release/bundle/nsis/InvoiceHub_1.0.0_x64-setup.exe
-          output-artifact-path: dist/InvoiceHub-v1.0.0-windows-x64-setup.exe
+          input-artifact-path: src-tauri/target/release/bundle/nsis/InvoiceHub_1.2.0_x64-setup.exe
+          output-artifact-path: dist/InvoiceHub-v1.2.0-windows-x64-setup.exe
       - name: Verify SignPath outputs and write immutable release evidence
         shell: pwsh
         run: |
@@ -125,9 +142,9 @@ jobs:
           $receipt | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $PWD "dist/$($config.receipt_name)") -Encoding UTF8
       - uses: actions/upload-artifact@v4
         with:
-          name: InvoiceHub-v1.0.0-windows-x64-setup
+          name: InvoiceHub-v1.2.0-windows-x64-setup
           path: |
-            dist/InvoiceHub-v1.0.0-windows-x64-setup.exe
-            dist/InvoiceHub-v1.0.0-windows-x64-setup.exe.sha256
-            dist/InvoiceHub-v1.0.0-windows-x64-setup.build-receipt.json
+            dist/InvoiceHub-v1.2.0-windows-x64-setup.exe
+            dist/InvoiceHub-v1.2.0-windows-x64-setup.exe.sha256
+            dist/InvoiceHub-v1.2.0-windows-x64-setup.build-receipt.json
           if-no-files-found: error

@@ -163,7 +163,8 @@ def read_workbook(raw: bytes) -> list[dict]:
             fallback = next(iter(explicit_months)) if len(explicit_months) == 1 else ""
             sheet_items, footers = [], []
             for number, values in enumerate(table[start:], start + 1):
-                get = lambda key: values[columns[key]] if key in columns and columns[key] < len(values) else None
+                def get(key):
+                    return values[columns[key]] if key in columns and columns[key] < len(values) else None  # noqa: B023 -- called within this iteration
                 if not any(value is not None for value in values):
                     continue
                 name = str(get("name") or "").strip()

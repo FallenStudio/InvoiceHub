@@ -76,7 +76,7 @@ def router() -> APIRouter:
         try:
             return _state(request).bookkeeping.review_voucher(VoucherReviewPatch.model_validate(payload))
         except KeyError:
-            raise HTTPException(status_code=404, detail="voucher not found")
+            raise HTTPException(status_code=404, detail="voucher not found") from None
         except ValueError as exc:
             return _bookkeeping_error_response(exc)
 
@@ -93,7 +93,7 @@ def router() -> APIRouter:
         try:
             return _state(request).bookkeeping.save_voucher_decision(VoucherDecisionPatch.model_validate(payload))
         except KeyError:
-            raise HTTPException(status_code=404, detail="voucher not found")
+            raise HTTPException(status_code=404, detail="voucher not found") from None
         except ValueError as exc:
             return _bookkeeping_error_response(exc)
 
@@ -150,7 +150,7 @@ def router() -> APIRouter:
         try:
             return _state(request).bookkeeping.export_jierui_import_xlsx(await request.json())
         except KeyError:
-            raise HTTPException(status_code=404, detail="voucher not found")
+            raise HTTPException(status_code=404, detail="voucher not found") from None
         except ValueError as exc:
             return _bookkeeping_error_response(exc)
 
@@ -183,7 +183,7 @@ def router() -> APIRouter:
         try:
             return _state(request).bookkeeping.record_bookkeeping_batch_dry_run(batch_id, await request.json())
         except KeyError:
-            raise HTTPException(status_code=404, detail="import batch not found")
+            raise HTTPException(status_code=404, detail="import batch not found") from None
         except ValueError as exc:
             return _bookkeeping_error_response(exc)
 
@@ -193,7 +193,7 @@ def router() -> APIRouter:
         try:
             return _state(request).bookkeeping.begin_bookkeeping_import_batch(batch_id, await request.json())
         except KeyError:
-            raise HTTPException(status_code=404, detail="import batch not found")
+            raise HTTPException(status_code=404, detail="import batch not found") from None
         except ValueError as exc:
             return _bookkeeping_error_response(exc)
 
@@ -203,7 +203,7 @@ def router() -> APIRouter:
         try:
             return _state(request).bookkeeping.finalize_bookkeeping_import_batch(batch_id, await request.json())
         except KeyError:
-            raise HTTPException(status_code=404, detail="import batch not found")
+            raise HTTPException(status_code=404, detail="import batch not found") from None
         except ValueError as exc:
             return _bookkeeping_error_response(exc)
 
@@ -213,7 +213,7 @@ def router() -> APIRouter:
         try:
             return _state(request).bookkeeping.patch_voucher_import_result(await request.json())
         except KeyError:
-            raise HTTPException(status_code=404, detail="voucher not found")
+            raise HTTPException(status_code=404, detail="voucher not found") from None
         except ValueError as exc:
             return _bookkeeping_error_response(exc)
 

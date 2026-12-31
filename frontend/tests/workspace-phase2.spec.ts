@@ -9,6 +9,8 @@ import WorkspaceSidebar from "../src/components/WorkspaceSidebar.vue";
 import { createAppRouter } from "../src/router";
 import { useCompaniesStore } from "../src/stores/companies";
 import { useWorkspaceStore } from "../src/stores/workspace";
+import { dismissSnackbar, snackbarState, triggerSnackbarUndo } from "../src/snackbar";
+import { toastMessage } from "../src/toast";
 import type { Company, CompanyDirectory } from "../src/api/types";
 
 const COMPANY_A: Company = {
@@ -59,6 +61,8 @@ const DIRS_A: CompanyDirectory[] = COMPANY_A.subdirs.map((sub, idx) => ({
 }));
 
 afterEach(() => {
+  dismissSnackbar();
+  toastMessage.value = null;
   vi.unstubAllGlobals();
   document.body.innerHTML = "";
   localStorage.clear();
@@ -176,17 +180,17 @@ describe("Phase 2 WS-11 global search & sidebar collapsed project search", () =>
     const wrapper = mount(WorkspaceSidebar, { global: { plugins: [pinia, router] } });
     await flushPromises();
 
-    // Company B is collapsed initially
+    // Open the company switcher popover and search by collapsed project name via project-index.
     expect(wrapper.text()).not.toContain("地铁二期项目");
-    await wrapper.get('button[aria-label="搜索公司、项目或目录"]').trigger("click");
+    await wrapper.get("button.company-trigger").trigger("click");
     await flushPromises();
     await wrapper.get('input[aria-label="搜索公司、项目或目录"]').setValue("地铁二期");
     await flushPromises();
 
-    // Collapsed Company B automatically expands and shows the matched project; Company A is filtered out of tree
-    expect(wrapper.get("nav.ws-tree").text()).toContain("乙公司");
-    expect(wrapper.get("nav.ws-tree").text()).toContain("地铁二期项目");
-    expect(wrapper.get("nav.ws-tree").text()).not.toContain("甲公司");
+    // Switcher filters to Company B via its indexed project and offers cross-company invoice jump.
+    const optionsText = wrapper.get(".company-options").text();
+    expect(optionsText).toContain("乙公司");
+    expect(optionsText).not.toContain("甲公司");
     expect(wrapper.text()).toContain("跨公司搜索发票「地铁二期」");
     wrapper.unmount();
   });
@@ -266,7 +270,11 @@ describe("Phase 2 WS-12 generic file browser and active invoice file actions", (
             items: [{ relative_path: "采购合同.pdf", name: "采购合同.pdf", size_bytes: 2048, status: "trashed", message: "已移入系统回收站。" }],
             results: [{ relative_path: "采购合同.pdf", name: "采购合同.pdf", size_bytes: 2048, status: "trashed", message: "已移入系统回收站。" }],
             plan_hash: "hash_trash_1",
+            restorable: true,
           }), { status: 200 });
+        }
+        if (url.endsWith("/files/trash/0123456789abcdef0123456789abcdef/restore") && method === "POST") {
+          return new Response(JSON.stringify({ ok: true, status: "restored", restored: 1 }), { status: 200 });
         }
         return new Response(JSON.stringify({ ok: true }), { status: 200 });
       }),
@@ -296,6 +304,12 @@ describe("Phase 2 WS-12 generic file browser and active invoice file actions", (
     await confirmBtn.trigger("click");
     await flushPromises();
     expect(calls.some((c) => c.url.endsWith("/files/trash/0123456789abcdef0123456789abcdef/confirm") && (c.body as { confirm?: boolean; plan_hash?: string })?.confirm === true && (c.body as { plan_hash?: string })?.plan_hash === "hash_trash_1")).toBe(true);
+    // Completed recycle-bin confirmation must close its modal automatically and surface the undo snackbar.
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+    expect(snackbarState.value?.canUndo).toBe(true);
+    await triggerSnackbarUndo();
+    await flushPromises();
+    expect(calls.some((c) => c.url.endsWith("/files/trash/0123456789abcdef0123456789abcdef/restore") && c.method === "POST")).toBe(true);
 
     panel.unmount();
   });
@@ -950,15 +964,96 @@ describe("Phase 2 WS-12 generic file browser and active invoice file actions", (
     });
     activeWrap.unmount();
 
-    // Non-monitored read-only directory must NOT expose manual edit / rename / move
+    // Non-monitored LOCAL directory exposes 10-field manual review & preview (zero source writes)
+    // via company-directory endpoints while keeping rename / move / delete strictly monitored-only.
     readOnlyMode = true;
     const roWrap = mount(DirectoryInvoices, { props: { company: { ...COMPANY_A, monitored: false, monitored_subdir_key: null }, dirKey: "cost_invoice_dir" }, attachTo: document.body });
     await flushPromises();
     await roWrap.get("tbody tr").trigger("contextmenu");
     await flushPromises();
-    expect(roWrap.text()).not.toContain("编辑手改字段…");
+    expect(roWrap.text()).toContain("编辑手改字段…");
+    expect(roWrap.text()).toContain("预览原票");
     expect(roWrap.text()).not.toContain("重命名原文件…");
     expect(roWrap.text()).not.toContain("移动到其他目录…");
+
+    // Clicking the single status pill on non-monitored local dir opens 10-field manual review (no trailing "编辑" button)
+    expect(roWrap.find("button.status-action-btn").exists()).toBe(false);
+    const statusPill = roWrap.get("button.status-pill-btn");
+    expect(statusPill.text()).toBe("已识别");
+    await statusPill.trigger("click");
+    await flushPromises();
+    const roDialog = new DOMWrapper(document.body.querySelector('[role="dialog"]')!);
+    await roDialog.get('input[aria-label="手改开票金额"]').setValue("1130.00");
+    await roDialog.get('input[aria-label="手改税金"]').setValue("130.00");
+    await flushPromises();
+    expect((roDialog.get('input[aria-label="手改除税价"]').element as HTMLInputElement).value).toBe("1000.00");
+    await roDialog.get('select[aria-label="手改发票类型"]').setValue("增值税专用发票");
+    await roDialog.get("form").trigger("submit");
+    await flushPromises();
+    const roPatch = calls.find((c) => c.url.endsWith("/api/v1/companies/co_a/directories/cost_invoice_dir/invoices/0/manual-fields") && c.method === "PATCH");
+    expect(roPatch?.body).toMatchObject({
+      fields: {
+        发票类型: "增值税专用发票",
+        开票金额: "1130.00",
+        除税价: "1000.00",
+        税金: "130.00",
+      },
+      source_path: "/合成/甲/成本发票/sample.xml",
+      target_id: "t_a_0",
+    });
     roWrap.unmount();
+
+    // Pending-review local row uses the clickable 待核对 pill directly without a redundant 核对 text button beside it
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url === "/api/v1/invoice-tags") return new Response(JSON.stringify({ ok: true, revision: 1, tags: [] }), { status: 200 });
+        if (url.includes("/directories/cost_invoice_dir/invoices")) {
+          return new Response(JSON.stringify({
+            ok: true,
+            count: 1,
+            page: 1,
+            page_size: 100,
+            read_only: false,
+            directory: { ...DIRS_A[0], active: true, read_only: false },
+            items: [{ ...invoiceRow, status: "待核对", review_reasons: ["未识别发票大类"] }],
+          }), { status: 200 });
+        }
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }),
+    );
+    const pendingWrap = mount(DirectoryInvoices, { props: { company: COMPANY_A, dirKey: "cost_invoice_dir" }, attachTo: document.body });
+    await flushPromises();
+    expect(pendingWrap.find("button.status-review-btn").text()).toBe("待核对");
+    expect(pendingWrap.findAll("td.status-cell .tag")).toHaveLength(1);
+    expect(pendingWrap.find("button.status-action-btn").exists()).toBe(false);
+    pendingWrap.unmount();
+
+    // Remote server-bound directory must remain strictly read-only (static pill only, no clickable manual review)
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url === "/api/v1/invoice-tags") return new Response(JSON.stringify({ ok: true, revision: 1, tags: [] }), { status: 200 });
+        if (url.includes("/directories/cost_invoice_dir/invoices")) {
+          return new Response(JSON.stringify({
+            ok: true,
+            count: 1,
+            page: 1,
+            page_size: 100,
+            read_only: true,
+            directory: { ...DIRS_A[0], active: false, read_only: true, source_kind: "server_source" },
+            items: [{ ...invoiceRow, status: "待核对" }],
+          }), { status: 200 });
+        }
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }),
+    );
+    const remoteWrap = mount(DirectoryInvoices, { props: { company: { ...COMPANY_A, monitored: false, monitored_subdir_key: null }, dirKey: "cost_invoice_dir" }, attachTo: document.body });
+    await flushPromises();
+    expect(remoteWrap.find("button.status-pill-btn").exists()).toBe(false);
+    expect(remoteWrap.find("button.status-review-btn").exists()).toBe(false);
+    expect(remoteWrap.find("button.status-action-btn").exists()).toBe(false);
+    expect(remoteWrap.find("td.status-cell span.tag").text()).toBe("待核对");
+    remoteWrap.unmount();
   });
 });

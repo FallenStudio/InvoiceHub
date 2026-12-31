@@ -1,12 +1,13 @@
 """SFTP v3 wire contract, with synthetic packets and no network or credentials."""
 import io
+import os
 import stat
 import struct
 
 import pytest
 
 from invoice_hub.storage.source_adapters import SourceError
-from invoice_hub.storage.source_adapters.sftp import Cursor, SFTP, string, u32
+from invoice_hub.storage.source_adapters.sftp import SFTP, Cursor, string, u32
 
 
 def attrs(mode, size=0, mtime=100):
@@ -135,6 +136,7 @@ def test_sftp_rejects_truncated_or_large_packets():
 )
 def test_sftp_classifies_ssh_stderr_and_agent_states(tmp_path, monkeypatch, stderr_text, ssh_add_rc, expected_code, expected_text):
     import subprocess
+
     from invoice_hub.storage.source_adapters import sftp as sftp_mod
 
     class FailingProcess:
@@ -168,6 +170,7 @@ def test_sftp_classifies_ssh_stderr_and_agent_states(tmp_path, monkeypatch, stde
 def test_sftp_probe_accepts_key_lines_with_comment_and_validates_base64(monkeypatch):
     import base64
     import subprocess
+
     from invoice_hub.storage.source_adapters import sftp as sftp_mod
 
     key_b64 = base64.b64encode(b'synthetic-ed25519-key-material').decode('ascii')
@@ -181,3 +184,38 @@ def test_sftp_probe_accepts_key_lines_with_comment_and_validates_base64(monkeypa
     keys = sftp_mod.probe({'host': 'server.invalid', 'port': 22})
     assert len(keys) == 1
     assert next(iter(keys.values())) == f'ssh-ed25519 {key_b64}'
+
+
+@pytest.mark.parametrize("fail", [False, True])
+def test_sftp_private_key_is_restricted_to_one_handshake(tmp_path, monkeypatch, fail):
+    from invoice_hub.storage.source_adapters import sftp
+
+    private = tmp_path / "private scratch"
+    private.mkdir(mode=0o700)
+    marker = b"synthetic key fixture"
+    seen = []
+
+    def popen(command, *, cwd, env, **kwargs):
+        identity = cwd / "identity"
+        assert identity.read_bytes() == marker
+        if os.name != "nt":
+            assert stat.S_IMODE(identity.stat().st_mode) == 0o600
+        assert marker.decode() not in repr(command) and marker.decode() not in repr(env)
+        assert "-oIdentityAgent=none" in command and "-oPasswordAuthentication=no" in command
+        assert "-oIdentitiesOnly=yes" in command and "-oBatchMode=yes" in command
+        seen.append(identity)
+        if fail:
+            raise OSError("synthetic spawn failure")
+        return Process(command, **kwargs)
+
+    monkeypatch.setattr(sftp.subprocess, "Popen", popen)
+    monkeypatch.setattr(sftp.shutil, "which", lambda _: "/synthetic/ssh")
+    profile = {"host": "server.invalid", "port": 22, "username": "reader", "root": "/invoices",
+               "host_key": "ssh-ed25519 c3ludGhldGlj", "auth_mode": "credential_key"}
+    if fail:
+        with pytest.raises(OSError, match="synthetic spawn failure"):
+            SFTP(profile, tmp_path, secret=marker, auth_scratch=private)
+    else:
+        connection = SFTP(profile, tmp_path, secret=marker, auth_scratch=private)
+        connection.close()
+    assert len(seen) == 1 and not seen[0].exists()

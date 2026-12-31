@@ -334,8 +334,8 @@ try {
     $settingsResponse = Invoke-WebRequest -UseBasicParsing -Uri $settingsUrl -TimeoutSec $TimeoutSeconds
     $preferences = Invoke-RestMethod -Uri $preferencesUrl -Method Get -TimeoutSec $TimeoutSeconds
     $appIcon = Invoke-RestMethod -Uri $appIconUrl -Method Get -TimeoutSec $TimeoutSeconds
-    $expectedSettingsScript = "page-settings.js?v=20260907-desktop-surface-1"
-    $expectedIconIds = @("orange", "teal", "violet")
+    $expectedSettingsScript = "page-settings.js?v=20261226-manual-update-1"
+    $expectedIconIds = @("website", "orange", "teal", "violet")
     $iconIds = @($appIcon.icons | ForEach-Object { [string]$_.id })
     $settingsScriptCurrent = ([string]$settingsResponse.Content).Contains($expectedSettingsScript)
     $printPopupsEnabled = ($preferences.preferences.allow_print_popups -eq $true)

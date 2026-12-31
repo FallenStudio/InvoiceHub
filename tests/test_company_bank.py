@@ -10,12 +10,17 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from tests.test_bank_workpaper import (
+    ROWS_JULY,
+    statement_text,
+    write_receipts_pdf,
+    write_statement_pdf,
+)
 
 from invoice_hub.api.app import create_app
 from invoice_hub.bank import boc
 from invoice_hub.bank.workpaper import WorkpaperInput, discover
 from invoice_hub.services.company_bank import BankFlowReader, build_bank_ledger
-from tests.test_bank_workpaper import ROWS_JULY, statement_text, write_receipts_pdf, write_statement_pdf
 
 # July closes at 78,884.00 (see ROWS_JULY).
 ROWS_AUGUST = [
@@ -191,3 +196,4 @@ def test_ledger_api_reports_a_folder_without_statements(client, tmp_path: Path):
     company_id = _company(client, root)
     bank = client.get(f"/api/v1/companies/{company_id}/ledger").json()["bank"]
     assert bank["state"] == "no_statements" and bank["accounts"] == [] and bank["sources"]["receipts"] == 1
+    assert "文件与导入" in bank["message"]

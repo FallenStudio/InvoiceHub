@@ -2,8 +2,19 @@
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request
-from fastapi.responses import Response
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse, Response
+from fastapi.routing import APIRoute
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SecretStr,
+    StrictBool,
+    StrictInt,
+    ValidationError,
+)
+from starlette.concurrency import run_in_threadpool
 
 from invoice_hub.platform import host_rpc
 from invoice_hub.platform.windows import pick_directory
@@ -29,15 +40,56 @@ class Fingerprint(Payload):
     fingerprint: str = Field(max_length=100)
 
 
+class CredentialWrite(Payload):
+    revision: StrictInt = Field(ge=1)
+    auth_mode: Literal["ssh_agent", "credential_password", "credential_key"]
+    secret: SecretStr | None = None
+
+
+class SourceRoute(APIRoute):
+    def get_route_handler(self):
+        handle = super().get_route_handler()
+
+        async def route(request: Request):
+            try:
+                return await handle(request)
+            except RequestValidationError:
+                # A misplaced credential field on a related source route is
+                # also sensitive. Do not echo the caller's validation input.
+                raise HTTPException(status_code=422, detail="服务器来源请求格式无效。") from None
+
+        return route
+
+
+async def _credential_payload(request: Request) -> CredentialWrite:
+    # FastAPI's normal validation response includes the rejected input. Bound
+    # and validate this body here so even malformed secrets stay write-only.
+    if request.headers.get("content-type", "").partition(";")[0].strip().lower() != "application/json":
+        raise HTTPException(status_code=415, detail={"code": "invalid_credential"})
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > 24 * 1024:
+            raise HTTPException(status_code=413, detail={"code": "invalid_credential"})
+        body.extend(chunk)
+    try:
+        return CredentialWrite.model_validate_json(body)
+    except ValidationError:
+        raise HTTPException(status_code=422, detail={"code": "invalid_credential", "message": "SFTP 凭据格式无效。"}) from None
+
+
 class Binding(Payload):
     company_id: str = Field(max_length=100)
     role: Literal["cost_invoice_dir", "issued_invoice_dir"]
+    scope_parent_id: str = Field(default="", pattern=r"^(?:[0-9a-f]{32})?$")
+    binding_revision: StrictInt | None = Field(default=None, ge=0)
 
 
 class Settings(Payload):
     revision: StrictInt
     binding: Binding | None = None
     cache_budget: StrictInt = Field(ge=64*1024**2, le=10*1024**3)
+    preview_hash: str = Field(default="", max_length=64)
+    confirm: StrictBool = False
 
 
 class Job(Payload):
@@ -62,15 +114,35 @@ class SelectionSummary(Payload):
 
 
 def router(service, require_write, require_picker):
-    routes = APIRouter(prefix="/api/v1/sources", tags=["server sources"])
+    routes = APIRouter(prefix="/api/v1/sources", tags=["server sources"], route_class=SourceRoute)
+
+    def require_credential_write(request: Request):
+        require_write(request)
+        if host_rpc.credential_store_available():
+            origin = request.headers.get("origin")
+            expected = host_rpc.HOST_RPC_EXPECTED_ORIGIN
+            if request.url.netloc != expected.removeprefix("http://") or origin not in (None, expected):
+                raise HTTPException(status_code=403, detail="SFTP 凭据仅接受桌面宿主的本机请求。")
 
     def run(action):
         try:
             return action()
         except SourceError as exc:
-            raise HTTPException(status_code=404 if exc.code == "not_found" else 409, detail=str(exc)) from None
+            detail = ({"code": exc.code, "message": str(exc)}
+                      if exc.code in {"binding_conflict", "invalid_binding", "cache_cleanup_failed"} else str(exc))
+            raise HTTPException(status_code=404 if exc.code == "not_found" else 409, detail=detail) from None
         except FilePreviewError as exc:
             raise HTTPException(status_code=exc.status_code, detail=str(exc)) from None
+        except host_rpc.CredentialStoreUnavailable:
+            raise HTTPException(status_code=503, detail={
+                "code": "credential_store_unavailable",
+                "message": "系统凭据库不可用，请在 InvoiceHub 桌面宿主中重查来源状态。",
+            }) from None
+        except OSError:
+            raise HTTPException(status_code=503, detail={
+                "code": "source_storage_unavailable",
+                "message": "来源状态保存或读取失败，请重查来源状态。",
+            }) from None
 
     @routes.get("")
     def sources():
@@ -99,17 +171,37 @@ def router(service, require_write, require_picker):
 
     @routes.delete("/{sid}")
     def forget(sid: str, request: Request, revision: int = Query(ge=1)):
-        require_write(request)
+        require_credential_write(request)
         return run(lambda: service.forget(sid, revision))
 
     @routes.patch("/{sid}")
     def configure(sid: str, payload: Settings, request: Request):
         require_write(request)
-        return {"ok": True, "source": run(lambda: service.configure(sid, payload.model_dump()))}
+        return {"ok": True, "source": run(lambda: service.configure(sid, payload.model_dump(exclude_unset=True)))}
+
+    @routes.post("/{sid}/settings/preview")
+    def preview_settings(sid: str, payload: Settings, request: Request):
+        require_write(request)
+        return {"ok": True, **run(lambda: service.preview_settings(sid, payload.model_dump(exclude_unset=True)))}
+
+    @routes.put("/{sid}/credential", openapi_extra={"requestBody": {
+        "required": True, "content": {"application/json": {"schema": CredentialWrite.model_json_schema()}},
+    }})
+    async def put_credential(sid: str, request: Request):
+        require_credential_write(request)
+        payload = await _credential_payload(request)
+        secret = payload.secret.get_secret_value() if payload.secret is not None else None
+        source = await run_in_threadpool(run, lambda: service.put_credential(sid, payload.revision, payload.auth_mode, secret))
+        return {"ok": True, "source": source}
+
+    @routes.delete("/{sid}/credential")
+    def delete_credential(sid: str, request: Request, revision: int = Query(ge=1)):
+        require_credential_write(request)
+        return {"ok": True, "source": run(lambda: service.delete_credential(sid, revision))}
 
     @routes.post("/{sid}/fingerprint")
     def confirm(sid: str, payload: Fingerprint, request: Request):
-        require_write(request)
+        require_credential_write(request)
         return {"ok": True, "source": run(lambda: service.confirm(sid, payload.revision, payload.fingerprint))}
 
     @routes.post("/{sid}/tasks")
@@ -197,8 +289,16 @@ def router(service, require_write, require_picker):
     def page(sid: str, job_id: str, page: int):
         return Response(run(lambda: service.preview_content(sid, job_id, page)), media_type="image/png", headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
 
+    @routes.get("/{sid}/previews/{job_id}/pages/{page}/layer")
+    def page_layer(sid: str, job_id: str, page: int):
+        return JSONResponse(run(lambda: service.preview_text_layer(sid, job_id, page)), headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
+
     @routes.get("/{sid}/previews/{job_id}/files/{file_number}/pages/{page}")
     def file_page(sid: str, job_id: str, file_number: int, page: int):
         return Response(run(lambda: service.preview_content(sid, job_id, page, file_number=file_number)), media_type="image/png", headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
+
+    @routes.get("/{sid}/previews/{job_id}/files/{file_number}/pages/{page}/layer")
+    def file_page_layer(sid: str, job_id: str, file_number: int, page: int):
+        return JSONResponse(run(lambda: service.preview_text_layer(sid, job_id, page, file_number=file_number)), headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
 
     return routes

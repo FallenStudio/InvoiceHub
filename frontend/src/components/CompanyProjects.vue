@@ -5,6 +5,7 @@ import { ApiError, request } from "../api/client";
 import type { Company, ProjectInvoice, ProjectRenameResult, ProjectSummary } from "../api/types";
 import { errorText, money } from "../format";
 import ProjectRenameModal from "./ProjectRenameModal.vue";
+import WsModal from "./WsModal.vue";
 
 // `focus` is the project a sidebar node opened: its row is marked and its periods listed.
 const props = defineProps<{ company: Company; focus?: string }>();
@@ -23,7 +24,12 @@ const scopeFilter = ref<"all" | "unassigned" | "remark" | "manual">("all");
 const projectFilter = ref("");
 const invoiceKeyword = ref("");
 const renaming = ref<string | null>(null);
+const historyOpen = ref(false);
+const removingAlias = ref<string | null>(null);
+const historyError = ref("");
 const base = computed(() => `/api/v1/companies/${encodeURIComponent(props.company.id)}/projects`);
+const aliasEntries = computed(() => Object.entries(summary.value?.aliases ?? {}));
+const renameHistoryRows = computed(() => [...(summary.value?.rename_history ?? [])].reverse());
 
 // Full invoice list for manual adjustments; falls back to unassigned+manual for legacy fixtures.
 const allInvoices = computed<ProjectInvoice[]>(() => {
@@ -186,6 +192,30 @@ async function onRenamed(result: ProjectRenameResult): Promise<void> {
   window.dispatchEvent(new CustomEvent("workspace:company-refreshed", { detail: { companyId: props.company.id, renamedFrom: result.from_name, renamedTo: result.to_name } }));
 }
 
+async function removeAlias(fromName: string): Promise<void> {
+  if (!summary.value || removingAlias.value) return;
+  removingAlias.value = fromName;
+  historyError.value = "";
+  try {
+    await request(`${base.value}/aliases/remove`, {
+      method: "POST",
+      body: { revision: summary.value.assignments_revision, from_name: fromName },
+    });
+    notice.value = `已移除备注映射「${fromName}」，原有人工归属与历史发票不变。`;
+    await load();
+    window.dispatchEvent(new CustomEvent("workspace:company-refreshed", { detail: { companyId: props.company.id } }));
+  } catch (cause) {
+    if (cause instanceof ApiError && cause.code === "COMPANY_PROJECTS_CONFLICT") {
+      await load();
+      historyError.value = "项目归属已更新，已刷新列表，请确认后再移除映射。";
+    } else {
+      historyError.value = errorText(cause);
+    }
+  } finally {
+    removingAlias.value = null;
+  }
+}
+
 function onCompanyRefreshed(event: Event): void {
   const detail = (event as CustomEvent).detail;
   if (!detail?.companyId || detail.companyId === props.company.id) {
@@ -228,6 +258,12 @@ watch(
       <span class="muted">至</span>
       <input v-model="filters.end" type="month" aria-label="结束月份">
       <button type="submit" :disabled="loading" :aria-busy="loading">{{ loading ? "计算中…" : "查询" }}</button>
+      <button
+        v-if="summary"
+        type="button"
+        class="ghost"
+        @click="historyError = ''; historyOpen = true"
+      >重命名历史与映射（{{ aliasEntries.length }}）</button>
     </form>
     <p v-if="error" class="banner banner--error" role="alert">{{ error }}</p>
     <p v-if="notice" class="banner banner--ok" role="status">{{ notice }}</p>
@@ -378,5 +414,70 @@ watch(
       @close="renaming = null"
       @done="onRenamed"
     />
+
+    <WsModal
+      v-if="historyOpen && summary"
+      :title="`项目重命名历史与别名映射 · ${company.name}`"
+      subtitle="移除备注重命名映射仅停止后续新发票备注自动映射，不修改已保存的人工归属或任何源发票。"
+      :wide="true"
+      @close="!removingAlias && (historyOpen = false)"
+    >
+      <div class="ws-native-stack">
+        <p v-if="historyError" class="banner banner--error" role="alert">{{ historyError }}</p>
+        <section aria-label="生效中的备注重命名映射">
+          <h4>生效中的备注重命名映射（{{ aliasEntries.length }}）</h4>
+          <table class="grid">
+            <thead>
+              <tr><th>原备注项目名</th><th>当前项目名</th><th>操作</th></tr>
+            </thead>
+            <tbody>
+              <tr v-for="[fromName, toName] in aliasEntries" :key="fromName">
+                <td>{{ fromName }}</td>
+                <td>{{ toName }}</td>
+                <td class="nowrap">
+                  <button
+                    type="button"
+                    class="ghost"
+                    :disabled="Boolean(removingAlias)"
+                    :aria-busy="removingAlias === fromName"
+                    @click="removeAlias(fromName)"
+                  >{{ removingAlias === fromName ? "移除中…" : "移除映射" }}</button>
+                </td>
+              </tr>
+              <tr v-if="!aliasEntries.length">
+                <td colspan="3" class="muted">暂无生效中的备注重命名映射。</td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
+
+        <section aria-label="重命名操作历史">
+          <h4>重命名操作历史（{{ renameHistoryRows.length }}）</h4>
+          <table class="grid">
+            <thead>
+              <tr><th>时间</th><th>动作</th><th>原名称</th><th>新名称</th><th class="num">人工归属</th><th class="num">备注映射</th><th class="num">服务成本同步</th></tr>
+            </thead>
+            <tbody>
+              <tr v-for="entry in renameHistoryRows" :key="entry.id">
+                <td class="nowrap">{{ entry.renamed_at }}</td>
+                <td><span class="ws-history-badge">{{ entry.action === "remove_alias" ? "移除映射" : "重命名" }}</span></td>
+                <td>{{ entry.from_name }}</td>
+                <td>{{ entry.to_name || "—" }}</td>
+                <td class="num">{{ entry.manual_updated }}</td>
+                <td class="num">{{ entry.remark_count }}</td>
+                <td class="num">{{ entry.service_costs_updated }}</td>
+              </tr>
+              <tr v-if="!renameHistoryRows.length">
+                <td colspan="7" class="muted">暂无项目重命名操作记录。</td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
+
+        <div class="actions">
+          <button type="button" class="ghost" :disabled="Boolean(removingAlias)" @click="historyOpen = false">关闭</button>
+        </div>
+      </div>
+    </WsModal>
   </section>
 </template>

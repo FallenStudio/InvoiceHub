@@ -1,5 +1,6 @@
 """Read-only explanations of existing comparison results, never a second calculation engine."""
 
+from collections import defaultdict
 from decimal import Decimal
 
 
@@ -38,9 +39,15 @@ def attach_details(result: dict) -> None:
     # Every raw row is independently inspectable. Match identities come from the algorithm,
     # including invoices before the selected range; hidden prior rows are disclosed in steps.
     matches = result.get("matches", []) if result["relation"] == "settlement" else []
+    visible = {key: set(values) for key, values in all_ids.items()}
     for side in ("a", "b"):
+        by_match, by_part = defaultdict(list), defaultdict(list)
+        for group, index in ((matches, by_match), (result.get("allocations", []), by_part)):
+            for item in group:
+                for row_id in item["record_ids"][side]:
+                    index[row_id].append(item)
         for row in records[side]:
-            matched = [item for item in matches if row["id"] in item["record_ids"][side]]
+            matched = by_match[row["id"]]
             ids = {"a": set(), "b": set()}
             ids[side].add(row["id"])
             steps = [f"日期：{row.get('invoice_date') or '未识别'}；对方：{row.get('counterpart') or '未识别'}",
@@ -50,11 +57,18 @@ def attach_details(result: dict) -> None:
                     ids[key].update(item["record_ids"][key])
                 steps.append(f"{item['basis']}：流水 {item['flow']['amount']} = " + " + ".join(inv["total"] for inv in item["invoices"]))
                 steps.extend(f"发票 {inv['invoice_number']}，日期 {inv['invoice_date']}，价税合计 {inv['total']}" for inv in item["invoices"])
-            if result["relation"] == "settlement" and side == "b" and not matched:
+            parts = by_part[row["id"]]
+            for part in parts:
+                for key in ("a", "b"):
+                    ids[key].update(part["record_ids"][key])
+                steps.append(f"人工分摊 · {part['date']} · {part['number']} · {part['amount']} 元")
+            if info := row.get("allocation"):
+                steps.append(f"已分摊 {info['allocated']} 元，余 {info['remaining']} 元。")
+            if result["relation"] == "settlement" and side == "b" and not matched and not parts:
                 steps.append("本笔流水未与发票逐笔对应；不得按金额比例猜分摊。")
-            missing = sum(len(ids[key] - set(all_ids[key])) for key in ("a", "b"))
+            missing = sum(len(ids[key] - visible[key]) for key in ("a", "b"))
             if missing:
                 steps.append(f"其中 {missing} 条来源不在当前显示期间，已列出匹配依据；可扩大期间查看原始记录。")
             row["detail"] = {"label": row.get("invoice_number") or row.get("details") or row["source_file"],
-                             "record_ids": {key: sorted(ids[key] & set(all_ids[key])) for key in ("a", "b")}, "steps": steps}
+                             "record_ids": {key: sorted(ids[key] & visible[key]) for key in ("a", "b")}, "steps": steps}
     result["summary_details"] = summaries

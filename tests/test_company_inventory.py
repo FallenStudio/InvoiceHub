@@ -16,8 +16,16 @@ import pytest
 from fastapi.testclient import TestClient
 
 from invoice_hub.api.app import create_app
-from invoice_hub.projections.cost_analysis import TAXPAYER_SMALL_SCALE, ReferenceTaxProfile
-from invoice_hub.services.company_inventory import KEY_SEPARATOR, BookInputs, build_inventory_check, read_book_inputs
+from invoice_hub.projections.cost_analysis import (
+    TAXPAYER_SMALL_SCALE,
+    ReferenceTaxProfile,
+)
+from invoice_hub.services.company_inventory import (
+    KEY_SEPARATOR,
+    BookInputs,
+    build_inventory_check,
+    read_book_inputs,
+)
 from test_company_views import _company, _sync
 from test_summary_and_costs import _xml_invoice
 

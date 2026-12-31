@@ -29,6 +29,8 @@ def _norm(text: str) -> str:
 class Ledger:
     def __init__(self, accounts: list[Account]):
         self.by_code = {a.code: a for a in accounts}
+        if len(self.by_code) != len(accounts):
+            raise ValueError("科目表存在重复编码，请核对科目表后重试。")
         self._codes = sorted(self.by_code)
 
     @classmethod
@@ -37,9 +39,14 @@ class Ledger:
         items = data.get("accounts") if isinstance(data, dict) else data
         if not isinstance(items, list):
             raise ValueError(f"{path.name} 缺少 accounts 列表")
+        if any(not isinstance(item, dict) or not str(item.get("code") or "").strip()
+               or not str(item.get("name") or "").strip()
+               or any(not isinstance(item.get(key, True), bool) for key in ("is_leaf", "enabled"))
+               for item in items):
+            raise ValueError(f"{path.name} 科目编码、名称、末级或启用状态无效")
         accounts = [
             Account(
-                code=str(item["code"]),
+                code=str(item["code"]).strip(),
                 name=str(item["name"]).strip(),
                 leaf=bool(item.get("is_leaf", True)),
                 enabled=bool(item.get("enabled", True)),
@@ -89,6 +96,8 @@ class Ledger:
         if not parent_code or not needle:
             return ""
         key = _norm(needle)
+        if len(key) < 2:
+            return ""
         hits = [
             k for k in self.children(parent_code)
             if k.leaf and k.enabled and len(_norm(k.name)) >= 2 and (_norm(k.name) in key or key in _norm(k.name))

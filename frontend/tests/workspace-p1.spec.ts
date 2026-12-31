@@ -44,7 +44,7 @@ it("uses the indexed selected month and only queries a lost export response", as
     if (url.includes("/export-jobs/")) return response({ state: "unknown", message: "导出结果待核对" });
     if (url.endsWith("/export")) {
       expect(body.month).toBe("2026-06");
-      return body.dry_run ? response({ columns: ["借方"], unmatched: [], sample_rows: [["0.30"]], months: [] }) : response({ detail: "synthetic interruption" }, 503);
+      return body.dry_run ? response({ plan: [{ month:"2026-06", numbers:["001"], count:1, total:"0.30", first:1, last:1 }], columns: ["借方"], unmatched: [], sample_rows: [["0.30"]], months: [] }) : response({ detail: "synthetic interruption" }, 503);
     }
     return response({ name: "凭证草稿_test.xlsx", revision: "r1", months, vouchers: [], approved: 1, blocked: 0 });
   }));
@@ -71,7 +71,7 @@ it("releases the export button only when the receipt says the server rejected be
     const body = JSON.parse(String(init.body || "{}")); calls.push(`${init.method || "GET"} ${url}`);
     if (url.endsWith("/voucher-drafts")) return response({ drafts: [{ name: "凭证草稿_test.xlsx", months }], months });
     if (url.includes("/export-jobs/")) return response({ state: "rejected", message: "未导出：账套不可用" });
-    if (url.endsWith("/export")) return body.dry_run ? response({ columns: ["借方"], unmatched: [], sample_rows: [], months: [] })
+    if (url.endsWith("/export")) return body.dry_run ? response({ plan: [{ month:"2026-06", numbers:["001"], count:1, total:"0.30", first:1, last:1 }], columns: ["借方"], unmatched: [], sample_rows: [], months: [] })
       : response({ error: { code: "VOUCHER_DRAFT_BOOKS_UNAVAILABLE", message: "账套不可用" } }, 409);
     return response({ name: "凭证草稿_test.xlsx", revision: "r1", months, vouchers: [], approved: 1, blocked: 0 });
   }));
@@ -124,4 +124,20 @@ it("renders company tax identity read-only, keeps the output rate editable and l
   expect(refs.taxProfileReadonly.textContent).toBe("合成甲 · 小规模纳税人");
   state.payload.reference_tax_profile.taxpayer_source = "saved";
   context.renderTaxProfile(); expect(refs.taxProfileReadonly.textContent).toContain("未设置，按");
+});
+
+it("keeps confirmed social insurance totals visible without line details", async () => {
+  const { default: Payroll } = await import("../src/components/CompanyPayroll.vue");
+  setActivePinia(createPinia());
+  vi.stubGlobal("fetch", vi.fn(async () => response({
+    folder_present:true, tax_file:true, files:[], months:[], people:[],
+    confirmed:{"2026-08":{单位部分:"345.67",个人部分:"123.45",来源:"历史汇总"}},
+  })));
+  const wrapper = mount(Payroll,{props:{company},global:{stubs:{CompanySalary:true}}});
+  await flushPromises();
+  expect(wrapper.text()).toContain("345.67");
+  expect(wrapper.text()).toContain("123.45");
+  expect(wrapper.text()).toContain("仅汇总");
+  expect(wrapper.text()).not.toContain("还没有可显示");
+  wrapper.unmount();
 });

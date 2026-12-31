@@ -55,8 +55,46 @@ test('versioned resources, tab targets and external links retain their contracts
   const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
   const ids = new Set(Array.from(html.matchAll(/\bid="([^"]+)"/g), match => match[1]));
   for (const [, target] of html.matchAll(/(?:href="#|aria-controls=")([^"]+)"/g)) assert.ok(ids.has(target), target);
-  for (const resource of ['style.css', 'assets/icons.js', 'demo-data.js', 'app.js', 'paper-scene.js']) assert.ok(html.includes(`${resource}?v=20260905-3`));
+  for (const resource of ['style.css', 'assets/icons.js', 'demo-data.js', 'app.js', 'paper-scene.js']) assert.ok(html.includes(`${resource}?v=20261229-ws18-1`));
+  assert.ok(html.includes('id="sponsor"') && html.includes('data-sponsor-tier="manner"'));
   for (const [, attributes] of html.matchAll(/<a\s+([^>]+)>/g)) if (attributes.includes('target="_blank"')) assert.ok(attributes.includes('rel="noopener noreferrer"'));
+});
+
+test('coffee tiers replace the payment image and ignore stale failures', () => {
+  const source = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
+  const buttons = ['luckin', 'manner', 'peets'].map(sponsorTier => ({
+    dataset: { sponsorTier }, classList: { toggle() {} },
+    setAttribute(key, value) { this[key] = value; },
+    addEventListener(key, fn) { this[key] = fn; },
+  }));
+  const fallback = { hidden: true };
+  class Image {
+    addEventListener(key, fn) { this[key] = fn; }
+    replaceWith(next) {
+      this.isConnected = false;
+      current = next;
+      next.isConnected = true;
+      next.nextElementSibling = fallback;
+    }
+  }
+  let current = new Image();
+  current.nextElementSibling = fallback;
+  const label = {};
+  const $ = selector => selector === '#sponsor-alipay-img' ? current : selector === '#sponsor-alipay-label' ? label : null;
+  const $$ = selector => selector === '[data-sponsor-tier]' ? buttons : [current];
+  vm.runInNewContext(source.slice(source.indexOf('  const sponsorTiers'), source.indexOf("  if ('IntersectionObserver'")), { $, $$, Image });
+  for (const [index, amount] of [[0, '9.9'], [2, '39.9'], [1, '19.9']]) {
+    const previous = current;
+    buttons[index].click();
+    assert.equal(current.src, 'assets/sponsor-qr-alipay-' + amount.replace('.', '_') + '.png');
+    assert.equal(label.textContent, '支付宝 · 已设 ¥' + amount);
+    assert.equal(buttons[index]['aria-pressed'], 'true');
+    previous.error();
+    assert.equal(fallback.hidden, true);
+    current.error();
+    assert.equal(current.hidden, true);
+    assert.equal(fallback.hidden, false);
+  }
 });
 
 test('selected detail totals deduplicate families and keep project/rate/spec/unit groups distinct', () => {
@@ -174,20 +212,21 @@ test('bundled site returns to settings while standalone and public navigation st
   const source = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
   const initialization = source.slice(0, source.indexOf('  icons();')) + '\n})();';
   for (const [url, expected] of [
-    ['http://127.0.0.1:8766/website/', '/settings#about'],
-    ['http://localhost:8766/website/index.html', '/settings#about'],
+    ['http://127.0.0.1:8766/website/', '/workspace/settings#about'],
+    ['http://localhost:8766/website/index.html', '/workspace/settings#about'],
     ['file:///project/website/index.html', '#start'],
-    ['https://lyc1126.github.io/InvoiceHub/', '#start'],
+    ['https://fallenstudio.github.io/InvoiceHub/', '#start'],
     ['https://example.com/website/', '#start'],
     ['http://localhost:4173/', '#start'],
   ]) {
-    const link = { href: '#start', firstChild: { textContent: '开始使用' } };
+    const link = { href: '#start', target: '', firstChild: { textContent: '开始使用' } };
     const document = {
       createElement: () => ({ setAttribute() {} }),
       querySelector: selector => selector === '.demo-metrics' ? { after() {} } : link,
     };
     vm.runInNewContext(initialization, { window: {}, location: new URL(url), document });
     assert.equal(link.href, expected, url);
+    assert.equal(link.target, expected === '#start' ? '' : '_top', url);
     assert.equal(link.firstChild.textContent, expected === '#start' ? '开始使用' : '返回工作台');
   }
 });

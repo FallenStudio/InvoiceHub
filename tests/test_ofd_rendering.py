@@ -75,12 +75,15 @@ def test_xml_entities_rejected_in_every_member(tmp_path, encoding):
 def test_symlink_and_case_duplicate_are_rejected(tmp_path):
     source = tmp_path / "bad.ofd"
     with zipfile.ZipFile(source, "w") as archive:
-        info = zipfile.ZipInfo("link"); info.create_system = 3; info.external_attr = 0o120777 << 16
+        info = zipfile.ZipInfo("link")
+        info.create_system = 3
+        info.external_attr = 0o120777 << 16
         archive.writestr(info, "outside")
     with pytest.raises(ofd.OFDPreviewError, match="ofd_unsafe_document"):
         ofd._read_package(source)
     with zipfile.ZipFile(source, "w") as archive:
-        archive.writestr("a.xml", "<a/>"); archive.writestr("A.xml", "<a/>")
+        archive.writestr("a.xml", "<a/>")
+        archive.writestr("A.xml", "<a/>")
     with pytest.raises(ofd.OFDPreviewError, match="ofd_unsafe_document"):
         ofd._read_package(source)
 
@@ -94,7 +97,8 @@ def test_expansion_limit(tmp_path, monkeypatch):
 
 
 def test_conflicting_file_and_directory_are_rejected(tmp_path):
-    source = tmp_path / "bad.ofd"; write_ofd(source)
+    source = tmp_path / "bad.ofd"
+    write_ofd(source)
     with zipfile.ZipFile(source, "a") as archive:
         archive.writestr("Doc_0/Res", b"file where directory is required")
     with pytest.raises(ofd.OFDPreviewError, match="ofd_unsafe_document"):
@@ -102,7 +106,8 @@ def test_conflicting_file_and_directory_are_rejected(tmp_path):
 
 
 def test_missing_component_is_per_file_error_with_system_open(tmp_path):
-    source = tmp_path / "sample.ofd"; write_ofd(source)
+    source = tmp_path / "sample.ofd"
+    write_ofd(source)
     service = FilePreviewService()
     service._ofd_renderer = ofd.OFDRenderer(tmp_path / "missing")
     job = service.create_job([FilePreviewSource(source, source.name)])
@@ -176,7 +181,8 @@ def test_verify_ofd_component_enforces_platform_and_hashes(tmp_path):
 
 
 def test_component_integrity_rejects_tampered_jar(tmp_path, monkeypatch):
-    component = tmp_path / "component"; (component / "lib").mkdir(parents=True)
+    component = tmp_path / "component"
+    (component / "lib").mkdir(parents=True)
     (component / "lib/ofd-preview.jar").write_bytes(b"modified")
     (component / "component.json").write_text(json.dumps({"schema_version": 1, "engine": "ofdrw-2.4.0",
         "source_fingerprint": ofd.COMPONENT_SOURCE_FINGERPRINT, "java_major": 21, "platform": "macos-arm64",
@@ -192,7 +198,9 @@ def test_component_verification_cache_invalidates_on_file_changes(tmp_path, monk
     java_name = "java/bin/java.exe" if os.name == "nt" else "java/bin/java"
     files = {java_name: b"java", "lib/ofd-preview.jar": b"jar"}
     for name, content in files.items():
-        path = component / name; path.parent.mkdir(parents=True, exist_ok=True); path.write_bytes(content)
+        path = component / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content)
     manifest = {"schema_version": 1, "engine": "ofdrw-2.4.0", "java_major": 21,
                 "platform": platform_id, "source_fingerprint": ofd.COMPONENT_SOURCE_FINGERPRINT,
                 "files": {name: hashlib.sha256(content).hexdigest() for name, content in files.items()}}
@@ -201,7 +209,8 @@ def test_component_verification_cache_invalidates_on_file_changes(tmp_path, monk
     original_read = Path.read_bytes
     reads = []
     def read_bytes(path):
-        if path.is_relative_to(component): reads.append(path)
+        if path.is_relative_to(component):
+            reads.append(path)
         return original_read(path)
     monkeypatch.setattr(Path, "read_bytes", read_bytes)
     renderer = ofd.OFDRenderer(component)
@@ -223,7 +232,8 @@ def test_component_verification_cache_invalidates_on_file_changes(tmp_path, monk
 
 
 def test_worker_timeout_cleans_temp_and_does_not_inherit_secrets(tmp_path, monkeypatch):
-    source = tmp_path / "sample.ofd"; write_ofd(source)
+    source = tmp_path / "sample.ofd"
+    write_ofd(source)
     before = source.read_bytes()
     renderer = ofd.OFDRenderer(tmp_path / "component")
     monkeypatch.setattr(renderer, "_component", lambda: (tmp_path / "java/bin/java", [tmp_path / "lib/preview.jar"]))
@@ -249,8 +259,45 @@ def test_worker_timeout_cleans_temp_and_does_not_inherit_secrets(tmp_path, monke
     ofd._RENDER_SLOT.release()
 
 
+def test_isolated_home_confines_ofd_font_loader_without_widening_policy(tmp_path, monkeypatch):
+    source = tmp_path / "sample.ofd"
+    write_ofd(source)
+    isolated_home = tmp_path / "isolated-home"
+    isolated_home.mkdir()
+    renderer = ofd.OFDRenderer(tmp_path / "component")
+    monkeypatch.setattr(renderer, "_component", lambda: (tmp_path / "java/bin/java", [tmp_path / "lib/preview.jar"]))
+    monkeypatch.setattr(ofd.Path, "home", classmethod(lambda cls: isolated_home))
+
+    captured: dict[str, object] = {}
+
+    def run(command, **kwargs):
+        captured["command"] = command
+        captured["policy"] = (kwargs["cwd"] / "preview.policy").read_text(encoding="utf-8")
+        raise subprocess.TimeoutExpired(command, 25)
+
+    monkeypatch.setattr(ofd.subprocess, "run", run)
+    with pytest.raises(ofd.OFDPreviewError, match="ofd_render_timeout"):
+        renderer.render(source, 1)
+
+    command = captured["command"]
+    policy = captured["policy"]
+    assert isinstance(command, list)
+    assert isinstance(policy, str)
+    user_name_args = [arg for arg in command if arg.startswith("-Duser.name=")]
+    assert len(user_name_args) == 1
+    if os.name != "nt":
+        resolved = isolated_home.resolve()
+        expected_user = resolved.name if resolved.parent == Path("/Users") else f"../{resolved.as_posix().lstrip('/')}"
+        assert user_name_args[0] == f"-Duser.name={expected_user}"
+        expected_fonts = (resolved / "Library/Fonts").as_posix()
+        assert f'"{expected_fonts}/-"' in policy
+        # Must never silently widen the Java policy to another user's real ~/Library/Fonts.
+        assert "/Users/" not in policy or str(resolved).startswith("/Users/")
+
+
 def test_busy_and_malformed_worker_output(tmp_path, monkeypatch):
-    source = tmp_path / "sample.ofd"; write_ofd(source)
+    source = tmp_path / "sample.ofd"
+    write_ofd(source)
     renderer = ofd.OFDRenderer(tmp_path)
     ofd._RENDER_SLOT.acquire()
     try:
@@ -280,7 +327,8 @@ def test_component_source_is_bound_to_python_core_identity():
 
 @pytest.mark.skipif(not COMPONENT, reason="requires explicitly built native OFD component")
 def test_native_engine_renders_text_vectors_images_and_orientation(tmp_path, monkeypatch):
-    source = tmp_path / "sample.ofd"; write_ofd(source)
+    source = tmp_path / "sample.ofd"
+    write_ofd(source)
     original = source.read_bytes()
     renderer = ofd.OFDRenderer(Path(COMPONENT))
     assert renderer.page_count(source) == 2
@@ -303,20 +351,23 @@ def test_native_engine_renders_text_vectors_images_and_orientation(tmp_path, mon
 
 @pytest.mark.skipif(not COMPONENT, reason="requires explicitly built native OFD component")
 def test_native_engine_rejects_missing_glyph_instead_of_partial_png(tmp_path):
-    source = tmp_path / "sample.ofd"; write_ofd(source)
+    source = tmp_path / "sample.ofd"
+    write_ofd(source)
     with zipfile.ZipFile(source) as archive:
         files = {n: archive.read(n) for n in archive.namelist()}
     name = "Doc_0/Pages/Page_0/Content.xml"
     files[name] = files[name].replace("预览测试".encode(), "\u0378览测试".encode())
     with zipfile.ZipFile(source, "w", zipfile.ZIP_DEFLATED) as archive:
-        for name, content in files.items(): archive.writestr(name, content)
+        for name, content in files.items():
+            archive.writestr(name, content)
     with pytest.raises(ofd.OFDPreviewError, match="ofd_font_unavailable"):
         ofd.OFDRenderer(Path(COMPONENT)).render(source, 1)
 
 
 @pytest.mark.skipif(not COMPONENT, reason="requires explicitly built native OFD component")
 def test_native_template_layers_are_rendered_and_checked_for_missing_glyphs(tmp_path):
-    source = tmp_path / "template.ofd"; write_ofd(source)
+    source = tmp_path / "template.ofd"
+    write_ofd(source)
     renderer = ofd.OFDRenderer(Path(COMPONENT))
     original = renderer.render(source, 1)
     with zipfile.ZipFile(source) as archive:
@@ -329,7 +380,8 @@ def test_native_template_layers_are_rendered_and_checked_for_missing_glyphs(tmp_
         b"</ofd:CommonData>", b'<ofd:TemplatePage ID="90" BaseLoc="Templates/Content.xml"/></ofd:CommonData>')
     def save():
         with zipfile.ZipFile(source, "w", zipfile.ZIP_DEFLATED) as archive:
-            for name, content in files.items(): archive.writestr(name, content)
+            for name, content in files.items():
+                archive.writestr(name, content)
     save()
     assert renderer.render(source, 1).content == original.content
     files[template] = files[template].replace("预览测试".encode(), "\u0378览测试".encode())
@@ -340,13 +392,15 @@ def test_native_template_layers_are_rendered_and_checked_for_missing_glyphs(tmp_
 
 @pytest.mark.skipif(not COMPONENT, reason="requires explicitly built native OFD component")
 def test_native_unmapped_supplementary_text_fails_closed(tmp_path):
-    source = tmp_path / "supplementary.ofd"; write_ofd(source)
+    source = tmp_path / "supplementary.ofd"
+    write_ofd(source)
     with zipfile.ZipFile(source) as archive:
         files = {name: archive.read(name) for name in archive.namelist()}
     name = "Doc_0/Pages/Page_0/Content.xml"
     files[name] = files[name].replace("预览测试".encode(), "\U00020bb7览测试".encode())
     with zipfile.ZipFile(source, "w", zipfile.ZIP_DEFLATED) as archive:
-        for name, content in files.items(): archive.writestr(name, content)
+        for name, content in files.items():
+            archive.writestr(name, content)
     # OFDRW 2.4.0 AWTMaker itself uses charAt/UTF-16 offsets. Relaxing only
     # our preflight would permit blank surrogate glyphs in a successful PNG.
     with pytest.raises(ofd.OFDPreviewError, match="ofd_font_unavailable"):
@@ -356,18 +410,21 @@ def test_native_unmapped_supplementary_text_fails_closed(tmp_path):
 @pytest.mark.skipif(not COMPONENT, reason="requires explicitly built native OFD component")
 def test_native_api_mixed_preview_renewal_and_source_change(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
+
     from invoice_hub.api.app import create_app
     from invoice_hub.projections.summary import SUMMARY_HEADERS
     from invoice_hub.storage.files import write_csv_rows
-    from test_file_preview import _summary_row, _write_pdf, _selection
+    from test_file_preview import _selection, _summary_row, _write_pdf
     monkeypatch.setattr("invoice_hub.services.background_sync.BackgroundSyncService.run_background_diagnostics", lambda *a, **kw: None)
     app = create_app(tmp_path)
     state = app.state.invoice_hub
     state._file_preview_service._ofd_renderer = ofd.OFDRenderer(Path(COMPONENT))
     watch = Path(state.active_profile.watch_dir)
     watch.mkdir(parents=True, exist_ok=True)
-    source = watch / "sample.ofd"; write_ofd(source)
-    pdf = watch / "sample.pdf"; _write_pdf(pdf, [(595, 842)])
+    source = watch / "sample.ofd"
+    write_ofd(source)
+    pdf = watch / "sample.pdf"
+    _write_pdf(pdf, [(595, 842)])
     write_csv_rows(Path(state.active_profile.workspace_dir) / "发票汇总.csv", SUMMARY_HEADERS,
                    [_summary_row(source, "10000000000000000003"), _summary_row(pdf, "10000000000000000003")])
     client = TestClient(app)
@@ -392,6 +449,7 @@ def test_native_api_mixed_preview_renewal_and_source_change(tmp_path, monkeypatc
 @pytest.mark.skipif(not COMPONENT, reason="requires explicitly built native OFD component")
 def test_native_mounted_source_ofd_preview_renders_all_pages(tmp_path):
     from types import SimpleNamespace
+
     from invoice_hub.services.sources import SourceService
     from test_server_sources import wait
 

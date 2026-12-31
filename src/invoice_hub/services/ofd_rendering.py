@@ -13,8 +13,8 @@ import subprocess
 import sys
 import tempfile
 import threading
-import zipfile
 import xml.etree.ElementTree as ET
+import zipfile
 from pathlib import Path, PurePosixPath
 
 from invoice_hub.services.document_rendering import MuPDFPageImage
@@ -112,6 +112,61 @@ def _read_package(path: Path) -> tuple[dict[str, bytes], int]:
         raise OFDPreviewError("ofd_invalid_document") from exc
 
 
+def ofd_text_layer(path: Path, page_number: int) -> dict:
+    """Reuse the renderer's ZIP/XML checks and document order, never the ZIP listing order."""
+    import math
+
+    members, count = _read_package(path)
+    if not 1 <= page_number <= count:
+        raise OFDPreviewError("page_not_found")
+    ns = {"o": "http://www.ofdspec.org/2016"}
+    ref = _xml(members["OFD.xml"]).findtext("o:DocBody/o:DocRoot", namespaces=ns)
+    doc_path = _member_name((ref or "").strip().lstrip("/"))
+    doc = _xml(members[doc_path])
+    loc = doc.findall("o:Pages/o:Page", ns)[page_number - 1].attrib["BaseLoc"]
+    page_path = _member_name(loc.lstrip("/"))
+    if not loc.startswith("/"):
+        page_path = (PurePosixPath(doc_path).parent / page_path).as_posix()
+    page = _xml(members[page_path])
+    box = page.findtext("o:Area/o:PhysicalBox", namespaces=ns) or doc.findtext(
+        "o:CommonData/o:PageArea/o:PhysicalBox", namespaces=ns)
+    left, top, width, height = map(float, (box or "").split())
+    if not (0 < width < 100000 and 0 < height < 100000):
+        raise OFDPreviewError("ofd_invalid_document")
+    words = []
+
+    def iter_horizontal_text_objects(container):
+        for child in list(container):
+            tag = child.tag.rsplit("}", 1)[-1]
+            if child.get("Visible") == "false" or child.get("CTM"):
+                continue
+            if tag == "TextObject":
+                if child.get("ReadDirection", "0") == "0":
+                    yield child
+            elif tag == "PageBlock":
+                yield from iter_horizontal_text_objects(child)
+
+    # Only directly positioned horizontal objects (including non-transformed PageBlock
+    # children common in Chinese e-invoice OFDs). Never guess CTM-transformed glyphs.
+    for layer in page.findall("o:Content/o:Layer", ns):
+        if layer.get("Visible") == "false" or layer.get("CTM"):
+            continue
+        for obj in iter_horizontal_text_objects(layer):
+            x, y, w, h = map(float, obj.attrib["Boundary"].split())
+            size = float(obj.attrib["Size"])
+            for code in obj.findall("o:TextCode", ns):
+                value = code.text or ""
+                if not value.strip() or code.get("DeltaY"):
+                    continue
+                start = x - left + float(code.get("X", "0"))
+                baseline = y - top + float(code.get("Y", str(size)))
+                advance = sum(size if ord(c) > 127 else size * 0.55 for c in value)
+                bounds = [start, baseline - size, min(x-left+w, start+advance), baseline+size*0.2]
+                if all(math.isfinite(n) for n in bounds) and bounds[2] > start and size > 0 and h > 0:
+                    words.append([*bounds, value])
+    return {"width": width, "height": height, "rotation": 0, "words": words}
+
+
 def _platform_id() -> str:
     machine = platform.machine().lower()
     if os.name == "nt" and machine in {"amd64", "x86_64"}:
@@ -123,6 +178,57 @@ def _platform_id() -> str:
 
 def _policy_path(path: Path) -> str:
     return str(path.resolve()).replace("\\", "/").replace('"', '\\"')
+
+
+def _font_loader_user_and_roots(
+    home: Path,
+    temp: Path,
+    *,
+    is_windows: bool | None = None,
+) -> tuple[str, list[Path], list[Path]]:
+    """Keep OFDRW FontLoader's user-font probe inside the active/isolated home boundary.
+
+    OFDRW 2.4.0's ``FontLoader.init()`` builds the per-user font path from
+    ``System.getProperty("user.name")`` (``/Users/%s/Library/Fonts/`` on macOS,
+    ``C:\\Users\\%s\\AppData\\Local\\Microsoft\\Windows\\Fonts`` on Windows),
+    ignoring ``user.home``. Passing a matched ``-Duser.name`` prevents Java's
+    SecurityManager from failing when ``HOME`` / ``USERPROFILE`` is isolated
+    without widening permissions to the real OS user's font directory.
+
+    Returns ``(java_user_name, recursive_read_roots, exact_read_paths)``.
+    """
+
+    windows = (os.name == "nt") if is_windows is None else is_windows
+    resolved_home = home.resolve()
+    if windows:
+        system_fonts = Path(os.environ.get("SystemRoot", "C:/Windows")) / "Fonts"
+        user_fonts = resolved_home / "AppData/Local/Microsoft/Windows/Fonts"
+        read_roots = [system_fonts, user_fonts]
+        exact_paths: list[Path] = []
+        if resolved_home.drive.casefold() == "c:":
+            if resolved_home.parent.as_posix().casefold() == "c:/users" and resolved_home.name:
+                java_user_name = resolved_home.name
+            else:
+                rel = "\\".join(resolved_home.parts[1:])
+                java_user_name = f"..\\{rel}"
+        else:
+            # Windows cannot cross drives via relative ``..`` from C:\Users; point
+            # FontLoader at a guaranteed-nonexistent leaf so it skips cleanly.
+            sentinel = f"invoicehub-isolated-{temp.name}"
+            if (Path("C:/Users") / sentinel).exists():
+                sentinel = f"{sentinel}-{os.getpid()}"
+            java_user_name = sentinel
+            exact_paths.append(Path("C:/Users") / sentinel / "AppData/Local/Microsoft/Windows/Fonts")
+        return java_user_name, read_roots, exact_paths
+
+    user_fonts = resolved_home / "Library/Fonts"
+    read_roots = [Path("/System/Library/Fonts"), Path("/Library/Fonts"), user_fonts]
+    if resolved_home.parent == Path("/Users") and resolved_home.name:
+        java_user_name = resolved_home.name
+    else:
+        rel = resolved_home.as_posix().lstrip("/")
+        java_user_name = f"../{rel}"
+    return java_user_name, read_roots, []
 
 
 def _component_signature(root: Path, names: tuple[str, ...]) -> tuple[tuple, ...]:
@@ -293,12 +399,10 @@ class OFDRenderer:
                 # OFDRW can follow resource references. Java 21's deny-by-default
                 # policy confines reads to this copy/runtime/fonts, denies sockets
                 # and process execution, and limits writes to this disposable dir.
-                read_roots = [java.parent.parent, self.component_dir / "lib"]
-                if os.name == "nt":
-                    read_roots.append(Path(os.environ.get("SystemRoot", "C:/Windows")) / "Fonts")
-                    read_roots.append(Path.home() / "AppData/Local/Microsoft/Windows/Fonts")
-                else:
-                    read_roots.extend([Path("/System/Library/Fonts"), Path("/Library/Fonts"), Path.home() / "Library/Fonts"])
+                java_user_name, font_read_roots, font_exact_paths = _font_loader_user_and_roots(
+                    Path.home(), temp
+                )
+                read_roots = [java.parent.parent, self.component_dir / "lib", *font_read_roots]
                 policy = ['grant {', 'permission java.util.PropertyPermission "*", "read,write";',
                           'permission java.lang.RuntimePermission "accessDeclaredMembers";',
                           'permission java.lang.RuntimePermission "setIO";',
@@ -308,6 +412,8 @@ class OFDRenderer:
                 for base in read_roots:
                     policy.append(f'permission java.io.FilePermission "{_policy_path(base)}/-", "read";')
                     policy.append(f'permission java.io.FilePermission "{_policy_path(base)}", "read";')
+                for exact in font_exact_paths:
+                    policy.append(f'permission java.io.FilePermission "{_policy_path(exact)}", "read";')
                 policy.extend([f'permission java.io.FilePermission "{_policy_path(temp)}/-", "read,write,delete";',
                                f'permission java.io.FilePermission "{_policy_path(temp)}", "read";', '};'])
                 policy_file = temp / "preview.policy"
@@ -315,7 +421,8 @@ class OFDRenderer:
                 command = [str(java), "-Xms16m", "-Xmx384m", "-XX:ActiveProcessorCount=2",
                            "-Djava.awt.headless=true", "-Djava.security.manager=default",
                            f"-Djava.security.policy=={policy_file}", f"-Djava.io.tmpdir={temp}",
-                           f"-Duser.home={temp}", "-cp", os.pathsep.join(map(str, jars)),
+                           f"-Duser.home={temp}", f"-Duser.name={java_user_name}",
+                           "-cp", os.pathsep.join(map(str, jars)),
                            "com.invoicehub.ofd.Preview", str(document), str(page_number)]
                 # Never forward host RPC secrets, Java injection options or proxies.
                 env = {key: os.environ[key] for key in ("SystemRoot", "WINDIR", "LANG") if key in os.environ}

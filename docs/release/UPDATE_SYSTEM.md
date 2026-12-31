@@ -2,9 +2,25 @@
 
 ## 当前状态
 
-公开仓库尚未发布二进制或更新 Feed。退休的预公开更新地址、包和 Tag 不兼容新的脱敏 Git 图，不能被迁移、重定向或作为升级来源。
+公开仓库已发布 v1.0.0 便携 ZIP 与预览 DMG，宿主自动安装禁用，尚未发布公开更新 Feed。详见[新版发版准备](RELEASE_READINESS.md)。退休的预公开更新地址、包和 Tag 不兼容新的脱敏 Git 图，不能被迁移、重定向或作为升级来源。
 
 `v0.3` 才引入公开更新体系：安装包只放 GitHub Releases，同仓库 GitHub Pages 提供 Feed。L10-D 已在源码与 contracts 中把 authenticated startup restore、完整 host-owned candidate、response-before-private-commit、Tauri 内置下载/签名验证、monitor recovery 和双平台 relaunch 接入 Host runtime。L9 构建并隔离烟测的 ordinary schema-3 macOS arm64 development `.app` 与当前 internal-alpha profile 都明确禁用 updater delegation。L10-E 另增加精确、不可安装的 development recovery-smoke profile：它只有固定不可达 loopback endpoint 和无验签能力 key sentinel，用于运行 startup restore，不是 Feed 或发行 profile；macOS arm64 隔离样本已恢复并停止 owned monitor、删除 marker并完成进程/端口/临时目录清理，未发起 update request。不得把源码接线、development smoke 或 Swift/Sparkle 参考代码描述为已完成的发行更新器。
+
+## 无签名双平台手工下载更新（双文件兼容策略）
+
+在暂未启用 Apple Developer ID / Sparkle 签名与 Windows Authenticode 签名阶段，公开版本采用**无签名双平台手工下载**模式（`updater.enabled` 继续保持 `false`，绝不静默下载或自动安装，也严禁伪造 `macos-arm64-sparkle` 签名项）：
+
+- **双文件锁步兼容**：
+  - `UPDATE_FEED_URL`（新版客户端主更新源）：`https://fallenstudio.github.io/InvoiceHub/updates/stable/manual.json`，使用 `scope: "dual-platform-manual"`，同时提供 Windows（`windows-x86_64-portable`，可选 `windows-x86_64-nsis`）与 macOS（`macos-arm64-preview-dmg` 或 `macos-arm64-dmg`）真实产物元数据、体积、SHA-256、收据与同源 `source_commit`/`core_build_id` 校验；`macos-arm64-sparkle` 在该 scope 中被显式禁止。
+  - `LEGACY_UPDATE_FEED_URL`（旧 `v1.0.0` 兼容源）：`https://fallenstudio.github.io/InvoiceHub/updates/stable/latest.json`，继续保持 `scope: "windows-only"`，兼容旧版 Windows 元数据格式，macOS 对此格式返回 `unsupported`。已发布的 `v1.0.0` 固定使用旧域名，允许列表未包含新站。新站发布此文件无法保证旧客户端收到通知，请从 GitHub Releases 手工下载。
+  - 统一生成与校验入口：`python -m invoice_hub.release.manual_update_metadata generate` 先逐项核验 Windows/macOS 构建收据（强制要求 `verification.complete=true`，阻断未终验收据）与实际文件字节，再同时写出锁步的 `manual.json` 与 `latest.json` 并执行 `validate_manual_and_legacy_parity()`；`verify` 子命令复核单文件或双文件一致性。
+- **包类型映射与防降级边界**：
+  - `windows/x86_64/portable` 匹配 `windows-x86_64-portable`；`windows/x86_64/nsis` 优先匹配 `windows-x86_64-nsis`，缺省时回退 `windows-x86_64-portable`。
+  - `macos/arm64/preview-dmg` 优先匹配 `macos-arm64-preview-dmg`，并兼容未来正式 `macos-arm64-dmg`；正式签名目标 `macos/arm64/dmg` / `sparkle` 绝不降级匹配无签名的 `preview-dmg`。
+- **客户端下载交互与 Pages 部署门禁**：
+  - `AboutService` 在状态中附加 `can_direct_download` 与 `can_auto_install` 两个只读布尔能力标记（不读取或暴露进程内 host approval）；当未启用宿主自动安装时，Vue 与经典设置页均隐藏「安装更新」按钮，避免点击误报 503。
+  - 发现新版本后，点击「直接下载安装包」调用 `POST /api/v1/about/links/download`，服务端二次校验当前缓存 `artifact.url` 位于 HTTPS 白名单且严格匹配本仓库 `/releases/download/<tag>/<filename>`（无路径穿越/查询串）后交由系统默认浏览器下载；「查看发布页」继续经 `POST /api/v1/about/links/releases` 打开对应 Tag 发行页，并保留 SHA-256 复制与手工替换提示。
+  - `.github/workflows/pages.yml` 调用 `scripts/dev/stage_pages_site.py --require-paired-feeds`，仅复制 `website.py` 白名单官网资源；当 `updates/<channel>/` 存在更新源（或出现 `manual.json`）时，强制要求 `manual.json` 与 `latest.json` 成对存在并通过 schema 与 parity 校验门禁后才部署 GitHub Pages。
 
 ## 固定边界
 

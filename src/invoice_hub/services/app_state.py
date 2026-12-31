@@ -9,8 +9,10 @@ health and runs the two cross-domain workflows (switching watch_dir, deleting se
 from __future__ import annotations
 
 import os
+import sqlite3
 import threading
 from pathlib import Path
+
 from invoice_hub.domain.models import utc_now_text
 from invoice_hub.monitoring.state import MonitorState
 from invoice_hub.platform import host_rpc
@@ -40,9 +42,16 @@ from invoice_hub.services.server_shutdown import ServerShutdownService
 from invoice_hub.services.settings import SettingsService
 from invoice_hub.services.update_service import UpdateService
 from invoice_hub.storage import SQLiteRepository, atomic_write_json
-from invoice_hub.targets import AppConfig, ensure_runtime_layout, load_config, target_profile_for
+from invoice_hub.targets import (
+    AppConfig,
+    ensure_runtime_layout,
+    load_config,
+    target_profile_for,
+)
 from invoice_hub.targets.companies import company_registry_path
 from invoice_hub.targets.paths import Layout
+from invoice_hub.targets.paths import profile_identity as _background_profile_identity
+
 
 class AppState:
     def __init__(self, config: AppConfig, layout: Layout):
@@ -63,6 +72,11 @@ class AppState:
         )
         self.repo = SQLiteRepository(layout.db_path)
         self.repo.init_db()
+        # Backfill before startup events. A missing optional counter must not block launch.
+        try:
+            self.repo.ensure_first_opened_at()
+        except (sqlite3.Error, OSError):
+            pass
         self._lock = threading.RLock()
         self._document_index = DocumentIndex(layout.runtime_dir / "local_state" / "documents" / "index")
         self._inbound_details = InboundDetails()
@@ -143,6 +157,7 @@ class AppState:
             active_profile=lambda: self.active_profile,
             registry=self.companies,
             active_invoices=lambda: self.invoices,
+            preview_service=self._file_preview_service,
         )
         self.bookkeeping = BookkeepingService(
             lock=self._lock,
@@ -215,6 +230,11 @@ class AppState:
             inspect_watch_dir=lambda *args, **kwargs: self.settings.inspect_watch_dir(*args, **kwargs),
             invoice_summary_csv=lambda *args, **kwargs: self.invoices.invoice_summary_csv(*args, **kwargs),
             invoice_summary_xlsx=lambda *args, **kwargs: self.invoices.invoice_summary_xlsx(*args, **kwargs),
+            registered_companies=lambda: [
+                {"name": str(item.get("name") or ""), "root_path": str(item.get("root_path") or "")}
+                for item in (self.companies.list_companies().get("companies") or [])
+                if isinstance(item, dict)
+            ],
         )
         self.about = AboutService(
             lock=self._lock,
@@ -313,9 +333,14 @@ class AppState:
             candidate = (self.config.root_dir / candidate).resolve()
         if not candidate.exists() or not candidate.is_dir():
             return {"ok": False, "message": f"监控目录不可用: {candidate}", "path_validation": self.settings.inspect_watch_dir(candidate)}
+        start_monitor_raw = (payload or {}).get("start_monitor")
+        start_monitor = start_monitor_raw if isinstance(start_monitor_raw, bool) else None
+        next_identity: tuple[str, str, str, str, str] | None = None
+        was_running = False
         with self._lock:
             current_bridge = self.monitor.monitor_bridge()
-            if current_bridge.status().get("running"):
+            was_running = bool(current_bridge.status().get("running"))
+            if was_running:
                 current_bridge.stop(timeout=10)
             self._active_profile = target_profile_for(self.config, candidate)
             self._invoice_print_service.clear()
@@ -324,8 +349,13 @@ class AppState:
             self.invoices.clear_invoice_cache()
             self.settings.persist_watch_dir_config(candidate)
             self.config = load_config(self.config.root_dir, str(self.config.config_path))
+            next_identity = _background_profile_identity(self._active_profile)
             self.append_event("settings.watch_dir_updated", {"watch_dir": str(candidate), "target_id": self.active_profile.id})
             self.background.run_background_diagnostics("startup_sync")
+        # Ensure switching watch_dir re-arms the independent monitor daemon when explicitly requested
+        # or when the previous directory was actively monitored, preventing silent monitoring loss.
+        if start_monitor is True or (start_monitor is None and was_running):
+            self.monitor.ensure_monitor_running_async(expected_profile_identity=next_identity)
         settings = self.settings.settings()
         settings["message"] = self.settings.watch_dir_message(settings["path_validation"], saved=True)
         return settings

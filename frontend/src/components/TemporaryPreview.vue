@@ -3,12 +3,20 @@ import { onBeforeUnmount, ref, watch } from "vue";
 import { request } from "../api/client";
 import { errorText } from "../format";
 import { TEMPORARY_API, type TemporaryFile } from "../temporary";
+import InvoicePreviewZoomStage from "./InvoicePreviewZoomStage.vue";
 
 const props = defineProps<{ file: TemporaryFile; sessionId?: string; active: boolean }>();
 const emit = defineEmits<{ back: [] }>();
 const page = ref(1), pages = ref(0), type = ref("");
 const text = ref(""), image = ref(""), error = ref("");
-const loading = ref(false), zoom = ref("fit");
+const loading = ref(false), zoom = ref("fit"), stageScale = ref(1);
+watch(zoom, (mode) => {
+  stageScale.value = mode === "large" ? 1.6 : 1;
+});
+watch(stageScale, (next) => {
+  const mapped = next >= 1.3 ? "large" : "fit";
+  if (zoom.value !== mapped) zoom.value = mapped;
+});
 let generation = 0;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let controller: AbortController | undefined;
@@ -75,9 +83,18 @@ onBeforeUnmount(stop);
     </div>
     <p v-if="error" role="alert" class="banner banner--error">{{ error }} <button type="button" @click="load">重新读取</button></p>
     <p v-if="loading" role="status">正在复核并读取原文件…</p>
-    <div class="temporary-preview__content" :data-zoom="zoom" tabindex="0" aria-label="文件内容" :aria-busy="loading">
+    <div class="temporary-preview__content" :class="{ 'temporary-preview__content--stage': Boolean(image) }" :data-zoom="zoom" tabindex="0" aria-label="文件内容" :aria-busy="loading">
       <pre v-if="type === 'text' && !error && !loading">{{ text }}</pre>
-      <img v-if="image" :src="image" :alt="`${file.name} 第 ${page} 页`" @error="fail(new Error('票面图片加载失败，请重新读取。'))">
+      <InvoicePreviewZoomStage
+        v-if="image"
+        v-model="stageScale"
+        img-class="temporary-preview__img"
+        :src="image"
+        :layer-url="/\.(pdf|ofd)$/i.test(file.name) ? path(`/pages/${page}/layer`) : undefined"
+        :alt="`${file.name} 第 ${page} 页`"
+        :reset-key="`${file.id}-${page}`"
+        @error="fail(new Error('票面图片加载失败，请重新读取。'))"
+      />
     </div>
   </section>
 </template>

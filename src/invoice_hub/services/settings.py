@@ -15,7 +15,12 @@ from pathlib import Path
 from typing import Callable
 
 from invoice_hub.domain.models import TargetProfile
-from invoice_hub.platform import HostRpcCommand, host_rpc, pick_directory
+from invoice_hub.platform import (
+    HostRpcCommand,
+    host_rpc,
+    open_local_browser_page,
+    pick_directory,
+)
 from invoice_hub.projections.costs import CostProjectionService
 from invoice_hub.services.errors import UnsupportedStartupSurfaceError
 from invoice_hub.storage import SQLiteRepository, atomic_write_json, read_json_object
@@ -356,7 +361,7 @@ class SettingsService:
             try:
                 value = int(source.get("cost_row_limit"))
             except (TypeError, ValueError):
-                raise ValueError("成本页显示行数只能是 30、60 或 100")
+                raise ValueError("成本页显示行数只能是 30、60 或 100") from None
             if value not in PREFERENCE_COST_ROW_LIMITS:
                 raise ValueError("成本页显示行数只能是 30、60 或 100")
             updated["cost_row_limit"] = value
@@ -553,3 +558,7 @@ class SettingsService:
     def validate_watch_dir(self, payload: dict | None = None) -> dict:
         raw = str((payload or {}).get("watch_dir") or self.active_profile.watch_dir).strip()
         return self.inspect_watch_dir(Path(raw))
+
+    def open_local_page(self, page: str) -> dict:
+        url = open_local_browser_page(self.config.host, int(self.config.port), page)
+        return {"ok": True, "page": str(page or "").strip().casefold(), "url": url}

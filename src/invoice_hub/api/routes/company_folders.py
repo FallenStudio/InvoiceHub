@@ -15,6 +15,11 @@ from invoice_hub.api.routes.companies import _call, _json_body
 def router() -> APIRouter:
     routes = APIRouter()
 
+    def local_folder_service(request: Request, company_id: str, key: str):
+        state = _state(request)
+        state.company_views.require_local_source(company_id, key)
+        return state.companies.folders
+
     @routes.get("/api/v1/companies/{company_id}/folders/discover")
     async def discover_company_folders(request: Request, company_id: str):
         return await _call(lambda: _state(request).companies.folders.discover(company_id))
@@ -41,31 +46,36 @@ def router() -> APIRouter:
     async def update_company_folder(request: Request, company_id: str, key: str):
         _require_same_origin_write(request)
         payload = await _json_body(request)
-        return await _call(lambda: _state(request).companies.folders.update_folder(company_id, key, payload))
+        return await _call(lambda: local_folder_service(request, company_id, key).update_folder(company_id, key, payload))
 
     @routes.post("/api/v1/companies/{company_id}/folders/{key}/remove")
     async def remove_company_folder(request: Request, company_id: str, key: str):
         _require_same_origin_write(request)
         payload = await _json_body(request)
-        return await _call(lambda: _state(request).companies.folders.remove_folder(company_id, key, payload))
+        return await _call(lambda: local_folder_service(request, company_id, key).remove_folder(company_id, key, payload))
 
     @routes.post("/api/v1/companies/{company_id}/folders/{key}/restore")
     async def restore_company_folder(request: Request, company_id: str, key: str):
         _require_same_origin_write(request)
         payload = await _json_body(request)
-        return await _call(lambda: _state(request).companies.folders.restore_folder(company_id, key, payload))
+        return await _call(lambda: local_folder_service(request, company_id, key).restore_folder(company_id, key, payload))
 
     @routes.post("/api/v1/companies/{company_id}/folders/{key}/trash/preview")
     async def preview_trash_company_folder(request: Request, company_id: str, key: str):
         _require_same_origin_write(request)
         payload = await _json_body(request)
-        return await _call(lambda: _state(request).companies.folders.preview_trash(company_id, key, payload))
+        return await _call(lambda: local_folder_service(request, company_id, key).preview_trash(company_id, key, payload))
 
     @routes.post("/api/v1/companies/{company_id}/folders/{key}/trash")
     async def trash_company_folder(request: Request, company_id: str, key: str):
         _require_same_origin_write(request)
         payload = await _json_body(request)
-        return await _call(lambda: _state(request).companies.folders.trash_folder(company_id, key, payload))
+        return await _call(lambda: local_folder_service(request, company_id, key).trash_folder(company_id, key, payload))
+
+    @routes.post("/api/v1/companies/{company_id}/folders/trash/{trash_id}/restore")
+    async def restore_trashed_company_folder(request: Request, company_id: str, trash_id: str):
+        _require_same_origin_write(request)
+        return await _call(lambda: _state(request).companies.folders.restore_trashed_folder(company_id, trash_id))
 
     @routes.post("/api/v1/companies/{company_id}/folders/{key}/promote")
     async def promote_company_folder(request: Request, company_id: str, key: str):
@@ -76,6 +86,6 @@ def router() -> APIRouter:
     @routes.post("/api/v1/companies/{company_id}/folders/{key}/open")
     async def open_company_folder(request: Request, company_id: str, key: str):
         _require_same_origin_write(request)
-        return await _call(lambda: _state(request).companies.folders.open_folder(company_id, key))
+        return await _call(lambda: local_folder_service(request, company_id, key).open_folder(company_id, key))
 
     return routes

@@ -19,14 +19,24 @@ import zipfile
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from invoice_hub.release.build_manifest import deterministic_build_id, load_build_manifest
-from invoice_hub.release.content_scan import ReleaseContentError, scan_release_text
+from invoice_hub.release.build_manifest import (
+    deterministic_build_id,
+    load_build_manifest,
+)
+from invoice_hub.release.content_scan import (
+    ReleaseContentError,
+    scan_release_binaries,
+    scan_release_text,
+)
 from invoice_hub.release.package_manifest import SHA256_PATTERN, load_package_manifest
 from invoice_hub.release.runtime_manifest import validate_runtime_manifest
 from invoice_hub.services.ofd_rendering import verify_ofd_component
-from invoice_hub.version import PRODUCT_VERSION, RELEASE_PYTHON_VERSION, WINDOWS_PACKAGE_ID
+from invoice_hub.version import (
+    PRODUCT_VERSION,
+    RELEASE_PYTHON_VERSION,
+    WINDOWS_PACKAGE_ID,
+)
 from invoice_hub.website import WEBSITE_BUILD_INPUTS
-
 
 ARCHIVE_NAME = f"InvoiceHub-v{PRODUCT_VERSION}-windows-x64-portable.zip"
 HOST_NAME = "InvoiceHub.exe"
@@ -46,6 +56,8 @@ _ROOT_FILES = {
     HOST_MANIFEST_NAME,
     FILES_MANIFEST_NAME,
     "LICENSE",
+    "NOTICE",
+    "PRIVACY.md",
     "THIRD_PARTY_NOTICES.md",
     SBOM_PATH,
 }
@@ -55,6 +67,7 @@ _CORE_FILES = {
     BUILD_MANIFEST_NAME,
     PACKAGE_MANIFEST_NAME,
     "scripts/tools/jierui_voucher_import.py",
+    "scripts/tools/invoicehub.py",
 }
 _CORE_SUBTREES = {"src", "web", "docs/jierui"}
 _MACOS_SUFFIXES = {".app", ".dmg", ".pkg", ".swift", ".dylib", ".framework", ".xcframework", ".xcodeproj"}
@@ -327,6 +340,12 @@ def verify_tauri_windows_portable(
     with archive:
         files = _read_zip(archive)
         _verify_file_manifest(files)
+        # Gate native binaries and Python bytecode inside the core verifier itself
+        # before extraction or runtime probing, so direct callers cannot bypass it.
+        try:
+            scan_release_binaries(archive_path)
+        except (ReleaseContentError, OSError, zipfile.BadZipFile) as exc:
+            raise TauriWindowsPortableVerificationError(str(exc)) from exc
         with tempfile.TemporaryDirectory(prefix="invoicehub-tauri-windows-verify-") as temporary_name:
             root = Path(temporary_name)
             archive.extractall(root)

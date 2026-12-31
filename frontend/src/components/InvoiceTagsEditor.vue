@@ -3,12 +3,16 @@ import { onMounted, ref, watch } from "vue";
 import { ApiError } from "../api/client";
 import { errorText } from "../format";
 import { useTagsStore } from "../stores/tags";
+import { showUndoSnackbar } from "../snackbar";
+import { toast } from "../toast";
 import WorkspaceIcon from "./WorkspaceIcon.vue";
+import WsInfoTip from "./WsInfoTip.vue";
 
 const store = useTagsStore();
 interface Draft { id: string; name: string; color: string; meaning: string }
 const drafts = ref<Draft[]>([]);
 const saving = ref(false);
+const refreshing = ref(false);
 const error = ref("");
 const notice = ref("");
 // Named prototype colours. A tag saved earlier with another colour keeps it as "自定义".
@@ -22,6 +26,15 @@ function reset(): void {
 function add(): void {
   const used = new Set(drafts.value.map(tag => tag.color.toLowerCase()));
   drafts.value.push({ id: "", name: "", color: (PALETTE.find(([value]) => !used.has(value)) ?? PALETTE[0]!)[0], meaning: "" });
+}
+
+function removeTag(index: number): void {
+  const [removed] = drafts.value.splice(index, 1);
+  if (!removed) return;
+  showUndoSnackbar(`已删除标签「${removed.name || "未命名"}」`, () => {
+    const pos = Math.min(index, drafts.value.length);
+    drafts.value.splice(pos, 0, removed);
+  });
 }
 
 async function save(): Promise<void> {
@@ -42,6 +55,22 @@ async function save(): Promise<void> {
   }
 }
 
+async function refreshUsage(): Promise<void> {
+  if (refreshing.value || saving.value) return;
+  refreshing.value = true;
+  error.value = "";
+  try {
+    await store.load(true);
+    if (store.error) {
+      error.value = store.error;
+    } else {
+      toast(store.tags.length ? "已更新标签使用计数" : "当前还没有标签，新增并打标后可统计使用数");
+    }
+  } finally {
+    refreshing.value = false;
+  }
+}
+
 watch(() => store.definitions, (next, previous) => {
   // Menu refreshes must preserve unsaved editor rows. Only unchanged drafts follow them.
   if (!previous || JSON.stringify(drafts.value) === JSON.stringify(previous.tags)) reset();
@@ -55,9 +84,9 @@ onMounted(async () => {
 <template>
   <form class="panel invoice-tags" aria-label="发票标签" @submit.prevent="save">
     <div class="overview-section__head">
-      <div><h3>标签</h3><p>在发票列表里右键一行即可打标签；鼠标停在标签圆点上，会显示这里写的意义。标签只是你的备注，不改变金额、状态或任何汇总；删除标签会同时移除已打的标记。</p></div>
+      <div><h3>标签 <WsInfoTip text="在发票列表里右键一行即可打标签；鼠标停在标签圆点上，会显示这里写的意义。标签只是你的备注，不改变金额、状态或任何汇总；删除标签会同时移除已打的标记。" label="标签使用说明" /></h3></div>
       <div class="actions">
-        <button type="button" @click="store.load(true)">更新使用计数</button>
+        <button type="button" :disabled="refreshing || saving" :aria-busy="refreshing" @click="refreshUsage">{{ refreshing ? "更新中…" : "更新使用计数" }}</button>
         <button type="button" :disabled="drafts.length >= 30" @click="add"><WorkspaceIcon name="plus" />新增标签</button>
         <button type="submit" class="primary" :disabled="saving" :aria-busy="saving">{{ saving ? "保存中…" : "保存" }}</button>
       </div>
@@ -76,7 +105,7 @@ onMounted(async () => {
           <td><input v-model="tag.name" maxlength="12" required :aria-label="`标签 ${index + 1} 名称`"></td>
           <td><input v-model="tag.meaning" maxlength="120" placeholder="例如：金额有疑问，待找供应商核实" :aria-label="`标签 ${index + 1} 意义`"></td>
           <td class="num">{{ !tag.id ? "—" : store.definitions?.usage?.[tag.id] === undefined ? "待核对" : `${store.definitions.usage_complete === false ? "已知 " : ""}${store.definitions.usage[tag.id]} 张` }}</td>
-          <td><button type="button" class="ghost" @click="drafts.splice(index, 1)">删除</button></td>
+          <td><button type="button" class="ghost" @click="removeTag(index)">删除</button></td>
         </tr>
         <tr v-if="!drafts.length"><td colspan="5" class="overview-empty">还没有标签，点“新增标签”添加。</td></tr>
       </tbody>

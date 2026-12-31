@@ -110,6 +110,8 @@ class ParseCache:
             self._create()
         self.verify, self.rebuild = verify, rebuild
         self.parsed = self.reused = self.verified = 0
+        self._pending_writes = 0
+        self._batch_size = 512
 
     def _create(self):
         self.db.execute(
@@ -121,9 +123,23 @@ class ParseCache:
             self.db.execute("ALTER TABLE raw ADD COLUMN last_used REAL")
             self.db.execute("UPDATE raw SET last_used = verified WHERE last_used IS NULL")
         self.db.execute("SELECT signature,digest,version,payload,verified,last_used FROM raw LIMIT 0")
+        self.db.commit()
+
+    def flush(self) -> None:
+        if self._pending_writes:
+            self.db.commit()
+            self._pending_writes = 0
+
+    def _mark_dirty(self) -> None:
+        self._pending_writes += 1
+        if self._pending_writes >= self._batch_size:
+            self.flush()
 
     def close(self):
-        self.db.close()
+        try:
+            self.flush()
+        finally:
+            self.db.close()
 
     def __enter__(self):
         return self
@@ -134,7 +150,10 @@ class ParseCache:
     def read(self, kind: str, path: Path, version: str, parse, validate=None):
         key = json.dumps([kind, str(path.absolute())], ensure_ascii=False)
         stamp = signature(path)
-        found = self.db.execute("SELECT signature,digest,version,payload,verified FROM raw WHERE key=?", (key,)).fetchone()
+        found = self.db.execute(
+            "SELECT signature,digest,version,payload,verified,last_used FROM raw WHERE key=?",
+            (key,),
+        ).fetchone()
         if found:
             try:
                 result = json.loads(found[3])
@@ -165,9 +184,9 @@ class ParseCache:
                     now = time.time()
                     if json.loads(found[0]) != stamp or found[4] != verified:
                         self._save(key, stamp, digest, version, result, verified, now)
-                    else:
-                        with self.db:
-                            self.db.execute("UPDATE raw SET last_used=? WHERE key=?", (now, key))
+                    elif found[5] is None or now - float(found[5]) > 60:
+                        self.db.execute("UPDATE raw SET last_used=? WHERE key=?", (now, key))
+                        self._mark_dirty()
                     return result
         digest = digest or content_hash(path)
         result = parse()
@@ -180,11 +199,13 @@ class ParseCache:
 
     def _save(self, key, stamp, digest, version, result, verified, last_used=None):
         used_at = time.time() if last_used is None else last_used
-        with self.db:
-            self.db.execute(
-                "INSERT OR REPLACE INTO raw (key, signature, digest, version, payload, verified, last_used) VALUES (?,?,?,?,?,?,?)",
-                (key, json.dumps(stamp), digest, version, json.dumps(result, ensure_ascii=False), verified, used_at),
-            )
+        # Derived parse cache commits in batches (and on flush/prune/close) instead of
+        # per-file DELETE-journal fsyncs, avoiding >20 min stalls on 10k-file Windows NTFS runs.
+        self.db.execute(
+            "INSERT OR REPLACE INTO raw (key, signature, digest, version, payload, verified, last_used) VALUES (?,?,?,?,?,?,?)",
+            (key, json.dumps(stamp), digest, version, json.dumps(result, ensure_ascii=False), verified, used_at),
+        )
+        self._mark_dirty()
 
     def _db_bytes(self) -> int:
         page_count = int((self.db.execute("PRAGMA page_count").fetchone() or (0,))[0] or 0)
@@ -205,6 +226,7 @@ class ParseCache:
         `version_prefixes` matches by prefix because cost entries append a metadata digest after
         `COST_PARSER_VERSION`. Must be called only after a complete scan/publish succeeds.
         """
+        self.flush()
         deleted_orphans = 0
         deleted_versions = 0
         deleted_lru = 0

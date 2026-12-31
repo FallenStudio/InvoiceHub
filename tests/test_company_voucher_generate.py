@@ -13,7 +13,11 @@ from openpyxl import load_workbook
 
 from invoice_hub.bank.jierui import APPROVE, REVIEW_SHEET
 from invoice_hub.bank.voucher_cli import main as voucher_main
-from invoice_hub.services.company_vouchers import VoucherDraftError, draft_inputs, generate_draft
+from invoice_hub.services.company_vouchers import (
+    VoucherDraftError,
+    draft_inputs,
+    generate_draft,
+)
 from test_bank_vouchers import PURCHASE, SALE, _company
 
 NAME = "凭证草稿_2026-07_2026-08.xlsx"
@@ -28,7 +32,7 @@ def _values(path: Path) -> dict[str, list[tuple]]:
 def _rows(path: Path) -> list[dict]:
     ws = load_workbook(path)[REVIEW_SHEET]
     header = [cell.value for cell in ws[1]]
-    return [dict(zip(header, row), _row=index) for index, row in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2)]
+    return [dict(zip(header, row, strict=False), _row=index) for index, row in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2)]
 
 
 def _set(path: Path, row: int, column: str, value: object) -> None:
@@ -49,7 +53,8 @@ def test_the_page_writes_the_same_workbook_as_the_cli(tmp_path: Path):
     assert list(page_values) == list(cli_values)
     for title in cli_values:
         # Source hyperlinks point into each company's own folder; everything else is identical.
-        strip = lambda rows: [tuple(str(v).replace(str(cli), "<c>").replace(str(page), "<c>") if v else v for v in row) for row in rows]
+        def strip(rows):
+            return [tuple(str(v).replace(str(cli), "<c>").replace(str(page), "<c>") if v else v for v in row) for row in rows]
         assert strip(page_values[title]) == strip(cli_values[title]), title
 
 

@@ -1,9 +1,8 @@
 from pathlib import Path
 
-
 ROOT = Path(__file__).resolve().parents[1]
-APP_CSS_VERSION = "20261116-project-column"
-PAGE_INDEX_VERSION = "20261122-invoice-row-refresh-2"
+APP_CSS_VERSION = "20261224-ui-polish-1"
+PAGE_INDEX_VERSION = "20261218-preview-text-1"
 
 
 def _assets() -> tuple[str, str, str]:

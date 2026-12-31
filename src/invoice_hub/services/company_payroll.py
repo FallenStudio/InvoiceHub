@@ -20,8 +20,13 @@ import re
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from pathlib import Path
 
+from invoice_hub.bank.voucher_checks import unique_fields
 from invoice_hub.services.company_directory_guard import subdir_snapshot
-from invoice_hub.services.company_files import DRAFT_WRITE_LOCK, read_relative, write_state
+from invoice_hub.services.company_files import (
+    DRAFT_WRITE_LOCK,
+    read_relative,
+    write_state,
+)
 from invoice_hub.services.company_registry import CompanyRegistryError
 
 CENT = Decimal("0.01")
@@ -103,7 +108,7 @@ def _header_columns(rows: list[list]) -> tuple[int, dict] | None:
         below = [_text(cell) for cell in rows[index + 1]]
         columns: dict = {}
         group = ""
-        for column, (top, sub) in enumerate(zip(cells, below + [""] * (len(cells) - len(below)))):
+        for column, (top, sub) in enumerate(zip(cells, below + [""] * (len(cells) - len(below)), strict=False)):
             if top in ("单位部分", "个人部分"):
                 group = "unit" if top == "单位部分" else "personal"
             elif top:
@@ -130,7 +135,7 @@ def _people(rows: list[list]) -> list[dict]:
         if "姓名" not in cells:
             continue
         def find(*names: str) -> int | None:
-            return next((cells.index(name) for name in names if name in cells), None)
+            return next((cells.index(name) for name in names if name in cells), None)  # noqa: B023 -- called within this iteration
         name_col, id_col = cells.index("姓名"), find("证件号码", "身份证号码", "身份证号", "公民身份号码")
         base_col, month_col = find("缴费基数", "缴费工资"), find("费款所属期", "所属期")
         people = []
@@ -157,7 +162,8 @@ def read_excel(path: Path) -> tuple[list[dict], list[dict]]:
             if found:
                 start, columns = found
                 for data in rows[start:]:
-                    get = lambda key: data[columns[key]] if key in columns and columns[key] < len(data) else None
+                    def get(key):
+                        return data[columns[key]] if key in columns and columns[key] < len(data) else None  # noqa: B023 -- called within this iteration
                     month, insurance = _month(get("month")), _text(get("insurance"))
                     if not month or not insurance:
                         continue
@@ -183,7 +189,7 @@ def parse_payroll_text(text: str) -> list[dict]:
         month, insurance, values = tokens[index], tokens[index + 1], tokens[index + 2:index + 13]
         if (_PDF_MONTH.match(month) and not _PDF_VALUE.match(insurance) and all(_PDF_VALUE.match(value) for value in values)
                 and (index + 13 >= len(tokens) or not _PDF_VALUE.match(tokens[index + 13]))):
-            rows.append(_row(month, insurance, values[0], dict(zip(FIELDS, values[1:6])), dict(zip(FIELDS, values[6:11]))))
+            rows.append(_row(month, insurance, values[0], dict(zip(FIELDS, values[1:6], strict=True)), dict(zip(FIELDS, values[6:11], strict=True))))
             index += 13
         else:
             index += 1
@@ -249,6 +255,10 @@ def _tax_path(root: Path) -> Path:
     return root / "做账草稿" / TAX_FILE
 
 
+def _invalid_constant(value: str):
+    raise ValueError("申报数据包含非有限数值。")
+
+
 def _tax_state(root: Path) -> tuple[dict | None, str | None]:
     try:
         snapshot = subdir_snapshot(root, "做账草稿")
@@ -257,7 +267,8 @@ def _tax_state(root: Path) -> tuple[dict | None, str | None]:
         if snapshot["做账草稿"][0] == "missing":
             return None, None
         raw = read_relative(root, f"做账草稿/{TAX_FILE}", 2 * 1024 * 1024)
-        data = json.loads(raw.decode("utf-8"))
+        # 与凭证生成共用重复键校验，避免预览或确认时静默丢失同月记录。
+        data = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_fields, parse_constant=_invalid_constant)
         if not isinstance(data, dict):
             raise ValueError("结构无效")
         _confirmed_details(data)
@@ -265,7 +276,7 @@ def _tax_state(root: Path) -> tuple[dict | None, str | None]:
         confirmed_details(data)
     except FileNotFoundError:
         return None, None
-    except (UnicodeError, ValueError, OSError, PayrollError) as exc:
+    except (UnicodeError, ValueError, OSError, RecursionError, PayrollError) as exc:
         raise PayrollError(f"{TAX_FILE} 无法读取或结构损坏，已保留原文件。", code="PAYROLL_TAX_UNREADABLE", status_code=409) from exc
     return data, hashlib.sha256(raw).hexdigest()
 
@@ -353,6 +364,7 @@ def read_payroll(
                          for item in entry["险种明细"] if isinstance(item, dict)]
                 if saved:
                     months[month] = _months(saved, str(entry.get("来源") or "手工录入"))[month]
+                    months[month]["saved_only"] = True
     else:
         # Custom payroll directory previews stay strictly folder-only and never merge
         # company-wide confirmed months from 申报数据.json.

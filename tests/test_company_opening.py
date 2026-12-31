@@ -5,8 +5,16 @@ from decimal import Decimal
 import pytest
 
 from invoice_hub.bank.vouchers import BookedLine
-from invoice_hub.projections.cost_analysis import ReferenceTaxProfile, effective_tax_profile, reference_cost_basis
-from invoice_hub.services.company_opening import OPENING_FILE, account_ledger, read_opening
+from invoice_hub.projections.cost_analysis import (
+    ReferenceTaxProfile,
+    effective_tax_profile,
+    reference_cost_basis,
+)
+from invoice_hub.services.company_opening import (
+    OPENING_FILE,
+    account_ledger,
+    read_opening,
+)
 from invoice_hub.services.company_settlement import build_settlement_check
 from test_company_settlement import SELLER, bank, invoice
 

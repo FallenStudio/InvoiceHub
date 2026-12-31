@@ -11,6 +11,7 @@ from urllib.error import HTTPError
 from urllib.request import Request
 
 import pytest
+from packaging.version import Version
 
 import invoice_hub.services.update_service as update_service
 from invoice_hub.services.update_service import (
@@ -31,7 +32,9 @@ from invoice_hub.version import (
     WINDOWS_PACKAGE_ID,
 )
 
-
+# Availability and cache tests must still exercise a newer feed after a release bump.
+_CURRENT = Version(update_service.PRODUCT_VERSION)
+NEXT_VERSION = f"{_CURRENT.major}.{_CURRENT.minor}.{_CURRENT.micro + 1}"
 SHA = "a" * 64
 SOURCE_COMMIT = "b" * 40
 SPARKLE_SIGNATURE = base64.b64encode(b"s" * 64).decode("ascii")
@@ -57,8 +60,8 @@ def _package(platform: str = "windows", package_type: str = "portable") -> dict:
     }
 
 
-def _feed(version: str = "1.0.1") -> dict:
-    release_root = "https://github.com/lyc1126/InvoiceHub/releases"
+def _feed(version: str = NEXT_VERSION) -> dict:
+    release_root = "https://github.com/FallenStudio/InvoiceHub/releases"
     return {
         "schema_version": 1,
         "channel": "stable",
@@ -68,14 +71,14 @@ def _feed(version: str = "1.0.1") -> dict:
         "release_notes_url": f"{release_root}/tag/v{version}",
         "source": {
             "tag": f"v{version}",
-            "url": "https://github.com/lyc1126/InvoiceHub",
+            "url": "https://github.com/FallenStudio/InvoiceHub",
             "sha256": SHA,
             "source_commit": SOURCE_COMMIT,
             "core_build_id": SHA,
         },
         "artifacts": {
             "windows-x86_64-portable": {
-                "url": f"https://github.com/lyc1126/InvoiceHub/releases/download/v{version}/InvoiceHub.zip",
+                "url": f"https://github.com/FallenStudio/InvoiceHub/releases/download/v{version}/InvoiceHub.zip",
                 "size_bytes": 123,
                 "sha256": SHA,
                 "package_id": WINDOWS_PACKAGE_ID,
@@ -83,7 +86,7 @@ def _feed(version: str = "1.0.1") -> dict:
                 "source_commit": SOURCE_COMMIT,
             },
             "macos-arm64-dmg": {
-                "url": f"https://github.com/lyc1126/InvoiceHub/releases/download/v{version}/InvoiceHub.dmg",
+                "url": f"https://github.com/FallenStudio/InvoiceHub/releases/download/v{version}/InvoiceHub.dmg",
                 "size_bytes": 456,
                 "sha256": SHA,
                 "package_id": MACOS_DMG_PACKAGE_ID,
@@ -91,7 +94,7 @@ def _feed(version: str = "1.0.1") -> dict:
                 "source_commit": SOURCE_COMMIT,
             },
             "macos-arm64-sparkle": {
-                "url": f"https://github.com/lyc1126/InvoiceHub/releases/download/v{version}/InvoiceHub.zip",
+                "url": f"https://github.com/FallenStudio/InvoiceHub/releases/download/v{version}/InvoiceHub.zip",
                 "size_bytes": 456,
                 "sha256": SHA,
                 "package_id": MACOS_SPARKLE_PACKAGE_ID,
@@ -122,7 +125,7 @@ def test_update_check_reports_available_and_reuses_etag_cache(tmp_path: Path) ->
     second = service.check(force=True)
 
     assert first["status"] == "available"
-    assert first["latest_version"] == "1.0.1"
+    assert first["latest_version"] == NEXT_VERSION
     assert first["artifact"]["size_bytes"] == 123
     assert calls[1]["If-None-Match"] == '"feed-v1"'
     assert "Cache-Control" not in calls[0]
@@ -138,7 +141,7 @@ def test_required_fresh_body_rejects_cached_etag_and_304_metadata(tmp_path: Path
             UpdateFetchResult(304, b"", '"cached"', UPDATE_FEED_URL),
             UpdateFetchResult(
                 200,
-                json.dumps(_feed("1.0.1")).encode(),
+                json.dumps(_feed()).encode(),
                 '"fresh"',
                 UPDATE_FEED_URL,
             ),
@@ -167,7 +170,7 @@ def test_required_fresh_body_rejects_cached_etag_and_304_metadata(tmp_path: Path
     assert blocked["status"] == "invalid"
     assert blocked["error_code"] == "UPDATE_FEED_INVALID"
     assert fresh["status"] == "available"
-    assert fresh["latest_version"] == "1.0.1"
+    assert fresh["latest_version"] == NEXT_VERSION
     assert "If-None-Match" not in calls[0]
     assert "If-None-Match" not in calls[1]
     assert "If-None-Match" not in calls[2]
@@ -216,9 +219,9 @@ def test_macos_update_requires_sparkle_artifact(tmp_path: Path) -> None:
 def test_update_urls_reject_http_credentials_ports_and_unknown_hosts() -> None:
     assert _validate_https_url(UPDATE_FEED_URL, UPDATE_ALLOWED_HOSTS) == UPDATE_FEED_URL
     for value in (
-        "http://lyc1126.github.io/feed.json",
-        "https://user@lyc1126.github.io/feed.json",
-        "https://lyc1126.github.io:444/feed.json",
+        "http://fallenstudio.github.io/feed.json",
+        "https://user@fallenstudio.github.io/feed.json",
+        "https://fallenstudio.github.io:444/feed.json",
         "https://example.com/feed.json",
     ):
         with pytest.raises(UpdateCheckError) as caught:
@@ -268,7 +271,7 @@ def test_update_redirect_uses_the_remaining_total_budget() -> None:
         302,
         "Found",
         None,
-        "https://github.com/lyc1126/InvoiceHub",
+        "https://github.com/FallenStudio/InvoiceHub",
     )
 
     assert redirected is not None
@@ -281,7 +284,7 @@ def test_update_redirect_uses_the_remaining_total_budget() -> None:
             302,
             "Found",
             None,
-            "https://github.com/lyc1126/InvoiceHub",
+            "https://github.com/FallenStudio/InvoiceHub",
         )
 
 
@@ -455,13 +458,13 @@ def test_update_redirect_closes_instead_of_draining_a_streaming_body() -> None:
     parent = RedirectParent()
     handler.parent = parent
     headers = Message()
-    headers["Location"] = "https://github.com/lyc1126/InvoiceHub"
+    headers["Location"] = "https://github.com/FallenStudio/InvoiceHub"
     body = RedirectBody()
 
     assert handler.http_error_302(Request(UPDATE_FEED_URL), body, 302, "Found", headers) == "redirected"
     assert body.closed is True
     assert parent.request is not None
-    assert parent.request.full_url == "https://github.com/lyc1126/InvoiceHub"
+    assert parent.request.full_url == "https://github.com/FallenStudio/InvoiceHub"
     assert parent.timeout == pytest.approx(3.0)
 
 
@@ -538,7 +541,7 @@ def test_failed_check_preserves_last_good_etag_and_feed_for_recovery(tmp_path: P
     assert service.check(force=True)["status"] == "offline"
     cache = json.loads(cache_path.read_text(encoding="utf-8"))
     assert cache["etag"] == '"stable"'
-    assert cache["feed"]["latest_version"] == "1.0.1"
+    assert cache["feed"]["latest_version"] == NEXT_VERSION
     assert cache["last_success_result"]["status"] == "available"
     assert service.check(force=True)["status"] == "available"
 

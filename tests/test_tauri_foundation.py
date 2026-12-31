@@ -12,7 +12,6 @@ from unittest.mock import patch
 
 from invoice_hub.version import PRODUCT_NAME, PRODUCT_VERSION, TAURI_BUNDLE_IDENTIFIER
 
-
 ROOT = Path(__file__).resolve().parents[1]
 VERSION_SYNC = ROOT / "scripts" / "dev" / "tauri_version_sync.py"
 DOCTOR = ROOT / "scripts" / "dev" / "tauri_doctor.py"
@@ -40,6 +39,18 @@ def _copy_foundation(tmp_path: Path) -> Path:
     for relative in (
         "src/invoice_hub/version.py",
         "src-tauri/Cargo.toml",
+        "src-tauri/Cargo.lock",
+        "src-tauri/tauri.windows.conf.json",
+        "scripts/dev/build_windows_portable.ps1",
+        "scripts/dev/verify_release_source.ps1",
+        "scripts/dev/tauri_windows_public_preview.ps1",
+        "scripts/dev/verify_tauri_alpha.py",
+        "scripts/dev/verify_tauri_public_preview.py",
+        "scripts/dev/tauri_public_preview_smoke.py",
+        "macos/InvoiceHubMac/script/build_release.sh",
+        "macos/InvoiceHubMac/script/verify_macos_release.sh",
+        "THIRD_PARTY_NOTICES.md",
+        ".github/workflows/windows-public-preview.yml",
         "src-tauri/tauri.conf.json",
         "src-tauri/tauri.alpha.conf.json",
         "src-tauri/tauri.public-preview.conf.json",
@@ -106,8 +117,71 @@ def test_version_sync_repairs_a_single_derived_version_drift(tmp_path: Path) -> 
     assert json.loads(preview_path.read_text(encoding="utf-8"))["product_version"] == PRODUCT_VERSION
 
 
+def _snapshot(root: Path) -> dict[str, bytes]:
+    return {p.relative_to(root).as_posix(): p.read_bytes() for p in root.rglob("*") if p.is_file()}
+
+
+def test_version_sync_rehearses_release_without_touching_dependency_versions(tmp_path: Path) -> None:
+    root = _copy_foundation(tmp_path)
+    source = root / "src/invoice_hub/version.py"
+    source.write_text(source.read_text(encoding="utf-8").replace(PRODUCT_VERSION, "8.7.6"), encoding="utf-8")
+    ps = root / "scripts/dev/build_windows_portable.ps1"
+    ps.write_bytes(ps.read_text(encoding="utf-8").replace("\n", "\r\n").encode())
+    before = _snapshot(root)
+    check = _run(VERSION_SYNC, "--root", str(root), "--check")
+    assert check.returncode == 2
+    assert "Cargo.lock" in check.stdout and "tauri.windows.conf.json" in check.stdout
+    assert before == _snapshot(root)
+    result = _run(VERSION_SYNC, "--root", str(root), "--write")
+    assert result.returncode == 0, result.stdout
+    after = _snapshot(root)
+    for path, data in before.items():
+        if path in {"src/invoice_hub/version.py", "pnpm-lock.yaml", "rust-toolchain.toml"}:
+            assert after[path] == data
+        else:
+            assert b"8.7.6" in after[path], path
+            assert after[path].replace(b"8.7.6", PRODUCT_VERSION.encode()) == data, path
+    lock = tomllib.loads(after["src-tauri/Cargo.lock"].decode())
+    assert [p["version"] for p in lock["package"] if p["name"] == "invoicehub-desktop"] == ["8.7.6"]
+    assert b'PYTHON_VERSION="3.14.6"' in after["macos/InvoiceHubMac/script/build_release.sh"]
+    assert after[".github/workflows/windows-public-preview.yml"].count(b"8.7.6") == 8
+    assert _run(VERSION_SYNC, "--root", str(root), "--check").returncode == 0
+    assert _run(VERSION_SYNC, "--root", str(root), "--write").returncode == 0
+    assert after == _snapshot(root)
+
+
+def test_version_sync_rejects_incomplete_or_ambiguous_inputs_before_writing(tmp_path: Path) -> None:
+    root = _copy_foundation(tmp_path)
+    package = root / "package.json"
+    package.write_text('{"version": "9.9.9"}', encoding="utf-8")
+    verifier = root / "scripts/dev/verify_tauri_alpha.py"
+    for content in (None, "NO_PIN = True\n", 'PRODUCT_VERSION = "9.9.9"\n' * 2):
+        if content is None:
+            verifier.unlink()
+        else:
+            verifier.write_text(content, encoding="utf-8")
+        before = _snapshot(root)
+        result = _run(VERSION_SYNC, "--root", str(root), "--write")
+        assert result.returncode == 2 and verifier.name in result.stdout
+        assert before == _snapshot(root)
+
+
+def test_version_sync_rejects_duplicate_identity_keys(tmp_path: Path) -> None:
+    for index, (path, body) in enumerate((
+        ("package.json", '{"version": "1.2.3", "version": "1.2.4"}'),
+        ("src-tauri/Cargo.toml", '[package]\nversion = "1.2.3"\nversion = "1.2.4"\n'),
+    )):
+        root = _copy_foundation(tmp_path / str(index))
+        (root / path).write_text(body, encoding="utf-8")
+        before = _snapshot(root)
+        result = _run(VERSION_SYNC, "--root", str(root), "--write")
+        assert result.returncode == 2 and path.split("/")[-1] in result.stdout
+        assert before == _snapshot(root)
+
+
 def test_doctor_fails_closed_for_a_missing_cargo_lock_without_installing_tools(tmp_path: Path) -> None:
     root = _copy_foundation(tmp_path)
+    (root / "src-tauri/Cargo.lock").unlink()
 
     result = _run(DOCTOR, "--root", str(root), "--json", "--require-ready")
 

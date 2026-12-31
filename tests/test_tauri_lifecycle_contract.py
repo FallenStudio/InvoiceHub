@@ -9,7 +9,6 @@ from fastapi.testclient import TestClient
 
 from invoice_hub.api.app import create_app
 
-
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -161,7 +160,7 @@ def test_tauri_setup_cleans_up_an_owned_backend_before_returning_surface_failure
     setup = main[main.index(".setup(move |app|") : main.index(".build(context)")]
     assert "let backend = BackendHost::launch" in setup
     assert "let setup_result = (|| -> Result<(), Box<dyn Error>>" in setup
-    assert "install_tray(app, app_icon_id)?;" in setup
+    assert "install_tray(app)?;" in setup
     assert "create_desktop_window(" in setup
     assert "app_icon_id," in setup
     assert "backend.webview_data_directory()," in setup
@@ -177,7 +176,7 @@ def test_tauri_setup_cleans_up_an_owned_backend_before_returning_surface_failure
     assert setup.index("complete_setup_failure_cleanup(&backend);") < setup.index(
         "return Err(error);"
     )
-    assert setup.index("install_tray(app, app_icon_id)?;") < setup.index("app.manage(backend);")
+    assert setup.index("install_tray(app)?;") < setup.index("app.manage(backend);")
     assert setup.index("create_desktop_window(") < setup.index("app.manage(backend);")
     assert setup.index("open_backend_in_browser(app.handle())?") < setup.index(
         "app.manage(backend);"
@@ -251,12 +250,22 @@ def test_tauri_app_icon_is_selected_from_bundled_assets_and_applied_by_the_priva
 
     assert config["bundle"]["icon"] == ["icons/icon.png", "icons/icon.ico", "icons/icon.icns"]
     assert "let app_icon_id = app_icon::load_selected(backend.runtime_dir());" in main
-    assert "install_tray(app, app_icon_id)?;" in main
+    assert "install_tray(app)?;" in main
     assert "create_desktop_window(" in main
     assert "backend.webview_data_directory()," in main
     assert "backend.allow_print_popups()," in main
-    assert "tray.set_icon(Some(next_image.clone()))" in app_icon
-    assert "window.set_icon(next_image)" in app_icon
+    assert "AppIconState::new(app_icon_id)" in main
+    assert "if let RunEvent::Ready = event" in main
+    assert main.count("app_icon::apply(") >= 2
+    assert main.count("app_icon::restore_window(&window)") == 2
+    assert "load_selected" not in host_rpc
+    assert ".set_icon(Some(self.tray.clone()))" in app_icon
+    assert "state.release_handles()" in main
+    assert "self.window(&window)" in app_icon and ".set_icon(self.image.clone())" in app_icon
+    for operation in ("run_on_main_thread", "setApplicationIconImage", "dockTile().display()",
+                      "WM_SETICON", "SetClassLongPtrW", "SetWindowPos", "SWP_FRAMECHANGED",
+                      "GetAncestor", "GA_ROOTOWNER", "DestroyIcon", "GCLP_HICONSM"):
+        assert operation in app_icon
     assert "HostRpcCommand::SetAppIcon" in host_rpc
     assert '"set_app_icon"' in host_rpc
     assert "HostRpcResponse::AppIconUpdated" in host_rpc

@@ -7,11 +7,38 @@ export interface PreviewJob {
     reason: string; page_url_template: string; text_url: string }[];
 }
 
-// Receipt capabilities have a separate, company-bound API; never send them through the
-// active-invoice selector, which must continue to reject non-monitored invoice identities.
+// Receipt, bank statement, and local company-directory capabilities have separate, company-bound
+// APIs; never fall through unknown preview kinds into the active-invoice selector.
 export function createPreviewJob<T = PreviewJob>(preview: PreviewRef, signal?: AbortSignal): Promise<T> {
-  const url = "kind" in preview && preview.kind === "receipt"
-    ? `/api/v1/companies/${encodeURIComponent(preview.company_id)}/receipt-preview-jobs`
-    : "/api/v1/invoices/preview-jobs";
-  return request<T>(url, { method: "POST", body: preview, timeoutMs: 60_000, signal });
+  if ("kind" in preview) {
+    if (preview.kind === "receipt") {
+      return request<T>(`/api/v1/companies/${encodeURIComponent(preview.company_id)}/receipt-preview-jobs`, {
+        method: "POST",
+        body: preview,
+        timeoutMs: 60_000,
+        signal,
+      });
+    }
+    if (preview.kind === "bank_statement") {
+      return request<T>(`/api/v1/companies/${encodeURIComponent(preview.company_id)}/bank/statement-preview-jobs`, {
+        method: "POST",
+        body: preview,
+        timeoutMs: 60_000,
+        signal,
+      });
+    }
+    if (preview.kind === "directory") {
+      return request<T>(
+        `/api/v1/companies/${encodeURIComponent(preview.company_id)}/directories/${encodeURIComponent(preview.dir_key)}/preview-jobs`,
+        {
+          method: "POST",
+          body: { target_id: preview.target_id, items: preview.items },
+          timeoutMs: 60_000,
+          signal,
+        },
+      );
+    }
+    return Promise.reject(new Error(`不支持的预览引用类型：${String((preview as { kind?: unknown }).kind)}`));
+  }
+  return request<T>("/api/v1/invoices/preview-jobs", { method: "POST", body: preview, timeoutMs: 60_000, signal });
 }

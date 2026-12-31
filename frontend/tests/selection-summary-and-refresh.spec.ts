@@ -203,10 +203,17 @@ describe("non-monitored directory read-only data refresh", () => {
     await flushPromises();
     const readBtn = wrapper.findAll("button").find((btn) => btn.text() === "读取数据")!;
     expect(readBtn).toBeDefined();
+    expect(wrapper.findAll(".directory-toolbar button.primary")).toHaveLength(1);
+    const syncTrigger = wrapper.findAll("button").find((btn) => btn.text() === "更新 ▾")!;
+    await syncTrigger.trigger("click");
+    await flushPromises();
+    expect(wrapper.findAll('.dir-sync-menu__list [role="menuitem"]').map((b) => b.text())).toEqual(["增量更新", "重新汇总", "检查变动"]);
     await readBtn.trigger("click");
     await flushPromises();
     expect(calls.some((entry) => entry.startsWith("POST /api/v1/companies/co_1/refresh-data"))).toBe(true);
     expect(wrapper.text()).toContain("供应甲");
+    // Healthy non-monitored directory retires the permanent yellow banner.
+    expect(wrapper.find(".overview-notice--warn").exists()).toBe(false);
     wrapper.unmount();
   });
 
@@ -239,7 +246,7 @@ describe("non-monitored directory read-only data refresh", () => {
               active: true,
               read_only: false,
               projection: { summary_exists: true, summary_updated_at: rebuilt ? "2026-11-23 23:20:00" : "2026-10-09 20:21:02", cost_detail_exists: true, cost_detail_updated_at: "" },
-              freshness: { state: "monitored", message: "当前监控目录，新发票会自动读取。" },
+              freshness: { state: "monitored", message: "已设为当前监控目录。请在设置中查看后台监控是否运行。" },
             },
             {
               ...COMPANY.subdirs[1],
@@ -270,8 +277,15 @@ describe("non-monitored directory read-only data refresh", () => {
       props: { company: activeCompany, dirKey: "cost_invoice_dir" },
     });
     await flushPromises();
-    const rebuildBtn = panel.findAll("button").find((btn) => btn.text() === "重新汇总")!;
+    expect(panel.text().match(/当前监控目录/g)).toHaveLength(1);
+    expect(panel.text()).not.toContain("监控中");
+    expect(panel.find(".status-chip .ws-live").exists()).toBe(false);
+    await panel.findAll("button").find((btn) => btn.text() === "更新 ▾")!.trigger("click");
+    await flushPromises();
+    const rebuildBtn = panel.findAll('.dir-sync-menu__list [role="menuitem"]').find((btn) => btn.text() === "重新汇总")!;
+    const incrementalBtn = panel.findAll('.dir-sync-menu__list [role="menuitem"]').find((btn) => btn.text() === "增量更新")!;
     expect(rebuildBtn).toBeDefined();
+    expect(incrementalBtn).toBeDefined();
     await rebuildBtn.trigger("click");
     await flushPromises();
     expect(calls).toContain("POST /api/v1/bridge/rebuild");
@@ -285,6 +299,7 @@ describe("non-monitored directory read-only data refresh", () => {
       props: { company: activeCompany },
     });
     await flushPromises();
+    expect(dirTable.text()).toContain("增量更新");
     expect(dirTable.text()).toContain("重新汇总");
     expect(dirTable.text()).toContain("（识别规则已更新）");
     dirTable.unmount();
@@ -377,13 +392,19 @@ describe("single missing subfolder creation, in-tab back button, and overview ta
     const wrapper = mount(CompanyPanel, { global: { plugins: [pinia] }, props: { company: COMPANY } });
     await flushPromises();
     expect(wrapper.find('button[aria-label="返回上一页"]').exists()).toBe(false);
-    await wrapper.get("#company-tab-directories").trigger("click");
-    await wrapper.get("#company-tab-settings").trigger("click");
+    window.dispatchEvent(new CustomEvent("workspace:open-company-section", { detail: { companyId: COMPANY.id, section: "directories" } }));
+    await flushPromises();
+    expect((wrapper.get("#company-panel-directories").element as HTMLElement).style.display).not.toBe("none");
+    await wrapper.get(".company-settings-action").trigger("click");
+    await flushPromises();
+    expect((wrapper.get("#company-panel-settings").element as HTMLElement).style.display).not.toBe("none");
     const back = wrapper.get('button[aria-label="返回上一页"]');
     await back.trigger("click");
-    expect(wrapper.get("#company-tab-directories").attributes("aria-selected")).toBe("true");
+    await flushPromises();
+    expect((wrapper.get("#company-panel-directories").element as HTMLElement).style.display).not.toBe("none");
     await back.trigger("click");
-    expect(wrapper.get("#company-tab-overview").attributes("aria-selected")).toBe("true");
+    await flushPromises();
+    expect((wrapper.get("#company-panel-overview").element as HTMLElement).style.display).not.toBe("none");
     expect(wrapper.find('button[aria-label="返回上一页"]').exists()).toBe(false);
     wrapper.unmount();
   });

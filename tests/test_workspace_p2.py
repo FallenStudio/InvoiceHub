@@ -7,11 +7,11 @@ from fastapi.testclient import TestClient
 from invoice_hub.api.app import create_app
 from invoice_hub.bank.layouts import Table, evaluate, guess_mapping, read_table
 from invoice_hub.services.company_files import read_relative
+from invoice_hub.services.company_settlement import build_settlement_check
 from invoice_hub.services.company_tax import TAX_FILE
+from test_company_settlement import FLOWS, INVOICES, N, bank, invoice
 from test_company_views import _company
 from test_invoice_tags import A, B, _define, _setup
-from test_company_settlement import INVOICES, FLOWS, N, bank, invoice
-from invoice_hub.services.company_settlement import build_settlement_check
 
 
 @pytest.fixture
@@ -70,15 +70,15 @@ def test_balance_chain_direction_from_values(kind, reverse):
     values = [["2026-06-01", "test-account", "110.10"], ["2026-06-02", "test-account", "90.00"], ["2026-06-03", "test-account", "95.25"]]
     if kind == "dual":
         columns += ["收入", "支出"]
-        for row, data in zip(values, [("10.10", ""), ("", "20.10"), ("5.25", "")]):
+        for row, data in zip(values, [("10.10", ""), ("", "20.10"), ("5.25", "")], strict=True):
             row += list(data)
     elif kind == "single":
         columns += ["金额", "借贷标志"]
-        for row, data in zip(values, [("10.10", "贷"), ("20.10", "借"), ("5.25", "贷")]):
+        for row, data in zip(values, [("10.10", "贷"), ("20.10", "借"), ("5.25", "贷")], strict=True):
             row += list(data)
     else:
         columns += ["金额"]
-        for row, value in zip(values, ["10.10", "-20.10", "5.25"]):
+        for row, value in zip(values, ["10.10", "-20.10", "5.25"], strict=True):
             row.append(value)
     table = Table(columns, list(enumerate(reversed(values) if reverse else values, 2)), "s")
     result = evaluate(table, guess_mapping(columns))
@@ -153,7 +153,8 @@ def test_bank_rejects_arbitrary_paths_changed_sources_and_mappings(env):
 def test_safe_reads_reject_parent_and_leaf_links(tmp_path):
     root = tmp_path / "root"
     outside = tmp_path / "outside"
-    root.mkdir(); outside.mkdir()
+    root.mkdir()
+    outside.mkdir()
     (outside / "secret.csv").write_text("synthetic", encoding="utf-8")
     (root / "link").symlink_to(outside, target_is_directory=True)
     (root / "leaf").symlink_to(outside / "secret.csv")

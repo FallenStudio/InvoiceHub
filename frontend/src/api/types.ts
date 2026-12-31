@@ -3,6 +3,7 @@ import type { CompareFocus, RecordIds } from "../compareFocus";
 // AppState.health() and AppState.settings(); extend here before using a new field.
 export interface HealthPayload {
   ok: boolean;
+  status?: string;
   product_version: string;
   platform: string;
   background_status: string;
@@ -10,10 +11,387 @@ export interface HealthPayload {
   target_id: string;
 }
 
+export interface NotificationItem {
+  id: number;
+  category: string;
+  title: string;
+  message: string;
+  payload: Record<string, unknown>;
+  read: boolean;
+  created_at: string;
+}
+
+export interface NotificationsPayload {
+  ok: boolean;
+  items: NotificationItem[];
+  unread_count: number;
+}
+
+export interface WatchDirValidationPayload {
+  ok?: boolean;
+  watch_dir?: string;
+  exists?: boolean;
+  is_dir?: boolean;
+  readable?: boolean;
+  supported_count?: number;
+  archive_count?: number;
+  has_supported_files?: boolean;
+  can_monitor?: boolean;
+  summary?: string;
+  message?: string;
+}
+
+export interface BridgeStatusPayload {
+  ok?: boolean;
+  configured?: boolean;
+  running?: boolean;
+  ready?: boolean;
+  observer_active?: boolean;
+  pid?: number;
+  lock_exists?: boolean;
+  lock_path?: string;
+  stop_file_exists?: boolean;
+  stop_file_path?: string;
+  watch_dir?: string;
+  workspace_dir?: string;
+  state_dir?: string;
+  log_path?: string;
+  stdout_path?: string;
+  stderr_path?: string;
+  processed_path?: string;
+  manual_overrides_path?: string;
+  sync_interval_seconds?: number;
+  last_sync_at?: string;
+  last_event_at?: string;
+  last_heartbeat_at?: string;
+  last_trigger?: string;
+  reason?: string;
+}
+
+export interface PreferencesData {
+  cost_row_limit: number;
+  long_path_display: "truncate-hover-scroll" | "wrap";
+  document_export_existing_strategy: "prompt" | "copy" | "open";
+  system_shutdown_behavior: "ask" | "keep_monitor" | "stop_monitor";
+  startup_surface: "browser" | "desktop";
+  auto_check_updates: boolean;
+  allow_print_popups: boolean;
+  ocr_candidate_dir: string;
+}
+
+export interface PreferencesAllowed {
+  cost_row_limit?: number[];
+  long_path_display?: string[];
+  document_export_existing_strategy?: string[];
+  system_shutdown_behavior?: string[];
+  startup_surface?: string[];
+  desktop_available?: boolean;
+  allow_print_popups?: boolean[];
+}
+
+export interface PreferencesPayload {
+  ok?: boolean;
+  preferences?: Partial<PreferencesData>;
+  preferences_path?: string;
+  allowed?: PreferencesAllowed;
+}
+
 export interface SettingsPayload {
   ok: boolean;
+  host?: string;
+  port?: number;
+  config_path?: string;
+  mode?: { key?: string; label?: string };
+  bridge?: BridgeStatusPayload;
   watch_dir: string;
+  outbound_invoice_dir?: string;
   active_target_id: string;
+  active_target_paths?: {
+    id?: string;
+    watch_dir?: string;
+    workspace_dir?: string;
+    state_dir?: string;
+    localappdata_dir?: string;
+  };
+  active_summary?: {
+    source_path?: string;
+    summary_path?: string;
+    summary_xlsx_path?: string;
+    source_exists?: boolean;
+    summary_xlsx_exists?: boolean;
+  };
+  active_cost_analysis?: {
+    output_detail_csv_path?: string;
+    output_summary_xlsx_path?: string;
+    reference_status_path?: string;
+    output_detail_csv_exists?: boolean;
+    output_summary_xlsx_exists?: boolean;
+    reference_status_exists?: boolean;
+  };
+  recent_watch_dirs?: string[];
+  recent_outbound_invoice_dirs?: string[];
+  preferences?: Partial<PreferencesData>;
+  preferences_path?: string;
+  path_validation?: WatchDirValidationPayload;
+  release_capabilities?: Record<string, boolean>;
+  diagnostics?: {
+    runtime_dir?: string;
+    db_path?: string;
+    server_state_path?: string;
+    localappdata_dir?: string;
+    preferences_path?: string;
+  };
+  message?: string;
+}
+
+export interface AboutUpdatePayload {
+  ok?: boolean;
+  status: string;
+  latest_version?: string;
+  published_at?: string;
+  message?: string;
+  error_code?: string;
+  release_notes_url?: string;
+  can_auto_install?: boolean;
+  can_direct_download?: boolean;
+  artifact?: {
+    url?: string;
+    size_bytes?: number;
+    sha256?: string;
+    package_id?: string;
+  } | null;
+  sparkle_artifact?: Record<string, unknown> | null;
+}
+
+export type AboutLinkKey = "github" | "changelog" | "releases" | "download" | "developer" | "website_online" | "sponsor" | "privacy" | "notices";
+
+export interface AboutCompanionPayload {
+  days: number;
+  first_opened_date?: string;
+}
+
+export interface AboutPayload {
+  ok: boolean;
+  product?: {
+    name?: string;
+    display_name?: string;
+    version?: string;
+  };
+  package?: {
+    id?: string;
+    platform?: string;
+    architecture?: string;
+    type?: string;
+    manifest_status?: string;
+  };
+  build?: {
+    id?: string;
+    source_commit?: string;
+    built_at?: string;
+    api_contract_version?: string;
+  };
+  developer?: {
+    name?: string;
+    url?: string;
+  };
+  companion?: AboutCompanionPayload | null;
+  links?: {
+    website?: string;
+    website_online?: string;
+    sponsor?: string;
+    developer?: string;
+    github?: string;
+    release_notes?: string;
+    privacy?: string;
+    notices?: string;
+  };
+  update?: AboutUpdatePayload;
+}
+
+export interface AboutReleaseNotesPayload {
+  ok: boolean;
+  version: string;
+  tag: string;
+  title: string;
+  subtitle: string;
+  highlights: Array<{ category: string; items: string[] }>;
+}
+
+export interface AboutPrivacyPayload {
+  ok: boolean;
+  title: string;
+  updated_at: string;
+  summary: string;
+  sections: Array<{ heading: string; body: string }>;
+}
+
+export interface AboutPublicDataSourceItem {
+  name: string;
+  source: string;
+  authority: string;
+  role: string;
+}
+
+export interface AboutLearningDisclaimer {
+  title: string;
+  summary: string;
+  points: string[];
+}
+
+export interface AboutAcknowledgementsPayload {
+  ok: boolean;
+  product_version: string;
+  release_tag: string;
+  project_license: string;
+  stack_summary: string;
+  data_sovereignty_notice: string;
+  groups: Array<{
+    category: string;
+    items: Array<{ name: string; version: string; license: string; role: string }>;
+  }>;
+  public_data_sources?: AboutPublicDataSourceItem[];
+  learning_disclaimer?: AboutLearningDisclaimer;
+}
+
+export interface RenameInvoiceFilesPayload {
+  ok?: boolean;
+  renamed?: number;
+  unchanged?: number;
+  skipped?: number;
+  skipped_by_reason?: Record<string, number>;
+  message?: string;
+}
+
+export interface DocumentDirValidationPayload {
+  ok?: boolean;
+  path?: string;
+  exists?: boolean;
+  is_dir?: boolean;
+  readable?: boolean;
+  supported_count?: number | null;
+  can_use?: boolean;
+  summary?: string;
+  message?: string;
+}
+
+export interface DocumentDefaults {
+  inbound: Record<string, string>;
+  outbound: Record<string, string>;
+}
+
+export interface DocumentIndexStatus {
+  job_id?: string;
+  running?: boolean;
+  state?: "idle" | "starting" | "running" | "ready" | "cancelled" | "interrupted" | "failed" | string;
+  phase?: string;
+  processed?: number;
+  total?: number;
+  reused?: number;
+  errors?: number;
+  revision?: number;
+  message?: string;
+  error_files?: { file_name: string; message: string }[];
+}
+
+export interface DocumentInvoiceChoice {
+  invoice_number: string;
+  invoice_date?: string;
+  seller?: string;
+  label?: string;
+  blocked?: boolean;
+}
+
+export interface DocumentsStatePayload {
+  ok?: boolean;
+  watch_dir?: string;
+  target_id?: string;
+  selection_only?: boolean;
+  outbound_invoice_dir?: string;
+  outbound_dir_validation?: DocumentDirValidationPayload;
+  recent_outbound_invoice_dirs?: string[];
+  defaults?: Partial<DocumentDefaults>;
+  inbound_invoices?: DocumentInvoiceChoice[];
+  outbound_invoices?: DocumentInvoiceChoice[];
+  index?: DocumentIndexStatus;
+  message?: string;
+}
+
+export interface AppIconItem {
+  id: string;
+  name: string;
+  description?: string;
+  builtin?: boolean;
+  preview_url: string;
+  favicon_url: string;
+}
+
+export interface AppIconsPayload {
+  ok?: boolean;
+  icon: string;
+  default_icon?: string;
+  icons: AppIconItem[];
+  updated?: boolean;
+}
+
+export interface OcrSettingsPayload {
+  ok?: boolean;
+  provider_mode?: string;
+  endpoint_url?: string;
+  default_paddle_api_url?: string;
+  timeout_seconds?: number;
+  token_configured?: boolean;
+  cloud_consent_acknowledged?: boolean;
+  enabled_companies?: string[];
+  ready?: boolean;
+  status?: string;
+  local_ocr_supported?: boolean;
+  message?: string;
+}
+
+export interface OcrServiceStatusPayload {
+  ok?: boolean;
+  running?: boolean;
+  status?: string;
+  provider_mode?: string;
+  token_configured?: boolean;
+  message?: string;
+}
+
+export interface DiagnosticSummaryPayload {
+  ok?: boolean;
+  generated_at?: string;
+  target_id?: string;
+  localhost_url?: string;
+  text?: string;
+  release_warning?: string;
+}
+
+export interface DiagnosticHealthCheck {
+  key?: string;
+  label?: string;
+  ok?: boolean;
+  severity?: string;
+  summary?: string;
+  path?: string;
+}
+
+export interface DiagnosticConfigHealthPayload {
+  ok?: boolean;
+  overall?: string;
+  checks?: DiagnosticHealthCheck[];
+  counts?: { ok?: number; info?: number; warning?: number; danger?: number };
+  release_warning?: string;
+}
+
+export interface SupportPackagePayload {
+  ok?: boolean;
+  package_path?: string;
+  package_name?: string;
+  package?: { path?: string; size_bytes?: number };
+  manifest?: {
+    contains_source_invoices?: boolean;
+    contains_projection_files?: boolean;
+  };
 }
 
 // ---- Company registry and per-company read-only views (WS-07, /api/v1/companies*) ----------
@@ -55,6 +433,7 @@ export interface CompanySubdir {
   location?: FolderLocation;
   hidden?: boolean;
   can_promote_to_role?: boolean;
+  source_kind?: "local" | "server_source";
 }
 
 export interface Company {
@@ -69,8 +448,14 @@ export interface Company {
   taxpayer_periods: TaxpayerPeriod[];
   current_taxpayer_type: TaxpayerType | null;
   current_taxpayer_label: string;
+  // Optional tax-profile dimensions used by the local "my company" policy match.
+  region_code?: string;
+  accounting_standard?: string;
+  accounting_standard_label?: string;
+  industry?: string;
   monitored: boolean;
   monitored_subdir_key: string | null;
+  bound_source_roles?: string[];
 }
 
 export interface CompanyListPayload {
@@ -166,6 +551,8 @@ export interface CompanyTrashPayload {
   trashed_path: string;
   external_folders_untouched: { key: string; label: string; path: string }[];
   revision: number;
+  trash_id?: string;
+  restorable?: boolean;
   cost_workbook?: CostWorkbookRefresh;
 }
 
@@ -175,6 +562,7 @@ export interface CompanyExtraFolderCandidate {
   label: string;
   suggested_role: FolderRole;
   file_count: number | null;
+  formats?: Record<string, number>;
 }
 
 export interface CompanySetupCustomFolderInput {
@@ -278,6 +666,11 @@ export interface CompanyDirectory extends CompanySubdir {
   target_id: string;
   active: boolean;
   read_only: boolean;
+  source_name?: string;
+  source_id?: string | null;
+  binding_revision?: number;
+  generation?: string | null;
+  last_verified_at?: string | null;
   projection: {
     summary_exists: boolean;
     summary_updated_at: string;
@@ -307,17 +700,23 @@ export interface InvoiceRow {
   file_format: string;
   invoice_type: string;
   business_type?: string;
+  classification_status?: string;
   classification_issue?: string;
   invoice_number: string;
   invoice_date: string;
   seller: string;
   buyer: string;
   amount: string;
+  pretax_amount?: string;
+  tax_amount?: string;
   tax_rate: string;
   status: string;
+  has_manual_override?: boolean;
+  review_reasons?: string[];
+  ledger_warnings?: string[];
 }
 
-export interface InvoiceListStats { total: number; recognized: number; needs_review: number; duplicates: number; total_amount: string | number; total_amount_valid_count?: number; total_amount_missing_count?: number; total_amount_conflict_count?: number }
+export interface InvoiceListStats { total: number; recognized: number; needs_review: number; duplicates: number; total_amount: string | number | null; total_amount_valid_count?: number; total_amount_missing_count?: number; total_amount_conflict_count?: number }
 
 export interface InvoiceFilterOptions {
   projects: string[];
@@ -353,12 +752,17 @@ export interface LedgerTotals {
   total: string;
 }
 
-export interface LedgerPeriod {
+// A bound source without a complete snapshot returns null only on its side and the difference.
+export type InvoiceLedgerTotals = { [K in keyof LedgerTotals]: LedgerTotals[K] | null };
+interface LedgerPair {
+  input: InvoiceLedgerTotals;
+  output: InvoiceLedgerTotals;
+  face_difference_pretax: string | null;
+  face_difference_tax: string | null;
+}
+
+export interface LedgerPeriod extends LedgerPair {
   period: string;
-  input: LedgerTotals;
-  output: LedgerTotals;
-  face_difference_pretax: string;
-  face_difference_tax: string;
   taxpayer_types: (TaxpayerType | null)[];
 }
 
@@ -376,15 +780,17 @@ export interface LedgerPayload {
   ok: boolean;
   basis_label: string;
   granularity: "month" | "quarter" | "year";
+  start: string;
+  end: string;
   periods: LedgerPeriod[];
-  totals: { input: LedgerTotals; output: LedgerTotals; face_difference_pretax: string; face_difference_tax: string };
-  undated: { input: LedgerTotals; output: LedgerTotals };
+  totals: LedgerPair;
+  undated: Pick<LedgerPair, "input" | "output">;
   excluded: LedgerExcluded[];
-  merged_copies: { input: number; output: number };
-  out_of_range: { input: number; output: number };
+  merged_copies: { input: number | null; output: number | null };
+  out_of_range: { input: number | null; output: number | null };
   warnings: { code: string; message: string }[];
-  checks: { code: string; ok: boolean; message: string }[];
-  checks_ok: boolean;
+  checks: { code: string; ok: boolean | null; message: string }[];
+  checks_ok: boolean | null;
   sources: { input: CompanyDirectory; output: CompanyDirectory };
   bank: BankLedger | null;
   accounts?: { state: string; source: string; month: string; message: string; items: {
@@ -454,6 +860,7 @@ export interface DeductionRow {
 }
 
 export interface DeductionMatched extends DeductionRow {
+  record_ids?: RecordIds;
   timing: "current" | "carried" | "after_period" | "unknown";
   invoice_month: string | null;
   invoice_tax: string | null;
@@ -516,6 +923,7 @@ export interface InventoryOpening {
 }
 
 export interface SettlementInvoice {
+  remaining?: string;
   invoice_number: string;
   invoice_date: string;
   total: string;
@@ -523,6 +931,7 @@ export interface SettlementInvoice {
 }
 
 export interface SettlementFlow {
+  remaining?: string;
   row_id: string;
   date: string;
   month: string;
@@ -554,10 +963,224 @@ export interface InvoicePreviewRef {
 export interface ReceiptPreviewRef {
   kind: "receipt"; company_id: string; receipt_id: string; token: string; page: number;
 }
-export type PreviewRef = InvoicePreviewRef | ReceiptPreviewRef;
+export interface BankStatementPreviewRef {
+  kind: "bank_statement";
+  company_id: string;
+  dir_key: string;
+  source_ref: string;
+  snapshot_id: string;
+  token: string;
+  page: number;
+}
+export interface DirectoryPreviewRef {
+  kind: "directory";
+  company_id: string;
+  dir_key: string;
+  target_id: string;
+  items: { invoice_key: string; source_path: string }[];
+}
+export type PreviewRef = InvoicePreviewRef | ReceiptPreviewRef | BankStatementPreviewRef | DirectoryPreviewRef;
+
+export interface BankAccountView {
+  account_ref: string;
+  label: string;
+  account_name: string;
+  bank_name: string;
+  account_tail: string;
+  currency: string;
+  first_month: string;
+  last_month: string;
+  missing_months: string[];
+  statement_count: number;
+  row_count: number;
+  balance_chain_ok: boolean;
+  period_coverage_ok: boolean;
+  month_controls_verified: boolean;
+  source_conflict: boolean;
+  ok: boolean;
+}
+
+export interface BankMonthView {
+  account_ref: string;
+  account_label: string;
+  currency: string;
+  month: string;
+  opening: string | null;
+  inflow: string | null;
+  outflow: string | null;
+  closing: string | null;
+  rows: number;
+  missing: boolean;
+  balance_chain_ok: boolean;
+  period_coverage_ok: boolean;
+  month_controls_verified: boolean;
+  source_conflict: boolean;
+  ok: boolean;
+  matched_rows: number;
+  unmatched_rows: number;
+  ambiguous_rows: number;
+}
+
+export interface BankTransactionRow {
+  id: string;
+  account_ref: string;
+  source_ref: string;
+  source_display_name: string;
+  month: string;
+  booking_date: string;
+  value_date: string | null;
+  direction: "in" | "out";
+  inflow: string;
+  outflow: string;
+  balance: string | null;
+  currency: string;
+  counterparty: string;
+  counterparty_tail: string | null;
+  counterparty_bank: string;
+  txn_type: string;
+  details: string;
+  reference: string;
+  flow_no: string;
+  page: number | null;
+  source_row: number | null;
+  match: {
+    status: "matched" | "unmatched" | "ambiguous" | "unavailable";
+    method: string | null;
+    receipt_ref: string | null;
+  };
+  preview: BankStatementPreviewRef | null;
+  issue_codes: string[];
+}
+
+export interface BankReceiptView {
+  id: string;
+  receipt_id: string;
+  source_ref: string;
+  source_display_name: string;
+  txn_date: string | null;
+  month: string | null;
+  amount: string | null;
+  direction: "in" | "out" | "unknown";
+  payer_name: string;
+  payer_tail: string | null;
+  payee_name: string;
+  payee_tail: string | null;
+  title: string;
+  purpose: string;
+  flow_no: string;
+  receipt_no: string;
+  page: number | null;
+  matched_flow_ids: string[];
+  match_status: "matched" | "standalone";
+  account_refs: string[];
+  preview: ReceiptPreviewRef | BankStatementPreviewRef | null;
+}
+
+export interface BankSourceView {
+  source_ref: string;
+  display_name: string;
+  file_name: string;
+  kind: "statement" | "receipt" | "unrecognized";
+  kind_label: string;
+  status: string;
+  adapter: string;
+  period_start: string | null;
+  period_end: string | null;
+  row_count: number;
+  receipt_count: number;
+  previewable: boolean;
+  preview: BankStatementPreviewRef | null;
+  note: string;
+}
+
+export interface BankIssueView {
+  level: string;
+  code: string;
+  message: string;
+  account_ref: string | null;
+  source_ref: string | null;
+  row_id: string | null;
+  action: string;
+}
+
+export interface BankSummaryView {
+  scope_totals: {
+    opening: string | null;
+    inflow: string | null;
+    outflow: string | null;
+    closing: string | null;
+    row_count: number;
+    currencies: string[];
+    multi_currency: boolean;
+    complete: boolean;
+    trusted: boolean;
+  };
+  filtered_totals: {
+    inflow: string | null;
+    outflow: string | null;
+    row_count: number;
+    currencies: string[];
+    multi_currency: boolean;
+  };
+}
+
+export interface BankReceiptCoverage {
+  total_flows: number;
+  matched: number;
+  unmatched: number;
+  ambiguous: number;
+  standalone_receipts: number;
+  undated_receipts: number;
+  complete: boolean;
+}
+
+export interface BankReceiptCounts {
+  all: number;
+  matched: number;
+  standalone: number;
+  undated: number;
+}
+
+export interface BankTransactionsPayload {
+  ok: true;
+  company_id: string;
+  dir_key: string;
+  snapshot_id: string;
+  state: "ok" | "empty" | "partial" | "unrecognized";
+  scope: {
+    start: string | null;
+    end: string | null;
+    latest_month: string | null;
+    complete: boolean;
+    balance_chain_ok: boolean;
+    period_coverage_ok: boolean;
+    month_controls_verified: boolean;
+    receipt_read_complete: boolean;
+    source_conflict: boolean;
+  };
+  accounts: BankAccountView[];
+  periods: BankMonthView[];
+  summary: BankSummaryView;
+  coverage: BankReceiptCoverage;
+  receipt_counts?: BankReceiptCounts;
+  standalone_receipts_by_month?: Record<string, number>;
+  rows: BankTransactionRow[];
+  receipts: BankReceiptView[];
+  sources: BankSourceView[];
+  issues: BankIssueView[];
+  pagination: {
+    page: number;
+    page_size: number;
+    total: number;
+    has_next: boolean;
+  };
+}
 
 export interface CompareRecord {
-  flow_match?: "matched" | "unmatched" | null;
+  flow_match?: "matched" | "partial" | "unmatched" | null;
+  allocation?: {key:string; date:string; party:string; allocated:string; remaining:string} | null;
+  voucher?: {month:string; number:string; approval:string; summary:string; source:string; amount:string};
+  voucher_issue?: string;
   project?: string | null;
   project_source?: "remark" | "manual" | null;
   id: string;
@@ -619,6 +1242,10 @@ export interface CompareResult {
   excluded?: { direction: "input" | "output"; invoice_number: string; invoice_date: string; name: string; spec: string; unit: string; quantity: string; amount: string; source_file: string; reason: string }[];
   totals?: { open_amount?: string; in_amount?: string; cost?: string; end_amount?: string; opening?: string; invoiced?: string; settled?: string; closing?: string };
   // settlement
+  draft?: string;
+  allocation_token?: string;
+  allocations?: {flow:string; invoice:string; number:string; date:string; invoice_date:string; project?:string|null; party:string; amount:string; record_ids:RecordIds}[];
+  stale_allocations?: {key:string; date:string; amount:string}[];
   summary_details?: (CompareFocus & { value: string })[];
   receipts?: CompareRecord[];
   side?: "payable" | "receivable";
@@ -663,6 +1290,17 @@ export interface ProjectRenamePreview {
   preview_hash: string;
 }
 
+export interface ProjectRenameHistoryItem {
+  id: string;
+  action: "rename" | "remove_alias" | string;
+  from_name: string;
+  to_name: string;
+  renamed_at: string;
+  manual_updated: number;
+  remark_count: number;
+  service_costs_updated: number;
+}
+
 export interface ProjectRenameResult {
   ok: boolean;
   from_name: string;
@@ -672,6 +1310,8 @@ export interface ProjectRenameResult {
   remark_count: number;
   merges_into_existing: boolean;
   service_costs_updated: number;
+  aliases?: Record<string, string>;
+  rename_history?: ProjectRenameHistoryItem[];
 }
 
 export interface ProjectSummary {
@@ -688,6 +1328,7 @@ export interface ProjectSummary {
   }[];
   project_names: string[];
   aliases?: Record<string, string>;
+  rename_history?: ProjectRenameHistoryItem[];
   invoices?: ProjectInvoice[];
   unassigned_invoices: ProjectInvoice[];
   manual_invoices: ProjectInvoice[];
@@ -723,19 +1364,41 @@ export interface InvoiceTagMarks {
 // Appearance is shared with the classic pages; the workspace stores no separate preference.
 export interface Skin {
   id: string;
+  name?: string;
+  description?: string;
+  summary?: string;
+  version?: string;
   stylesheet_url: string;
+  builtin?: boolean;
+  imported?: boolean;
+  read_only?: boolean;
+  enabled?: boolean;
 }
 
 export interface SkinsPayload {
   ok: boolean;
   enabled_skin_id: string | null;
+  default_skin_id?: string | null;
   active_skin: Skin | null;
   skins: Skin[];
+  skin?: Skin;
+  item?: Skin;
+  imported_skin?: Skin;
+  replaced_skin?: Skin;
+  skin_id?: string;
+  id?: string;
+  message?: string;
 }
 
 export interface CompanyDetection {
   root_status: SubdirStatus;
-  subdirs: { key: string; label: string; relative_path: string; status: SubdirStatus; path: string; file_count: number | null; suggested_action: string; candidates?: string[]; selection_required?: boolean }[];
+  subdirs: {
+    key: string; label: string; relative_path: string; status: SubdirStatus; path: string;
+    file_count: number | null; formats?: Record<string, number>; suggested_action: string;
+    candidates?: string[]; selection_required?: boolean;
+  }[];
+  registered_company?: { name: string; subdirs: Record<string, string> };
+  internal_folders?: string[];
   extra_folders?: CompanyExtraFolderCandidate[];
   plan_hash: string;
 }
@@ -932,7 +1595,7 @@ export interface FileTrashItemStatus {
   relative_path: string;
   name: string;
   size_bytes: number;
-  status: "pending" | "moving" | "trashed" | "failed" | "unknown";
+  status: "pending" | "moving" | "trashed" | "restored" | "failed" | "unknown";
   message: string;
 }
 
@@ -944,11 +1607,13 @@ export interface FileTrashJobPayload {
   dir_key: string;
   dir_label: string;
   monitored: boolean;
-  status: "prepared" | "running" | "completed" | "partial";
+  status: "prepared" | "running" | "completed" | "partial" | "restored";
   file_count: number;
   total_bytes: number;
   plan_hash: string;
   trashed: number;
+  restored?: number;
+  restorable?: boolean;
   failed: number;
   unknown: number;
   pending: number;
@@ -958,3 +1623,363 @@ export interface FileTrashJobPayload {
 
 export type FileTrashPreviewPayload = FileTrashJobPayload;
 export type FileTrashConfirmPayload = FileTrashJobPayload;
+
+export interface DocumentPreviewRow {
+  index?: number | string;
+  item_name?: string;
+  spec?: string;
+  unit?: string;
+  quantity?: string;
+  unit_price?: string;
+  amount?: string;
+  tax_amount?: string;
+  tax_rate?: string;
+}
+
+export interface DocumentPreviewPayload {
+  ok?: boolean;
+  invoice_number: string;
+  invoice_date?: string;
+  supplier?: string;
+  source_file?: string;
+  total_with_tax?: string;
+  total_with_tax_upper?: string;
+  provisional?: boolean;
+  defaults?: Record<string, string>;
+  layout: { column_widths: number[]; minimum_rows: number };
+  rows: DocumentPreviewRow[];
+}
+
+export interface DocumentExportStatusPayload {
+  ok?: boolean;
+  exists?: boolean;
+  occupied?: boolean;
+  path?: string;
+  folder_path?: string;
+  message?: string;
+}
+
+export interface DocumentExportResult {
+  ok?: boolean;
+  exported?: boolean;
+  skipped?: boolean;
+  copy?: boolean;
+  occupied?: boolean;
+  path?: string;
+  folder_path?: string;
+  message?: string;
+}
+
+export interface DocumentBatchSelectionItem {
+  invoice_number: string;
+  seller?: string;
+  row_count?: number;
+  total_with_tax?: string;
+  ready: boolean;
+  message?: string;
+  export_status?: { exists?: boolean; path?: string };
+  selection?: Record<string, unknown>;
+}
+
+export interface DocumentBatchSelectionPayload {
+  ok?: boolean;
+  record_count: number;
+  invoice_count: number;
+  items: DocumentBatchSelectionItem[];
+}
+
+export interface ConsistencyItem {
+  invoice_key?: string;
+  source_path?: string;
+  file_type?: string;
+  file_name?: string;
+  detail_url?: string;
+  invoice_number?: string;
+  invoice_date?: string;
+  invoice_type?: string;
+  business_type?: string;
+  classification_status?: string;
+  classification_issue?: string;
+  amount?: string;
+  pretax_amount?: string;
+  tax_amount?: string;
+  tax_rate?: string;
+  seller?: string;
+  buyer?: string;
+  status?: string;
+  review_reasons?: string[];
+  has_manual_override?: boolean;
+}
+
+export interface ConsistencyGroup {
+  invoice_number?: string;
+  pair_key?: string;
+  dir_key?: string;
+  dir_label?: string;
+  target_id?: string;
+  remote?: boolean;
+  editable?: boolean;
+  formats?: string[];
+  file_count?: number;
+  consistent?: boolean;
+  mismatch_fields?: { field: string; values?: string[] }[];
+  items?: ConsistencyItem[];
+}
+
+export interface ConsistencyReportPayload {
+  ok?: boolean;
+  stats?: { total_groups?: number; consistent_groups?: number; inconsistent_groups?: number };
+  groups?: ConsistencyGroup[];
+}
+
+export interface CompanyPendingInvoice {
+  dir_key: string;
+  dir_label: string;
+  target_id: string;
+  remote: boolean;
+  editable: boolean;
+  severity: "error" | "warning";
+  invoice_key: string;
+  source_file: string;
+  source_path: string;
+  file_type: string;
+  invoice_number: string;
+  invoice_date: string;
+  seller: string;
+  buyer: string;
+  amount: string;
+  pretax_amount: string;
+  tax_amount: string;
+  tax_rate: string;
+  invoice_type: string;
+  business_type: string;
+  classification_status: string;
+  classification_issue: string;
+  status: string;
+  has_manual_override: boolean;
+  review_reasons: string[];
+  ledger_warnings: string[];
+  detail_url: string;
+}
+
+export interface CompanyBankConsistencyIssue {
+  level: string;
+  code: string;
+  category: string;
+  message: string;
+  dir_key: string;
+  file_name: string;
+}
+
+export interface CompanyBankConsistency {
+  dir_key: string;
+  dir_label: string;
+  remote: boolean;
+  state: string;
+  message: string;
+  checks_ok: boolean;
+  checks: { code: string; ok: boolean; message: string }[];
+  accounts: NonNullable<BankLedger["accounts"]>;
+  sources: NonNullable<BankLedger["sources"]>;
+  file_count: number;
+  recognition_complete: boolean;
+  layout_error: string;
+  unrecognized_files: { name: string; file_ref: string; message: string }[];
+  unavailable_files: { name: string; file_ref: string; message: string }[];
+  broken_chain_files: { name: string; file_ref: string; break_count: number; message: string }[];
+  issues: CompanyBankConsistencyIssue[];
+  stats: {
+    issue_count: number;
+    error_count: number;
+    warning_count: number;
+    notice_count: number;
+    unrecognized_count: number;
+    account_count: number;
+  };
+}
+
+export interface CompanyConsistencyDirectoryHealth {
+  dir_key: string;
+  dir_label: string;
+  role: string;
+  remote: boolean;
+  status: string;
+  freshness: { state?: string; message?: string; added?: number; updated?: number; deleted?: number };
+  summary_exists: boolean;
+  total: number;
+  needs_review: number;
+  duplicates: number;
+}
+
+export interface CompanyConsistencyPeriodCheck {
+  dir_key: string;
+  dir_label: string;
+  mismatched: number;
+  outside: number;
+  items: { file: string; name: string; folder: string; folder_period: string; content_period: string; status: string; target: string }[];
+  error: string;
+}
+
+export interface CompanyConsistencyPayload {
+  ok: boolean;
+  company_id: string;
+  company_name: string;
+  only_issues: boolean;
+  summary: {
+    pending_invoice_count: number;
+    needs_review_invoice_count: number;
+    ledger_incomplete_count: number;
+    format_group_total: number;
+    format_consistent_count: number;
+    format_mismatch_count: number;
+    bank_state: string;
+    bank_checks_ok: boolean;
+    bank_issue_count: number;
+    bank_error_count: number;
+    bank_warning_count: number;
+    bank_unrecognized_count: number;
+    misfiled_period_count: number;
+    stale_directory_count: number;
+    total_attention_count: number;
+  };
+  pending_invoices: CompanyPendingInvoice[];
+  format_groups: ConsistencyGroup[];
+  directory_health: CompanyConsistencyDirectoryHealth[];
+  bank_consistency: CompanyBankConsistency;
+  period_checks: CompanyConsistencyPeriodCheck[];
+}
+
+export interface OcrFileItem {
+  name: string;
+  path: string;
+  suffix: string;
+  size: string;
+}
+
+export interface OcrListFilesPayload {
+  ok?: boolean;
+  message?: string;
+  items?: OcrFileItem[];
+}
+
+export interface OcrExtractResult {
+  ok?: boolean;
+  text?: string;
+  message?: string;
+  confidence?: number | null;
+  validation_issues?: string[];
+  invoice_fields?: {
+    invoice_number?: string;
+    seller?: string;
+    buyer?: string;
+    amount?: string;
+    pretax_amount?: string;
+    tax_amount?: string;
+  };
+}
+
+export interface BookkeepingAccount {
+  code: string;
+  name: string;
+  required_aux_dimensions?: string[];
+}
+
+export interface BookkeepingAuxValue {
+  value_id: string;
+  code?: string;
+  name: string;
+  dimension: string;
+  enabled?: boolean;
+}
+
+export interface BookkeepingMappingRule {
+  rule_id: string;
+  match_source_type?: string;
+  match_seller?: string;
+  match_item?: string;
+  match_internal_project?: string;
+  effective_from?: string;
+  effective_to?: string;
+  priority?: number;
+  business_class?: string;
+  debit_account_code: string;
+  debit_account_name?: string;
+  credit_account_code: string;
+  credit_account_name?: string;
+  tax_account_code?: string;
+  aux_dimensions?: Record<string, string>;
+  source?: string;
+}
+
+export interface BookkeepingMappingRulesPayload {
+  ok?: boolean;
+  mapping_revision?: number;
+  rules_version?: string;
+  items?: BookkeepingMappingRule[];
+}
+
+export interface BookkeepingMappingPreview {
+  ok?: boolean;
+  impact_hash: string;
+  affected_posting_keys?: string[];
+  locked_posting_keys?: string[];
+}
+
+export interface BookkeepingLedgerProfile {
+  company_id?: string;
+  company_name?: string;
+  company_tax_id?: string;
+  ledger_environment?: string;
+  ledger_instance_key?: string;
+  ledger_name?: string;
+  identity_method?: string;
+  capture_id?: string;
+  accounting_standard?: string;
+  taxpayer_profile?: string;
+  currency?: string;
+  open_periods?: string[];
+  closed_through?: string;
+  default_voucher_type?: string;
+  voucher_write_permission_confirmed?: boolean;
+  ledger_identity_sha256?: string;
+}
+
+export interface BookkeepingMigrationInfo {
+  migration_required?: boolean;
+  source_sha256?: string;
+  source_revision?: number;
+  preview_hash?: string;
+  ok?: boolean;
+  mappings?: unknown[];
+  rule_mappings?: unknown[];
+  conflicts?: unknown[];
+}
+
+export interface BookkeepingSetupPayload {
+  ok?: boolean;
+  company_id?: string;
+  profile_revision?: number;
+  profile_sha256?: string;
+  mapping_revision?: number;
+  mapping_pending_reconfirmation_count?: number;
+  store_revision?: number;
+  rules_version?: string;
+  ready_for_review?: boolean;
+  ready_for_approval?: boolean;
+  ready_for_export?: boolean;
+  profile?: BookkeepingLedgerProfile | null;
+  account_catalog?: { count?: number; sha256?: string; error?: string };
+  aux_catalog?: { count?: number; sha256?: string; error?: string };
+  migration?: BookkeepingMigrationInfo;
+  mapping_migration?: BookkeepingMigrationInfo;
+}
+
+export interface BookkeepingStatePayload {
+  ok?: boolean;
+  available?: boolean;
+  company_dir?: string;
+  watch_dir?: string;
+  reason?: string;
+  mapping_rule_count?: number;
+  voucher_status_counts?: Record<string, number>;
+}

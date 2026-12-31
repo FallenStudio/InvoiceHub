@@ -17,7 +17,6 @@ from invoice_hub.domain.models import utc_now_text
 from invoice_hub.storage import atomic_write_json, read_json_object
 from invoice_hub.targets.paths import Layout
 
-
 MAX_SKIN_ZIP_BYTES = 10 * 1024 * 1024
 MAX_SKIN_FILE_BYTES = 2 * 1024 * 1024
 MAX_SKIN_TOTAL_BYTES = 8 * 1024 * 1024
@@ -112,7 +111,7 @@ BUILTIN_SKINS: dict[str, dict[str, Any]] = {
         "id": "animal-island",
         "name": "Animal Island",
         "description": "动森风格的可选内置皮肤，使用本地开源字体子集、原创纸纹与柔和 3D 控件。",
-        "version": "2.1.0",
+        "version": "2.2.0",
         "entry": BUILTIN_ENTRYPOINT,
         "entrypoint": BUILTIN_ENTRYPOINT,
     },
@@ -120,7 +119,7 @@ BUILTIN_SKINS: dict[str, dict[str, Any]] = {
         "id": "ink-pulse",
         "name": "Ink Pulse 墨潮电波",
         "description": "原创喷墨街头风内置皮肤：栅格喷溅、印刷拼贴纹理、趣味展示字体与硬阴影。",
-        "version": "1.4.0",
+        "version": "1.5.0",
         "entry": BUILTIN_ENTRYPOINT,
         "entrypoint": BUILTIN_ENTRYPOINT,
     },
@@ -454,10 +453,10 @@ class SkinService:
         self.ensure_storage()
         manifests: list[dict[str, Any]] = []
         for child in sorted(self.imported_root.iterdir(), key=lambda item: item.name.casefold()):
-            if not child.is_dir():
+            if child.name in BUILTIN_SKINS or not child.is_dir():
                 continue
             manifest = self._find_manifest(child.name)
-            if manifest:
+            if manifest and manifest["id"] not in BUILTIN_SKINS:
                 manifests.append(manifest)
         return manifests
 

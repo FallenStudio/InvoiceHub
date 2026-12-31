@@ -1,18 +1,16 @@
 from __future__ import annotations
 
 import copy
-import hashlib
 import re
 import shutil
-from functools import wraps
 from decimal import Decimal, InvalidOperation
+from functools import wraps
 from pathlib import Path
-from invoice_hub.storage.read_views import ReadViews, ProgressiveRows, file_signature
-from invoice_hub.storage import generations
 from typing import Any, Callable
 
 from invoice_hub.domain import CostAnalysisSnapshot, CostSyncStatus
 from invoice_hub.domain.models import utc_now_text
+from invoice_hub.extraction.classification import CLASSIFICATION_STATUS_OK
 from invoice_hub.projections.cost_analysis import (
     CHECK_HEADERS,
     COST_DETAIL_CSV_NAME,
@@ -22,43 +20,72 @@ from invoice_hub.projections.cost_analysis import (
     DETAIL_HEADERS,
     INVOICE_REFERENCE_HEADERS,
     PROJECT_SPEC_SUMMARY_HEADERS,
-    ReferenceTaxProfile,
-    average_unit_price,
-    detail_rows_with_tax_average,
-    build_cost_analysis_outputs,
-    normalize_reference_markup_percent,
-    normalize_reference_markup_rate,
-    project_spec_summary,
-    reference_output_average_unit_price_with_tax,
-    reference_markup_display,
-    reference_markup_multiplier,
-    reference_markup_percent_text,
-    average_unit_price_with_tax,
-    purchase_reference_average_unit_price_with_tax,
     STATUS_PRESERVED_KEYS,
+    TAXPAYER_LABELS,
+    ReferenceTaxProfile,
+    _clean_text,
+    _cost_validation,
+    _invoice_status,
+    _merge_issue_text,
+    _number,
+    _reference_key_values,
+    _row_markup_meta,
+    _sum_decimal,
+    _tax_rate_from_percent,
+    _truthy,
+    _valid_invoice_number,
+    _write_csv,
+    _write_workbook,
+    average_unit_price,
+    average_unit_price_with_tax,
+    build_cost_analysis_outputs,
     canonical_outbound_items,
     canonical_reference_rows,
+    detail_rows_with_tax_average,
+    effective_tax_profile,
     input_tax_index,
     item_catalog_from_status,
     item_catalog_overview,
     merged_status_item,
-    parse_item_catalog,
-    parse_reference_exclusions,
-    reference_exclusions_from_status,
-    reference_invoice_id,
-    _tax_rate_from_percent,
+    normalize_reference_markup_percent,
+    normalize_reference_markup_rate,
+    normalize_status_fields,
     outbound_overview,
     outbound_reference_fields,
+    parse_item_catalog,
+    parse_reference_exclusions,
     parse_reference_tax_profile,
+    project_spec_summary,
+    purchase_reference_average_unit_price_with_tax,
     reference_cost_basis,
     reference_cost_basis_text,
+    reference_exclusions_from_status,
+    reference_invoice_id,
+    reference_markup_display,
+    reference_markup_multiplier,
+    reference_markup_percent_text,
+    reference_output_average_unit_price_with_tax,
     reference_tax_profile_from_status,
-    effective_tax_profile,
-    TAXPAYER_LABELS,
-    _write_workbook,
 )
-from invoice_hub.projections.cost_outbound import OUTBOUND_SUMMARY_NAME, _empty_summary as _empty_outbound_summary, load_outbound_summary, read_outbound_summary
-from invoice_hub.storage.files import atomic_write_json, read_csv_rows, read_json_object, write_csv_rows
+from invoice_hub.projections.cost_analysis import (
+    _reference_key as _reference_key_from_values,
+)
+from invoice_hub.projections.cost_outbound import (
+    OUTBOUND_SUMMARY_NAME,
+    load_outbound_summary,
+    read_outbound_summary,
+)
+from invoice_hub.projections.cost_outbound import (
+    _empty_summary as _empty_outbound_summary,
+)
+from invoice_hub.storage import generations
+from invoice_hub.storage.files import (
+    atomic_write_json,
+    read_csv_rows,
+    read_json_object,
+    write_csv_rows,
+)
+from invoice_hub.storage.read_views import ProgressiveRows, ReadViews, file_signature
 
 COST_SOURCE_EXTS = {".pdf", ".ofd", ".xml"}
 
@@ -89,6 +116,8 @@ def _user_quantity(value: object) -> Decimal:
 
 
 def _decimal_text(value: Decimal, places: str = "0.001") -> str:
+    # Not cost_analysis._decimal_text: that one rounds half-up, this one uses the context
+    # default (half-even). Saved 已开 snapshots were written with this rounding.
     rounded = value.quantize(Decimal(places))
     text = format(rounded, "f")
     if "." in text:
@@ -100,17 +129,10 @@ def _float_number(value: Decimal, places: str = "0.01") -> float:
     return float(value.quantize(Decimal(places)))
 
 
-def _reference_key_values(*values: object) -> list[str]:
-    return [re.sub(r"\s+", " ", str(value or "").replace("\u00a0", " ").strip()).strip() for value in values]
-
-
 def _legacy_plain_reference_key(*values: object) -> str:
+    # Keeps a non-breaking space inside a value, unlike the cost_analysis alias, so
+    # statuses saved under either legacy spelling are still found.
     return "|".join(str(value or "").strip() for value in values)
-
-
-def _reference_key_from_values(*values: object) -> str:
-    raw = "\x1f".join(_reference_key_values(*values))
-    return hashlib.sha1(raw.encode("utf-8")).hexdigest()
 
 
 def _reference_key(row: dict[str, Any]) -> str:
@@ -142,20 +164,10 @@ def _reference_aliases(row: dict[str, Any]) -> list[str]:
 
 
 def _normalize_status_item(raw_key: str, item: dict[str, Any]) -> dict[str, Any]:
-    normalized = dict(item)
+    normalized = normalize_status_fields(item)
     normalized_key = str(normalized.get("reference_key") or normalized.get("key") or raw_key or "").strip()
     if normalized_key:
         normalized.setdefault("reference_key", normalized_key)
-    field_aliases = {
-        "locked_reference_amount": "invoiced_reference_amount",
-        "locked_reference_tax_amount": "invoiced_reference_tax",
-        "locked_reference_total_with_tax": "invoiced_reference_total_with_tax",
-    }
-    for old_field, new_field in field_aliases.items():
-        if str(normalized.get(new_field) or "").strip() == "" and str(normalized.get(old_field) or "").strip() != "":
-            normalized[new_field] = normalized[old_field]
-    if str(normalized.get("reference_markup_rate") or "").strip() == "" and str(normalized.get("markup_rate") or "").strip() != "":
-        normalized["reference_markup_rate"] = normalized["markup_rate"]
     return normalized
 
 
@@ -181,31 +193,8 @@ def _read_reference_status_payload(path: Path) -> dict:
     return payload if isinstance(payload, dict) else {}
 
 
-def _truthy(value: object) -> bool:
-    if isinstance(value, bool):
-        return value
-    return str(value or "").strip().casefold() in {"1", "true", "yes", "y", "locked", "已锁定", "锁定"}
-
-
 def _has_text(value: object) -> bool:
     return str(value or "").strip() != ""
-
-
-def _row_markup_meta(status: dict[str, Any], fallback_rate: object, fallback_locked: bool = False) -> dict[str, Any]:
-    rate = normalize_reference_markup_rate(fallback_rate)
-    if _has_text(status.get("reference_markup_rate_percent")):
-        rate = normalize_reference_markup_percent(status.get("reference_markup_rate_percent"))
-    elif _has_text(status.get("reference_markup_rate")):
-        rate = normalize_reference_markup_rate(status.get("reference_markup_rate"), fallback_rate)
-    elif _has_text(status.get("markup_rate")):
-        rate = normalize_reference_markup_rate(status.get("markup_rate"), fallback_rate)
-    locked = _truthy(status.get("reference_markup_locked", fallback_locked))
-    return {
-        "rate": rate,
-        "display": reference_markup_display(rate),
-        "percent": reference_markup_percent_text(rate),
-        "locked": locked,
-    }
 
 
 def _write_reference_status(
@@ -245,11 +234,6 @@ def _write_reference_status(
         else:
             payload.pop("reference_exclusions", None)
     atomic_write_json(path, payload)
-
-
-def _valid_invoice_number(value: object) -> str:
-    match = re.search(r"(?<!\d)(\d{8,20})(?!\d)", str(value or ""))
-    return match.group(1) if match else ""
 
 
 def _cost_source_groups_from_summary(summary_csv: Path) -> dict[str, set[str]]:
@@ -651,6 +635,122 @@ class CostProjectionService:
         if self.output_dir == self.watch_dir:
             generations.publish_exports(self.workspace_dir, self.watch_dir)
 
+    def sync_invoice_header_override(self, summary_rows: list[dict[str, str]], stage_dir: Path) -> dict[str, Path]:
+        """Lightweight cost-projection sync after manual invoice-header edits (WS-17).
+
+        Upstream: ``InvoiceListService.update_manual_fields`` under ``MonitorState.sync_write_lock()``.
+        Downstream: staged into the same atomic generation as the updated summary CSV/XLSX.
+        Updates only invoice-header metadata on existing ``成本发票明细.csv`` rows and recomputes
+        ``发票校验`` + ``开票参考`` without rescanning raw invoice files or fabricating line items.
+        Never mutates ``成本开票状态.json`` or locked issued-quantity snapshots.
+        """
+        manifest = generations.current(self.workspace_dir, self.watch_dir) if self.output_dir == self.watch_dir else {}
+        detail_path = generations.resolve(self.workspace_dir, self.watch_dir, COST_DETAIL_CSV_NAME, manifest)
+        summary_path = generations.resolve(self.workspace_dir, self.watch_dir, COST_SUMMARY_XLSX_NAME, manifest)
+        if not detail_path.exists():
+            return {}
+        detail_rows = read_csv_rows(detail_path)
+        checks = self._read_workbook_sheet("发票校验", CHECK_HEADERS, path=summary_path) if summary_path.exists() else []
+        def _canon(raw: str) -> str:
+            try:
+                return str(Path(raw).resolve())
+            except OSError:
+                return raw
+
+        summary_by_key: dict[str, dict[str, str]] = {}
+        for srow in summary_rows:
+            raw_path = str(srow.get("文件路径") or "").strip()
+            if not raw_path:
+                continue
+            summary_by_key[_canon(raw_path)] = srow
+            summary_by_key.setdefault(raw_path, srow)
+
+        details_by_source: dict[str, list[dict]] = {}
+        updated_details: list[dict] = []
+        for drow in detail_rows:
+            row_copy = dict(drow)
+            src = str(row_copy.get("源文件") or "").strip()
+            ckey = _canon(src) if src else ""
+            srow = summary_by_key.get(ckey) or summary_by_key.get(src)
+            if srow is not None:
+                row_copy["销售方"] = str(srow.get("销售方") or "")
+                row_copy["购买方"] = str(srow.get("购买方") or "")
+                row_copy["发票号码"] = str(srow.get("发票号码") or "")
+                row_copy["开票日期"] = str(srow.get("开票时间") or "")
+            updated_details.append(row_copy)
+            details_by_source.setdefault(ckey or src, []).append(row_copy)
+
+        updated_checks: list[dict] = []
+        for crow in checks:
+            check_copy = dict(crow)
+            src = str(check_copy.get("源文件") or "").strip()
+            ckey = _canon(src) if src else ""
+            srow = summary_by_key.get(ckey) or summary_by_key.get(src)
+            if srow is not None:
+                invoice_meta = {
+                    "发票大类": str(srow.get("发票类型") or ""),
+                    "特定业务类型": str(srow.get("特定业务类型") or ""),
+                    "类型识别状态": str(srow.get("类型识别状态") or ""),
+                    "类型识别说明": str(srow.get("类型识别说明") or ""),
+                    "销售方": str(srow.get("销售方") or ""),
+                    "发票号码": str(srow.get("发票号码") or ""),
+                    "开票日期": str(srow.get("开票时间") or ""),
+                    "除税价": str(srow.get("除税价") or ""),
+                    "税金": str(srow.get("税金") or ""),
+                }
+                src_details = details_by_source.get(ckey or src, [])
+                validation = _cost_validation(src_details, invoice_meta)
+                parsed_amount = validation["parsed_amount"]
+                parsed_tax = validation["parsed_tax"]
+                parsed_total = _sum_decimal(src_details, "价税合计")
+                invoice_amount = validation["invoice_amount"]
+                invoice_tax = validation["invoice_tax"]
+                diff_amount = parsed_amount - invoice_amount if invoice_amount is not None else None
+                diff_tax = parsed_tax - invoice_tax if invoice_tax is not None else None
+                classification_ok = _clean_text(invoice_meta.get("类型识别状态")) == CLASSIFICATION_STATUS_OK
+                ok = validation["amount_ok"] and validation["tax_ok"] and classification_ok
+                classification_issue = _clean_text(invoice_meta.get("类型识别说明"))
+                if not classification_ok and not classification_issue:
+                    classification_issue = "发票类型识别待核对"
+                check_copy = {
+                    "源文件": src,
+                    "发票大类": invoice_meta["发票大类"],
+                    "特定业务类型": invoice_meta["特定业务类型"],
+                    "类型识别状态": invoice_meta["类型识别状态"],
+                    "类型识别说明": invoice_meta["类型识别说明"],
+                    "销售方": invoice_meta["销售方"],
+                    "发票号码": invoice_meta["发票号码"],
+                    "开票日期": invoice_meta["开票日期"],
+                    "明细行数": len(src_details),
+                    "发票金额(除税)": _number(invoice_amount),
+                    "解析金额(除税)": _number(parsed_amount),
+                    "差异(除税)": _number(diff_amount),
+                    "发票税金": _number(invoice_tax),
+                    "解析税金": _number(parsed_tax),
+                    "差异(税金)": _number(diff_tax),
+                    "价税合计": _number(parsed_total),
+                    "校验状态": "通过" if ok else "待核对",
+                    "说明": _merge_issue_text(validation["issue"], classification_issue),
+                }
+            updated_checks.append(check_copy)
+
+        stage_dir.mkdir(parents=True, exist_ok=True)
+        staged_detail = stage_dir / COST_DETAIL_CSV_NAME
+        staged_summary = stage_dir / COST_SUMMARY_XLSX_NAME
+        _write_csv(staged_detail, updated_details)
+        _write_workbook(
+            staged_summary,
+            updated_details,
+            updated_checks,
+            status_items=_read_reference_status(self.status_json),
+            reference_markup_rate=self._markup_meta()["rate"],
+            tax_profile=self._tax_profile(),
+            outbound_items=self._outbound_items(),
+            item_catalog=self._item_catalog(),
+            exclusions=self._exclusions(),
+        )
+        return {COST_DETAIL_CSV_NAME: staged_detail, COST_SUMMARY_XLSX_NAME: staged_summary}
+
     def _read_csv_headers(self) -> list[str]:
         if not self.detail_csv.exists():
             return []
@@ -881,11 +981,11 @@ class CostProjectionService:
                     current.pop(member, None)  # folded into this merged group's saved status
 
             def locked_part(field: str, current_total: Decimal) -> Decimal:
-                if invoiced_quantity <= 0:
+                if invoiced_quantity <= 0:  # noqa: B023 -- called within this iteration
                     return Decimal("0")
-                if quantity_changed or not _has_text(existing.get(field)):
-                    return current_total * ratio
-                return max(_decimal(existing.get(field)), Decimal("0"))
+                if quantity_changed or not _has_text(existing.get(field)):  # noqa: B023
+                    return current_total * ratio  # noqa: B023
+                return max(_decimal(existing.get(field)), Decimal("0"))  # noqa: B023
 
             keep_item = (
                 invoiced_quantity > 0
@@ -1007,11 +1107,25 @@ class CostProjectionService:
         fallback_markup = self._markup_meta()
         tax_profile = tax_profile or self._tax_profile()
         item_catalog = self._item_catalog() if item_catalog is None else item_catalog
-        # Same formula as cost_analysis._invoice_reference_summary; the workbook and this API must agree.
-        deductibility = input_tax_index(check_rows)
         exclusions = self._exclusions()
         outbound_items = canonical_outbound_items(self._outbound_items(), item_catalog, exclusions)
-        self._reference_statuses: dict[str, dict] = {}
+        rows, self._reference_statuses = self.project_reference_rows(
+            detail_rows, status_items=status_items, workbook_status=workbook_status,
+            fallback_markup=fallback_markup, tax_profile=tax_profile, item_catalog=item_catalog,
+            check_rows=check_rows, exclusions=exclusions, outbound_items=outbound_items,
+        )
+        return rows
+
+    @staticmethod
+    def project_reference_rows(
+        detail_rows: list[dict], *, status_items: dict, workbook_status: dict, fallback_markup: dict,
+        tax_profile: ReferenceTaxProfile, item_catalog: dict, check_rows: list[dict] | None,
+        exclusions: dict, outbound_items: dict,
+    ) -> tuple[list[dict], dict[str, dict]]:
+        # The same formula serves local workbooks and a remote generation's V2
+        # comparison. Only the local projection reader loads v1 state from disk.
+        deductibility = input_tax_index(check_rows)
+        reference_statuses: dict[str, dict] = {}
         grouped: dict[str, dict] = {}
         for row in canonical_reference_rows(detail_rows, item_catalog, exclusions):
             key = _reference_key(row)
@@ -1044,12 +1158,12 @@ class CostProjectionService:
 
             def lookup(alias: str, members=members) -> dict:
                 raw = members.get(alias, {}).get("raw")
-                aliases = _reference_aliases(dict(zip(("发票代码(**内文字)", "内部项目名称", "规格型号", "单位"), raw))) if raw else [alias]
-                return self._status_for_reference({"key": alias, "aliases": aliases}, status_items, workbook_status)
+                aliases = _reference_aliases(dict(zip(("发票代码(**内文字)", "内部项目名称", "规格型号", "单位"), raw, strict=True))) if raw else [alias]
+                return CostProjectionService._status_for_reference({"key": alias, "aliases": aliases}, status_items, workbook_status)
 
             # Status saved before a 品目表 merge or spec normalisation is found through member keys.
             status = merged_status_item(status_items, key, {k: v["quantity"] for k, v in members.items()}, lookup)
-            self._reference_statuses[key] = status
+            reference_statuses[key] = status
             rate_percent = row["source_rows"][0].get("_output_tax_rate_percent") or ""
             output_tax_rate = _tax_rate_from_percent(rate_percent) if rate_percent else tax_profile.output_tax_rate
             markup = _row_markup_meta(status, fallback_markup["rate"], fallback_markup["locked"])
@@ -1067,11 +1181,16 @@ class CostProjectionService:
             invoiced_quantity = _decimal(status.get("invoiced_quantity"))
             if invoiced_quantity > quantity:
                 invoiced_quantity = quantity
-            locked_amount = self._locked_reference_part(status, "invoiced_reference_amount", reference_amount, quantity, invoiced_quantity)
-            locked_tax = self._locked_reference_part(status, "invoiced_reference_tax", reference_tax, quantity, invoiced_quantity)
-            locked_total = self._locked_reference_part(status, "invoiced_reference_total_with_tax", reference_total, quantity, invoiced_quantity)
+            locked_amount = CostProjectionService._locked_reference_part(status, "invoiced_reference_amount", reference_amount, quantity, invoiced_quantity)
+            locked_tax = CostProjectionService._locked_reference_part(status, "invoiced_reference_tax", reference_tax, quantity, invoiced_quantity)
+            locked_total = CostProjectionService._locked_reference_part(status, "invoiced_reference_total_with_tax", reference_total, quantity, invoiced_quantity)
             outbound = outbound_reference_fields(outbound_items.get(key), quantity, invoiced_quantity, cost_price)
-            invoice_status = status.get("invoice_status") or ("已开具" if quantity > 0 and invoiced_quantity >= quantity else ("未开具" if invoiced_quantity == 0 else "部分开具"))
+            # The saved invoice_status is a snapshot from when the row was last
+            # written; the workbook computes it from today's quantities. Always
+            # derive it here too so a later same-key invoice can't leave the page
+            # showing 已开具 next to a positive 未开数量 (BUG-07). The save path
+            # still writes the field for older readers.
+            invoice_status = _invoice_status(quantity, invoiced_quantity)
             result.append(
                 {
                     **{k: v for k, v in row.items() if not isinstance(v, Decimal) and k not in {"aliases", "source_rows", "members"}},
@@ -1121,9 +1240,10 @@ class CostProjectionService:
                     "outbound_suggested_quantity": float(outbound["outbound_suggested_quantity"]),
                 }
             )
-        return sorted(result, key=lambda item: item["key"])
+        return sorted(result, key=lambda item: item["key"]), reference_statuses
 
-    def _status_for_reference(self, row: dict, status_items: dict[str, dict], workbook_status: dict[str, dict]) -> dict:
+    @staticmethod
+    def _status_for_reference(row: dict, status_items: dict[str, dict], workbook_status: dict[str, dict]) -> dict:
         status: dict[str, Any] = {}
         for alias in row.get("aliases") or [row.get("key", "")]:
             if alias in status_items:
@@ -1149,8 +1269,8 @@ class CostProjectionService:
             status = _normalize_status_item(str(row.get("key") or ""), status)
         return status
 
+    @staticmethod
     def _locked_reference_part(
-        self,
         status: dict,
         field: str,
         current_total: Decimal,

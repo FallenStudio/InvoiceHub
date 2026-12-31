@@ -36,7 +36,7 @@ POST 字段为 `request_id/kind/title/description/include_environment/public_con
 
 服务位于 `integrations/feedback-relay/`，可放在能由目标用户访问且能连接 GitHub 的独立服务器。产品不绑定国内外某家平台，不承诺平台或域名的中国大陆连通性；上线前需实网验证。没有创建平台账号、发布服务、配置真实域名或真实 Issue。
 
-中转 `POST /feedback` / `GET /feedback/{request_id}` 使用 256 位随机查询 receipt；DB 只存其 SHA-256。仓库固定 `lyc1126/InvoiceHub`，GitHub 写令牌仅在服务器 secret，调用固定 GitHub API，不跟随重定向。未配置令牌/限流 secret/私有绝对 DB 路径时 fail closed。服务无浏览器 CORS；本机后端负责 HTTPS 请求。
+中转 `POST /feedback` / `GET /feedback/{request_id}` 使用 256 位随机查询 receipt；DB 只存其 SHA-256。仓库固定 `FallenStudio/InvoiceHub`，GitHub 写令牌仅在服务器 secret，调用固定 GitHub API，不跟随重定向。未配置令牌/限流 secret/私有绝对 DB 路径时 fail closed。服务无浏览器 CORS；本机后端负责 HTTPS 请求。
 
 SQLite `submissions` 在任何 GitHub 写入前预留 ID、payload hash、回执 hash、状态、时间与来源 HMAC。重复 ID 相同内容与回执返回已有状态；冲突 409，未知不自动重发。数据库必须持久化和私有备份，禁止按“启动临时数据”清空。
 

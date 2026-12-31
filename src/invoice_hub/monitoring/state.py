@@ -4,7 +4,6 @@ import errno
 import json
 import os
 import shutil
-import subprocess
 import threading
 import time
 import uuid
@@ -18,10 +17,23 @@ from openpyxl import load_workbook
 
 from invoice_hub.domain import TargetProfile
 from invoice_hub.domain.models import utc_now_text
+from invoice_hub.extraction.classification import (
+    BUSINESS_TYPE_STANDARD,
+    BUSINESS_TYPES,
+    CLASSIFICATION_STATUS_NEEDS_REVIEW,
+    CLASSIFICATION_STATUS_OK,
+    INVOICE_TYPES,
+)
 from invoice_hub.extraction.parsers import SUPPORTED_EXTS
 from invoice_hub.projections.summary import SUMMARY_HEADERS, write_summary_xlsx
-from invoice_hub.storage.files import atomic_write_json, read_csv_rows, read_json_object, write_csv_rows
+from invoice_hub.storage.files import (
+    atomic_write_json,
+    read_csv_rows,
+    read_json_object,
+    write_csv_rows,
+)
 from invoice_hub.storage.parse_cache import scan_files
+from invoice_hub.storage.repository import SQLiteRepository
 
 STOP_FLAG_NAME = ".invoice_stop"
 LOCK_FILE_NAME = ".invoice_monitor.lock"
@@ -33,10 +45,62 @@ STATUS_FILE_NAME = "monitor_status.json"
 SYNC_PROGRESS_FILE_NAME = "sync_progress.json"
 BUSINESS_LOG_NAME = "文件变化监控日志.txt"
 # MONITORING.md strictly limits Excel workbook auto-sync to the original three fields;
-# explicit API manual edits (WS-12) may store up to six protected fields in manual_overrides.json.
+# explicit API manual edits (WS-12 / WS-17) may store all ten header fields in manual_overrides.json.
 EDITABLE_FIELDS = ("销售方", "开票金额", "发票号码")
-MANUAL_OVERRIDE_FIELDS = ("销售方", "购买方", "开票金额", "发票号码", "开票时间", "税率")
+MANUAL_OVERRIDE_FIELDS = (
+    "销售方",
+    "购买方",
+    "开票金额",
+    "发票号码",
+    "开票时间",
+    "税率",
+    "发票类型",
+    "特定业务类型",
+    "除税价",
+    "税金",
+)
+ORIGINAL_SNAPSHOT_FIELDS = (*MANUAL_OVERRIDE_FIELDS, "类型识别状态", "类型识别说明")
 SYNC_WRITE_LOCK_POLL_SECONDS = 0.1
+
+
+def apply_manual_override_fields(row: dict[str, str], fields: dict[str, str]) -> bool:
+    """Apply protected manual override fields onto a summary CSV row.
+
+    Upstream: ``manual_overrides.json`` entries written by manual-fields APIs or Excel auto-sync.
+    Downstream: ``MonitorState.apply_manual_overrides_to_summary`` (during rebuilds) and
+    ``InvoiceListService`` (on read/write). When classification fields are manually set to valid
+    official enums, ``类型识别状态`` becomes ``ok`` so the invoice can leave ``待核对`` and persist
+    across subsequent incremental rebuilds.
+    """
+    changed = False
+    for field in MANUAL_OVERRIDE_FIELDS:
+        if field in fields:
+            value = str(fields.get(field) or "")
+            if str(row.get(field) or "") != value:
+                row[field] = value
+                changed = True
+    if "发票类型" in fields or "特定业务类型" in fields:
+        invoice_type = str(row.get("发票类型") or "").strip()
+        business_type = str(row.get("特定业务类型") or "").strip()
+        if invoice_type in INVOICE_TYPES:
+            if not business_type:
+                business_type = BUSINESS_TYPE_STANDARD
+                if str(row.get("特定业务类型") or "") != business_type:
+                    row["特定业务类型"] = business_type
+                    changed = True
+            if business_type in BUSINESS_TYPES:
+                next_status, next_issue = CLASSIFICATION_STATUS_OK, ""
+            else:
+                next_status, next_issue = CLASSIFICATION_STATUS_NEEDS_REVIEW, "特定业务类型待核对"
+        else:
+            next_status, next_issue = CLASSIFICATION_STATUS_NEEDS_REVIEW, "发票大类待核对"
+        if str(row.get("类型识别状态") or "") != next_status:
+            row["类型识别状态"] = next_status
+            changed = True
+        if str(row.get("类型识别说明") or "") != next_issue:
+            row["类型识别说明"] = next_issue
+            changed = True
+    return changed
 
 
 _SYNC_THREAD_LOCKS_GUARD = threading.Lock()
@@ -607,7 +671,15 @@ class MonitorState:
             fields = raw.get("fields") if isinstance(raw.get("fields"), dict) else {}
             cleaned = {field: str(fields.get(field) or "").strip() for field in MANUAL_OVERRIDE_FIELDS if field in fields}
             if cleaned:
-                items[normalized_key] = {"source_path": normalized_key, "fields": cleaned, "updated_at": str(raw.get("updated_at") or "")}
+                entry = {"source_path": normalized_key, "fields": cleaned, "updated_at": str(raw.get("updated_at") or "")}
+                raw_original = raw.get("original_fields")
+                if isinstance(raw_original, dict):
+                    entry["original_fields"] = {
+                        field: str(raw_original.get(field) or "")
+                        for field in ORIGINAL_SNAPSHOT_FIELDS
+                        if field in raw_original
+                    }
+                items[normalized_key] = entry
         return items
 
     def save_manual_overrides(self, items: dict[str, dict]) -> None:
@@ -623,11 +695,7 @@ class MonitorState:
             fields = item.get("fields") if isinstance(item, dict) else None
             if not isinstance(fields, dict):
                 continue
-            changed = False
-            for field, value in fields.items():
-                if field in MANUAL_OVERRIDE_FIELDS and str(row.get(field) or "") != str(value or ""):
-                    row[field] = str(value or "")
-                    changed = True
+            changed = apply_manual_override_fields(row, fields)
             if changed:
                 row["手改状态"] = "已手改"
                 applied += 1
@@ -703,32 +771,29 @@ class MonitorState:
         title = "发票文件变化"
         message = f"新增 {counts.get('added', 0)}，更新 {counts.get('updated', 0)}，删除 {counts.get('deleted', 0)}"
         self.log_event("NOTIFY_ATTEMPT", f"title={title} message={message}")
-        if os.name != "nt":
-            self.log_event("NOTIFY_FALLBACK", "non-Windows environment, logged only", level="WARN")
+        if self.db_path is None:
+            self.log_event("NOTIFY_FALLBACK", "no notification database configured", level="WARN")
             return
-        command = [
-            "powershell.exe",
-            "-NoLogo",
-            "-NoProfile",
-            "-ExecutionPolicy",
-            "Bypass",
-            "-Command",
-            (
-                "Add-Type -AssemblyName System.Windows.Forms;"
-                f"$n=New-Object System.Windows.Forms.NotifyIcon;$n.Icon=[System.Drawing.SystemIcons]::Information;"
-                f"$n.Visible=$true;$n.ShowBalloonTip(5000,'{title}','{message}',[System.Windows.Forms.ToolTipIcon]::Info);"
-                "Start-Sleep -Milliseconds 800;$n.Dispose()"
-            ),
-        ]
+        # Deliver via persisted SQLite notification + SSE instead of PowerShell NotifyIcon,
+        # preventing orphaned icons from accumulating in the Windows notification tray.
         try:
-            result = subprocess.run(command, check=False, capture_output=True, text=True, timeout=8, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            repo = SQLiteRepository(self.db_path)
+            repo.init_db()
+            created = repo.create_notification(
+                title=title,
+                message=message,
+                category="info",
+                payload={
+                    "trigger": trigger,
+                    "counts": {key: int(counts.get(key, 0)) for key in ("added", "updated", "deleted", "blocked")},
+                    "target_id": self.profile.id,
+                    "watch_dir": str(self.watch_dir),
+                },
+            )
+            repo.append_event("notification.created", payload=created)
+            self.log_event("NOTIFY_IN_APP", f"id={created['id']} unread={created['unread_count']}")
         except Exception as exc:
             self.log_event("NOTIFY_FAIL", str(exc), level="WARN")
-            return
-        if result.returncode == 0:
-            self.log_event("NOTIFY_SENT", "Windows balloon notification dispatched")
-        else:
-            self.log_event("NOTIFY_FAIL", (result.stderr or result.stdout or "unknown failure").strip(), level="WARN")
 
     def notify_self_test(self) -> dict:
         self.notify_invoice_change("self_test", {"added": 1, "updated": 0, "deleted": 0, "blocked": 0})

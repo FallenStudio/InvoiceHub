@@ -4,6 +4,7 @@ import { ApiError, request } from "../api/client";
 import { costBase } from "../api/costV2";
 import type { Company } from "../api/types";
 import { errorText, money } from "../format";
+import { showUndoSnackbar } from "../snackbar";
 import { toast } from "../toast";
 import { companySourceKey } from "../stores/companies";
 import WsModal from "./WsModal.vue";
@@ -41,7 +42,16 @@ let previewEpoch = 0;
 function reset(payload: Payload): void { rows.value = Object.entries(payload.costs).map(([id, value]) => ({ id, value: { ...value } })); }
 function touch(): void { previewEpoch += 1; preview.value = null; edited.value = true; }
 function add(): void { rows.value.push({ id: `s-${Date.now().toString(36)}${rows.value.length}`, value: { month: "", project: "", amount: "", source: "" } }); touch(); }
-function remove(index: number): void { rows.value.splice(index, 1); touch(); }
+function remove(index: number): void {
+  const [removed] = rows.value.splice(index, 1);
+  if (!removed) return;
+  touch();
+  showUndoSnackbar("已删除服务成本行", () => {
+    const pos = Math.min(index, rows.value.length);
+    rows.value.splice(pos, 0, removed);
+    touch();
+  });
+}
 
 async function load(): Promise<void> {
   const mine = ++generation;

@@ -5,13 +5,16 @@ import os
 import subprocess
 import sys
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 from invoice_hub.platform import host_rpc
 
-
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff", ".webp"}
 OCR_EXTENSIONS = {".pdf", ".ofd", *IMAGE_EXTENSIONS}
+LOCAL_BROWSER_PAGES = {
+    "website": "/website/",
+    "backend": "/backend",
+}
 
 
 def open_local_path(path: Path) -> None:
@@ -30,6 +33,34 @@ def open_local_path(path: Path) -> None:
         stderr=subprocess.DEVNULL,
         env=host_rpc.child_environment(),
     )
+
+
+def open_preset_client(source: str, prompt: str) -> str:
+    """Submit a settings handoff. Never run the client's command or send a message."""
+    if os.environ.get("INVOICE_HUB_DISABLE_OPEN") == "1":
+        return "disabled"
+    # Only the paired source selects a handler. WorkBuddy has no unsigned draft
+    # route, so it receives neither a prompt nor a receipt in its URL.
+    if source == "workbuddy":
+        bundle, url = "com.tencent.workbuddy.mac", "workbuddy://"
+    elif source == "codex":
+        bundle, url = "com.openai.codex", "codex://new?prompt=" + quote(prompt, safe="")
+    elif source == "claude":
+        bundle, url = "com.anthropic.claude-code-url-handler", "claude-cli://open?q=" + quote(prompt, safe="")
+    else:
+        raise ValueError("Unknown preset client")
+    try:
+        if os.name == "nt":
+            os.startfile(url)  # type: ignore[attr-defined]
+        else:
+            command = ["/usr/bin/open", "-b", bundle, url] if sys.platform == "darwin" else ["/usr/bin/xdg-open", url]
+            subprocess.run(command, check=True, timeout=5, stdin=subprocess.DEVNULL,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=host_rpc.child_environment())
+    except subprocess.TimeoutExpired:
+        return "unknown"
+    except (OSError, subprocess.CalledProcessError):
+        return "unavailable"
+    return "submitted"
 
 
 def open_external_url(url: str) -> None:
@@ -61,6 +92,43 @@ def open_external_url(url: str) -> None:
         stderr=subprocess.DEVNULL,
         env=host_rpc.child_environment(),
     )
+
+
+def open_local_browser_page(host: str, port: int, page: str) -> str:
+    """Hand an allowlisted local loopback page to the operating system browser."""
+
+    key = str(page or "").strip().casefold()
+    try:
+        path = LOCAL_BROWSER_PAGES[key]
+    except KeyError as exc:
+        raise ValueError("本地浏览器页面不可用") from exc
+    raw_host = str(host or "").strip()
+    if raw_host in {"", "0.0.0.0"}:
+        url_host = "127.0.0.1"
+    elif raw_host in {"127.0.0.1", "localhost"}:
+        url_host = raw_host
+    elif raw_host in {"::", "::1", "[::1]"}:
+        url_host = "[::1]"
+    else:
+        raise ValueError("local browser URL must target a loopback host")
+    if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
+        raise ValueError("local browser URL must use a valid port")
+    # Embedded workspace iframes and Tauri's non-popup WebView delegate standalone
+    # pages (/website/, /backend) to the OS browser so they never nest inside an iframe.
+    target = f"http://{url_host}:{port}{path}"
+    if os.environ.get("INVOICE_HUB_DISABLE_OPEN") == "1":
+        return target
+    if os.name == "nt":
+        os.startfile(target)  # type: ignore[attr-defined]
+        return target
+    opener = "open" if sys.platform == "darwin" else "xdg-open"
+    subprocess.Popen(
+        [opener, target],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        env=host_rpc.child_environment(),
+    )
+    return target
 
 
 def run_native_dialog(command_name: str, initial_path: Path, title: str, *, timeout_seconds: float | None = None) -> dict:

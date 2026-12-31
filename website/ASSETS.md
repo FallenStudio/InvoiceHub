@@ -9,6 +9,8 @@
 | `index.html` / `style.css` 功能场景 | 原创 CSS 纸票、放大镜、打印机、明细归集、扫描与单据排版；数字均为合成数据 | 随仓库 AGPL-3.0-or-later |
 | `assets/display.woff` | 复用仓库已许可的 Dela Gothic One Latin 字体 | SIL Open Font License 1.1，见 `assets/OFL-DelaGothicOne.txt` |
 | `assets/icons.js` | 从本机已安装的 Lucide 1.8.0 提取 48 个图标节点，未复制整套运行库；源码链接使用 GitFork 通用仓库图标 | ISC，见 `assets/LICENSE-lucide` |
+| `assets/sponsor-coffee-*.webp`（3 张） | 面向 `WS-18` 开源赞赏区定制的无品牌标识柔和立体咖啡杯透明底插画（冰美式玻璃杯、暖白陶瓷拿铁、深焙曜黑陶瓷摩卡），与 `web/static/sponsor/` 同源 | 随仓库 AGPL-3.0-or-later |
+| `assets/sponsor-qr-*.png`（4 张） | 维护者自愿赞赏离线双码（1 张官方微信赞赏码 + 3 张支付宝固定金额收钱码，已脱敏裁切并清除 EXIF），与 `web/static/sponsor/` 同源 | 随仓库公开展示（纯自愿赞赏） |
 
 正文优先使用系统字体，Dela Gothic One 只用于英文品牌展示。未复制商业网站、游戏、公司或用户的图片、截图、源码样式与业务资料。
 

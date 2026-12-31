@@ -22,6 +22,8 @@ from invoice_hub.storage import SQLiteRepository
 from invoice_hub.targets import AppConfig
 
 BUSINESS_DOSSIER_SCAN_DIR_NAMES = {"发票文件", "发票", "成本发票", "成本票", "进项发票", "采购发票", "销项发票", "开具发票"}
+# 做账工具写出的底稿也含“银行流水”等提示词。导航和登记共用此边界，避免把输出再当成原始来源。
+INTERNAL_DOSSIER_DIRS = frozenset({"凭证", "银行流水整理", "做账草稿"})
 BUSINESS_DOSSIER_DIR_HINTS = {
     "cost_invoice_dir": ("成本发票", "成本票", "采购发票", "进项发票"),
     "bank_flow_dir": ("银行流水", "流水", "银行"),
@@ -91,7 +93,7 @@ class BusinessDossierService:
     def _scan_business_dossier(self, root: Path) -> dict:
         """Collect navigation metadata once, without allowing a large company folder to monopolize a request."""
         stats = self._empty_business_file_stats()
-        scan = {
+        scan: dict = {
             "complete": True,
             "truncated": False,
             "reason": None,
@@ -147,7 +149,7 @@ class BusinessDossierService:
 
                         path = Path(entry.path)
                         if is_directory:
-                            if directory == root:
+                            if directory == root and path.name not in INTERNAL_DOSSIER_DIRS:
                                 normalized = self._normalized_folder_name(path)
                                 for key, hints in BUSINESS_DOSSIER_DIR_HINTS.items():
                                     if any(hint.casefold() in normalized for hint in hints):

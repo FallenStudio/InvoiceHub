@@ -182,4 +182,12 @@ def router() -> APIRouter:
         except CompanyRegistryError as exc:
             return _error(exc)
 
+    @routes.post("/api/v1/companies/{company_id}/directories/{key}/files/trash/{job_id}/restore")
+    async def restore_trash_files_job(request: Request, company_id: str, key: str, job_id: str):
+        _require_same_origin_write(request)
+        try:
+            return await run_in_threadpool(_state(request).company_views.files.restore_trash, company_id, key, job_id)
+        except CompanyRegistryError as exc:
+            return _error(exc)
+
     return routes

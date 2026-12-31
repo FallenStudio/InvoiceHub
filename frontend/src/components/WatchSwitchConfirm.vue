@@ -17,8 +17,8 @@ async function confirm(): Promise<void> {
   error.value = "";
   try {
     // Same call as the classic homepage: the old monitor stops and a startup sync of the
-    // new folder runs in the background. Still exactly one monitored directory.
-    await request("/api/v1/settings", { method: "PUT", body: { watch_dir: props.path } });
+    // new folder runs in the background, then auto-arms the monitor daemon for the new watch_dir.
+    await request("/api/v1/settings", { method: "PUT", body: { watch_dir: props.path, start_monitor: true } });
     await Promise.all([system.refresh(), companies.load()]);
     emit("done");
   } catch (cause) {

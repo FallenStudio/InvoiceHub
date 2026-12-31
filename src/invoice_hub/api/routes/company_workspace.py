@@ -1,12 +1,16 @@
 """P2 company bank layouts and tax records; filesystem work stays off the API loop."""
 from __future__ import annotations
 
+import json
+
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from invoice_hub.api.common import _require_same_origin_write, _state
 from invoice_hub.api.routes.companies import _error_response, _json_body
+from invoice_hub.bank.stock_mapping import unique_object
+from invoice_hub.services import company_payroll_template
 from invoice_hub.services.company_registry import CompanyRegistryError
 from invoice_hub.services.company_salary import CompanySalaryService
 
@@ -30,6 +34,26 @@ async def _body(request):
 def router() -> APIRouter:
     routes = APIRouter()
 
+    @routes.get("/api/v1/companies/{company_id}/payroll-template/preview")
+    async def preview_payroll_template(request: Request, company_id: str):
+        return await _call(lambda: company_payroll_template.preview(_state(request).company_views, company_id))
+
+    @routes.post("/api/v1/companies/{company_id}/payroll-template/initialize", openapi_extra={
+        "requestBody": {"required": True, "content": {"application/json": {"schema": {
+            "type": "object", "required": ["preview_hash", "confirm"], "additionalProperties": False,
+            "properties": {"preview_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+                           "confirm": {"type": "boolean", "const": True}},
+        }}}},
+    })
+    async def initialize_payroll_template(request: Request, company_id: str):
+        _require_same_origin_write(request)
+        # 不允许同一请求中的后一个 confirm 覆盖前一个确认值。
+        try:
+            body = json.loads(await request.body(), object_pairs_hook=unique_object)
+        except (ValueError, RecursionError):
+            body = None
+        return await _call(lambda: company_payroll_template.initialize(_state(request).company_views, company_id, body))
+
     @routes.get("/api/v1/companies/{company_id}/salary")
     async def salary(request: Request, company_id: str, reveal: bool = Query(False)):
         return await _call(lambda: CompanySalaryService(_state(request).companies).read(company_id, reveal=reveal))
@@ -48,7 +72,13 @@ def router() -> APIRouter:
     async def preview_layout(request: Request, company_id: str):
         _require_same_origin_write(request)
         body = await _body(request)
-        return await _call(lambda: _state(request).company_views.bank_layouts.preview(company_id, body))
+        state = _state(request)
+        def inspect():
+            result = state.company_views.bank_layouts.preview(company_id, body)
+            if state.companies.get_company(company_id)["company"].get("monitored"):
+                result["agent_target"] = state.active_profile.id
+            return result
+        return await _call(inspect)
 
     @routes.post("/api/v1/companies/{company_id}/bank-layouts")
     async def save_layout(request: Request, company_id: str):

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory } from "vue-router";
 import App from "../src/App.vue";
 import { createAppRouter } from "../src/router";
+import { useNotificationsStore } from "../src/stores/notifications";
 import { useSystemStore } from "../src/stores/system";
 import { CONTENT_MIN, SIDEBAR_MAX, SIDEBAR_MIN, clampSidebar } from "../src/stores/workspace";
 
@@ -54,9 +55,16 @@ function stubBackend({ fail = false, companies = [COMPANY, OTHER] } = {}) {
       else if (url.includes("/directories") && !url.includes("/invoices")) body = { ok: true, revision: 1, company: COMPANY, directories: directories(url.includes("co_2") ? OTHER : COMPANY) };
       else if (url.includes("/invoices")) body = { ok: true, count: 0, page: 1, page_size: 50, read_only: true, directory: directories(COMPANY)[1], items: [] };
       else if (url.includes("/projects")) body = { ok: true, basis_label: "", assignments_revision: 0, projects: [{ project: "滨江一期", unassigned: false, input: {}, output: {}, face_difference_pretax: "0.00", periods: [] }], project_names: [], unassigned_invoices: [], manual_invoices: [], warnings: [], checks: [], checks_ok: true };
+      else if (url.includes("/costs/")) body = { ok: true, complete: true, remote: false, pricing_date: new URL(url, "http://localhost").searchParams.get("pricing_date") || "", company_id: "co_1", warnings: [], sources: {}, items: [], total: 0, unacknowledged_alerts: [] };
       else if (url.includes("/same-number")) body = SAME_NUMBER_RESULT;
       else if (url.includes("/compare")) body = { ok: true, relation: "inventory", state: "no_details", message: "两个目录都还没有成本明细。", warnings: [], checks: [], checks_ok: true };
       else if (url === "/api/v1/invoice-tags") body = { ok: true, revision: 1, tags: [] };
+      else if (url === "/api/v1/ocr/settings") body = { ok: true, provider_mode: "disabled", endpoint_url: "", token_configured: false, cloud_consent_acknowledged: false, enabled_companies: [] };
+      else if (url === "/api/v1/ocr/service-status") body = { ok: true, running: false, status: "disabled", message: "未启用" };
+      else if (url === "/api/v1/ocr/list-files") body = { ok: true, items: [] };
+      else if (url === "/api/v1/preferences") body = { ok: true, preferences: { ocr_candidate_dir: "", document_export_existing_strategy: "prompt" } };
+      else if (url.startsWith("/api/v1/documents/state")) body = { ok: true, watch_dir: "/tmp/合成目录", target_id: "t1", inbound_invoices: [], outbound_invoices: [], recent_outbound_invoice_dirs: [], defaults: { inbound: {}, outbound: {} }, index: { state: "ready", total: 0 } };
+      else if (url.startsWith("/api/v1/consistency-report")) body = { ok: true, stats: { total_groups: 0, consistent_groups: 0, inconsistent_groups: 0 }, groups: [] };
       return new Response(JSON.stringify(body), { status: 200 });
     }),
   );
@@ -75,30 +83,46 @@ async function mountApp(path = "/", attach = true) {
 const tabTitles = (wrapper: Awaited<ReturnType<typeof mountApp>>["wrapper"]) => wrapper.findAll(".ws-tab__title").map((item) => item.text());
 const sidebarButton = (wrapper: Awaited<ReturnType<typeof mountApp>>["wrapper"], label: string) =>
   wrapper.findAll(".ws-sidebar .ws-node").find((item) => item.attributes("aria-label")?.startsWith(label))!;
+async function chooseCompany(wrapper: Awaited<ReturnType<typeof mountApp>>["wrapper"], name = "甲公司") {
+  const wallBtn = wrapper.findAll(".company-wall button").find((item) => item.text().includes(name));
+  if (wallBtn) {
+    await wallBtn.trigger("click");
+    await flushPromises();
+    return;
+  }
+  const favBtn = wrapper.findAll(".favorites .ws-node").find((item) => item.attributes("aria-label")?.startsWith(name));
+  if (favBtn) {
+    await favBtn.trigger("click");
+    await flushPromises();
+  }
+}
 
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   document.body.innerHTML = "";
   localStorage.clear();
+  sessionStorage.clear();
 });
 
 describe("workspace shell", () => {
-  it("shows the start page with onboarding guidance and health snapshot when no company is registered", async () => {
+  it("shows the redesigned start workbench (tasks + filing calendar) and inline onboarding strip when no company is registered", async () => {
     stubBackend({ companies: [] });
     const { wrapper, router } = await mountApp();
-    const startText = wrapper.get('[aria-label="起始页"]').text();
-    expect(startText).toContain("欢迎使用 InvoiceHub");
-    expect(wrapper.find('[aria-label="首次使用引导"]').exists()).toBe(true);
-    expect(startText).toContain("0.3.0-alpha.2");
+    const start = wrapper.get('[aria-label="起始页"]');
+    expect(start.find('[aria-label="周期任务清单"]').exists()).toBe(true);
+    expect(start.find('[aria-label="月度办税日历"]').exists()).toBe(true);
+    expect(start.text()).toContain("尚未登记公司资料夹");
+    expect(start.text()).toContain("0.3.0-alpha.2");
     expect(wrapper.text()).toContain("/tmp/合成目录");
     expect(wrapper.find(".ws-tab").exists()).toBe(false);
-    // Global OCR configuration must stay directly accessible even before registering any company.
+    // Global OCR configuration must stay directly accessible even before registering any company (native Vue).
     await router.push("/ocr");
     await flushPromises();
-    const ocrFrameWrap = wrapper.get('[aria-label="OCR工作区"] .module-view');
-    expect((ocrFrameWrap.element as HTMLElement).style.display).not.toBe("none");
-    expect(wrapper.get('[aria-label="OCR工作区"]').text()).toContain("全局 PaddleOCR 服务配置");
+    const ocrSection = wrapper.get('[aria-label="OCR工作区"]');
+    expect(ocrSection.find("iframe").exists()).toBe(false);
+    expect(ocrSection.text()).toContain("全局 PaddleOCR 服务配置");
+    expect(ocrSection.text()).toContain("单文件识别");
   });
 
   it("sends earlier module paths to the home module", async () => {
@@ -107,11 +131,24 @@ describe("workspace shell", () => {
     expect(router.currentRoute.value.name).toBe("home");
   });
 
-  it("opens all cached modules and the temporary view through workspace routes", async () => {
+  it("opens all 5 business pillars, temporary rail entry, sidebar shortcuts and global tools menu", async () => {
     stubBackend();
     const { wrapper } = await mountApp();
     const hrefs = wrapper.findAll(".rail a").map((item) => item.attributes("href"));
-    expect(hrefs).toEqual(expect.arrayContaining(["/temporary", "/costs", "/documents", "/bookkeeping", "/ocr", "/consistency", "/settings", "/"]));
+    expect(hrefs).toEqual(["/", "/temporary", "/data", "/business", "/bookkeeping", "/review", "/settings"]);
+    const sidebarText = wrapper.get(".ws-sidebar").text();
+    expect(sidebarText).toContain("全局搜索发票");
+    expect(sidebarText).toContain("服务器链接（试验版）");
+    expect(sidebarText).toContain("税务知识库 · 办税日历");
+    await wrapper.findAll(".rail button").find((item) => item.text().includes("工具"))!.trigger("click");
+    await flushPromises();
+    const toolsText = document.body.querySelector(".rail-tools-menu")?.textContent ?? "";
+    expect(toolsText).toContain("单文件 OCR");
+    expect(toolsText).toContain("电税只读核对");
+    expect(toolsText).toContain("Agent 与 MCP");
+    expect(toolsText).not.toContain("临时识别");
+    expect(toolsText).not.toContain("全局搜索发票");
+    wrapper.unmount();
   });
 
   it.each(["/companies", "/directory", "/unknown/path"])("preserves skin recovery through %s and every module link", async (path) => {
@@ -137,7 +174,8 @@ describe("workspace shell", () => {
       return previousFetch(url, options);
     }));
     const { wrapper } = await mountApp();
-    await wrapper.get("#company-tab-settings").trigger("click");
+    await chooseCompany(wrapper, "甲公司");
+    await wrapper.get(".company-settings-action").trigger("click");
     const input = wrapper.get('[aria-label="公司设置"] input');
     await input.setValue("尚未保存的合成名称");
     const element = input.element;
@@ -170,18 +208,27 @@ describe("workspace shell", () => {
 
   it("caches home and each module, hands off a new batch, and refreshes only the active view", async () => {
     stubBackend();
+    sessionStorage.setItem(
+      "invoicehub.inbound-selection",
+      JSON.stringify({ version: 1, created_at: Date.now(), target_id: "t1", items: [{ invoice_key: "0", source_path: "/合成/甲/成本发票/a.pdf" }] }),
+    );
     const { wrapper, router } = await mountApp("/", false);
-    await wrapper.get("#company-tab-settings").trigger("click");
+    await chooseCompany(wrapper, "甲公司");
+    await wrapper.get(".company-settings-action").trigger("click");
     const input = wrapper.get('[aria-label="公司设置"] input'); await input.setValue("未保存公司草稿");
-    await router.push("/costs"); await flushPromises(); const cost = wrapper.get('iframe[title="成本分析"]').element;
+    await router.push("/costs"); await flushPromises(); const cost = wrapper.get('[aria-label="甲公司 成本分析"]').element;
     expect((wrapper.get(".ws-home").element as HTMLElement).style.display).toBe("none");
-    await router.push("/ocr"); await flushPromises(); const ocr = wrapper.get('iframe[title="OCR"]').element;
-    expect(wrapper.get('iframe[title="成本分析"]').element).toBe(cost);
+    expect(wrapper.find('iframe[title="成本分析"]').exists()).toBe(false);
+    await router.push("/ocr"); await flushPromises();
+    expect(wrapper.find('iframe[title="OCR"]').exists()).toBe(false);
+    expect(wrapper.get('[aria-label="OCR工作区"]').text()).toContain("单文件识别");
+    expect(wrapper.get('[aria-label="甲公司 成本分析"]').element).toBe(cost);
     await wrapper.get(".rail .brand").trigger("dblclick"); await flushPromises();
-    expect(wrapper.get('iframe[title="OCR"]').element).not.toBe(ocr); expect(wrapper.get('iframe[title="成本分析"]').element).toBe(cost);
+    expect(wrapper.get('[aria-label="甲公司 成本分析"]').element).toBe(cost);
     window.dispatchEvent(new CustomEvent("workspace:navigate", { detail: { path: "/documents?batch=inbound&batch_token=synthetic", refresh: true } }));
     await flushPromises(); expect(router.currentRoute.value.name).toBe("documents");
-    expect(wrapper.get('iframe[title="单据"]').attributes("src")).toContain("batch_token=synthetic");
+    expect(wrapper.find('iframe[title="单据"]').exists()).toBe(false);
+    expect(wrapper.get('[aria-label="入库单与出库单工作区"]').text()).toContain("批量开具入库单");
     await router.push("/"); await flushPromises();
     expect(wrapper.get('[aria-label="公司设置"] input').element).toBe(input.element);
     expect((input.element as HTMLInputElement).value).toBe("未保存公司草稿");
@@ -194,7 +241,10 @@ describe("workspace home", () => {
   it("opens sidebar nodes as tabs once, keeps them mounted and returns to the start page after the last close", async () => {
     stubBackend();
     const { wrapper } = await mountApp();
-    expect(tabTitles(wrapper)).toEqual(["甲公司"]); // the monitored company opens on the first visit
+    // Multi-company first visit asks the user to choose explicitly rather than guessing.
+    expect(wrapper.find(".company-wall").exists()).toBe(true);
+    await chooseCompany(wrapper, "甲公司");
+    expect(tabTitles(wrapper)).toEqual(["甲公司"]);
     await wrapper.get('.ws-toggle[aria-label="展开 甲公司"]').trigger("click");
     await flushPromises();
     await sidebarButton(wrapper, "开具发票").trigger("click");
@@ -217,13 +267,15 @@ describe("workspace home", () => {
     expect(wrapper.find(".ws-tab").exists()).toBe(false);
   });
 
-  it("loads sidebar projects only when expanded, independently of the overview", async () => {
+  it("loads sidebar projects only when expanded, and slim overview avoids eager project fetch", async () => {
     stubBackend();
     const { wrapper } = await mountApp();
+    await chooseCompany(wrapper, "甲公司");
     expect(calls.some((url) => url.includes("/projects?granularity=year"))).toBe(false);
-    expect(calls.some((url) => url.includes("/projects?granularity=month"))).toBe(true);
+    expect(calls.some((url) => url.includes("/projects?granularity=month"))).toBe(false);
     await wrapper.get('.ws-toggle[aria-label="展开 甲公司"]').trigger("click");
     await flushPromises();
+    expect(calls.some((url) => url.includes("/projects?granularity=year"))).toBe(true);
     await sidebarButton(wrapper, "项目 滨江一期").trigger("click");
     await flushPromises();
     expect(tabTitles(wrapper)).toContain("甲公司 · 滨江一期");
@@ -232,6 +284,7 @@ describe("workspace home", () => {
   it("pins a node from the keyboard menu and remembers it", async () => {
     stubBackend();
     const { wrapper } = await mountApp();
+    await chooseCompany(wrapper, "甲公司");
     const node = sidebarButton(wrapper, "乙公司");
     await node.trigger("keydown", { key: "F10", shiftKey: true });
     const menu = wrapper.get('.ws-sidebar [role="menu"]');
@@ -245,9 +298,9 @@ describe("workspace home", () => {
 
   it("compares two folders of one company and refuses unrelated pairs", async () => {
     stubBackend();
-    const { wrapper } = await mountApp();
+    const { wrapper, router } = await mountApp();
+    await chooseCompany(wrapper, "甲公司");
     await wrapper.get('.ws-toggle[aria-label="展开 甲公司"]').trigger("click");
-    await wrapper.get('.ws-toggle[aria-label^="展开 乙公司"]').trigger("click");
     await flushPromises();
     const rows = wrapper.findAll(".ws-children .ws-node");
     const cost = rows.find((item) => item.attributes("aria-label") === "成本发票（当前监控目录）")!;
@@ -261,22 +314,26 @@ describe("workspace home", () => {
     expect(compare.attributes("disabled")).toBeDefined();
     expect(wrapper.get(".ws-menu__note").text()).toBe("这两类资料不能直接配对核对");
     await wrapper.get('.ws-sidebar [role="menu"]').trigger("keydown", { key: "Escape" });
-    // Another company's invoice folder only gets the same-number check; its other folders are refused.
-    const otherIssued = wrapper.findAll(".ws-children .ws-node").filter((item) => item.attributes("aria-label") === "开具发票")[1]!;
+    // Switching to another company keeps compareBase so invoice folders only get same-number check while others refuse.
+    await chooseCompany(wrapper, "乙公司");
+    await wrapper.get('.ws-toggle[aria-label^="展开 乙公司"]').trigger("click");
+    await flushPromises();
+    const otherIssued = wrapper.findAll(".ws-children .ws-node").find((item) => item.attributes("aria-label") === "开具发票")!;
     await otherIssued.trigger("contextmenu");
     compare = wrapper.findAll('.ws-sidebar [role="menu"] button').find((item) => item.text() === "与已选项进行比较")!;
     expect(compare.attributes("disabled")).toBeUndefined();
-    expect(compare.attributes("title")).toBe("检查两个目录是否有相同发票号");
+    expect(compare.attributes("data-tooltip")).toBe("检查两个目录是否有相同发票号");
     await wrapper.get('.ws-sidebar [role="menu"]').trigger("keydown", { key: "Escape" });
-    const otherPayroll = wrapper.findAll(".ws-children .ws-node").filter((item) => item.attributes("aria-label") === "工资社保")[1]!;
+    const otherPayroll = wrapper.findAll(".ws-children .ws-node").find((item) => item.attributes("aria-label") === "工资社保")!;
     await otherPayroll.trigger("contextmenu");
     expect(wrapper.get(".ws-menu__note").text()).toBe("不同公司之间只能核对发票目录的相同票号");
     await wrapper.get('.ws-sidebar [role="menu"]').trigger("keydown", { key: "Escape" });
-    // Same company, related pair: the row offers ⇄ directly and opens a compare tab with that relation.
+    // Back on Company A, same-company related pair offers ⇄ directly and navigates to the review pillar.
+    await chooseCompany(wrapper, "甲公司");
     const issued = wrapper.findAll(".ws-children .ws-row").find((item) => item.find('.ws-node[aria-label="开具发票"]').exists())!;
     await issued.get(".ws-compare").trigger("click");
     await flushPromises();
-    expect(tabTitles(wrapper)).toContain("甲公司 · 成本发票 ⇄ 开具发票");
+    expect(router.currentRoute.value.fullPath).toBe("/review?view=inventory");
     expect(calls.some((url) => url.includes("/compare?a=cost_invoice_dir&b=issued_invoice_dir"))).toBe(true);
     expect(wrapper.find(".ws-compare-hint").exists()).toBe(false);
   });
@@ -284,13 +341,16 @@ describe("workspace home", () => {
   it("opens a same-number check for invoice folders of two companies and explains a shared number", async () => {
     stubBackend();
     const { wrapper } = await mountApp();
+    await chooseCompany(wrapper, "甲公司");
     await wrapper.get('.ws-toggle[aria-label="展开 甲公司"]').trigger("click");
-    await wrapper.get('.ws-toggle[aria-label^="展开 乙公司"]').trigger("click");
     await flushPromises();
     const cost = wrapper.findAll(".ws-children .ws-node").find((item) => item.attributes("aria-label") === "成本发票（当前监控目录）")!;
     await cost.trigger("contextmenu");
     await wrapper.findAll('.ws-sidebar [role="menu"] button').find((item) => item.text() === "选择以进行比较")!.trigger("click");
-    const otherIssuedRow = wrapper.findAll(".ws-children .ws-row").filter((item) => item.find('.ws-node[aria-label="开具发票"]').exists())[1]!;
+    await chooseCompany(wrapper, "乙公司");
+    await wrapper.get('.ws-toggle[aria-label^="展开 乙公司"]').trigger("click");
+    await flushPromises();
+    const otherIssuedRow = wrapper.findAll(".ws-children .ws-row").find((item) => item.find('.ws-node[aria-label="开具发票"]').exists())!;
     await otherIssuedRow.get(".ws-compare").trigger("click");
     await flushPromises();
     expect(tabTitles(wrapper)).toContain("甲公司 · 成本发票 ⇄ 乙公司有一个很长很长的名字 · 开具发票");
@@ -304,9 +364,57 @@ describe("workspace home", () => {
     expect(check.get('[aria-label="甲公司 · 成本发票 原始记录"]').findAll("tbody tr")).toHaveLength(1); // narrowed to the number
   });
 
+  it("clears workspace tabs to the redesigned Home Start screen via hi. click or tabbar clear with Undo, without breaking double-click refresh", async () => {
+    stubBackend();
+    const { wrapper } = await mountApp();
+    await chooseCompany(wrapper, "甲公司");
+    await wrapper.get('.ws-toggle[aria-label="展开 甲公司"]').trigger("click");
+    await flushPromises();
+    await sidebarButton(wrapper, "开具发票").trigger("click");
+    await flushPromises();
+    expect(tabTitles(wrapper)).toEqual(["甲公司", "甲公司 · 开具发票"]);
+
+    // Tabbar clear button closes all open tabs and reveals the start workbench immediately.
+    await wrapper.get(".ws-tabs-clear").trigger("click");
+    await flushPromises();
+    expect(tabTitles(wrapper)).toEqual([]);
+    expect(wrapper.find(".home-workbench").exists()).toBe(true);
+    expect(wrapper.get(".ws-snackbar__text").text()).toContain("已清空 2 个标签页");
+
+    // Clicking Undo restores both tabs cleanly.
+    await wrapper.get(".ws-snackbar__undo").trigger("click");
+    await flushPromises();
+    expect(tabTitles(wrapper)).toEqual(["甲公司", "甲公司 · 开具发票"]);
+
+    // Single-clicking top-left "hi." clears tabs after debounce, while double-click cancels clear.
+    vi.useFakeTimers();
+    try {
+      await wrapper.get(".rail .brand").trigger("click");
+      await vi.advanceTimersByTimeAsync(250);
+      await flushPromises();
+      expect(tabTitles(wrapper)).toEqual([]);
+      expect(wrapper.find(".home-workbench").exists()).toBe(true);
+
+      await wrapper.get(".ws-snackbar__undo").trigger("click");
+      await flushPromises();
+      expect(tabTitles(wrapper)).toEqual(["甲公司", "甲公司 · 开具发票"]);
+
+      // Fast double click refreshes in place and keeps all tabs intact.
+      await wrapper.get(".rail .brand").trigger("click");
+      await wrapper.get(".rail .brand").trigger("dblclick");
+      await vi.advanceTimersByTimeAsync(300);
+      await flushPromises();
+      expect(tabTitles(wrapper)).toEqual(["甲公司", "甲公司 · 开具发票"]);
+    } finally {
+      vi.useRealTimers();
+    }
+    wrapper.unmount();
+  });
+
   it("refreshes only the active tab on a double click of hi.", async () => {
     stubBackend();
     const { wrapper } = await mountApp();
+    await chooseCompany(wrapper, "甲公司");
     await wrapper.get('.ws-toggle[aria-label="展开 甲公司"]').trigger("click");
     await flushPromises();
     await sidebarButton(wrapper, "开具发票").trigger("click");
@@ -320,6 +428,94 @@ describe("workspace home", () => {
     // The directory tab's own header read counts here; the hidden company tab did not reload.
     expect(companyLoads()).toBe(companyBefore + 1);
     expect(tabTitles(wrapper)).toEqual(["甲公司", "甲公司 · 开具发票"]);
+  });
+
+  it("shows the green rail update circle only when an update is available and re-activates #about on repeated clicks", async () => {
+    stubBackend();
+    const previousFetch = fetch;
+    let status = "up_to_date";
+    vi.stubGlobal("fetch", vi.fn(async (url: string, options?: RequestInit) => {
+      if (url === "/api/v1/about") {
+        return new Response(JSON.stringify({
+          ok: true,
+          product: { version: "1.0.0" },
+          update: { status, latest_version: status === "available" ? "1.1.0" : "1.0.0" },
+        }));
+      }
+      return previousFetch(url, options);
+    }));
+    const { wrapper, router } = await mountApp();
+    await useSystemStore().refresh();
+    await flushPromises();
+    expect(wrapper.find(".rail-link--update").exists()).toBe(false);
+
+    status = "available";
+    await useSystemStore().refresh();
+    await flushPromises();
+    expect(wrapper.get(".rail-link--update").classes()).toContain("rail-link--update-available");
+    expect(wrapper.get(".rail-link--update").attributes("data-tooltip")).toContain("v1.1.0");
+
+    await wrapper.get(".rail-link--update").trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe("/settings#about");
+    // WS-13: native Vue Settings renders zero iframes and activates #about directly.
+    expect(wrapper.find('[aria-label="设置工作区"] iframe').exists()).toBe(false);
+    expect(wrapper.get("#ws-settings-tab-about").attributes("aria-selected")).toBe("true");
+    // Switching locally to another section and clicking ↑ again must immediately re-activate #about.
+    await wrapper.get("#ws-settings-tab-overview").trigger("click");
+    await flushPromises();
+    expect(wrapper.get("#ws-settings-tab-overview").attributes("aria-selected")).toBe("true");
+    await wrapper.get(".rail-link--update").trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe("/settings#about");
+    expect(wrapper.get("#ws-settings-tab-about").attributes("aria-selected")).toBe("true");
+    // Clicking ↑ while already at /settings#about still keeps #about active without breaking.
+    await wrapper.get(".rail-link--update").trigger("click");
+    await flushPromises();
+    expect(wrapper.get("#ws-settings-tab-about").attributes("aria-selected")).toBe("true");
+  });
+
+  it("syncs only the workspace top-left rail brand icon with selected desktop app icons", async () => {
+    document.getElementById("appIconLink")?.remove();
+    stubBackend();
+    const previousFetch = fetch;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, options?: RequestInit) => {
+      if (url === "/api/v1/app-icon") {
+        return new Response(JSON.stringify({
+          ok: true,
+          icon: "orange",
+          default_icon: "website",
+          icons: [
+            { id: "website", name: "hi.（默认）", description: "", preview_url: "/static/app-icon/website/icon_256.png", favicon_url: "/static/app-icon/website/icon_32.png" },
+            { id: "orange", name: "暖橙", description: "", preview_url: "/static/app-icon/orange/icon_256.png", favicon_url: "/static/app-icon/orange/icon_32.png" },
+          ],
+        }));
+      }
+      return previousFetch(url, options);
+    }));
+    try {
+      const { wrapper } = await mountApp();
+      await chooseCompany(wrapper, "甲公司");
+      const railBrand = wrapper.get(".rail .brand");
+      expect(railBrand.classes()).toContain("brand--custom-icon");
+      expect(railBrand.get("img.brand__img").attributes("src")).toBe("/static/app-icon/orange/icon_256.png");
+      // Close the initial company tab to reveal the redesigned start workbench cleanly.
+      await wrapper.get(".ws-tab__close").trigger("click");
+      await flushPromises();
+      expect(wrapper.find(".home-workbench").exists()).toBe(true);
+
+      useNotificationsStore().applyAppIcon({
+        id: "website",
+        preview_url: "/static/app-icon/website/icon_256.png",
+        favicon_url: "/static/app-icon/website/icon_32.png",
+      });
+      await flushPromises();
+      expect(railBrand.classes()).not.toContain("brand--custom-icon");
+      expect(railBrand.find("img.brand__img").exists()).toBe(false);
+      expect(railBrand.text()).toBe("hi.");
+    } finally {
+      document.getElementById("appIconLink")?.remove();
+    }
   });
 });
 

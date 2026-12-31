@@ -2,7 +2,7 @@
 import { computed, ref, watch } from "vue";
 import { request } from "../api/client";
 import { errorText } from "../format";
-import { CONNECTION_LABELS, type MountedShare, type ServerSource, useSourcesStore } from "../stores/sources";
+import { AUTH_MODE_LABELS, CONNECTION_LABELS, type MountedShare, type ServerSource, useSourcesStore } from "../stores/sources";
 import WsModal from "./WsModal.vue";
 import WorkspaceIcon from "./WorkspaceIcon.vue";
 
@@ -24,6 +24,9 @@ const error = ref("");
 const smbHint = ref("");
 
 const favorites = computed(() => store.sources.filter((item) => item.protocol === protocol.value));
+const supportsCredentialStore = computed(
+  () => Boolean(store.capabilities && (store.capabilities.password || store.capabilities.private_key)),
+);
 
 function resetForm(nextProtocol: "mounted" | "sftp" = protocol.value): void {
   protocol.value = nextProtocol;
@@ -200,6 +203,7 @@ async function submitAdd(): Promise<void> {
                 <strong>{{ item.name }}</strong>
                 <small class="path">{{ item.root }}</small>
               </span>
+              <span v-if="item.protocol === 'sftp' && item.auth_mode" class="tag">{{ AUTH_MODE_LABELS[item.auth_mode] }}</span>
               <span class="tag" :class="item.connection === 'online' ? 'pill-ok' : ''">{{ CONNECTION_LABELS[item.connection] ?? item.connection }}</span>
             </button>
             <button
@@ -251,7 +255,13 @@ async function submitAdd(): Promise<void> {
             <label class="field">端口<input v-model.number="port" type="number" min="1" max="65535" required></label>
           </div>
           <label class="field">用户名<input v-model="username" required autocomplete="off"></label>
-          <p class="overview-notice">仅支持已解锁 SSH Agent 的只读 SFTP（试验版），不保存密码或私钥；保存后将自动读取主机指纹供核对。</p>
+          <p class="overview-notice">
+            {{
+              supportsCredentialStore
+                ? "支持 SSH Agent 及系统凭据库托管密码或私钥（只读访问、不写入配置文件）；保存后将自动读取主机指纹，并在设置或右侧面板管理认证凭据。"
+                : "仅支持已解锁 SSH Agent 的只读 SFTP（试验版），不保存密码或私钥；保存后将自动读取主机指纹供核对。"
+            }}
+          </p>
         </template>
         <label class="field">
           {{ protocol === "mounted" ? "系统挂载目录" : "服务器根目录" }}

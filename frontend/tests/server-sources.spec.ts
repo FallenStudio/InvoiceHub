@@ -10,7 +10,7 @@ const folder = "b".repeat(32);
 const file = "c".repeat(32);
 const file2 = "d".repeat(32);
 
-function setup(online = true, unsupported = false, withSummary = false) {
+function setup(online = true, unsupported = false, withSummary = false, settingsTimeout = false) {
   const source = {
     id: sid,
     name: "合成服务器",
@@ -84,7 +84,10 @@ function setup(online = true, unsupported = false, withSummary = false) {
       body = { sources: [source] };
     } else if (path === "/api/v1/sources/mounted-shares") {
       body = { ok: true, shares: [{ name: "财务共享", path: "/Volumes/财务共享", remote: "//nas/财务共享", fs_type: "smbfs" }] };
+    } else if (path.endsWith("/settings/preview")) {
+      body = { ok: true, preview_hash: "synthetic-plan" };
     } else if (path === `/api/v1/sources/${sid}`) {
+      if (init?.method === "PATCH" && settingsTimeout) throw new Error("synthetic timeout");
       body = { ok: true, source };
     } else if (path.includes("/entries")) {
       const inside = new URL(path, "http://localhost").searchParams.get("parent_id") === folder;
@@ -199,6 +202,27 @@ function setup(online = true, unsupported = false, withSummary = false) {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("服务器只读来源面板与工作区视图", () => {
+  it("先预览绑定再确认，未知写入只查询当前来源", async () => {
+    const fetch = setup(true, false, false, true);
+    const wrapper = mount(ServerSourcesPanel, { props: { open: true }, global: { plugins: [createPinia()] } });
+    await flushPromises();
+    await wrapper.get('[aria-label="切换服务器目录"]').setValue(folder);
+    await flushPromises();
+    await wrapper.findAll(".source-settings select")[2]!.setValue(folder);
+    await wrapper.findAll("button").find((button) => button.text() === "保存设置")!.trigger("click");
+    await flushPromises();
+    const saves = fetch.mock.calls.filter(([url, init]) => url.endsWith("/settings/preview")
+      || (url.endsWith(sid) && ["PATCH", "GET", undefined].includes(init?.method)));
+    const [preview, write, read] = saves.slice(-3);
+    expect(preview?.[0]).toBe(`/api/v1/sources/${sid}/settings/preview`);
+    expect(JSON.parse(String(write?.[1]?.body))).toMatchObject({
+      confirm: true, preview_hash: "synthetic-plan", binding: { scope_parent_id: folder },
+    });
+    expect(read?.[1]?.method ?? "GET").toBe("GET");
+    expect(fetch.mock.calls.filter(([, init]) => init?.method === "PATCH")).toHaveLength(1);
+    wrapper.unmount();
+  });
+
   it("按不透明目录与文件标识浏览，支持按当前目录汇总并派发主工作区打开事件", async () => {
     const fetch = setup();
     const wrapper = mount(ServerSourcesPanel, { props: { open: true }, global: { plugins: [createPinia()] } });
@@ -246,7 +270,7 @@ describe("服务器只读来源面板与工作区视图", () => {
     expect(fetch.mock.calls.some(([url]) => url.endsWith("/tasks"))).toBe(false);
     await wrapper.findAll("button").find((b) => b.text() === "返回目录")!.trigger("click");
     await flushPromises();
-    expect(wrapper.text()).toContain("公司、做账、税费等模块尚未接入");
+    expect(wrapper.text()).toContain("公司账簿、项目、成本与勾稽读取该目录的完整汇总代际");
     wrapper.unmount();
 
     const modal = mount(ServerConnectModal, {
@@ -488,5 +512,99 @@ describe("服务器只读来源面板与工作区视图", () => {
     expect(taskBodies).toEqual([{ kind: "probe" }]);
     expect(wrapper.emitted("connected")?.[0]).toEqual([sid]);
     wrapper.unmount();
+  });
+
+  it("在右侧服务器面板内提供 SFTP 只写系统凭据录入与撤销，连接弹窗按能力提示但不暴露明文密码框", async () => {
+    const sftpId = "e".repeat(32);
+    const sftpSource = {
+      id: sftpId,
+      name: "财务SFTP",
+      protocol: "sftp" as const,
+      root: "/invoices",
+      host: "files.example.test",
+      port: 22,
+      username: "reader",
+      revision: 2,
+      connection: "auth_required",
+      sync: "idle",
+      error: "请先完成 SFTP 登录认证",
+      error_code: "auth_required",
+      auth_mode: "ssh_agent" as "ssh_agent" | "credential_password" | "credential_key",
+      has_credential: false,
+      fingerprints: [],
+      generation: "g1",
+      snapshot: "unknown",
+      last_complete_at: "2026-12-01T00:00:00Z",
+      last_verified_at: "2026-12-01T01:00:00Z",
+      cached_count: 0,
+      entry_count: 1,
+      cache_budget: 256 * 1024 ** 2,
+      modules: { company_directories: true, company_ledger: false },
+    };
+    const okJson = (body: unknown, status = 200) =>
+      new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+    const fetch = vi.fn(async (url: string, init?: RequestInit) => {
+      const path = String(url);
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (path === "/api/v1/sources") {
+        return okJson({
+          ok: true,
+          capabilities: { mounted: true, sftp_agent: true, private_key: true, password: true, remote_write: false, change_cursor: false },
+          sources: [sftpSource],
+        });
+      }
+      if (path === `/api/v1/sources/${sftpId}/credential` && method === "PUT") {
+        sftpSource.auth_mode = "credential_password";
+        sftpSource.has_credential = true;
+        sftpSource.connection = "online";
+        sftpSource.error = "";
+        sftpSource.error_code = "";
+        sftpSource.revision += 1;
+        return okJson({ ok: true, source: { ...sftpSource } });
+      }
+      if (path.startsWith(`/api/v1/sources/${sftpId}/credential?`) && method === "DELETE") {
+        sftpSource.has_credential = false;
+        sftpSource.connection = "auth_required";
+        sftpSource.error_code = "auth_required";
+        sftpSource.revision += 1;
+        return okJson({ ok: true, source: { ...sftpSource } });
+      }
+      if (path.includes("/entries")) {
+        return okJson({ source: sftpSource, items: [], count: 0, page: 1, scope: { files: 0, bytes: 0, readable_files: 0 }, breadcrumbs: [{ id: "", name: sftpSource.name }] });
+      }
+      if (path.includes("/summary")) return okJson({ available: false });
+      return okJson({ ok: true, shares: [] });
+    });
+    vi.stubGlobal("fetch", fetch);
+
+    const pinia = createPinia();
+    const wrapper = mount(ServerSourcesPanel, { props: { open: true }, global: { plugins: [pinia] } });
+    await flushPromises();
+    expect(wrapper.text()).toContain("目录：只读已接");
+    expect(wrapper.text()).toContain("需要配置或重新保存 SFTP 认证凭据");
+
+    await wrapper.findAll("button").find((b) => b.text() === "系统凭据 · 密码")!.trigger("click");
+    const pwInput = wrapper.get('input[type="password"]');
+    await pwInput.setValue("panel-secret");
+    await wrapper.findAll("button").find((b) => b.text() === "保存系统凭据")!.trigger("click");
+    await flushPromises();
+    expect((pwInput.element as HTMLInputElement).value).toBe("");
+    expect(fetch.mock.calls.some(([u, init]) => String(u).endsWith("/credential") && init?.method === "PUT")).toBe(true);
+
+    // After authentication succeeds, credential editor moves into <details class="source-settings"> and stays functional.
+    await wrapper.findAll("button").find((b) => b.text() === "撤销已存凭据")!.trigger("click");
+    await flushPromises();
+    expect(fetch.mock.calls.some(([u, init]) => String(u).includes("/credential?revision=3") && init?.method === "DELETE")).toBe(true);
+    wrapper.unmount();
+
+    const modal = mount(ServerConnectModal, {
+      props: { open: true },
+      global: { plugins: [pinia], stubs: { Teleport: true } },
+    });
+    await flushPromises();
+    await modal.findAll('[role="tab"]')[1]!.trigger("click");
+    expect(modal.text()).toContain("支持 SSH Agent 及系统凭据库托管密码或私钥");
+    expect(modal.find('input[type="password"]').exists()).toBe(false);
+    modal.unmount();
   });
 });

@@ -16,7 +16,8 @@ ROOT = Path(__file__).resolve().parents[1]
 @pytest.fixture(scope='module')
 def prototype():
     html = (ROOT / 'docs/design/workspace-sidebar-prototype.html').read_text(encoding="utf-8")
-    between = lambda start, end: html[html.index(start):html.index(end, html.index(start))]
+    def between(start, end):
+        return html[html.index(start):html.index(end, html.index(start))]
     code = '\n'.join([
         between('const COMPANIES = [', 'const N = {}'),
         between('function rng(seed)', 'const money ='),
@@ -77,11 +78,14 @@ def test_actual_prototype_settlement_each_flow_and_conservation(prototype):
 
 
 def test_actual_prototype_deduction_each_number_and_carry_month(prototype, tmp_path):
-    from invoice_hub.services.company_deduction import build_deduction_check, read_deduction_lists
+    from invoice_hub.services.company_deduction import (
+        build_deduction_check,
+        read_deduction_lists,
+    )
     from test_company_deduction import row, write_list
     for data in prototype:
         costs = invoices(data['inv'], data['company'])
-        for item, original in zip(costs, data['inv']):
+        for item, original in zip(costs, data['inv'], strict=True):
             item['invoice_type'] = '增值税专用发票' if original['special'] else '增值税普通发票'
         paths = []
         for month in sorted({r['cm'] for r in data['deduct']}):
@@ -97,6 +101,7 @@ def test_actual_prototype_deduction_each_number_and_carry_month(prototype, tmp_p
 
 def test_actual_prototype_trade_stock_quantities_and_production_cost_rules(prototype):
     from datetime import date
+
     from invoice_hub.bank.ledger import Account, Ledger
     from invoice_hub.bank.vouchers import BookedLine, goods_family
     from invoice_hub.projections.cost_analysis import ReferenceTaxProfile
@@ -105,7 +110,7 @@ def test_actual_prototype_trade_stock_quantities_and_production_cost_rules(proto
 
     for data in (d for d in prototype if d['resale']):
         purchases, sales, checks, booked, accounts = [], [], [], [], [Account('1405', '库存商品', False, True)]
-        for index, (good, opening) in enumerate(zip(data['goods'], data['open']), 1):
+        for index, (good, opening) in enumerate(zip(data['goods'], data['open'], strict=True), 1):
             code, family = f'1405{index:02}', goods_family(good[0])
             accounts.append(Account(code, family, True, True))
             booked.append(BookedLine(date(2026, 6, 30), '1', '显式合成期初', code, family,
@@ -133,8 +138,8 @@ def test_actual_prototype_trade_stock_quantities_and_production_cost_rules(proto
                 # Prototype excludes all input VAT and lets overselling produce negative
                 # stock value. Production deliberately capitalises ordinary VAT and caps
                 # cost at the available amount; independently recompute those differences.
-                extra_tax = sum((Decimal(str(l['tax'])) for v in data['inv'] if v['m'] == month and not v.get('twin')
-                                 and v['total'] is not None and not v['special'] for l in v['lines'] if l['gi'] == index), Decimal(0))
+                extra_tax = sum((Decimal(str(line['tax'])) for v in data['inv'] if v['m'] == month and not v.get('twin')
+                                 and v['total'] is not None and not v['special'] for line in v['lines'] if line['gi'] == index), Decimal(0))
                 purchase = Decimal(str(shown['ba'])) + extra_tax
                 qty = Decimal(str(shown['oq'])) + Decimal(str(shown['bq']))
                 out_qty = Decimal(str(shown['sq']))

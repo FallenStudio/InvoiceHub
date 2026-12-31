@@ -22,7 +22,7 @@
 - 监控启动接口只有在 daemon 完成首轮同步、文件事件观察器或周期兜底初始化、补漏同步并写入 `ready=true` 后才允许返回成功；不得只凭 PID/lock 报启动成功，避免文件落入“启动同步已结束、观察器尚未就绪”的空窗。
 - 监控日志必须写入 `workspace/文件变化监控日志.txt`，至少保留 `STARTUP_SYNC/EVENT_SYNC/PERIODIC_SYNC/MANUAL_EDIT_* / NOTIFY_*` 动作。
 - 监控默认同步策略为启动校验一次、文件事件 1 秒合并、60 秒轻量兜底；无变化周期不得重解析全目录。
-- Excel 手改自动同步只允许 `销售方/开票金额/发票号码` 三字段，必须记录 `MANUAL_EDIT_DETECTED`、`MANUAL_SYNC_GUARD_PASS/BLOCK`、`MANUAL_EDIT_AUTO_SYNC`。
+- Excel 手改自动同步只允许 `销售方/开票金额/发票号码` 三字段，必须记录 `MANUAL_EDIT_DETECTED`、`MANUAL_SYNC_GUARD_PASS/BLOCK`、`MANUAL_EDIT_AUTO_SYNC`；显式界面/API 手工核对（`WS-17`）覆盖全部 10 项票头字段（含 `发票类型/特定业务类型/除税价/税金`），统一经 `canonical_path()` 建键并保留 `original_fields` 快照以支持一键恢复原始识别，保存时按 `previous["source_exported"]` 透传发布完整代际（非监控本地目录零写入公司源目录）。
 - localhost 服务启动后，即使用户没有点击“启动监控”，也必须后台执行一次 `STARTUP_SYNC`：比较当前 `watch_dir` 与 `processed_files.json`、缺失汇总或成本产物、或 `projection-manifest.json` 缺失 / `parser_versions` 落后当前解析器版本时自动增量重建普通汇总和成本三件套（保留手改覆盖；重建后稳态无变化周期仍不得重解析全目录）。该动作不能阻塞 `/` 和 `/api/v1/health`。
 - 删除同步只允许删除投影记录和状态，不得删除源发票文件。
 - `server_state.json`、`browser_launch.log`、`startup_preflight.log`、`monitor_status.json` 等只作为诊断文件，不是唯一运行真值。
@@ -33,14 +33,23 @@
 
 ## 增量与远程来源约束（2026-11-19）
 
-[WS-08/09 当前实现](../../SERVER_CONNECTION_AND_CACHE_DESIGN.md)采用原始解析缓存、完整清单核对及完整代际发布。完整枚举成功才允许将删除退出投影；掉线、权限失败和挂载消失均为未知，保留上次完整快照。缓存只存原始解析，纠偏和手改在副本上执行；普通/成本候选在来源及人工版本复核后一次切换 manifest，固定导出失败按回执恢复，不覆盖未知手改。
+[WS-08/09 当前实现](../../SERVER_CONNECTION_AND_CACHE_DESIGN.md)采用原始解析缓存及完整代际发布。标准 SMB/SFTP 只有完整枚举成功才允许将删除退出投影；可续接的授权日志则须明确 tombstone。掉线、权限失败和挂载消失均为未知，保留上次完整快照。缓存只存原始解析，纠偏和手改在副本上执行；普通/成本候选在来源及人工版本复核后一次切换 manifest，固定导出失败按回执恢复，不覆盖未知手改。
 
 daemon 与手动 incremental/full/verify 共用发布流程，目录身份变化或迟到候选拒绝；无源变化仍检查公司身份依赖，到期刷新成本工作簿但不重提取原票。所有读取消费者须绑定完整代际，不得各读一个固定文件拼成快照；显式旧 CLI CSV 与资料夹索引仍是兼容文件契约。
 
 SourceProfile 的任务与 TargetProfile/monitor 独立，每源一个、全局最多两个；网络操作在可终止 worker，不持有 API 状态锁。取消/断连使迟到提交失效，重启中断明确未知，提交先落盘再更新内存指针。来源缓存只在本机，不写服务器、不切换活动监控，也不创建第二个 daemon。标准 SFTP v3 只提供弱版本，不能声称远端原子快照；真实 SMB/SFTP/SSH Agent 仍须单独验收。
 
-后续“不遍历重连”必须依据服务端可续接日志及 scope/journal 连续性；SMB 通知与标准 SFTP 不默认具备该保证。游标随完整代际共同提交，失效/断档显式回退核对，不以最后连接时间跳过变化；各模块共享一次来源同步，不各自再扫描。详见设计 §11。
+SFTP 的系统凭据在后台任务启动时从 owned backend 交给本次 worker。任务结束、失败或取消释放临时认证文件。主机密钥失败、口令拒绝或系统库不可用不产生完整代际，也不触发自动认证重试。主机身份变更后旧引用立即失效。
+
+BE-P3-03 的“不遍历重连”仅在适配器证明 scope/journal 连续时成立。候选回执不推进游标；清单与已汇总范围必须随游标一起替换。失效/断档只回退一次完整核对，不以连接时间跳过变化，核对未完成不推断删除。已知授权收缩暂停旧预览/公司读；标准 SMB/SFTP 不启用游标。详见[设计 §11](../../SERVER_CONNECTION_AND_CACHE_DESIGN.md#source-change-cursor)。
+
+BE-P3-02 公司查询从来源服务读取已发布代际。公司刷新排除已绑定的标准角色，排队的本地刷新在执行前再核对。服务器同步与本机活动 monitor 分属各自入口，离线保留完整代际并标明上次完成及核验时间。
 
 ## 公司销项缓存来源（2026-11-17）
 
 所有 daemon、后台 spawn 与手动重建入口须与 API 传递相同公司开具映射。monitor 继续只沿用可匹配当前来源的缓存，不扫描开具目录；映射变化不允许继续使用旧全局/旧公司结果。手动重新汇总才重新读取同公司开具目录，链接/缺失不回退全局。
+
+## 应用内通知替代多托盘气泡、自动拉起与无锁事件队列（2026-12-07）
+
+- `monitoring/state.py::notify_invoice_change` 禁止启动 Windows PowerShell `NotifyIcon` 气球子进程，避免在任务栏隐藏区遗留多个重复图标；统一写入 SQLite `notifications`（最多保留 200 条）并追加 `notification.created` SSE 事件（日记动作 `NOTIFY_IN_APP`），同步驱动侧栏红点、网页 favicon 徽标与 Tauri 宿主图标右上角未读计数。
+- `Handler.on_any_event` 回调保持无锁入队并在缺失原生观察器时回退 `PollingObserver`，主循环经 `_wait_for_stable_paths()` 等待文件写入稳定后执行有限重试 `(2.0, 4.0, 8.0)`；`MonitorBridge._base_env()` 将包源码根加入 `PYTHONPATH`；`api/main.py` 默认开启 `auto_start_monitor=True` 随服务拉起守护进程（测试工厂 `create_app()` 默认 `False` 隔离），切换 `watch_dir` 支持 `start_monitor: true` 自动保持监听衔接。

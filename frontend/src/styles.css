@@ -35,6 +35,8 @@ body[data-page="workspace"] { margin: 0; overflow-x: clip; }
 .shell { display: grid; grid-template-columns: 72px 1fr; min-height: 100vh; }
 .rail { display: flex; flex-direction: column; align-items: stretch; gap: 2px; padding: 12px 6px; border-right: 1px solid var(--line); position: sticky; top: 0; height: 100vh; min-width: 0; background: var(--surface); }
 .brand { font-weight: 800; font-size: 22px; padding: 4px 0 14px; text-align: center; cursor: default; user-select: none; }
+.brand--custom-icon { padding: 0; background: transparent; }
+.brand__img { width: 100%; height: 100%; display: block; object-fit: contain; pointer-events: none; user-select: none; }
 .rail-link { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 7px 2px; border-radius: 8px; color: inherit; text-decoration: none; font-size: 12px; text-align: center; }
 .rail-icon { font-size: 17px; line-height: 1; }
 .rail-link:hover { background: var(--line); }
@@ -180,7 +182,8 @@ button.link { border: 0; background: none; padding: 0 2px; color: inherit; curso
 .ws-live { flex: 0 0 auto; width: 8px; height: 8px; border-radius: 50%; background: var(--green); display: inline-block; }
 .ws-live--off { background: var(--line); }
 .ws-more, .ws-compare { border: 0; padding: 2px 6px; font-size: 13px; opacity: 0; flex: 0 0 auto; }
-#app .ws-compare { font-size: 12px; background: var(--accent); color: var(--ws-accent-ink); opacity: 1; margin-right: 2px; }
+#app .ws-compare { font-size: 11.5px; background: var(--ws-selected); color: var(--text); border: 1px solid color-mix(in srgb, var(--ws-active-line, var(--line)) 78%, var(--line)); opacity: 1; margin-right: 6px; }
+#app .ws-compare:hover:not(:disabled), #app .ws-compare:focus-visible { background: var(--accent); border-color: var(--ws-lime-deep, var(--accent)); color: var(--ws-accent-ink); }
 .ws-row:hover .ws-more, .ws-row:focus-within .ws-more { opacity: 1; }
 .ws-status { margin: 0; padding: 6px 8px; font-size: 12px; color: var(--muted); display: flex; gap: 6px; align-items: center; border-top: 1px solid var(--line); min-width: 0; }
 .ws-status__text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
@@ -206,9 +209,9 @@ button.link { border: 0; background: none; padding: 0 2px; color: inherit; curso
 .ws-tab__close { border: 0; padding: 2px 8px; color: var(--muted); }
 .ws-tab__close:hover { color: var(--ink); }
 .ws-content { padding: 20px 28px; min-width: 0; }
-.ws-start { max-width: 640px; padding: 48px 0; }
+.ws-start { max-width: 1180px; width: 100%; margin: 0 auto; padding: 12px 0 40px; }
 .ws-backdrop { display: none; }
-.ws-start h1 { margin: 0 0 8px; }
+.ws-start h1 { margin: 0; }
 @media (max-width: 899px) {
   .ws-home { grid-template-columns: minmax(0, 1fr); }
   .ws-sidebar { display: none; position: fixed; z-index: 35; left: 0; top: 0; width: min(320px, 88vw); box-shadow: 0 0 40px rgba(0, 0, 0, 0.2); }
@@ -342,7 +345,9 @@ button.link { border: 0; background: none; padding: 0 2px; color: inherit; curso
 .temporary-preview__content[data-zoom="large"] img { min-width: 1000px; }
 .temporary-preview__content pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: 12px; margin: 0; }
 
-html[data-active-skin="animal-island"] { --ws-accent-ink: #fff8db; }
+/* BUG-09: the cream accent ink on animal-island's teal accent was 3.1:1. Use the
+   theme's ink night so active navigation/selected states clear 4.5:1. */
+html[data-active-skin="animal-island"] { --ws-accent-ink: #10111a; }
 /* These Vue badges have different names from the classic templates. Use the skin
    palette for their status meaning while leaving invoice images and paper white. */
 html[data-active-skin] #app .invoice-type--special { color: var(--teal, var(--primary)); background: color-mix(in srgb, var(--teal, var(--primary)) 12%, var(--surface)); border-color: var(--line); }

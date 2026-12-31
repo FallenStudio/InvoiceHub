@@ -1,9 +1,41 @@
 from __future__ import annotations
 
+import hashlib
+import json
+import zipfile
+from pathlib import Path
+
+import pytest
+
+from invoice_hub.release.build_manifest import write_build_manifest
+from invoice_hub.release.package_manifest import build_package_manifest_payload
+from invoice_hub.release.runtime_manifest import write_runtime_manifest
+from invoice_hub.release.sbom import write_sbom
+from invoice_hub.release.verify_tauri_windows_portable import (
+    ARCHIVE_NAME,
+    CORE_DIRECTORY_NAME,
+    FILES_MANIFEST_NAME,
+    HOST_MANIFEST_NAME,
+    HOST_NAME,
+    RECEIPT_VERIFIER,
+    SBOM_PATH,
+    TauriWindowsPortableVerificationError,
+    validate_tauri_windows_receipt,
+    verify_tauri_windows_portable,
+)
+from invoice_hub.services.ofd_rendering import COMPONENT_SOURCE_FINGERPRINT
+from invoice_hub.version import (
+    PRODUCT_VERSION,
+    RELEASE_PYTHON_VERSION,
+    WINDOWS_PACKAGE_ID,
+)
+from invoice_hub.website import WEBSITE_BUILD_INPUTS, copy_website
+
 
 def test_stage_publish_retries_only_bounded_windows_sharing_errors(monkeypatch, tmp_path):
     import runpy
     from pathlib import Path
+
     import pytest
 
     module = runpy.run_path(str(Path(__file__).resolve().parents[1] / "scripts/dev/tauri_windows_portable.py"))
@@ -37,7 +69,7 @@ def test_stage_publish_retries_only_bounded_windows_sharing_errors(monkeypatch, 
         def fail(path, target):
             calls.append(1)
             error = OSError("synthetic failure")
-            error.winerror = code
+            error.winerror = code  # noqa: B023 -- called within this iteration
             raise error
 
         monkeypatch.setattr(Path, "rename", fail)
@@ -45,34 +77,6 @@ def test_stage_publish_retries_only_bounded_windows_sharing_errors(monkeypatch, 
             publish(tmp_path / (str(code) + "-stage"), source)
         assert len(calls) == expected
         assert source.is_dir()
-
-import hashlib
-import json
-import zipfile
-from pathlib import Path
-
-import pytest
-
-from invoice_hub.release.build_manifest import write_build_manifest
-from invoice_hub.release.package_manifest import build_package_manifest_payload
-from invoice_hub.release.runtime_manifest import write_runtime_manifest
-from invoice_hub.release.sbom import write_sbom
-from invoice_hub.release.verify_tauri_windows_portable import (
-    ARCHIVE_NAME,
-    CORE_DIRECTORY_NAME,
-    FILES_MANIFEST_NAME,
-    HOST_MANIFEST_NAME,
-    HOST_NAME,
-    RECEIPT_VERIFIER,
-    SBOM_PATH,
-    TauriWindowsPortableVerificationError,
-    validate_tauri_windows_receipt,
-    verify_tauri_windows_portable,
-)
-from invoice_hub.services.ofd_rendering import COMPONENT_SOURCE_FINGERPRINT
-from invoice_hub.version import PRODUCT_VERSION, RELEASE_PYTHON_VERSION, WINDOWS_PACKAGE_ID
-from invoice_hub.website import WEBSITE_BUILD_INPUTS, copy_website
-
 
 SOURCE_COMMIT = "a" * 40
 
@@ -126,6 +130,7 @@ def _valid_archive(tmp_path: Path) -> tuple[Path, Path]:
     (core / "docs/jierui/README.md").write_text("synthetic fixture\n", encoding="utf-8")
     (core / "scripts/tools").mkdir(parents=True)
     (core / "scripts/tools/jierui_voucher_import.py").write_text("print('fixture')\n", encoding="utf-8")
+    (core / "scripts/tools/invoicehub.py").write_text("print('synthetic CLI fixture')\n", encoding="utf-8")
     (core / "pyproject.toml").write_text("[project]\nname='fixture'\n", encoding="utf-8")
     lock = core / "requirements/windows-x64-py314.lock"
     lock.parent.mkdir()
@@ -200,6 +205,8 @@ def _valid_archive(tmp_path: Path) -> tuple[Path, Path]:
     }
     _write_json(root / HOST_MANIFEST_NAME, host_manifest)
     (root / "LICENSE").write_text("AGPL fixture\n", encoding="utf-8")
+    (root / "NOTICE").write_text("NOTICE fixture\n", encoding="utf-8")
+    (root / "PRIVACY.md").write_text("PRIVACY fixture\n", encoding="utf-8")
     (root / "THIRD_PARTY_NOTICES.md").write_text("fixture notices\n", encoding="utf-8")
     archive = tmp_path / ARCHIVE_NAME
     _write_archive(archive, _archive_files(root))

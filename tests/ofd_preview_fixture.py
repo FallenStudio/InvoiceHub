@@ -2,6 +2,7 @@
 import io
 import zipfile
 from pathlib import Path
+
 from PIL import Image, ImageDraw
 
 NS = 'xmlns:ofd="http://www.ofdspec.org/2016"'

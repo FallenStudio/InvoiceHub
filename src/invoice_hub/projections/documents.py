@@ -6,7 +6,7 @@ import re
 import unicodedata
 from collections import Counter
 from copy import copy
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Iterable
@@ -19,7 +19,6 @@ from openpyxl.worksheet.properties import PageSetupProperties
 
 from invoice_hub.extraction import extract_invoice_record, supported_invoice_files
 from invoice_hub.projections.cost_analysis import analyze_cost_invoice
-
 
 DOCUMENT_TEMPLATE_DIR = Path(__file__).resolve().parent / "document_templates"
 INBOUND_TEMPLATE_PATH = DOCUMENT_TEMPLATE_DIR / "电子入库单模板.xlsx"
@@ -92,7 +91,8 @@ def _inbound_detail_rows(rows: list[dict]) -> list[dict]:
         return rows
     # Repeated lines inside one source are real detail rows. Only identical complete
     # source groups may collapse; different groups require review, never summation.
-    signature = lambda group: Counter(tuple(sorted((key, str(value)) for key, value in row.items() if key != "源文件")) for row in group)
+    def signature(group):
+        return Counter(tuple(sorted((key, str(value)) for key, value in row.items() if key != "源文件")) for row in group)
     selected = next(iter(sources.values()))
     expected = signature(selected)
     if any(signature(group) != expected for group in sources.values()):

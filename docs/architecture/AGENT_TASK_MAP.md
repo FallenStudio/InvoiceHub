@@ -1,19 +1,136 @@
 # InvoiceHub Agent 工程任务导航
 
-> **按当前状态导航**（历史开发日志已统一收拢至 [CHANGELOG.md](../../CHANGELOG.md)，本页按问题直接定位修改入口与最低验收）
+[开工](#task-start) · [按问题查找](#quick-lookup) · [收尾与补漏](#task-closeout) · [跨线程接手](#task-handoff) · [开发架构](../DEVELOPMENT_ARCHITECTURE.md) · [文档导航](../README.md)
+
+## 2026-12-30 全系统可视化导览、多标签独立滚动与走查增强（BK-02 / COST-10 / WS-20~23 / AGENT-05）
+
+先读[设计标准](../design/WORKSPACE_UI_STANDARD.md)、[页面规则](rules/WEB_UI.md)、[做账规则](rules/BOOKKEEPING.md)与[成本规则](rules/COST_ANALYSIS.md)。后端从 `src/invoice_hub/services/company_payroll_template.py`、`src/invoice_hub/services/cost_ledgers.py`、`src/invoice_hub/services/company_ledger.py`、`src/invoice_hub/services/company_views.py` 与 `src/invoice_hub/api/routes/{company_workspace,companies}.py` 进入；前端从 `frontend/src/guides/{guideRegistry,guideContext,guide.css}`、`frontend/src/composables/useGuideTour.ts`、`frontend/src/components/guide/*`、`frontend/src/views/HomeView.vue`、`frontend/src/components/{CompanyPanel,CompanyDirectories,FolderGuide,LedgerGuide,CompanyPayroll,CompanySalary,CostLedgers,DirectoryInvoices,WorkspaceSettings,SettingsAgentPanel}.vue` 进入。最低回归：`vue-tsc --noEmit`、全量 Vitest（含 `guide-and-ux-wave.spec.ts`、`company-setup.spec.ts`、`companies.spec.ts`、`home-tasks.spec.ts`、`cost-workbench.spec.ts`、`settings.spec.ts`）、`vite build`、`tests/test_company_payroll_template.py`、`tests/test_cost_workbench.py`、`tests/test_company_{ledger,views}.py`、`tests/test_{workspace_frontend,frontend_contract,api_contract,development_documentation}.py`、`ruff check` 及隔离 Chrome E2E（`wave4_native_skins_e2e.mjs`、`month_review_e2e.mjs`、`wave0_ux_e2e.mjs`）。
+
+## 2026-12-29/30 首页清空标签页、多布局日历与日程/截止待办（`home_tasks`）
+
+先读[设计标准](../design/WORKSPACE_UI_STANDARD.md)、[页面规则](rules/WEB_UI.md)、[接口与流程](INTERFACES_AND_FLOWS.md)与[数据与算法](DATA_AND_ALGORITHMS.md)。后端独立库与接口从 `src/invoice_hub/services/home_tasks.py`、`src/invoice_hub/api/routes/home_tasks.py`、`src/invoice_hub/api/app.py` 进入；前端从 `frontend/src/homeTasksMarkdown.ts`、`frontend/src/homeLayout.ts`、`frontend/src/stores/homeTasks.ts`、`frontend/src/stores/workspace.ts`、`frontend/src/components/{HomeTaskBoard,HomeMarkdownText,TaxFilingCalendarCard}.vue`、`frontend/src/views/HomeView.vue`、`frontend/src/App.vue`、`frontend/src/prototype.css` 及 `web/static/skins/{ink-pulse,animal-island}/skin.css` 进入。最低回归：`vue-tsc --noEmit`、全量 Vitest（含 `home-tasks.spec.ts`、`app.spec.ts`、`tax-kb.spec.ts`、`toast-snackbar-tooltip.spec.ts`）、`vite build`、`tests/test_home_tasks.py`、`test_api_contract.py`、`test_workspace_frontend.py`、`test_frontend_contract.py`、`test_development_documentation.py`、`ruff check`，以及隔离 Chrome E2E（`wave4_native_skins_e2e.mjs`、`wave0_ux_e2e.mjs`）。
+
+## 2026-12-29 工作区导航、银行工作台与独立月度核对（M0a–M3）
+
+跨公司、跨期与核对结果的展示见[页面衔接](INTERFACES_AND_FLOWS.md#workspace-evidence)。同时核查 `WorkspaceConsistency.vue`、`company_views.py`、`EtaxDesk.vue`。回归补跑 `frontend/tests/{typography-and-overview,wave4-native-modules,etax-readonly,home-tasks}.spec.ts`、`tests/test_{company_views,company_bank,invoice_review_and_consistency,etax_readonly}.py` 与[浏览器专项](../BROWSER_E2E.md)。运行完整 pytest 时按 CI 将项目的 `src` 绝对路径传入 `PYTHONPATH`，使临时识别的独立子进程也能导入业务包。
+
+先读[设计标准](../design/WORKSPACE_UI_STANDARD.md)与[页面规则](rules/WEB_UI.md)。导航与单宿主改动从 `modules.ts`、`router.ts`、`App.vue`、`WorkspaceSidebar.vue`、`CompanyBusinessHost.vue`、`stores/{companies,workspace}.ts` 进入；银行工作台改动从 `services/company_bank_{transactions,previews,layouts}.py`、`api/routes/companies.py`、`api/preview.ts`、`SourcePreview.vue` 与 `Bank*.vue` 进入；总览与月度核对从 `CompanyOverview.vue`、`composables/useMonthReview.ts`、`MonthReview*.vue` 与 `CompanyVouchers.vue` 进入。最低回归：`vue-tsc --noEmit`、全量 Vitest（含 `workspace-company-context`、`workspace-route-compat`、`business-host-singleton`、`bank-workspace`、`bank-preview`、`month-review`、`month-review-navigation`）、`vite build`、`tests/test_company_bank_{transactions,previews}.py`、`test_company_bank.py`、`test_company_receipts.py`、`test_workspace_frontend.py`、`test_frontend_contract.py`、`test_api_contract.py`、`test_tauri_lifecycle_contract.py`，以及隔离 Chrome E2E（`month_review_e2e.mjs`、`wave0_ux_e2e.mjs`、`n1_automation_agent_e2e.mjs`、`wave4_native_skins_e2e.mjs`）。
+
+<a id="task-auto-03c"></a>
+
+## 2026-12-22 完整票号与供应商明细核对
+
+[AUTO-03C-6a](../PRODUCT_BACKLOG.md#auto-03c) 读[做账](rules/BOOKKEEPING.md)与[页面](rules/WEB_UI.md)。从 CompanyVouchers 的 appendNumber 到既有保存和读回，独立明细见 [核对脚本](INTERFACES_AND_FLOWS.md#voucher-import-check)。短测 test_voucher_import_check、test_voucher_pipeline 的读回路径、workspace-p3.spec.ts、类型、构建、voucher_pipeline_e2e.mjs。检查同税额、前导零、放弃修改及供应商匹配歧义。
+
+## 2026-12-22 捷锐导出与序时账隔离核对
+
+[AUTO-03C-6](../PRODUCT_BACKLOG.md#auto-03c) 读[做账](rules/BOOKKEEPING.md)。从 `company_vouchers.export_draft`、`jierui.export`、`review_record.snapshot` 到 [离线核对](INTERFACES_AND_FLOWS.md#voucher-import-check)，再看 `vouchers.load_booked` 和 `already_booked`。运行 `tests/test_voucher_import_check.py`、`test_voucher_pipeline.py`、`test_company_voucher_generate.py`、`test_company_vouchers.py`、`test_export_profiles.py` 和下方 10.2、10.3 的做账与银行回归。核对空账、接号、换序、辅助证据缺失、分录错位、部分或重复批次、整月读回及同税额保护。隔离演练不操作外部系统。
+
+## 2026-12-22 月末结账前核查
+
+[AUTO-03C-5](../PRODUCT_BACKLOG.md#auto-03c) 读[做账](rules/BOOKKEEPING.md)、[页面](rules/WEB_UI.md)、[成本](rules/COST_ANALYSIS.md)和[监控](rules/MONITORING.md)。从 `MonthClose.vue`、`MonthReview.vue`、`CompanyVouchers.vue` 到 `companies.py`、`company_month_close.py`、`company_voucher_sources.py` 和 `company_voucher_versions.py`。沿用下方凭证流水线及月度核对回归。加测 `test_voucher_pipeline.py -k month_close`、`test_company_month_review.py`、`test_source_bindings.py`、`month-review.spec.ts`、`workspace-p3.spec.ts`。核对无表、多表、空月份、资料缺口、失效分摊、跨表更正、换表冲突、过期响应及未保存保护。用 `voucher_pipeline_e2e.mjs` 与 `month_review_e2e.mjs` 从两处入口走查反查和重新核验。
+
+## 2026-12-22 人工科目建议与分歧复核
+
+[AUTO-03C-4](../PRODUCT_BACKLOG.md#auto-03c) 读[做账](rules/BOOKKEEPING.md)和[页面](rules/WEB_UI.md)。从 `company_voucher_review`、`company_voucher_habits`、`jierui.export` 到 `company_vouchers` 和 `CompanyVouchers.vue`。沿用下方凭证回归。加测仅人工修改且成功导出才记录、预览与重试、跨月更正、缺表及路径越界、同一往来多科目、科目停用、不同供应商、采购映射和还原。运行 `workspace-p3.spec.ts` 与 `voucher_pipeline_e2e.mjs` 核对宽窄屏填入、清空供应商提示和放弃改动。
+
+## 2026-12-22 多账户、多税种与跨期冲销凭证
+
+[AUTO-03C-3](../PRODUCT_BACKLOG.md#auto-03c) 读[做账](rules/BOOKKEEPING.md)和[页面](rules/WEB_UI.md)。由 `bank.checks`、`bank.matching`、`bank.classify` 到 `bank.voucher_checks`、`bank.vouchers`，由 `company_voucher_sources` 到 `jierui.export`。沿用下节回归范围。加测多户同额、内部转账、缺单、旧手续费、混合税费、跨期勾选、红蓝票全额和部分冲销、原始成本与导出前置关系。
+
+## 2026-12-21 凭证审核体验与生成准确性
+
+[AUTO-03C-1/2](../PRODUCT_BACKLOG.md#auto-03c) 读[做账](rules/BOOKKEEPING.md)和[页面](rules/WEB_UI.md)。从 `CompanyVouchers`、`company_vouchers`、`company_voucher_sources`、`bank.vouchers`、`bank.ledger`、`bank.classify`、`jierui.export_matches` 进入。最低回归凭证流水线、公司草稿生成与审核、月度核对、银行底稿和导出格式、工作区、API 与前端契约、前端类型、全量单元测试和构建。用 `voucher_pipeline_e2e.mjs`、`month_review_e2e.mjs` 和 `workspace_p3_e2e.mjs` 检查筛选、连续审核、来源与更正、分月预览和移动端交互。
+
+## 2026-12-21 凭证备份空间与历史核查
+
+[AUTO-03B-8](../PRODUCT_BACKLOG.md#auto-03b) 读[做账](rules/BOOKKEEPING.md)与[页面](rules/WEB_UI.md)。从 `CompanyVouchers`、`VoucherArchive`、公司路由到 `company_voucher_archive.inventory`。最低覆盖 `tests/test_voucher_pipeline.py`、`tests/test_source_bindings.py`、公司草稿、API、静态页面契约、工作区前端（含 `tests/test_workspace_frontend.py::test_workspace_internal_checks_are_not_business_labels`）、类型检查、构建与 `scripts/dev/voucher_pipeline_e2e.mjs`，检查公司切换、无表中断、部分统计、千批翻页、同名核查与恢复边界。调整其他页面文案还须回归对应确认请求及浏览器场景。
+
+## 2026-12-21 配套文件备份与人工确认恢复
+
+[AUTO-03B-7](../PRODUCT_BACKLOG.md#auto-03b) 读[做账](rules/BOOKKEEPING.md)和[页面](rules/WEB_UI.md)规则。由 `CompanyVouchers`、`VoucherRecovery` 经 `companies`、`company_views` 到 `company_vouchers.recover_metadata`、`company_voucher_publication.Recovery`。沿用下节凭证、工作区、月度核对回归，增加 `tests/test_company_views.py`、`tests/test_source_bindings.py`、`tests/test_voucher_pipeline.py` 的恢复、重连及写满场景、`frontend/tests/workspace-p3.spec.ts` 的首次中断和切换公司。运行 `scripts/dev/voucher_pipeline_e2e.mjs`，检查 1440/390 像素、旧记录、确认前无写入、确认后仅参数改变。
+
+## 2026-12-21 凭证发布中断与重连核查
+
+[AUTO-03B-6](../PRODUCT_BACKLOG.md#auto-03b) 读[做账](rules/BOOKKEEPING.md)和[页面](rules/WEB_UI.md)规则。审核表、生成参数和改期中断从 `company_voucher_publication`、`company_vouchers.generate_draft/check_publication`、`company_month_review.attach_vouchers` 和 `CompanyVouchers.vue` 进入。沿用下节回归范围，增加 `tests/test_company_month_review.py`、`test_reconnect_checks_whole_publication`、`test_generation_parameters_interrupted_and_invalid_marker`、首次生成中断与记录写满。无头 Chrome 检查版本不一致时历史备份可查、审批入口收起。Windows 句柄专项在临时公司测试保存、重生成、改期和参数文件占用，禁止以其他平台跳过为通过。
+
+大表回归使用 `python -B scripts/dev/voucher_workbook_benchmark.py --invoices 1500 --events 6 --first-events 100`。实际网络盘须使用专门授权的隔离临时目录，逐项核对替换前后断连、重连与外部另存。故障注入与挂载盘实测分开记录。
+
+## 2026-12-21 凭证连续翻页与写入中断核对
+
+[AUTO-03B-5](../PRODUCT_BACKLOG.md#auto-03b) 先读[做账](rules/BOOKKEEPING.md)和[页面](rules/WEB_UI.md)规则。定位 `company_views.voucher_history`、`company_voucher_versions.HistoryCache`、`company_vouchers.draft_history/_published` 与 `CompanyVouchers.vue`。最低运行 `tests/test_voucher_pipeline.py`、公司草稿读写和生成、银行凭证、`frontend/tests/workspace-p3.spec.ts`、类型检查、构建、凭证流水线及月度核对浏览器走查。重点检查命中时换表、跨公司与备份隔离、同版本并发、占用、写满、回执丢失和只查不重放。
+
+安装项目测试依赖后，使用 `python -B scripts/dev/voucher_workbook_benchmark.py --pages-only --invoices 200 --events 100` 测连续五页。可选 `--libreoffice`。Windows 单独运行 `python -m pytest tests/test_voucher_pipeline.py -k windows_open_handle`，在其他平台会跳过。真实网络盘需独立隔离目录，不在真实公司目录试断写。
+
+## 2026-12-21 大型凭证工作簿稳定性
+
+[AUTO-03B-4](../PRODUCT_BACKLOG.md#auto-03b) 先读[做账规则](rules/BOOKKEEPING.md)，定位 `jierui.read_review_xlsx/write_review_xlsx`、`review_record`、`company_vouchers`、`company_voucher_rows`、`company_voucher_versions` 与 `company_month_review`。最低回归凭证流水线、公司草稿生成和读写、月度核对、银行凭证与底稿、凭证浏览器走查和月度核对走查。重点核对写入末段冲突、记录缺段、异常备份、手改与撤销。
+
+安装项目测试依赖后在 macOS 或 Linux 运行 `PYTHONPATH=src python -B scripts/dev/voucher_workbook_benchmark.py`。有 `soffice` 时加 `--libreoffice`，多凭证样本加 `--invoices 1500 --events 6 --escapes`。每个操作单独启动进程，耗时从接口调用前计，峰值为整个子进程最大常驻内存。用合成凭证逐项比对，耗时只作观察，不能用单次计时设硬门槛。Excel 与 WPS 桌面版需分别用隔离副本手动复测。
+
+## 2026-12-21 复核记录分页与损坏审核表核查
+
+[AUTO-03B-3](../PRODUCT_BACKLOG.md#auto-03b) 先读[做账](rules/BOOKKEEPING.md)与[页面](rules/WEB_UI.md)规则。`VoucherHistory`、`VoucherBackups` → 公司路由 → `draft_history`、`company_voucher_versions`、`read_review_xlsx`。最低回归 `tests/test_voucher_pipeline.py`（加 `-s -k many_long` 查看读取峰值与响应体积）、公司草稿、银行凭证、`frontend/tests/companies.spec.ts`、`frontend/tests/workspace-p3.spec.ts`、类型检查、构建与 `scripts/dev/voucher_pipeline_e2e.mjs`。检查文件冲突、备份只读、长历史翻页、窄屏借贷与 Esc 返回。
+
+## 2026-12-21 跨表差异与单张凭证恢复
+
+[AUTO-03B-1/2](../PRODUCT_BACKLOG.md#auto-03b) 读[做账](rules/BOOKKEEPING.md)与[页面](rules/WEB_UI.md)。从 `VoucherVersions`、`CompanyVouchers` 经公司路由到 `company_voucher_versions` 及审核表读写。最低运行 `tests/test_voucher_pipeline.py`、公司草稿与银行凭证测试、`frontend/tests/workspace-p3.spec.ts`、类型检查、构建与 `scripts/dev/voucher_pipeline_e2e.mjs`。检查跨期、过期、标记、备份失败、长历史和导出边界。
+
+## 2026-12-20 凭证异常处理、复核历史与导出更正
+
+[AUTO-03B](../PRODUCT_BACKLOG.md#auto-03b) 先读[做账规则](rules/BOOKKEEPING.md)和[页面规则](rules/WEB_UI.md)。从 `CompanyVouchers`、`VoucherReview` 到 `company_vouchers`、`company_voucher_review`、`review_record`、`jierui`。最低覆盖 `tests/test_voucher_pipeline.py`、公司凭证生成与读写、银行导出、`frontend/tests/workspace-p3.spec.ts` 和 `scripts/dev/voucher_pipeline_e2e.mjs`。跨月跳转与弹窗另回归 `month_review_e2e.mjs` 和 `workspace_p3_e2e.mjs`。
+
+## 2026-12-20 自动化凭证与当期来源核对
+
+[AUTO-03A](../PRODUCT_BACKLOG.md#auto-03-monthly-review) 先读[做账](rules/BOOKKEEPING.md)和[页面](rules/WEB_UI.md)规则。从 company_voucher_sources、company_vouchers、bank.vouchers、bank.jierui 和 CompanyVouchers 进入。最低覆盖 test_voucher_pipeline、test_company_views、test_company_vouchers、test_bank_vouchers、test_company_month_review、test_workspace_p3、前端类型与测试、构建和 voucher_pipeline_e2e.mjs。检查原票、回单、借贷金额、返回上下文和实际写出的月份。
+
+## 2026-12-19 月度核对、收付款分摊与凭证追溯
+
+[WS-16](../PRODUCT_BACKLOG.md#ws-16) 从 `MonthReview`、`PaymentAllocation`、`SalePlanLookup` 和 `companies.py` 进入。联动 `company_month_review`、`company_views`、`company_settlement`、`company_receipts`、`company_deduction` 与 `source_move`。先读[做账](rules/BOOKKEEPING.md)、[页面](rules/WEB_UI.md)、[成本](rules/COST_ANALYSIS.md)及[监控](rules/MONITORING.md)规则。最低运行 `test_company_month_review`、`test_company_settlement`、`test_company_views`、`test_source_move`、`test_workspace_p3`、`test_invoicing_workflow`、`month-review.spec.ts` 和下列月度回归。在隔离公司检查刷新后分摊、撤回、归期、按项目反查及五种外观双尺寸，核对原件与审核表未变化。`invoicing_drafts_e2e.mjs` 在回执生成后导入一张同票号异数量的合成销项票，核对历史计划入口及只读差异。
+
+## 2026-12-18 月度资料核对与开票衔接
+
+从 MonthReview、SourceCoverage、CompanyPayroll、DirectoryPanel、InvoicePreviewZoomStage 和 CostCart → DraftDesk 进入。联动公司检测、属期与银行版式、预览任务、单票只读候选。遵守页面、做账、成本与监控规则。最低回归 test_company_setup、test_company_payroll、test_file_preview、test_workspace_search_and_files、test_invoicing_workflow、文档与前端契约、全量 Vitest、类型检查和构建。用 scripts/dev 下 month_review_e2e、workspace_p3_e2e、cost_v2_e2e、invoicing_drafts_e2e、classic_home_e2e、wave4_native_skins_e2e 核对隔离公司与各外观。
+
+2026-12-15/16 收口（`codex/v1.2-closure`，已合流本地 N2）：成本参考状态/空白分组见 `test_summary_and_costs`；公司三字段与公司级解读笔记（该次收口为 20 条路由，当前开发线含目录共 21 条，含只读来源拦截、共享写锁、回收站禁永久删除与前端显式作用域/弹窗快照）见 `api/routes/tax_kb.py`；单票 `storage` fail-closed 容量与原子预检历史卷在 `services/invoicing_staging.py`；三类辅助模板（防公式注入与 `all_text` 读回）在 `invoicing/templates.py`；装饰皮肤 `:where` 隔离与五外观 Chrome 回归见 `scripts/dev/cost_v2_e2e.mjs` / `wave4_native_skins_e2e.mjs` / `classic_home_e2e.mjs`。最低跑相关 pytest、全量 Vitest、`vue-tsc`、`vite build`、`ruff check src tests scripts` 与 `mypy`（含 `check_untyped_defs = true`）。
+
+2026-12-14 [统一成本工作台](INTERFACES_AND_FLOWS.md#cost-wave2)先读[页面](rules/WEB_UI.md)、[成本](rules/COST_ANALYSIS.md)及[设计标准](../design/WORKSPACE_UI_STANDARD.md)。从 `CompanyCostsV2` 定位 `CostLedgers/CostEvidence/CostEdit/CostCart/CostRules`。核对版本、公司隔离、只读来源、双模板与未知写入回读。最低执行前端类型检查、全量 Vitest、构建、`test_workspace_frontend.py`、`test_frontend_contract.py`、`test_browser_e2e.py`、文档契约及 `scripts/dev/cost_v2_e2e.mjs` 五外观双尺寸。
+
+连接外部客户端见[配对与自检](../AGENT_ACCESS_DESIGN.md#connect)。本页面向维护代码和文档的 Agent。
+
+<a id="task-start"></a>
+
+## 新任务与接手
+
+1. 完整读 [AGENTS.md](../../AGENTS.md)。先执行 `git status --short --branch --ignored` 和 `git rev-parse HEAD main`，记录工作树、起点与已有修改。涉及已发布或待开发状态时，对照[实现状态](../../IMPLEMENTATION_STATUS.md)、[分支归属](../BRANCH_STATUS.md)、本地源码和测试，区分发布版、集成分支与未提交改动。
+2. 接手时按[交接协议](../AGENT_HANDOFF.md)读取明确任务的摘要，按需展开约束和未完成项。认领后对照实际差异，先核对上轮缺失的文档与验证。新改动任务在编辑前登记本工作树，保留首次快照。只读问答无需新建记录。
+3. 按下表选择所有命中项，完整读对应规则和任务行。跨模块、架构、数据链、启动、监控或发布任务先读[架构总入口](../DEVELOPMENT_ARCHITECTURE.md)。按 AGENTS 要求补齐真值文档，列明上下游、需保留的行为和最低验收范围。范围扩大时补读。
+4. 在[收尾清单](#task-closeout)选出本次要同步的文档。修改时一并回填，交接或结束前按实际差异复核。
+
+<a id="task-etax"></a>
+
+## 电税只读前后端（AUTO-04 / BE-P4-06）
+
+前端从 `AutomationEtaxReadonlyView`、`etax/EtaxDesk`、`etax/useEtax.ts` 与 `api/etaxReadonly.ts` 进入，核对公司隔离、服务器来源禁写、缺清单不冒零、异常红灯不可绕过、身份切换 409 熔断、预览失效与超时/冲突只读查 `applied_previews` 恢复。后端从 [etax 接口](INTERFACES_AND_FLOWS.md#etax-flow) 进入 `EtaxReadonlyService`，联动公司账簿、抵扣、凭证、B8、工资社保与 TAX-01 cache.search。最低执行前端类型检查、全量 Vitest（含 `etax-readonly.spec.ts`）、构建、`scripts/dev/etax_readonly_e2e.mjs`（三外观双尺寸）及 `test_etax_readonly`、`test_workspace_frontend`、`test_frontend_contract`、`test_browser_e2e`、`test_workspace_p2`、`test_company_salary`、`test_tax_kb`、`test_appstate_service_wiring`、`test_api_contract`、`test_development_documentation` 和 Ruff、compileall、差异检查。
 
 <a id="quick-lookup"></a>
 
 ## 按问题快速定位
 
-每个任务先完整读取 [AGENTS.md](../../AGENTS.md)，再从下表选择全部命中项。**功能规则页是强制约束，任务行提供代码符号、联动范围与最低验收；两者都要读取。** 架构、数据链、跨模块、启动、监控和发布任务还须读取 [架构总入口](../DEVELOPMENT_ARCHITECTURE.md)。目录/配置任务同时核对 [目录规则](FILE_MAP.md#directory-rules)，Git 操作另读 [Git 细则](../GIT_BRANCH_WORKTREE_FORK_GUIDE.md#git-rules)。
+从[开工步骤](#task-start)进入。目录与配置任务同时核对[目录规则](FILE_MAP.md#directory-rules)。Git 操作另读 [Git 细则](../GIT_BRANCH_WORKTREE_FORK_GUIDE.md#git-rules)。
 
 | 问题/改动关键词 | 必须读取的功能规则 | 代码、联动与验收入口 |
 |---|---|---|
-| 建议与反馈、Issue、中转、About 技术详情 | [页面](rules/WEB_UI.md)、[反馈设计](../FEEDBACK_DESIGN.md) | 本页“2026-11-19 应用内建议与反馈” |
-| 税务计算器、公司绑定、规则包、政策来源、征期与申报表映射、D0—D5 | [税务设计](rules/TAX_WORKBENCH.md) | [税务计算器与公司资料设计入口（2026-09-11）](#task-tax) |
+| 电税只读、预填分差、异常凭证与回写（AUTO-04） | [税务](rules/TAX_WORKBENCH.md)、[做账](rules/BOOKKEEPING.md) | [电税只读前后端](#task-etax) |
+| Agent MCP、CLI、配对/吊销、访问规则、授权等待、脱敏、客户端适配器、预制任务与回执、事件等待/订阅、审计与 Vue 管理/审批界面（BE-P4-01/02 + N1-2） | [Agent 接入](rules/AGENT_ACCESS.md)、[做账](rules/BOOKKEEPING.md)、[页面/API](rules/WEB_UI.md)、[发行](rules/RELEASE.md) | [本机 Agent 网关](#task-agent-access) |
+| 开源支持、陪伴天数与二维码（WS-18） | [页面](rules/WEB_UI.md)、[设计](../SPONSOR_DONATION_DESIGN.md) | [设置](#task-settings)、[官网](#task-website)、[工作区](#task-workspace-frontend) |
+| 建议与反馈、Issue、中转、About 技术详情、关于页升级/隐私/致谢/诊断脱敏（`WS-14`） | [页面](rules/WEB_UI.md)、[反馈设计](../FEEDBACK_DESIGN.md)、[设置与关于架构设计](../SETTINGS_ARCHITECTURE_DESIGN.md#ws-14-about-design) | 本页“2026-11-19 应用内建议与反馈”、[8. 设置、偏好、诊断与 WebUI 关闭](#task-settings)、[13.1 About、更新 Feed 与平台安装](#task-release) |
+| 税务法规/笔记/画像 MCP 与人工确认提案（BE-P4-04 / TAX-02） | [税务](rules/TAX_WORKBENCH.md)、[Agent 接入](rules/AGENT_ACCESS.md)、[页面/API](rules/WEB_UI.md) | [TAX-02 MCP 工具组](#task-tax-mcp) |
+| 公开税务知识库、12366 问答、全局解读笔记、阅读器 | [税务](rules/TAX_WORKBENCH.md)、[页面](rules/WEB_UI.md) | [知识库与笔记](#task-tax-kb) |
+| 税务计算器、公司绑定、规则包、政策来源、征期与申报表映射、D0—D5 | [税务设计](rules/TAX_WORKBENCH.md) | [税务计算器与公司资料设计](#task-tax) |
 | PDF/OFD/XML/OCR、金额异常、购销方错位 | [提取与分类](rules/INVOICE_EXTRACTION.md) | [3. 发票提取与金额准确性](#task-extraction) |
 | 票种、大类、业务样式、同票格式冲突 | [提取与分类](rules/INVOICE_EXTRACTION.md) | [4. 发票分类与同票家族](#task-classification) |
+| 购方档案、税收编码改码、草稿计划、已开票回采 | [页面](rules/WEB_UI.md)、[成本](rules/COST_ANALYSIS.md)、[税务](rules/TAX_WORKBENCH.md) | [开票业务层](#task-invoicing) |
 | 成本明细、均价、税额校验、加价与已开数量 | [成本](rules/COST_ANALYSIS.md)、[页面/单据/预览/皮肤](rules/WEB_UI.md) | [5. 成本明细、均价和开票参考](#task-costs) |
 | watch_dir、workspace、目录切换与路径归属 | [监控与关闭](rules/MONITORING.md)、[页面/单据/预览/皮肤](rules/WEB_UI.md) | [6. 目录、配置与 TargetProfile](#task-paths) |
 | 漏同步、ready、手改、启动慢、停止监控 | [监控与关闭](rules/MONITORING.md) | [7. Monitor、文件事件和后台同步](#task-monitor) |
@@ -26,8 +143,9 @@
 | 大列表卡顿、索引停止、入库/出库、批量队列 | [页面/单据/预览/皮肤](rules/WEB_UI.md)、[成本](rules/COST_ANALYSIS.md) | [10. 入库单与出库单](#task-documents) |
 | 勾选合计、搜索税率、来源追溯、超过100份预览、OFD 缺字、打印空白/漏页 | [页面/单据/预览/皮肤](rules/WEB_UI.md) | [10.1 发票预览与批量打印](#task-preview) |
 | 凭证、科目映射、审批、迁移、导出、批次、捷锐 | [做账](rules/BOOKKEEPING.md) | [10.2 业务资料夹与做账 W8/W9](#task-bookkeeping) |
+| 网银文字 PDF、整月核对、回单字段、Agent 映射 | [做账](rules/BOOKKEEPING.md)、[页面](rules/WEB_UI.md)、[Agent](rules/AGENT_ACCESS.md)、[发行](rules/RELEASE.md) | [银行版式](#task-bank)、[只读网关](#task-agent-access) |
 | 银行对账单、电子回单、余额勾稽、回单匹配、建议分录、脱敏底稿、参考凭证草稿、捷锐导入文件、做账习惯 | [做账](rules/BOOKKEEPING.md) | [10.3 银行流水底稿与凭证草稿](#task-bank) |
-| 公司清单、原生公司目录选择 / 新建向导 / 映射（WS-02）、多公司工作区后端（WS-07）、标准子目录检测与补建、纳税人身份生效期 | [做账（公司清单）](rules/BOOKKEEPING.md#company-registry)、[监控与关闭](rules/MONITORING.md)、[页面/API](rules/WEB_UI.md) | [10.4 公司清单（WS-07）](#task-companies) |
+| 公司清单、原生公司目录选择 / 新建向导 / 映射（WS-02）、多公司工作区后端（WS-07）、资料放置与票面引导、标准子目录检测与补建、纳税人身份生效期 | [做账（公司清单）](rules/BOOKKEEPING.md#company-registry)、[监控与关闭](rules/MONITORING.md)、[页面/API](rules/WEB_UI.md) | [10.4 公司清单（WS-07）](#task-companies) |
 | 明暗切换、no_skin、皮肤 ZIP 与字体资源 | [页面/单据/预览/皮肤](rules/WEB_UI.md) | [11. 皮肤系统](#task-skins) |
 | BAT/PS1、PowerShell、端口、中文路径、Tk | [Windows](rules/WINDOWS.md)、[监控与关闭](rules/MONITORING.md) | [12. Windows 正式入口与平台交互](#task-windows) |
 | NSOpenPanel、WKWebView、TCC、SwiftUI/Sparkle | [macOS 参考壳](rules/MACOS.md)、[监控与关闭](rules/MONITORING.md) | [12.1 macOS 壳、构建握手与原生桥接](#task-macos) |
@@ -35,16 +153,56 @@
 | 构建、签名、公证、RC、SBOM、receipt、Feed/updater | [构建与发行](rules/RELEASE.md)、[Tauri 宿主](rules/TAURI_HOST.md) | [13.1 About、更新 Feed 与平台安装](#task-release) |
 | 路由、返回字段、SQLite、仓储与跨层接口 | [页面/单据/预览/皮肤](rules/WEB_UI.md) | [14. API、SQLite 与存储基础设施](#task-api) |
 | 跨 Agent 接手、线程链接/ID、摘要 token、写盘、检查点、便携工具 | [交接协议](../AGENT_HANDOFF.md) | [开发工具交接](#task-handoff) |
-| 规则重组、文件地图、文档契约与注释维护 | AGENTS.md 与被修改专题 | [15. 测试与文档治理](#task-governance) |
-| 未来功能、设计稿与原型、待开发优化、待修复缺陷、下个版本做什么、需求登记与排期 | [未来工作总览](../PRODUCT_BACKLOG.md)（先看“设计稿与原型索引”，再按条目编号查找，读条目“影响范围”列出的功能规则） | 条目内“影响范围”与对应任务行 |
+| 开工阅读、收尾补漏、文档导航、规则与地图维护 | [AGENTS.md](../../AGENTS.md) 与被修改专题 | [文档治理](#task-governance) · [收尾清单](#task-closeout) |
+| 未来功能、设计稿与原型、待开发优化、待修复缺陷、下个版本做什么、需求登记与排期 | [未来工作总览](../PRODUCT_BACKLOG.md)（先看“设计稿与原型索引”，再按条目编号查找，读条目“影响范围”列出的功能规则）；后端开工见[后端分阶段 Codex 开工规格](../POST_V1_BACKEND_CODEX_SPEC.md) | 条目内“影响范围”与对应任务行 |
 | 服务器链接（SMB/SFTP）、增量缓存与容量治理（WS-08/09、ENG-09） | [监控](rules/MONITORING.md)、[页面](rules/WEB_UI.md) | [服务器链接与增量缓存](#task-source-cache) |
 | 合成浏览器 E2E 门禁（ENG-05） | [页面](rules/WEB_UI.md)、[监控](rules/MONITORING.md) | [合成浏览器 E2E](#task-browser-e2e) |
+
+<a id="task-agent-access"></a>
+
+### 本机 Agent 网关（AGENT-01 / BE-P4-01 & N1-2）
+
+预制任务涉及 `mcp/presets.py`、`services/agent_presets.py`、`api/routes/agents.py`、`platform/windows.py::open_preset_client`、`AgentPresetTasks.vue`。检查同源、系统派发、不可重放和超时后的手动交接。增跑 `tests/test_agent_presets.py`、前端 `n1-automation-agent-ui.spec.ts` 与 `scripts/dev/n1_automation_agent_e2e.mjs`。客户端发现、实际工具调用、自然语言选择与桌面唤起分开验收。涉及版本联动时必须覆盖 `test_mcp_stdio.py` 的跨网关重启、`test_agent_adapters.py` 的三端托管刷新、`test_release.py` 的 MCP 构建身份与归档内容，并检查新旧会话的工具目录。
+
+先读[Agent 接入规则](rules/AGENT_ACCESS.md)与[接入设计 §1–7、§9](../AGENT_ACCESS_DESIGN.md)。后端入口 `services/agent_gateway.py`（独立生命周期、L0 服务复用与授权等待）、`agent_store.py`（凭据与双锁 CAS）、`agent_policy.py` / `agent_redaction.py`（范围与返回过滤）、`mcp/` / `cli.py`（stdio 和单次调用）、`platform/agent_pipe.py`（Windows SID）、`agent_adapters.py` / `api/routes/agents.py`（管理）；前端入口 `frontend/src/stores/agents.ts`、`SettingsAgentPanel.vue`（`#agent`）、`AgentApprovalModal.vue`（全局 SSE 询问卡片）与 `AgentActivityModal.vue`（分页活动审计）。最低专项为 `test_agent_gateway`、`test_agent_policy`、`test_agent_adapters`、`test_agent_activity`、`test_mcp_stdio`、`frontend/tests/{settings,n1-automation-agent-ui,tax-proposal-approvals}.spec.ts` 及 `scripts/dev/n1_automation_agent_e2e.mjs`；相邻跑 `test_api_contract`、`test_workspace_frontend`、`test_frontend_contract`、`test_development_documentation` 及 ruff、compileall、diff、Vue typecheck/build 门禁。适配器入口白名单与共享 Build ID 必须联动；已测客户端范围见[联调记录](../AGENT_ACCESS_DESIGN.md#client-acceptance)，桌面流程、Windows 管道及成品按[待验清单](../MIGRATION_GAP_CHECKLIST.md#agent-gaps)分别核对。
+
+BE-P4-02 先读[接口与活动契约](INTERFACES_AND_FLOWS.md#agent-events-activity)及[监控规则](rules/MONITORING.md)。入口是 `AgentGateway._wait_events/_audit`、`SQLiteRepository.scoped_event_headers/list_agent_activity`、MCP 资源注册、`GET /api/v1/agents/activity` 与 `AgentActivityModal.vue`。最低验收加入 `tests/test_agent_activity.py` 与 `frontend/tests/n1-automation-agent-ui.spec.ts`，相邻跑现有 Agent、monitor、API/SSE 与支持包回归。
 
 <a id="task-source-cache"></a>
 
 ### 服务器链接、增量汇总与容量治理（WS-08/09、ENG-09）
 
-入口：`storage/parse_cache.py`、`storage/generations.py`、`storage/source_cache.py`、`projections/incremental.py`、`services/source_worker.py`、`services/sources.py`、`api/routes/sources.py` 及 Vue `stores/sources.ts` / `Server*` 组件。最低验收：`test_cache_governance`、`test_incremental_projections`、`test_server_sources`、`test_sftp_source`、`server-sources.spec.ts`、`test_company_refresh`。
+入口：`storage/parse_cache.py`、`storage/generations.py`、`storage/source_cache.py`、`projections/incremental.py`、`services/source_worker.py`、`services/sources.py`、`api/routes/sources.py` 及 Vue `stores/sources.ts` / `Server*` 组件。最低验收：`test_cache_governance`、`test_incremental_projections`、`test_server_sources`、`test_sftp_source`、`server-sources.spec.ts`、`test_company_refresh`。BE-P3-01 凭据变更同时读[宿主规则](rules/TAURI_HOST.md)，执行 `test_tauri_host_rpc`、`test_ws14_about_and_redaction` 与 Cargo 测试，分别核对存取/替换/撤销、拒绝旧身份及导出包泄漏。
+
+BE-P3-02 跨模块只读绑定先读[服务器设计 §12](../SERVER_CONNECTION_AND_CACHE_DESIGN.md#read-only-source-bindings)、[做账](rules/BOOKKEEPING.md)与[成本](rules/COST_ANALYSIS.md)。从 `SourceService.company_bindings`、`services/source_binding.py`、`CompanyViewService._invoice_source` 进入，核对公司目录、账簿、项目、成本 V2、勾稽及本机人工状态 CAS。至少跑 `test_source_bindings`、`test_server_sources`、`test_company_views`、`test_company_{ledger,projects,costs,inventory,refresh}`、`test_cost_reconciliation`、`test_appstate_service_wiring`、`test_development_documentation`、全量 pytest 和 Vue 资源门禁。实服、原生选择器及正式打包需另验。
+
+BE-P3-03 的游标先读[服务器设计 §7、§11](../SERVER_CONNECTION_AND_CACHE_DESIGN.md#source-change-cursor)，从 `storage/source_adapters/__init__.py::ChangeCursorProtocol`、`storage/source_journal.py`、`source_worker.synchronize_cursor` 和 `SourceService._commit` 进入。最低专项 `test_source_change_cursor`，与 `test_server_sources`、`test_sftp_source`、`test_source_bindings`、`test_cache_governance`、`test_company_refresh`、接口/装配/文档门禁及 `server-sources.spec.ts` 交叉回归；断档和权限回退、下载/投影失败、原子替换前后重启须有断言。合成适配器结果不计真实协议验收。
+
+<a id="task-tax-kb"></a>
+
+### 税务公开知识库 K1 / K1.5（TAX-01 / W0-4）
+
+先读[税务规则](rules/TAX_WORKBENCH.md)与[知识库设计 §2–§4、§6–§7](../TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md)。后端入口 `storage/tax_kb_cache.py`（表结构、LRU、钉选、机检）、`storage/tax_kb_notes.py`（全局与公司级 `.md` 笔记仓储，REST/MCP 双格式互通、PUT/DELETE `?revision=` CAS、回收站禁降级永久 `unlink()`、悬空与祖先符号链接防护及审批收据）、`services/tax_kb_providers.py`（7 根域 `:443` + 36 省 `znhd:8443` 精确白名单、免登录总局法规库 `search5` 在线检索与 `.arc_cont` 正文净化、2 MiB 流式 gzip 解压、9 位 `ssjg` 官方编码的 `12366` 办税日历与地市回退、XSS 清洗、出站防泄漏）、`services/tax_kb.py`（在线/缓存切换、`scope=auto|online|local` 分流、本地精确+本省 `XX0000`+全国 `000000` 匹配、公司级只读来源拦截 `require_local_source`、按目录共享 `RLock`、写后延迟 `pin_related_docs`、`stale_refs` 验鲜）、`api/routes/tax_kb.py`（21 条路由，16 条全局 + 5 条公司级笔记，拒 JSON 重复键）；前端入口 `frontend/src/stores/taxKb.ts`（显式 `noteCompanyId`、容错响应校验与 `scope` 查询范围）、`taxKbMarkdown.ts`（零 `v-html` 与 `[依据：...]` AST）、`TaxFilingCalendarCard.vue`（挂于 `HomeView.vue` 起始页顶部与知识库日历页签）、`WorkspaceSidebar.vue`（常驻直达入口）、`TaxKnowledgeBase.vue`（8 个页签，默认「税费知识库」，含办税日历与解读笔记，顶部联网与缓存设置、查询范围、常用词与待审批条）、`TaxKbReader.vue`（首屏 3 步免配置 AI 辅助卡默认附带原文全文与双标签对照）、`TaxKbNoteViewer.vue`、`TaxKbNoteEditorModal.vue`（打开即快照 `draftCompanyId` 漂移锁存）、`TaxKbInsightModal.vue`、`TaxProposalApprovals.vue`、`SettingsTaxKbPanel.vue`（免登录三源总览与零 `<code>`）与 `WorkspaceModule.vue` 税费三子页签。新增官方主机或检索入口须先实站核验并补合成夹具，测试不得连公网；任何出站或全局笔记文本都要经过 `check_outbound_query`。最低验收 `test_tax_kb`、`test_tax_kb_notes`、`test_appstate_service_wiring`、`test_development_documentation`、`frontend/tests/{tax-kb,tax-proposal-approvals,settings}.spec.ts` 及 `scripts/dev/wave0_sources_taxkb_e2e.mjs`（三外观含起始页日历与卡片右边界防溢出）。TAX-02 后端状态见 [税务 MCP 工具组](#task-tax-mcp)。
+
+TAX-03/04/05 接续先读[待办](../PRODUCT_BACKLOG.md#tax-03)、[TAX-04 后续分阶段方案](../PRODUCT_BACKLOG.md#tax-04-follow-up)、[页面规则](rules/WEB_UI.md)和[官方协议复核](../TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md#tax-04-verification)。新增或修改月历、来源、排序需覆盖闰月和同日多事项、300 ms 与键盘点击、显式本地无出站、无日期排序、两项 12366 正文和官网链接。最低保留上述后端与前端测试、Vue 类型检查与构建、`test_workspace_frontend.py`、`test_api_contract.py` 及三种外观双尺寸的合成 Chrome 流程。增加列表八个栏目逐个测量、首屏检索、排序前后日期、拒绝请求无旧卡片和窄屏 A/B 标签。TAX-04 继续覆盖分源官网翻页、错页重试、跳末页、回读定位、总局加本地范围、13 地入口、详情文号、动态正文空值与编号错配。gzip 必须由默认 HTTPS 传输到请求 hop 的完整离线链路验证，12366 日期与效力映射使用法规及非法规混合样本，按 `ZLFLAG` 检查 `ZLBFRQ` / `ZLFBRQ`，确认单源自定义排序只重排当前页且不改变官网分页。`flag=5` 动态契约须按官方响应夹具验收。知识库列表及跳页现跑五外观双尺寸，检查首条阅读按钮、顶部回车跳页、五栏目类型、地区范围、有限结果提示、空正文失败后同篇官网入口与重试。官网人工抽查与离线夹具分开记录。目录与附件先看 `services/tax_kb_catalog.py`。连接复用见 `services/tax_kb_http.py`，覆盖代理及站点隔离、过期、断流不重发、关闭回收和逐次解析。检验 15 个查询范围、旧默认地区保留、常用词本地增删与键盘焦点、全文解读与精简提问。回归总局、江苏、上海的站点与范围、清空保留地区、换站丢弃迟到目录、按页排序与总数变化。验证目录过期、表证单书身份、附件过滤与清单失败、未缓存引文按点击打开、v2 只读字节不变和 v3 迁移。改动后运行 `test_etax_readonly`、`test_tax_mcp_tools` 和上述回归。
+
+<a id="task-tax-mcp"></a>
+
+### 税务知识与画像 MCP（TAX-02 / BE-P4-04）
+
+2026-12-22 接续 `TAX-06` 新增 `mcp/prompts.py`（5 个只读财税固定提示词及 `prompts/list`/`get`）、`invoicehub.get_tax_calendar`（统一集成线总工具数 29 项，含 `bank_layout_preview` 与 4 项预制任务）、三代官方 `SKILL.md` 升级兼容与前端 `taxKbPrompts.ts` / `TaxAgentPromptExamples.vue`（「试试这样用」卡片，分别挂于 `SettingsAgentPanel.vue` 与 `TaxKnowledgeBase.vue` 顶部可折叠区）；最低验收补充 `test_agent_policy.py`、`test_agent_adapters.py`、`frontend/tests/{tax-kb,n1-automation-agent-ui}.spec.ts` 与 `wave0_sources_taxkb_e2e.mjs` / `n1_automation_agent_e2e.mjs`。
+
+2026-12-18 联动验收增加 `test_agent_policy.py` 的公开原文与私有同名字段隔离、`test_agent_gateway.py` 的本地翻页、临时授权、批准时规则与标签复查、来源和钉选，以及 `n1_automation_agent_e2e.mjs` 中已打开全局笔记列表的自动刷新。
+
+入口为 `mcp/tools.py`、`mcp/prompts.py`、`mcp/protocol.py`、`services/agent_gateway.py`、`services/agent_redaction.py`、`services/agent_adapters.py`、`storage/tax_kb_notes.py`、`storage/tax_kb_cache.py` 与 `api/routes/agents.py`。法规正文不得静默截断；公司数据始终受 Agent L0 policy/redaction；提案在批准前不写入，审批时复核策略 revision、TargetProfile、PII、法规哈希/效力/修订关系与笔记 revision CAS。最低验收 `test_tax_mcp_tools.py`、`test_agent_gateway.py`、`test_agent_policy.py`、`test_agent_adapters.py`、`test_mcp_stdio.py`、`test_tax_kb.py`、`test_tax_kb_notes.py` 及 Ruff/compileall。税务知识库内嵌审批卡片、全局 `AgentApprovalModal.vue`、设置 `#agent` 管理页与「试试这样用」引导均已通过合成 Chrome E2E；真实官方站、三客户端实机端到端与发行验收另行记录。
+
+<a id="task-invoicing"></a>
+
+### 开票与用票确定性业务层（AUTO-02 / BE-P4-05）
+
+界面从 `AutomationInvoicingView`、`invoicing/DraftDesk` 与 `api/invoicingDrafts.ts` 进入。核对公司隔离、写后只读恢复、逐票改码及分批续开。除下列后端验收外，运行类型检查、全量 Vitest、构建、工作区和前端契约测试以及 [单票 Chrome 回归](../BROWSER_E2E.md)。
+
+先读[开票业务层设计](../INVOICE_BUSINESS_LAYER_DESIGN.md)、[模板化批量开票 Skill](../skills/etax-batch-invoice-template/SKILL.md)与[成本规则](rules/COST_ANALYSIS.md)。入口 `src/invoice_hub/invoicing/`、`services/invoicing_automation.py::verify_draft_exact_match` 与 `InvoicingAutomationService.prepare_cost_bound_selections`：草稿读回逐行严格全等；草稿选择从 COST-08 服务端重读并校验公司/来源 revision，身份和剩余量只从服务端视图回填（HTTP 入口 `api/routes/invoicing.py` 共 12 条路由含 `GET .../storage`；核准档案与计划见 `services/invoicing_plans.py`；读回、暂存、2 MiB fail-closed 容量查询、原子预检历史分卷（根目录 `expected_identity` + 逐卷读回 + 终态 `draft_revision == 3`）和确认见 `services/invoicing_staging.py` 与 `services/cost_reconciliation.py`；`DraftPlan.vue` 另只读读取电税 `credit_quota` 参考并区分 `ETAX_RECOVERY_REQUIRED`，`DraftDesk.vue` 在写入/确认后刷新容量并区分 `warning`/`blocked`）；规则改 `rules.py` / `red_letter.py` / `usage_risk.py`（含 `INV-B01`–`B10` 与 7 类特定业务），新增或改写规则码须同步 `explanations.py::EXPLANATIONS`；模板改 `templates.py`（支持用户提供的空白 `pt:20260401`、`mx;20250501` 及 `invoice_booking`/`invoice_verification`/`customs_payment` 动态定位，防公式注入、`cell.data_type="s"`、`all_text` 读回、真实日历日期、`re.ASCII` 与拒 `-0.00`，不内置官方二进制模板）。最低验收 `test_invoicing_rules`、`test_invoicing_templates`、`test_invoicing_staging`、`test_development_documentation`。税率、扣除率、编码简称等政策值须经[税务规则](rules/TAX_WORKBENCH.md)签署后由调用方传入。第 2 部分另跑 `test_invoicing_workflow`、`test_api_contract`、`test_cost_reconciliation`、`test_source_bindings` 和 `test_cost_invoicing_bridge`，覆盖分批核销、断线列表、历史分卷、税额逐行相等与 JSON 媒体类型。见[接口契约](INTERFACES_AND_FLOWS.md#invoice-draft-flow)。
 
 <a id="task-browser-e2e"></a>
 
@@ -65,11 +223,13 @@
 | 导航项 | 内容 |
 |---|---|
 | 状态 | 完整政策引擎仍为设计与合成原型；B8 已有独立公司记录/显式手工假设基础，不代表 D0—D5 完成；旧 MVP 不在 main，拟议路径不可误认成现有实现 |
-| 首先阅读 | [工作台设计](../TAX_WORKBENCH_DESIGN.md)、[税务算法与政策](../TAX_ALGORITHMS_AND_POLICY.md)、[政策来源与核验](../TAX_POLICY_SOURCES_AND_REVIEW.md)、[价值评估与就绪度](../TAX_WORKBENCH_VALUE_AND_READINESS.md)，再核对 `services/dossier.py::BusinessDossierService.business_dossier_root/_scan_business_dossier` 与 W8/W9 现有边界 |
+| 首先阅读 | [工作台设计](../TAX_WORKBENCH_DESIGN.md)、[税务算法与政策](../TAX_ALGORITHMS_AND_POLICY.md)、[政策来源与核验](../TAX_POLICY_SOURCES_AND_REVIEW.md)、[价值评估与就绪度](../TAX_WORKBENCH_VALUE_AND_READINESS.md)、[公开知识库与 MCP 联动](../TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md)，再核对 `services/dossier.py::BusinessDossierService.business_dossier_root/_scan_business_dossier`、`services/company_tax.py` 与 W8/W9 现有边界 |
 | 修改入口 | D0 审查迁入旧计算器；D1 独立 router/模型/引擎/弹窗；D2 独立公司绑定、税费种认定录入、只读适配；D3 月季税额、申报表映射、征期提醒与留存备查；D4 后台任务；D5 规则包治理与政策中心 |
 | 必须联动 | 来源、规则与解释共源；当前 `watch_dir` 隔离；前后端、静态版本、build/package data 与握手能力清单；公司原生选择需联动 `platform/windows.py::pick_directory`、Python/Rust Host RPC 枚举及 `select_path`、tax picker route、平台架构 |
 | 最低验收 | 设计文档链接/结构、原型语法；正式实现按 D0—D5：数学/政策边界、API、资料身份、快照、取消、真实桌面/窄屏/皮肤/恢复入口及适用包数据；D2 覆盖双平台 desktop/browser 原生单目录选择、取消/失败/超时、重复点击、迟到返回与待保存隔离；D3 起覆盖跨期例与政策变更例、表式改版后映射 stale、征期未核验不显示推算日期、留存清单来自实际引用 |
 | 高风险提醒 | 不恢复整份旧工作区；不沿用错误税目或旧政策；文件夹默认空；未知不为零；只读归集不授权账套写入或报税；所有自动结果有证据和覆盖范围；不出筹划方案、不替用户选口径；视频号与自媒体只进线索箱，只有 A 级官方原文可进规则包 |
+
+2026-12-01 设计补充（2026-12-03 修订）：新增[公开知识库、12366 问答与 Agent MCP 联动设计](../TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md)（[TAX-01](../PRODUCT_BACKLOG.md#tax-01) / [TAX-02](../PRODUCT_BACKLOG.md#tax-02)），确立双核税务工作台路线——2026-12-03 修订为**联网优先按需访问（官方域名白名单 / 可选轻量索引，零企业 PII 出站）+ 适量有界离线缓存（`runtime/local_state/tax_kb/cache.sqlite`，默认 64 MiB LRU + 钉选与 FTS5 缓存子集检索，断网降级明示）**，并保持模式 1（Vue 3 双栏原文与三层解读卡 + 外部 Agent MCP L0 只读全文直塞与脱敏画像工具组，不内置模型）。严禁把全文缓存库提交进公开 Git 树、严禁混用 A/B 权威级与 `ai_draft` 草稿、严禁 LLM 口算税额或替代人工签署规则包。
 
 2026-09-12 决策补充：新增[价值评估与就绪度](../TAX_WORKBENCH_VALUE_AND_READINESS.md)，记录会计痛点、计算器就绪度（生产代码为零、原型不进行金额运算）、草稿定位核查结论、政策中心价值判断与最小可用形态。**开工前先读该页**：D0 不得假定旧草稿可直接迁入；政策中心只做订阅提示、覆盖声明与差异展示，不写解读；投入前先写假设与停止条件。
 
@@ -79,7 +239,7 @@ D1 补充入口位置偏好：约 20px 图标、32px 可见按钮、44px 有效�
 
 D1 紧凑布局验收增加常见短窗口下 20 键无需下划、背面长解释不撑高正面、结果独立滚动与低高度横屏排列；自定义税率覆盖 0/100 边界、四位小数、空白/负数/指数/超精度、预设切换、假设标记与重算失效，生产算法仍在后端。
 
-2026-09-08：[`v0.3.0-alpha.2` 双平台预览](https://github.com/lyc1126/InvoiceHub/releases/tag/v0.3.0-alpha.2) 已按所有者确认的验收范围发布。Windows x64 portable ZIP 与 macOS arm64 preview DMG 同源，包含校验和、收据和平台 Python SBOM；Mac 离线核验与实际默认配置验收通过，隔离 HOME 自动烟测仍未通过，未启用安装 updater 或更新 Feed。精确发布身份和限制见[分支与发布记录](../BRANCH_STATUS.md)。
+2026-09-08：[`v0.3.0-alpha.2` 双平台预览](https://github.com/FallenStudio/InvoiceHub/releases/tag/v0.3.0-alpha.2) 已按所有者确认的验收范围发布。Windows x64 portable ZIP 与 macOS arm64 preview DMG 同源，包含校验和、收据和平台 Python SBOM；Mac 离线核验与实际默认配置验收通过，隔离 HOME 自动烟测仍未通过，未启用安装 updater 或更新 Feed。精确发布身份和限制见[分支与发布记录](../BRANCH_STATUS.md)。
 
 
 大列表/单据缓存入口：`services/document_index.py`、`DocumentService.document_state/document_outbound_preview`、documents index API、`page-documents.js/page-index.js`、`large-lists.css`。最低验收 `tests/test_document_index.py`、`tests/test_documents.py`、前端/Node 及 7,003 条浏览器场景：停止/恢复、变更/删除、目录隔离、旧任务拒绝、健康接口、两款皮肤和恢复入口。解析字段语义变化需递增缓存版本。
@@ -88,39 +248,13 @@ D1 紧凑布局验收增加常见短窗口下 20 键无需下划、背面长解�
 
 2026-09-07 图标/桌面整合入口：`services/app_icons.py`、`platform/host_rpc.py`、`src-tauri/src/app_icon.rs`、设置外观和皮肤页；最低检查 `test_app_icon.py`、`test_tauri_host_rpc.py`、`test_desktop_icon.py`、Tauri lifecycle/Windows marker 契约及四款图标 DOM。同步进度与启动恢复需联动 monitoring、API、首页/成本页、Windows 启停模块与各自契约。打包前同时核对最新前端和已完成桌面分支功能，不能仅按某一分支日期判断新旧。
 
-> 作用：把自然语言任务转换成“先读哪里、从哪个符号开工、会影响什么、至少测什么”。
-> 公共权威基线：单一脱敏根提交；退休私有提交、Tag、包和验证材料不在公开图中。
-> 发行边界：alpha.2 已按公开 Release 所列范围发布，源码实现基线继续跟随 main；源自同一提交的 Windows portable 与 macOS preview 具有相同核心构建身份。自动隔离烟测与签名/原生功能的未覆盖项不因发布而改记为通过。
-> 校验规则：精确的当前本地与 GitHub HEAD 以实时 Git 引用和双向差异为准。
+## 1. 按问题定位源码与测试
 
-## 1. 使用方法
+从[文件地图](FILE_MAP.md)查文件职责，用[接口流程](INTERFACES_AND_FLOWS.md)追踪页面、API、事件和产物，用[数据算法](DATA_AND_ALGORITHMS.md)核对字段、公式和失败策略。旧工作区故障按 AGENTS 的顺序回溯至 `docs/legacy/OLD_WORKSPACE_CHANGELOG_INDEX.md`。不得引入私有原文。
 
-每个新任务仍必须先读仓库根 `AGENTS.md`。涉及识别、汇总、localhost、OCR、成本、启动、发布或旧行为对照时，再按 `AGENTS.md` 读取全部相关真值文档。旧工作区功能或故障回溯按 AGENTS 规定的当前源码/测试与真值 → 当前 CHANGELOG → 旧能力基线 → `docs/legacy/OLD_WORKSPACE_CHANGELOG_INDEX.md` 脱敏路线推进，不能把私有原文带入公开工作树。本页不能替代这些规则，只负责定位工程入口。
+## 2. 基线和验收
 
-```mermaid
-flowchart TD
-    Request["任务描述"] --> Scope{"跨模块/数据链/启动/发布?"}
-    Scope -->|是| Entry["读开发架构总入口 + 对应全部专题"]
-    Scope -->|否| Row["在本页选最接近的任务行"]
-    Entry --> Code["按关键符号读源码和测试"]
-    Row --> Code
-    Code --> Impact["列出接口/页面/产物/状态/文档影响"]
-    Impact --> Branch["核对 Git 分支与现有工作区"]
-    Branch --> Change["实现最小完整变更"]
-    Change --> Verify["自动化 + 必要真实验收"]
-    Verify --> Docs["CHANGELOG + 对应真值/架构文档"]
-```
-
-“最低测试”是下限，不是完整验收替代。跨两个以上业务模块、改变共享字段/状态/公式或用户可见行为时，收尾应运行完整 pytest 和 `compileall`；Windows、浏览器、选择器和打包只在实际执行后才能声明覆盖。
-
-## 2. 通用开工门禁
-
-1. 读取 `AGENTS.md`，确认产品边界、数据不变量和本任务必读真值。
-2. 执行 `git status --short --branch --ignored`，确认当前分支、基线、用户修改和 ignored 运行态。
-3. 当前公共实现以实时 `origin/main` 为准；功能开发必须记录当前分支和起点，并比较当前分支、`origin/main` 与 GitHub 实际引用。本地 `main` 不能在未核验时被假定为最新。
-4. 在 [完整文件地图](FILE_MAP.md) 找到目标文件的上下游和同步检查项。
-5. 在 [接口流程](INTERFACES_AND_FLOWS.md) 找页面/API/事件消费者，在 [数据算法](DATA_AND_ALGORITHMS.md) 找公式和失败策略。
-6. 修改前写出本次不会改变的真值、接口和产物；这一步决定相邻回归范围。
+功能开发须核验当前分支、`origin/main` 与 GitHub 实际引用。未核实远端时明确注明。最低测试只覆盖所列路径。跨两个以上业务模块、改变共享字段、状态、公式或用户可见行为时，收尾应运行完整 pytest 和 `compileall`。平台与成品仅按实际执行范围记录。
 
 <a id="task-extraction"></a>
 
@@ -158,6 +292,12 @@ flowchart TD
 
 ## 5. 成本明细、均价和开票参考
 
+2026-12-14 [统一成本工作台](INTERFACES_AND_FLOWS.md#cost-wave2)先读[页面](rules/WEB_UI.md)、[成本](rules/COST_ANALYSIS.md)及[设计标准](../design/WORKSPACE_UI_STANDARD.md)。从 `CompanyCostsV2` 定位 `CostLedgers/CostEvidence/CostEdit/CostCart/CostRules`。核对版本、公司隔离、只读来源、双模板与未知写入回读。最低执行前端类型检查、全量 Vitest、构建、`test_workspace_frontend.py`、`test_frontend_contract.py`、`test_browser_e2e.py`、文档契约及 `scripts/dev/cost_v2_e2e.mjs` 五外观双尺寸。
+
+2026-12-13 [COST-09 / AUTO-05 波次 1](INTERFACES_AND_FLOWS.md#cost-wave1)读[统一设计](../COST_ANALYSIS_UNIFIED_REDESIGN.md)和[成本规则](rules/COST_ANALYSIS.md)。入口为 `routes/cost_workbench.py`、`costs.py` 与 `cost_ledgers/invoicing_suggestions/cost_batches/cost_pending`。联动核准档案、COST-08 和单票桥接。最低回归 `test_cost_workbench/test_source_bindings/test_invoicing_workflow/test_cost_reconciliation/test_cost_invoicing_bridge/test_invoicing_templates/test_appstate_service_wiring/test_development_documentation`。
+
+2026-12-02 成本 V2「库存与开票」与合同价偏差（COST-08 / COST-05）：在下方 V2 入口外定位 `services/cost_reconciliation.py`（独立持久化 `<company_root>/成本开票预估.json`，绝不纳入 `_fingerprint` 或写入 `watch_dir`）、`cost_pricing.py::normalize_contract_reference`、`frontend/src/components/CostStockInvoicing.vue` 与 `CostQuote.vue`；最低增加 `tests/test_cost_reconciliation.py` 与 `frontend/tests/cost-stock-invoicing.spec.ts`，验证四态核销、异常指纹已阅不重弹与对实际毛利/账面库存/做账/v1 快照的零污染边界。
+
 2026-11-21 公司 V2：在下表 v1 入口外定位 `company_costs/cost_pricing/cost_inventory/cost_records/cost_service_costs/cost_reports/cost_export`、`bank.stock_mapping` 与成本路由；联动 `company_inventory/company_views/bank.vouchers`。读本页顶部最新 V2 条目及成本/做账规则，最低增加 `test_cost_v2_extensions/test_company_costs/test_cost_pricing/test_company_inventory/test_bank_vouchers`，保留下表 v1 与完整代际相邻回归。
 
 2026-10-09 分页/渐进读取：同时定位 `storage/read_views.py`、`services/costs.py::CostService.cost_view`、`CostProjectionService.cache_snapshot`、`MonitorState.try_sync_write_lock` 与 page-costs；最低增加 `tests/test_progressive_loading.py` 和 Node 交互回归，真实验收跨页草稿、完整 TSV、旧完整快照与首次临时结果的只读边界。
@@ -168,7 +308,7 @@ flowchart TD
 |---|---|
 | 首先阅读 | 数据算法第 8、9 节；接口流程第 3.3、6.6 节；[成本](rules/COST_ANALYSIS.md) |
 | 首要入口 | `projections/cost_analysis.py::parse_cost_rows_from_words`、`_cost_validation`、`_select_cost_analysis`、`project_spec_summary`、`_invoice_reference_summary`；`projections/costs.py::CostProjectionService`；`services/costs.py::CostService.cost_snapshot/save_cost_reference_status` |
-| 必须联动 | `cost_analysis.py` 与 `costs.py` 的重复公式/兼容键；`domain/models.py`、成本 CSV/XLSX 五 sheet、状态 JSON、cost API、page-costs、单据入库来源；纳税人类型以公司清单为准，新增 `CostProjectionService`/`MonitorSynchronizer` 构造必须传入 `company_taxpayer`（`targets/companies.py`） |
+| 必须联动 | `cost_analysis.py` 与 `costs.py` 的公式/兼容键：状态别名（`normalize_status_fields`）、参考键（含 `codex/v1.2-closure` 统一 `_reference_key_values` 空白折叠分组键与 `_invoice_status()` 动态现算）、加价率与锁定判断已共用 `cost_analysis` 实现；`costs.py` 仍保留 `_decimal_text`（半偶舍入）、`¥100` 容错、`_legacy_plain_reference_key`（保留内部不换行空格）与 `_locked_reference_part`（背景见 [BUG-07](../PRODUCT_BACKLOG.md#bug-07)/[BUG-08](../PRODUCT_BACKLOG.md#bug-08)）；`domain/models.py`、成本 CSV/XLSX 五 sheet、状态 JSON、cost API、page-costs、单据入库来源；纳税人类型以公司清单为准，新增 `CostProjectionService`/`MonitorSynchronizer` 构造必须传入 `company_taxpayer`（`targets/companies.py`） |
 | 产物与消费者 | `watch_dir/成本发票明细.csv`、`成本发票汇总.xlsx`、`成本开票状态.json`、详情/选择成本拆分、单据 |
 | 最低自动化 | 完整 `tests/test_summary_and_costs.py`，成本相关 `tests/test_invoice_classification.py` 和 `tests/test_api_contract.py`；页面字段变化再跑 `test_frontend_contract.py` |
 | 真实验收 | 页面四标签互斥、TSV 复制、行级加价草稿/保存/刷新、实际工作簿五 sheet；真实业务版式检查校验差异 |
@@ -202,13 +342,17 @@ flowchart TD
 | 首要入口 | `monitoring/daemon.py::run_monitor`、`monitoring/sync.py::MonitorSynchronizer.run_sync`、`monitoring/state.py::MonitorState`、`services/monitor_bridge.py::MonitorBridge`、`services/background_sync.py`（`state.background.run_background_diagnostics`）、`services/monitor_control.py` |
 | 必须联动 | bridge API、SSE 事件、首页/设置/成本/单据刷新、Windows monitor PS1/BAT、SQLite events |
 | 产物与消费者 | lock、stop flag、processed、manual overrides、monitor status、业务日志、bridge stdout/stderr |
-| 最低自动化 | 完整 `tests/test_monitoring.py`，启动后台同步和 bridge API 测试；事件变化再跑 SSE API 与前端契约 |
+| 最低自动化 | 完整 `tests/test_monitoring.py`、`tests/test_notifications_and_badge.py`，启动后台同步和 bridge API 测试；事件变化再跑 SSE API 与前端契约 |
 | 真实验收 | daemon start/ready、启动后立即放文件、事件 1 秒合并、60 秒兜底、停止 localhost 后 monitor 仍在、stop-all 退出 |
 | 高风险提醒 | PID+lock 才是运行真值；ready 必须在第二次补漏后；周期无变化不能全量解析；正式入口不能退回 FastAPI 内线程 |
 
 <a id="task-settings"></a>
 
 ## 8. 设置、偏好、诊断与 WebUI 关闭
+
+WS-18 从 `AppState`、`SQLiteRepository.ensure_first_opened_at`、`AboutService` 到 `App.vue` 和官网 `#sponsor`。回归 WS-14、`test_website.py`、`sponsor-modal.spec.ts` 和官网 Node 测试，走查五外观、390px、双入口单实例和切档缺图。
+
+2026-12-03 `WS-14` 关于页升级与支持包脱敏：同时定位 `src/invoice_hub/about_documents.py`、`version.py`、`services/about.py`、`services/diagnostics.py::SupportPackageRedactor`、`SettingsAboutPanel.vue`（4 组卡片 + 离线更新日志/隐私/致谢弹窗 + 反馈 `bug`/`feature` 分流）、`FeedbackDialog.vue`（`initialKind`）及 `release/build_core.py`（`PRIVACY.md` / `NOTICE` 打包白名单）；最低增加 `tests/test_ws14_about_and_redaction.py` 与 `frontend/tests/settings.spec.ts`。
 
 必读功能规则：[监控与关闭](rules/MONITORING.md)、[页面/单据/预览/皮肤](rules/WEB_UI.md)。
 
@@ -248,7 +392,7 @@ flowchart TD
 
 必读功能规则：[页面/单据/预览/皮肤](rules/WEB_UI.md)、[构建与发行](rules/RELEASE.md)。
 
-官网入口为 `website/index.html`，样式与交互为 `website/style.css`、`website/app.js`、`website/paper-scene.js`，合成演示数据由 `website/demo-data.js` 提供。先读 `website/README.md` 和 `website/ASSETS.md`，同步 FILE_MAP、README、状态和 CHANGELOG。最低检查是 `node --test website/tests/demo.test.cjs`、修改脚本语法及本地链接，视觉变化另需桌面/手机截图、真实交互和动画/减少动态效果检查。官网不请求业务 API，不加载应用皮肤，不处理真实发票；本轮浏览器访问未获许可，视觉验收保持未执行。
+官网入口为 `website/index.html`，样式与交互为 `website/style.css`、`website/app.js`、`website/paper-scene.js`，合成演示数据由 `website/demo-data.js` 提供。先读 `website/README.md` 和 `website/ASSETS.md`，同步 FILE_MAP、README、状态和 CHANGELOG。最低检查是 `node --test website/tests/demo.test.cjs`、修改脚本语法及本地链接，视觉变化另需桌面/手机截图、真实交互和动画/减少动态效果检查。官网不请求业务 API，不加载应用皮肤，不处理真实发票；用隔离的 `wave0_ux_e2e.mjs` 检查桌面与手机页面宽度、读屏表头和表格内部滚动。
 
 软件入口位于设置 About 模板/脚本、`services/about.py::AboutService.about`、`api/app.py` 的 `/website/` 路由及 `version.py::LOCAL_WEBSITE_PATH`；HTTP 与组包共用 `website.py` 白名单。增减官网资源须同步该白名单并检查 Core Build ID、源码快照、Windows portable、Tauri development/alpha/public-preview 与 Swift 参考壳的复制链。最低验收包括 `tests/test_website.py`、About/官网 API、设置静态契约和 build manifest 测试；localhost 实取首页、设置、官网与资源，当前皮肤和恢复入口分开记录。源码复制验收不得当作平台成品验收。
 
@@ -258,7 +402,7 @@ flowchart TD
 
 ## 9.2 Vue 工作区前端
 
-当前外观验收按用户隔离范围执行：工作区 Ink Pulse / Animal Island 不应用且保存偏好不变，独立经典页面继续应用；默认浅色 / 深色 / no_skin 以及缓存草稿仍需回归。集中名单由 `api/workspace.py` 注入，Vue `appearance.ts` 和经典 `common.js` 在读回时消费；对应 HTTP / Vue / Node 回归必须同时通过。历史两款皮肤视觉矩阵在重新启用时恢复执行。
+当前工作区所有业务模块均已原生 Vue 化（统一成本分析波次 2 已移除 `costs` 经典过渡 iframe），`Ink Pulse` / `Animal Island` 已在 `codex/v1.2-closure`（已合流本地 N2）中通过 `skin.css` 的零特异度 `:where(body:not([data-page="workspace"]))` 经典规则隔离、`html[data-active-skin=...]` 令牌与 `frontend/src/prototype.css` 工作区变量协调布局，`WORKSPACE_ISOLATED_SKINS` 与 `HIDDEN_BUILTIN_SKINS` 均已置空（降级与 `?no_skin=1` 恢复入口保留）。对应 HTTP / Vitest / Node 回归与五外观（默认浅色 / `website-dark` / `ink-pulse` / `animal-island` / `?no_skin=1`）浏览器实跑（`scripts/dev/cost_v2_e2e.mjs`、`wave4_native_skins_e2e.mjs`、`classic_home_e2e.mjs`）必须同时通过。
 
 必读功能规则：[页面/单据/预览/皮肤](rules/WEB_UI.md) 的“Vue 工作区前端”。
 
@@ -268,7 +412,7 @@ flowchart TD
 | 首要入口 | `frontend/src/router.ts`、`App.vue`（模块列、缓存与 `hi.` 刷新）、`views/HomeView.vue`（标签）、`modules.ts`、`stores/modules.ts`、`components/ClassicModuleView.vue`（六模块缓存）、`components/WorkspaceSidebar.vue`、`stores/workspace.ts`（标签、置顶、宽度、比较选择）、`relations.ts`、`api/client.ts`、`stores/`；后端 `api/app.py::workspace_shell` 与 `api/workspace.py`，经典嵌入资源 `web/static/js/workspace-embed.js`、`css/workspace-embed.css` |
 | 必须联动 | 后端 API 与 `frontend/src/api/types.ts`、提交构建 `web/static/app/`、THIRD_PARTY_NOTICES（新运行时依赖）、FILE_MAP 15.1 |
 | 产物与消费者 | 浏览器/Tauri WebView 中的 `/workspace/*`；发布包随 `web/` 携带构建产物 |
-| 最低自动化 | `cd frontend && pnpm run typecheck && pnpm test && pnpm run build`；`tests/test_workspace_frontend.py`；目录勾选预览 / 日期排序同时覆盖 `frontend/tests/directory-preview.spec.ts` 与比较预览相邻回归 |
+| 最低自动化 | `cd frontend && pnpm run typecheck && pnpm test && pnpm run build`；`tests/test_workspace_frontend.py`；目录勾选预览 / 缩放 / 撤销与提示覆盖 `frontend/tests/directory-preview.spec.ts`、`preview-zoom-backdrop.spec.ts`、`toast-snackbar-tooltip.spec.ts` 与比较预览相邻回归 |
 | 真实验收 | localhost 上 `/workspace` 深链接、桌面/390px（侧栏抽屉）、控制台、标签切换保留状态、侧栏拖动限位与持久化、右键比较；系统原生能力仍需真实应用窗口 |
 | 高风险提醒 | 不手改 `web/static/app`；不把业务口径写进前端；依赖只用精确版本；`/workspace` 不进 OpenAPI |
 
@@ -332,6 +476,10 @@ OFD 专用入口为 `services/ofd_rendering.py`（含共享 `verify_ofd_componen
 
 ## 10.3 银行流水底稿与凭证草稿
 
+银行逐笔流水跨期核对从 `bank/checks.py::check_continuity`、`services/company_bank_transactions.py` 到 `BankAccountSummary.vue`。追加运行 `tests/test_company_bank_transactions.py`，检查整份快照、账户、月份、筛选合计和异常来源。
+
+网银版式从 `bank/pdf_layout.py`、`layouts.py`、`company_bank_layouts.py`、`BankLayouts.vue` 进入，联动识别缓存、底稿、回单匹配、月度核对、凭证引用与 L0 bank 工具。额外运行 `test_bank_pdf`、`test_workspace_p2`、`test_workspace_p3`、`test_company_bank`、`test_company_receipts`、`test_company_month_review`、网关专项、全量前端与 `workspace_p3_e2e.mjs`。核对多页方向、独立余额与笔数冲突、非整月、回单双向唯一、试算禁存、同版式复用与窄屏。
+
 必读功能规则：[做账](rules/BOOKKEEPING.md)（“银行流水底稿规则”一节）。
 
 | 导航项 | 内容 |
@@ -348,7 +496,13 @@ OFD 专用入口为 `services/ofd_rendering.py`（含共享 `verify_ofd_componen
 
 ## 10.4 公司清单（WS-07）
 
+抵扣导出表漏行或属期未知时，从 `company_deduction.py::parse_deduction_workbook` 核对实际行列，再查 `source_move.py::period_folder_check`。同时跑 `test_company_deduction.py` 和 `test_source_move.py`，区分范围错误、真实空表与缺列。
+
 WS-02 目录保护另读 `services/company_directory_guard.py`，最低增加 `tests/test_company_directory_guards.py`（同名替换、根 / 前缀链接、junction、文件父路径、共享上级与嵌套清单损坏）；`test_company_setup.py` 同时覆盖任务 binding / 签名损坏和登记前目录替换。只读发现不写目录；POSIX 句柄创建与 Windows / 网络盘真实语义分别验收。
+
+已有资料夹[登记预览](INTERFACES_AND_FLOWS.md#folder-preview)从 `CompanyCreateForm`、`SourceCoverage` 和 `CompanySettings` 进入。核对 `company_detection`、`company_registry`、`company_folders`、`dossier` 的候选边界与 `company_deduction.statistics_period`。在下表基础上增加 `test_company_month_review.py`、`wave4_native_skins_e2e.mjs` 与 `month_review_e2e.mjs`。覆盖内部目录、已有映射、无属期空表与零笔、换公司迟到响应和窄屏勾选。
+
+[资料放置与票面引导](INTERFACES_AND_FLOWS.md#folder-guide)从 `FolderGuide`、`LedgerGuide`、`CompanyDirectories`、`CompanyOverview`、`CompanyLedger` 与 `format.ts` 进入。联动 `App.vue` 登记反馈、`relations.ts` 只读绑定与 `company_refresh` 默认范围。加测 `company-setup.spec.ts`、`companies.spec.ts`、`test_source_bindings.py`、`wave4_native_skins_e2e.mjs` 与 `month_review_e2e.mjs`。区分路径存在、尚无汇总、零张、旧汇总、单侧待核和实际校验失败。
 
 必读功能规则：[做账（公司清单）](rules/BOOKKEEPING.md#company-registry)、[监控与关闭](rules/MONITORING.md)、[页面/API](rules/WEB_UI.md)；方案与后续步骤见[未来工作总览 WS-07](../PRODUCT_BACKLOG.md#ws-07)。
 
@@ -369,6 +523,10 @@ WS-01—07 核对先看[当前实现与开发余项](../../IMPLEMENTATION_STATUS
 <a id="task-skins"></a>
 
 ## 11. 皮肤系统
+
+[WS-15](../PRODUCT_BACKLOG.md#ws-15) 在两款 `skin.css` 的工作区分区维护。同步 `skin.json`、`BUILTIN_SKINS` 与 API 和静态契约。运行 `wave4_native_skins_e2e.mjs` 核对起始页、切换、恢复及 CSS 字节，运行 `cost_v2_e2e.mjs` 核对可见标题、提示、指标、控件及弹窗，运行 `classic_home_e2e.mjs` 核对经典页。三组均须覆盖五种外观和桌面、390px。
+
+2026-12-15/16 在 `codex/v1.2-closure`（已合流本地 N2，后续 `WS-15` 工作区蒙版与立绘氛围重设计亦已合流 N2）按 [BUG-09](../PRODUCT_BACKLOG.md#bug-09) 完成两款装饰皮肤修复并清空 `HIDDEN_BUILTIN_SKINS`：两份 `skin.css` 经典裸元素与 `.shell` 统一改为 `:where(body:not([data-page="workspace"]))` 零特异度隔离并移除高特异度按钮覆写，`animal-island` 的 `--ws-accent-ink` 与 `--ws-primary-ink` 均设为 `#10111a`（≥4.5:1），经典首页 `.watch-dir-history__label` 调为 `#5a3b24`。五外观（默认浅色、`website-dark`、`ink-pulse`、`animal-island`、`?no_skin=1`）须跑通 `cost_v2_e2e.mjs`、`wave4_native_skins_e2e.mjs` 与 `classic_home_e2e.mjs` 并经视觉 QA 复核。图标另读[宿主规则](rules/TAURI_HOST.md)，联动 `AppIconState`、通知 store、SSE 和工作区首屏，增加 `test_notifications_and_badge.py`、Rust 回滚与缩放、双标签页未读换图回归。
 
 必读功能规则：[页面/单据/预览/皮肤](rules/WEB_UI.md)。
 
@@ -434,6 +592,10 @@ Windows Tauri 双启动任务定位 `main.rs`、`backend.rs::spawn_backend_liven
 
 必读功能规则：[Tauri 宿主](rules/TAURI_HOST.md)、[构建与发行](rules/RELEASE.md)。
 
+升级与回退先看[三轮待验项](../release/RELEASE_READINESS.md#open-22)。运行 `python -B scripts/dev/rehearse_upgrade.py`、`tests/test_settings_migration.py` 和 `tests/test_release_workspace.py`，分别核对同用户桌面状态复用与独立 core 白名单导入。真实平台另验。
+
+新版发版从[准备清单](../release/RELEASE_READINESS.md)进入。升版先在副本运行 `tauri_version_sync.py --check` 与 `tests/test_tauri_foundation.py`，再核对平台契约、锁、前端重建与第三方声明。运行 `tests/test_release.py::test_current_core_inputs_pass_release_scan` 检查当次前端与真实组包输入。隐私说明同时核对离线 API、`tests/test_ws14_about_and_redaction.py` 与官网。
+
 Windows portable 目录发布重试需覆盖短暂 5/32/33 成功、持续失败达到上限和无关错误立即失败；不得把目录拒绝当作验包通过，测试入口为 test_stage_publish_retries_only_bounded_windows_sharing_errors。
 
 | 导航项 | 内容 |
@@ -480,7 +642,7 @@ L6-RRRRR 追加门禁：hosted check 锁竞争必须在 busy 后直接返回，�
 | 产物与消费者 | OpenAPI/HTTP、SQLite、JSON/CSV、SSE |
 | 最低自动化 | 完整 `tests/test_api_contract.py` + 命中业务测试；schema/事件变化再跑 monitoring/frontend |
 | 真实验收 | 只有用户可见/进程时序变化才需要 localhost/浏览器；纯仓储变更仍需并发和坏数据边界测试 |
-| 高风险提醒 | 路由不复制业务算法；新领域路由放 `api/routes/`、新领域用例放独立服务模块，不再向 `app.py` 或 `AppState` 堆加（ENG-03）；调整 `include_router` 顺序前核对重叠路径；SQLite settings/cache 当前无主要消费者；新增表不能变成发票主存储；原子写失败不能吞掉 |
+| 高风险提醒 | 路由不复制业务算法；新领域路由放 `api/routes/`、新领域用例放独立服务模块，不再向 `app.py` 或 `AppState` 堆加（ENG-03）；调整 `include_router` 顺序前核对重叠路径；SQLite settings 已用于 Agent 元数据与规则，通用 cache 表仍预留；新增表不能变成发票主存储；原子写失败不能吞掉 |
 
 <a id="task-governance"></a>
 
@@ -491,11 +653,11 @@ L6-RRRRR 追加门禁：hosted check 锁竞争必须在 busy 后直接返回，�
 | 导航项 | 内容 |
 |---|---|
 | 首先阅读 | 本页快速索引、架构总入口及被修改的专题；AGENTS 开工、验收、Git 与收尾规则；旧功能/故障回溯再读 `docs/legacy/OLD_WORKSPACE_CHANGELOG_INDEX.md` |
-| 首要入口 | `tests/` 对应契约；`tests/test_development_documentation.py`；`CHANGELOG.md` Unreleased；脱敏历史索引 |
+| 首要入口 | [文档导航](../README.md)与[操作指南](../USER_GUIDE.md)面向使用者，架构总入口与本页面向开发者。`tests/` 对应契约；`tests/test_development_documentation.py`、[收尾检查](#task-closeout)与脱敏历史索引 |
 | 必须联动 | 新文件 -> FILE_MAP；接口/流程 -> INTERFACES；算法/schema -> DATA；任务影响 -> 本页；复杂原因及跨功能衔接注释 -> COMMENT_RATIONALE；`CHANGELOG.md` 新增记录 -> 中文；旧记录回溯 -> 脱敏索引 |
-| 最低自动化 | 文档契约测试、所有本地 Markdown 链接、`git diff --check`；代码任务按风险加业务测试与 compileall |
+| 最低自动化 | 文档契约测试、所有本地 Markdown 链接及页内锚点、`git diff --check`。代码任务按风险加业务测试与 compileall |
 | 真实验收 | 文档任务不冒充运行验收；测试任务也不能凭单测宣称 BAT/浏览器/选择器/包已通过 |
-| 高风险提醒 | 不维护固定测试总数或易漂移行数；CHANGELOG 历史记录可以保留当时数字，但快速入口不能把旧数字当当前事实。代码变更必须识别不由局部代码自明的衔接；跨功能交接处的注释要说明上游、下游、顺序/不变量与失败后果，而非逐字复述代码。原始非公开 Changelog 只能在私有归档人工查证，禁止复制、链接、暂存、提交或写入公开工作树。 |
+| 高风险提醒 | ruff 门禁在 `codex/v1.2-closure` 已覆盖 `E9/F/E7/B/E4/I`（全量含 `B904`/`B905`，见 [ENG-06](../PRODUCT_BACKLOG.md#eng-06)），并新增 5 个服务模块的 `mypy` 门禁（`follow_imports=skip`、`check_untyped_defs=true`）；`noqa: B023` 只用于本轮循环内同步调用的闭包，并在行尾写明原因，会被保存或延后调用的闭包须显式绑定变量。不维护固定测试总数或易漂移行数；CHANGELOG 历史记录可以保留当时数字，但快速入口不能把旧数字当当前事实。代码变更必须识别不由局部代码自明的衔接；跨功能交接处的注释要说明上游、下游、顺序/不变量与失败后果，而非逐字复述代码。原始非公开 Changelog 只能在私有归档人工查证，禁止复制、链接、暂存、提交或写入公开工作树。 |
 
 <a id="task-handoff"></a>
 
@@ -532,6 +694,7 @@ Windows 项目环境：
 ```bash
 .venv/bin/python -m pip install --require-hashes --only-binary=:all: -r requirements/lint-tools-py314.lock
 .venv/bin/ruff check src tests scripts
+.venv/bin/mypy
 (cd src-tauri && cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked)
 (cd frontend && pnpm install --frozen-lockfile && pnpm run typecheck && pnpm test && pnpm run build)
 node --test tests/*.test.cjs
@@ -550,21 +713,37 @@ bash -n macos/InvoiceHubMac/script/build_and_run.sh
 
 不要把旧文档中的固定通过数量当成当前预期；以本次 pytest 收集和结果为准。测试失败时先判断是否由本轮触发，但不能删除或放宽测试来掩盖真实回归。
 
-## 17. 收尾导航
+<a id="task-closeout"></a>
 
-| 发生的变化 | 必须更新 |
+## 17. 收尾与补漏
+
+**有改动时，Agent 在最终回复和 `completed` 前主动更新。** 对照[开工](#task-start)时的文件与当前差异，包含本任务新增、删除、已暂存和已提交内容。按下表取所有命中行，保留他人的改动。只读问答无需改文档。
+
+| 本任务改变了什么 | 更新哪里 |
 |---|---|
-| 任意项目文件变化 | `CHANGELOG.md` 的 `Unreleased` |
-| 行为、结构、入口或验收口径 | `IMPLEMENTATION_STATUS.md` 与相关真值；README 仅按 AGENTS 首页定点维护约定更新 |
-| 旧能力迁移或缺口闭环 | `docs/MIGRATION_GAP_CHECKLIST.md` |
-| 新增/删除/重命名工程文件 | `FILE_MAP.md` |
-| API、页面消费、状态或流程 | `INTERFACES_AND_FLOWS.md` |
-| 模型、schema、公式、算法 | `DATA_AND_ALGORITHMS.md` |
-| 任务影响或最低门禁变化 | `AGENT_TASK_MAP.md` |
-| 新的复杂原因/风险 | 所属功能规则与 `COMMENT_RATIONALE_MAP.md`；全局不变量再写回 `AGENTS.md` |
-| 平台入口、选择器、进程所有权或构建握手 | `PLATFORM_ARCHITECTURE.md`、`MAC_WINDOWS_WORKFLOW.md`、平台 README |
+| 任意项目变更 | [变更日志的「未发布」](../../CHANGELOG.md#未发布)，记录结果、验证与未覆盖项 |
+| 功能、入口、结构或验收口径 | [实现状态](../../IMPLEMENTATION_STATUS.md)。用户操作变化改[使用指南](../USER_GUIDE.md)或所属指南，阅读路径变化改[文档导航](../README.md)。首页遵守 AGENTS 限制 |
+| 分支集成、发布、验收进度、设计或待办 | 分别核对[分支归属](../BRANCH_STATUS.md)、[验收缺口](../MIGRATION_GAP_CHECKLIST.md)、[待办条目与索引](../PRODUCT_BACKLOG.md)。旧能力迁移或缺口变化同步验收清单 |
+| 新增、移动、改名、删除文件或文档 | [文件地图](FILE_MAP.md)及引用。新文档须能从文档导航直接或经专题找到 |
+| 模块关系、API、页面、状态、流程 | [架构总图](../DEVELOPMENT_ARCHITECTURE.md#overview)与[接口流程](INTERFACES_AND_FLOWS.md)中受影响的部分 |
+| 模型、schema、公式、算法 | [数据算法](DATA_AND_ALGORITHMS.md) |
+| 任务联动、最低验收、新风险 | 本页快速索引与任务行、所属规则、[设计原因](COMMENT_RATIONALE_MAP.md)。全局不变量写回 [AGENTS.md](../../AGENTS.md) |
+| 平台入口、选择器、进程所有权、构建或打包 | [平台架构](PLATFORM_ARCHITECTURE.md)、[平台工作流](../MAC_WINDOWS_WORKFLOW.md)及对应平台 README |
 
-最终必须再次运行 `git status --short --branch --ignored`，按 modified/deleted/untracked/ignored/warning 分类；明确哪些测试已运行、哪些未运行，以及是否覆盖真实默认配置、正式 BAT、浏览器、原生选择器和打包产物。
+例如 MCP 新增工具时，核对[接入说明和实测](../AGENT_ACCESS_DESIGN.md#client-acceptance)、[版本范围](../../IMPLEMENTATION_STATUS.md#agent-status)、[待办](../PRODUCT_BACKLOG.md#agent-01)与[待验项](../MIGRATION_GAP_CHECKLIST.md#agent-gaps)。检索旧名称和“未实现”“待开发”等描述，修正当前结论，保留历史记录。各页链接到同一份证据，避免重复维护状态。
+
+**正常完成**　完成任务行要求的测试。使用项目 Python 在仓库根执行以下检查。第一条使用本任务的项目名与 ID，自定义私有根加 `--state-root`。
+
+```sh
+python -B -m scripts.dev.check_doc_sync --project "<项目名>" --task "<任务ID>"
+python -m pytest tests/test_development_documentation.py
+git diff --check
+git diff --cached --check
+```
+
+- 第一条只读比对首次全仓库快照与当前工作树。有变更却未改日志、增删路径却未改文件地图时会报错。路径提示供逐项核对。若跨工作树、限定了范围或没有完整起点，按登记范围与实际差异人工核对并说明限制。Agent 须自行核实条目内容与证据。
+- 文档契约检查导航可达性、链接、锚点和架构记录。修正遗漏后重跑。清理本轮临时文件，执行 `git status --short --branch --ignored`，分类说明 modified、deleted、untracked、ignored、warning 及真实默认配置、正式 BAT、浏览器前台、原生选择器和成品的覆盖范围。
+- **中断或交接**　交接前把已改文档、待补位置和未验证项写入私有 `changes / verification / next_steps`，按[协议](../AGENT_HANDOFF.md)交出，保留未完成状态。意外关闭没有后台写入。接手时从[开工步骤](#task-start)核对最后记录之后的变化，补齐后再完成。
 
 ## 18. 相关入口
 
@@ -594,5 +773,5 @@ bash -n macos/InvoiceHubMac/script/build_and_run.sh
 |---|---|
 | 修改入口 | AppState.prepare_invoice_trash/commit_invoice_trash、services/invoice_trash.py、platform/trash.py；cost_analysis.selection_cost_breakdown；page-index.js/page-detail.js |
 | 必须联动 | 同源API、活动目录及monitor锁、源签名、幂等日志、投影重建、来源详情返回、静态版本、接口/数据/文件/注释地图 |
-| 最低验收 | selection_workflow Python/Node；API、成本、预览、打印、渐进读取和临时识别相邻回归；JS语法、文档契约；桌面/390px、两皮肤/no_skin、焦点、删除取消；原生Trash用合成文件验证，Windows未实测必须披露 |
+| 最低验收 | selection_workflow Python/Node、`tests/test_trash_restore.py`（回收站无覆盖/防链接安全还原）；API、成本、预览、打印、渐进读取和临时识别相邻回归；JS语法、文档契约；桌面/390px、两皮肤/no_skin、焦点、删除取消与撤销；原生Trash用合成文件验证，Windows未实测必须披露 |
 | 高风险提醒 | 不删除真实资料验收；不能从回收站降级永久删除，不扩大家族选择；网络结果不明只GET日志，重启不重放；100项是名称窗口与后端批次限制，不应截断完整选择 |

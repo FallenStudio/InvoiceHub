@@ -115,10 +115,10 @@ public struct InvoiceHubPackageManifest: Codable, Equatable {
                     : manifest.pythonVersion.range(of: "^3\\.14\\.\\d+$", options: .regularExpression) != nil),
                 manifest.dependencyLockSHA256.range(of: "^[0-9a-f]{64}$", options: .regularExpression) != nil,
                 manifest.updateChannel == "beta",
-                manifest.updateFeedURL == "https://lyc1126.github.io/InvoiceHub/updates/alpha/latest.json",
+                manifest.updateFeedURL == "https://fallenstudio.github.io/InvoiceHub/updates/alpha/latest.json",
                 manifest.allowedUpdateHosts == [
                     "github.com",
-                    "lyc1126.github.io",
+                    "fallenstudio.github.io",
                     "objects.githubusercontent.com",
                     "release-assets.githubusercontent.com"
                 ],

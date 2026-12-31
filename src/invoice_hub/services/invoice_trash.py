@@ -1,13 +1,13 @@
 """Confirmation plans and durable per-file outcomes, never invoice storage."""
 from __future__ import annotations
 
-import os
 import json
+import os
 import time
 import uuid
 from pathlib import Path
 
-from invoice_hub.platform.trash import move_to_trash
+from invoice_hub.platform.trash import move_to_trash, restore_from_trash
 from invoice_hub.storage import atomic_write_json, read_json_object
 
 
@@ -62,7 +62,7 @@ class InvoiceTrashService:
 
     def _record_file(self, job: dict, index: int) -> None:
         file = job["files"][index]
-        event = {"index": index, "result": {key: file[key] for key in ("status", "message") if key in file}}
+        event = {"index": index, "result": {key: file[key] for key in ("status", "message", "trashed_path") if key in file}}
         # Append only this outcome: rewriting the full selection after each move makes
         # large batches quadratic. Fsync the intent before calling the native API.
         with self._path(job["job_id"]).with_suffix(".jsonl").open("a", encoding="utf-8") as stream:
@@ -100,8 +100,10 @@ class InvoiceTrashService:
                     raise TrashError("源文件已变化，后续操作已停止。")
                 file["status"] = "moving"
                 self._record_file(job, index)
-                move_to_trash(Path(file["path"]))
+                trashed_dest = move_to_trash(Path(file["path"]))
                 file["status"] = "trashed"
+                if trashed_dest is not None:
+                    file["trashed_path"] = str(trashed_dest)
                 job["trashed_count"] += 1
                 self._record_file(job, index)
             except Exception as exc:
@@ -116,8 +118,61 @@ class InvoiceTrashService:
         self._save(job)
         return job
 
+    def restore(self, job_id: str, target_id: str, watch_dir: Path) -> dict:
+        job = self.get(job_id)
+        if job.get("target_id") != target_id:
+            raise TrashError("活动目录已切换，无法在该目录中撤销本次删除。")
+        if job.get("state") == "restored":
+            return job
+        if job.get("state") not in {"completed", "partial"}:
+            raise TrashError("当前删除任务状态不支持撤销恢复。")
+        targets = [
+            (index, file)
+            for index, file in enumerate(job["files"])
+            if file.get("status") == "trashed" and file.get("trashed_path")
+        ]
+        if not targets:
+            raise TrashError("本次删除没有可从废纸篓自动撤销的记录。")
+        root = watch_dir.resolve()
+        for index, file in targets:
+            original = Path(os.path.abspath(file["path"]))
+            if not original.is_relative_to(root) or original == root:
+                raise TrashError("目标恢复路径超出当前目录范围。")
+            for part in original.parents:
+                if part == root:
+                    break
+                if part.is_symlink() or (hasattr(part, "is_junction") and part.is_junction()):
+                    raise TrashError("目标目录链路包含链接，已中止恢复。")
+            try:
+                restore_from_trash(Path(str(file["trashed_path"])), original)
+            except (OSError, FileExistsError) as exc:
+                file["message"] = str(exc)
+                self._save(job)
+                raise TrashError(str(exc)) from exc
+            file["status"] = "restored"
+            file.pop("trashed_path", None)
+            file["message"] = "已从废纸篓恢复"
+            self._record_file(job, index)
+        remaining_trashed = sum(1 for item in job["files"] if item.get("status") == "trashed")
+        job["trashed_count"] = remaining_trashed
+        if remaining_trashed == 0 and all(item.get("status") == "restored" for item in job["files"]):
+            job["state"] = "restored"
+        self._save(job)
+        return job
+
     @staticmethod
     def public(job: dict) -> dict:
-        return {**{key: job[key] for key in ("job_id", "state", "target_id", "trashed_count")},
-                "files": [{key: value for key, value in file.items() if key in {"name", "status", "message"}}
-                          for file in job["files"]]}
+        restored_count = sum(1 for file in job["files"] if file.get("status") == "restored")
+        restorable = any(
+            file.get("status") == "trashed" and bool(file.get("trashed_path"))
+            for file in job["files"]
+        )
+        return {
+            **{key: job[key] for key in ("job_id", "state", "target_id", "trashed_count")},
+            "restored_count": restored_count,
+            "restorable": restorable,
+            "files": [
+                {key: value for key, value in file.items() if key in {"name", "status", "message"}}
+                for file in job["files"]
+            ],
+        }

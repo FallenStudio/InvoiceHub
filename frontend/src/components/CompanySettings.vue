@@ -5,6 +5,8 @@ import { errorText } from "../format";
 import { useCompaniesStore } from "../stores/companies";
 import { toast } from "../toast";
 import CompanyDeleteModal from "./CompanyDeleteModal.vue";
+import FolderGuide from "./FolderGuide.vue";
+import SourceCoverage from "./SourceCoverage.vue";
 import MonthPicker from "./MonthPicker.vue";
 
 const props = defineProps<{ company: Company }>();
@@ -17,6 +19,9 @@ const renameRootOnDisk = ref(false);
 const newRootName = ref("");
 const picking = ref(false);
 const periods = ref<TaxpayerPeriod[]>([]);
+const regionCode = ref("");
+const accountingStandard = ref("");
+const industry = ref("");
 const subdirs = ref<Record<string, string>>({});
 // Baseline snapshot of standard subdir mappings when the draft was initialized or refreshed;
 // lets us auto-sync untouched keys after a folder rename/promote without wiping unsaved edits.
@@ -55,6 +60,9 @@ function reset(): void {
   subdirs.value = { ...snapshot };
   baseSubdirs.value = { ...snapshot };
   periods.value = props.company.taxpayer_periods.map((item) => ({ ...item }));
+  regionCode.value = props.company.region_code ?? "";
+  accountingStandard.value = props.company.accounting_standard ?? "";
+  industry.value = props.company.industry ?? "";
   error.value = "";
   deleteModalOpen.value = false;
 }
@@ -117,6 +125,9 @@ async function save(): Promise<void> {
     const patch = {
       name: name.value,
       taxpayer_periods: periods.value,
+      region_code: regionCode.value.trim(),
+      accounting_standard: accountingStandard.value,
+      industry: industry.value.trim(),
       ...(Object.keys(changed).length ? { subdirs: changed } : {}),
       ...(rootDirChanged.value ? { root_dir: rootDir.value.trim() } : {}),
       ...(!rootDirChanged.value && renameRootOnDisk.value
@@ -205,7 +216,7 @@ watch(
           >
           <span>同时重命名硬盘上的公司根文件夹（同一上级目录内）</span>
         </label>
-        <p v-if="company.monitored" class="muted">该公司下有目录正在监控，如需重命名硬盘公司文件夹请先切换监控目录。</p>
+        <p v-if="company.monitored" class="muted">当前监控目录属于这家公司，如需重命名硬盘公司文件夹请先切换监控目录。</p>
         <p v-else-if="rootDirChanged" class="muted">已修改上方根目录路径，如需重命名硬盘文件夹请先保存新路径后再单独改名。</p>
         <label v-if="renameRootOnDisk" class="field">
           <span>新的公司文件夹名</span>
@@ -224,7 +235,11 @@ watch(
 
     <fieldset class="field">
       <legend>资料目录映射</legend>
-      <p class="muted">填写公司资料夹内的相对路径。保存只改变资料类型指向，不移动或重命名文件；缺少的目录可在“目录”里另行预览补建。</p>
+      <p class="muted">例如原件放在「示例公司/财务/采购」，这里只填「财务/采购」。保存后按新路径查找，原文件留在原处。缺少的目录可在「资料」里预览补建。</p>
+      <FolderGuide :folders="standardSubdirs" :paths="subdirs" :bound="company.bound_source_roles" draft />
+      <SourceCoverage v-if="!company.bound_source_roles?.length && rootDir===company.root_path"
+        :key="company.id+company.root_path" :root="company.root_path" :current="company.subdirs"
+        :draft="subdirs" :disabled="busy || picking || renameRootOnDisk" @choose="(key, candidate) => subdirs[key] = candidate" />
       <label v-for="item in standardSubdirs" :key="item.key" class="field-row company-subdir-field">
         <span>{{ item.default_label || item.label }}</span><input v-model="subdirs[item.key]" :aria-label="`${item.default_label || item.label} 映射`" required autocomplete="off" :disabled="busy">
       </label>
@@ -242,6 +257,28 @@ watch(
         <button type="button" :aria-label="`删除第 ${index + 1} 条`" @click="periods.splice(index, 1)">删除</button>
       </div>
       <button type="button" @click="periods.push({ effective_from: '', taxpayer_type: 'general' })">添加一条</button>
+    </fieldset>
+    <fieldset class="field">
+      <legend>公司税务画像（用于「本公司政策候选」匹配）</legend>
+      <p class="muted">均为可选；留空即未知，系统不会猜测。这些字段只参与本机缓存匹配，不会发送到公网。</p>
+      <div class="field-row">
+        <label class="field">
+          <span>地区码（6 位）</span>
+          <input v-model="regionCode" aria-label="地区码" inputmode="numeric" maxlength="6" placeholder="如 320000" :disabled="busy">
+        </label>
+        <label class="field">
+          <span>会计准则</span>
+          <select v-model="accountingStandard" aria-label="会计准则" :disabled="busy">
+            <option value="">未设置</option>
+            <option value="small_business">小企业会计准则</option>
+            <option value="enterprise">企业会计准则</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>行业</span>
+          <input v-model="industry" aria-label="行业" maxlength="60" placeholder="如 制造业" :disabled="busy">
+        </label>
+      </div>
     </fieldset>
     <p v-if="error" class="banner banner--error" role="alert">{{ error }}</p>
     <p v-if="notice" class="banner banner--ok" role="status">{{ notice }}</p>

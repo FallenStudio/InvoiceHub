@@ -1,5 +1,5 @@
 param(
-    [string]$Version = "1.0.0",
+    [string]$Version = "1.2.0",
     [ValidatePattern('^3\.14\.6$')][string]$PythonVersion = "3.14.6",
     [ValidateSet("x64")][string]$Architecture = "x64",
     [string]$PythonPath = "",
@@ -55,6 +55,8 @@ $env:PYTHONPATH = Join-Path $root "src"
 if ($LASTEXITCODE -ne 0) { throw "Version identity verification failed." }
 foreach ($required in @(
     "LICENSE",
+    "NOTICE",
+    "PRIVACY.md",
     "THIRD_PARTY_NOTICES.md",
     "requirements\windows-x64-py314.lock",
     "requirements\macos-arm64-py314.lock",

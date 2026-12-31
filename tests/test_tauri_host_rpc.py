@@ -8,10 +8,8 @@ from urllib.error import URLError
 
 import pytest
 
-from invoice_hub.platform import host_rpc
-from invoice_hub.platform import windows
+from invoice_hub.platform import host_rpc, windows
 from invoice_hub.services.about import AboutService
-
 
 TOKEN = "a" * 64
 RPC_URL = "http://127.0.0.1:43123/v1/host-rpc"
@@ -35,8 +33,8 @@ class _Response:
     def __exit__(self, *_args) -> None:
         return None
 
-    def read(self) -> bytes:
-        return json.dumps(self._payload).encode("utf-8")
+    def read(self, limit: int | None = None) -> bytes:
+        return json.dumps(self._payload).encode("utf-8")[:limit]
 
 
 class _Opener:
@@ -105,6 +103,48 @@ def test_host_rpc_wait_budget_outlasts_the_rust_picker_dialog() -> None:
     assert host_rpc.HOST_RPC_RESPONSE_MARGIN_SECONDS == 5
     assert host_rpc.HOST_RPC_TIMEOUT_SECONDS == 125
     assert host_rpc.HOST_RPC_TIMEOUT_SECONDS > host_rpc.PICKER_DIALOG_TIMEOUT_SECONDS
+
+
+def test_source_credentials_use_private_fixed_rpc_and_never_follow_a_redirect(monkeypatch):
+    _configure_host(monkeypatch)
+    monkeypatch.setenv(host_rpc.DESKTOP_HOST_MODE_ENV, "tauri")
+    monkeypatch.setattr(host_rpc.sys, "platform", "darwin")
+    handle = "d" * 32
+    calls = []
+
+    def fake_open(rpc_request, timeout):
+        assert rpc_request.full_url == RPC_URL and timeout == 6
+        assert rpc_request.get_header("Authorization") == f"Bearer {TOKEN}"
+        payload = json.loads(rpc_request.data)
+        calls.append(payload)
+        response = {
+            "credential_put": {"ok": True},
+            "credential_get": {"ok": True, "secret": "synthetic fixture"},
+            "credential_has": {"ok": True, "present": True},
+            "credential_delete": {"ok": True},
+        }
+        return _Response(response[payload["command"]])
+
+    def fake_build_opener(proxy_handler, redirect_handler):
+        assert proxy_handler.proxies == {}
+        with pytest.raises(host_rpc.HostRpcError):
+            redirect_handler.redirect_request(None, None, 307, None, None, "https://example.invalid")
+        return _Opener(fake_open)
+
+    monkeypatch.setattr(host_rpc.request, "build_opener", fake_build_opener)
+    host_rpc.credential_put(handle, "synthetic fixture")
+    assert host_rpc.credential_has(handle)
+    assert host_rpc.credential_get(handle) == "synthetic fixture"
+    host_rpc.credential_delete(handle)
+    assert calls == [
+        {"command": "credential_put", "credential_id": handle, "secret": "synthetic fixture"},
+        {"command": "credential_has", "credential_id": handle},
+        {"command": "credential_get", "credential_id": handle},
+        {"command": "credential_delete", "credential_id": handle},
+    ]
+    with pytest.raises(host_rpc.CredentialStoreUnavailable, match="系统凭据库不可用"):
+        host_rpc.credential_get("../../untrusted")
+    assert len(calls) == 4
 
 
 def test_host_rpc_delegates_native_picker_main_thread_dispatch_to_the_plugin() -> None:

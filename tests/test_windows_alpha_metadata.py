@@ -14,8 +14,12 @@ from invoice_hub.release.windows_alpha_metadata import (
     validate_windows_alpha_feed,
 )
 from invoice_hub.services.update_service import UpdateFetchResult, UpdateService
-from invoice_hub.version import API_CONTRACT_VERSION, PRODUCT_VERSION, UPDATE_ALLOWED_HOSTS, WINDOWS_PACKAGE_ID
-
+from invoice_hub.version import (
+    API_CONTRACT_VERSION,
+    PRODUCT_VERSION,
+    UPDATE_ALLOWED_HOSTS,
+    WINDOWS_PACKAGE_ID,
+)
 
 CORE_BUILD_ID = "a" * 64
 SOURCE_COMMIT = "b" * 40
@@ -99,7 +103,7 @@ def test_windows_alpha_feed_is_available_on_windows_and_unsupported_on_macos(tmp
     encoded = json.dumps(feed).encode("utf-8")
 
     def transport(*_args):
-        return UpdateFetchResult(status_code=200, body=encoded, etag="", final_url="https://lyc1126.github.io/InvoiceHub/updates/stable/latest.json")
+        return UpdateFetchResult(status_code=200, body=encoded, etag="", final_url="https://fallenstudio.github.io/InvoiceHub/updates/stable/latest.json")
 
     windows = UpdateService(
         cache_path=tmp_path / "windows-cache.json",

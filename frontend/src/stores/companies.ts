@@ -1,5 +1,5 @@
 import { defineStore } from "pinia";
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { ApiError, request } from "../api/client";
 import type {
   Company,
@@ -37,14 +37,19 @@ export interface CompanyPatch {
   rename_root_on_disk?: boolean;
   new_root_name?: string;
   taxpayer_periods?: TaxpayerPeriod[];
+  region_code?: string;
+  accounting_standard?: string;
+  industry?: string;
   subdirs?: Record<string, string>;
 }
 
 // A source identity, not an object identity: a metadata/status refresh keeps cached views,
 // while changing a directory path, role or mapping must invalidate the old results and selection.
 export function companySourceKey(company: Company, keys?: string[]): string {
-  return JSON.stringify([company.id, company.root_path, keys ?? null, (company.subdirs ?? []).filter((item) => !keys || keys.includes(item.key))
-    .map((item) => [item.key, item.relative_path, item.path, item.role ?? item.key]).sort((a, b) => a[0]!.localeCompare(b[0]!))]);
+  return JSON.stringify([company.id, company.root_path, company.root_status, keys ?? null,
+    (company.bound_source_roles ?? []).filter(role => !keys || keys.includes(role)).sort(),
+    (company.subdirs ?? []).filter((item) => !keys || keys.includes(item.key))
+    .map((item) => [item.key, item.relative_path, item.path, item.role ?? item.key, String(item.hidden ?? false), item.status]).sort((a, b) => a[0]!.localeCompare(b[0]!))]);
 }
 
 // Company registry (WS-07). Every write sends the registry revision this page last read; a
@@ -62,6 +67,64 @@ export const useCompaniesStore = defineStore("companies", () => {
   const companies = computed<Company[]>(() => list.value?.companies ?? []);
   const selected = computed(() => companies.value.find((item) => item.id === selectedId.value) ?? null);
 
+  const contextKey = "invoicehub.workspace.context.v2";
+  const contextGeneration = ref(0);
+  const contextInitialized = ref(false);
+  const favoriteCompanyIds = ref<string[]>([]);
+  const recentCompanyIds = ref<string[]>([]);
+  const favoritesCollapsed = ref(false);
+  const lastExplicitCompanyId = ref<string | null>(null);
+  const exists = (id: unknown): id is string => companies.value.some(item => item.id === id);
+
+  function selectCompany(id: string): boolean {
+    if (!id || (list.value && !exists(id))) return false;
+    selectedId.value = id;
+    lastExplicitCompanyId.value = id;
+    recentCompanyIds.value = [id, ...recentCompanyIds.value.filter(item => item !== id)].slice(0, 5);
+    return true;
+  }
+  function clearSelection() {
+    selectedId.value = null;
+    lastExplicitCompanyId.value = null;
+  }
+  function toggleFavoriteCompany(id: string) {
+    if (!exists(id)) return;
+    favoriteCompanyIds.value = favoriteCompanyIds.value.includes(id)
+      ? favoriteCompanyIds.value.filter(item => item !== id) : [...favoriteCompanyIds.value, id];
+  }
+  watch(selectedId, () => { contextGeneration.value++; }, { flush: "sync" });
+  function reconcileContext() {
+    if (!contextInitialized.value) {
+      let saved;
+      try { saved = JSON.parse(localStorage.getItem(contextKey) || "null"); } catch { /* optional preference */ }
+      const ids = (items: unknown) => Array.isArray(items) ? [...new Set(items.filter(exists))] : [];
+      if (saved?.version === 2) {
+        favoriteCompanyIds.value = ids(saved.favoriteCompanyIds);
+        recentCompanyIds.value = ids(saved.recentCompanyIds).slice(0, 5);
+        favoritesCollapsed.value = saved.favoritesCollapsed === true;
+        if (exists(saved.lastExplicitCompanyId)) lastExplicitCompanyId.value = saved.lastExplicitCompanyId;
+      }
+      // Only bootstrap may infer a sole company. SSE/list refresh must never assign a new writer.
+      if (exists(selectedId.value)) selectCompany(selectedId.value);
+      else selectedId.value = lastExplicitCompanyId.value ?? (companies.value.length === 1 ? companies.value[0]!.id : null);
+      contextInitialized.value = true;
+    } else {
+      if (!exists(selectedId.value)) clearSelection();
+      favoriteCompanyIds.value = favoriteCompanyIds.value.filter(exists);
+      recentCompanyIds.value = recentCompanyIds.value.filter(exists);
+    }
+  }
+  watch([contextInitialized, lastExplicitCompanyId, favoriteCompanyIds, recentCompanyIds, favoritesCollapsed], () => {
+    if (!contextInitialized.value) return;
+    try {
+      localStorage.setItem(contextKey, JSON.stringify({
+        version: 2, lastExplicitCompanyId: lastExplicitCompanyId.value,
+        favoriteCompanyIds: favoriteCompanyIds.value, recentCompanyIds: recentCompanyIds.value,
+        favoritesCollapsed: favoritesCollapsed.value,
+      }));
+    } catch { /* Private mode keeps context in memory. */ }
+  }, { deep: true });
+
   async function load(): Promise<void> {
     const turn = ++generation;
     loading.value = true;
@@ -70,8 +133,7 @@ export const useCompaniesStore = defineStore("companies", () => {
       const next = await request<CompanyListPayload>("/api/v1/companies");
       if (turn !== generation) return;
       list.value = next;
-      if (selectedId.value && !companies.value.some((item) => item.id === selectedId.value)) selectedId.value = null;
-      if (!selectedId.value) selectedId.value = list.value.monitored_company_id ?? companies.value[0]?.id ?? null;
+      reconcileContext();
     } catch (cause) {
       // Keep the last good list visible; only the banner changes.
       if (turn === generation) error.value = cause instanceof Error ? cause.message : String(cause);
@@ -98,8 +160,8 @@ export const useCompaniesStore = defineStore("companies", () => {
       request<CompanyPayload>("/api/v1/companies", { method: "POST", body: { ...input, revision } }),
     );
     if (!result.company) throw new Error("登记结果待核对，请读取执行结果。");
-    selectedId.value = result.company.id;
     await load();
+    selectCompany(result.company.id);
     return result;
   }
 
@@ -115,7 +177,7 @@ export const useCompaniesStore = defineStore("companies", () => {
     const result = await write((revision) =>
       request<CompanyDeletePayload>(`/api/v1/companies/${encodeURIComponent(id)}?revision=${revision}`, { method: "DELETE" }),
     );
-    if (selectedId.value === id) selectedId.value = null;
+    if (selectedId.value === id) clearSelection();
     await load();
     return result;
   }
@@ -137,7 +199,7 @@ export const useCompaniesStore = defineStore("companies", () => {
         timeoutMs: 60_000,
       }),
     );
-    if (selectedId.value === id) selectedId.value = null;
+    if (selectedId.value === id) clearSelection();
     await load();
     return result;
   }
@@ -191,8 +253,8 @@ export const useCompaniesStore = defineStore("companies", () => {
 
   async function acceptSetup(job: CompanySetupJob): Promise<void> {
     if (job.state !== "completed" || !job.company) return;
-    selectedId.value = job.company.id;
     await load();
+    selectCompany(job.company.id);
   }
 
   function discoverFolders(companyId: string): Promise<CompanyFolderDiscoverPayload> {
@@ -289,14 +351,36 @@ export const useCompaniesStore = defineStore("companies", () => {
     companyId: string,
     key: string,
     input: { plan_hash: string; also_unregister?: boolean },
-  ): Promise<CompanyPayload & { trashed_key: string; unregistered: boolean }> {
+  ): Promise<CompanyPayload & { trashed_key: string; unregistered: boolean; trash_id?: string; restorable?: boolean }> {
     const result = await write((revision) =>
-      request<CompanyPayload & { trashed_key: string; unregistered: boolean }>(
+      request<CompanyPayload & { trashed_key: string; unregistered: boolean; trash_id?: string; restorable?: boolean }>(
         `/api/v1/companies/${encodeURIComponent(companyId)}/folders/${encodeURIComponent(key)}/trash`,
         { method: "POST", body: { ...input, confirm: true, revision }, timeoutMs: 60_000 },
       ),
     );
     await load();
+    return result;
+  }
+
+  async function restoreTrashedFolder(
+    companyId: string,
+    trashId: string,
+  ): Promise<CompanyPayload & { restored_key?: string }> {
+    const result = await request<CompanyPayload & { restored_key?: string }>(
+      `/api/v1/companies/${encodeURIComponent(companyId)}/folders/trash/${encodeURIComponent(trashId)}/restore`,
+      { method: "POST", body: {} },
+    );
+    await load();
+    return result;
+  }
+
+  async function restoreTrashedCompany(trashId: string): Promise<CompanyPayload> {
+    const result = await request<CompanyPayload>(
+      `/api/v1/companies/trash/${encodeURIComponent(trashId)}/restore`,
+      { method: "POST", body: {} },
+    );
+    await load();
+    if (result.company?.id) selectCompany(result.company.id);
     return result;
   }
 
@@ -341,7 +425,10 @@ export const useCompaniesStore = defineStore("companies", () => {
         return;
       }
       window.dispatchEvent(new CustomEvent("workspace:company-refreshed", { detail: { companyId } }));
-      if (!silent && state.message) toast(state.message, state.status === "failed" ? "error" : "info", 3600);
+      if (!silent && state.message) {
+        const isErr = state.status === "failed";
+        toast(state.message, isErr ? "error" : "info", isErr ? 4000 : undefined);
+      }
     } catch {
       stopRefreshPoll(companyId);
     }
@@ -349,12 +436,13 @@ export const useCompaniesStore = defineStore("companies", () => {
 
   async function refreshData(
     companyId: string,
-    options: { keys?: string[]; force?: boolean; silent?: boolean } = {},
+    options: { keys?: string[]; force?: boolean; mode?: "incremental" | "full"; silent?: boolean } = {},
   ): Promise<CompanyRefreshState | null> {
     stopRefreshPoll(companyId);
     const body: Record<string, unknown> = {};
     if (options.keys?.length) body.keys = options.keys;
     if (options.force) body.force = true;
+    if (options.mode) body.mode = options.mode;
     try {
       const state = await request<CompanyRefreshState>(`/api/v1/companies/${encodeURIComponent(companyId)}/refresh-data`, {
         method: "POST",
@@ -365,7 +453,10 @@ export const useCompaniesStore = defineStore("companies", () => {
         refreshTimers.set(companyId, setTimeout(() => void pollRefresh(companyId, Boolean(options.silent)), 500));
       } else {
         window.dispatchEvent(new CustomEvent("workspace:company-refreshed", { detail: { companyId } }));
-        if (!options.silent && state.message) toast(state.message, state.status === "failed" ? "error" : "info", 3600);
+        if (!options.silent && state.message) {
+          const isErr = state.status === "failed";
+          toast(state.message, isErr ? "error" : "info", isErr ? 4000 : undefined);
+        }
       }
       return state;
     } catch (cause) {
@@ -376,11 +467,12 @@ export const useCompaniesStore = defineStore("companies", () => {
 
   return {
     planSetup, getSetup, confirmSetup, acceptSetup,
+    contextInitialized, contextGeneration, favoriteCompanyIds, recentCompanyIds, favoritesCollapsed, selectCompany, clearSelection, toggleFavoriteCompany,
     list, companies, selected, selectedId, loading, error, refreshStates,
-    load, create, update, remove, previewTrashCompany, trashCompany,
+    load, create, update, remove, previewTrashCompany, trashCompany, restoreTrashedCompany,
     openCompanyRoot, openFolder, subdirPlan, createSubdirs, refreshData,
     discoverFolders, previewCreateFolder, createFolder, importFolder,
-    updateFolder, removeFolder, restoreFolder, previewTrashFolder, trashFolder,
+    updateFolder, removeFolder, restoreFolder, previewTrashFolder, trashFolder, restoreTrashedFolder,
     promoteFolder, pickFolderDirectory,
   };
 });

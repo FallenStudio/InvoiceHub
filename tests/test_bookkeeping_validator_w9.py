@@ -31,7 +31,6 @@ from invoice_hub.domain.models import (
     VoucherStatusItem,
 )
 
-
 COMPANY_ID = "company-validator-w9"
 INVOICE_NO = "25322000000000000001"
 PROFILE_CAPTURE_ID = "capture-w9"

@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -13,6 +14,38 @@ from invoice_hub.platform import host_rpc
 from invoice_hub.storage import SQLiteRepository
 from invoice_hub.targets import AppConfig
 from invoice_hub.targets.paths import Layout
+
+_SPAWNED_PROCESSES_LOCK = threading.Lock()
+_SPAWNED_PROCESSES: dict[int, subprocess.Popen[Any]] = {}
+
+
+def _register_spawned_process(process: subprocess.Popen[Any]) -> None:
+    pid = getattr(process, "pid", None)
+    if not isinstance(pid, int) or pid <= 0:
+        return
+    with _SPAWNED_PROCESSES_LOCK:
+        _SPAWNED_PROCESSES[pid] = process
+
+
+def _reap_spawned_process(pid: int | None = None) -> None:
+    """Reap exited monitor children spawned by MonitorBridge in this process.
+
+    Upstream: ``MonitorBridge.start`` spawns the daemon via ``Popen`` and each API
+    request constructs a fresh ``MonitorBridge`` instance. Downstream: ``status`` and
+    ``stop`` poll ``is_pid_alive(pid)`` (``os.kill(pid, 0)`` on POSIX); calling
+    ``proc.poll()`` here prevents a cleanly exited daemon from lingering as a zombie
+    and making ``stop()`` wait the full 20 s timeout with ``forced=True``.
+    """
+    with _SPAWNED_PROCESSES_LOCK:
+        if isinstance(pid, int) and pid > 0:
+            proc = _SPAWNED_PROCESSES.get(pid)
+            poll = getattr(proc, "poll", None)
+            if callable(poll) and poll() is not None:
+                _SPAWNED_PROCESSES.pop(pid, None)
+        for tracked_pid, proc in list(_SPAWNED_PROCESSES.items()):
+            poll = getattr(proc, "poll", None)
+            if callable(poll) and poll() is not None:
+                _SPAWNED_PROCESSES.pop(tracked_pid, None)
 
 
 class MonitorBridge:
@@ -33,8 +66,15 @@ class MonitorBridge:
         env["PYTHONUTF8"] = "1"
         env["PYTHONIOENCODING"] = "utf-8"
         env["LOCALAPPDATA"] = str(self.state.localappdata_dir)
-        src = str(self.config.root_dir / "src")
-        env["PYTHONPATH"] = src + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+        # Include the package's own src root alongside root_dir/src so external or
+        # temp-dir runtimes without editable .venv installs still resolve invoice_hub.
+        entries = [
+            str(self.config.root_dir / "src"),
+            str(Path(__file__).resolve().parents[2]),
+            *(part for part in env.get("PYTHONPATH", "").split(os.pathsep) if part),
+        ]
+        deduped = list(dict.fromkeys(entry for entry in entries if entry))
+        env["PYTHONPATH"] = os.pathsep.join(deduped)
         return env
 
     def _command(self, *extra: str) -> list[str]:
@@ -79,6 +119,8 @@ class MonitorBridge:
         except Exception:
             pid = 0
         lock_exists = self.state.lock_file.exists()
+        if pid > 0:
+            _reap_spawned_process(pid)
         running = bool(lock_exists and pid > 0 and is_pid_alive(pid))
         reason = "running" if running else ("stale_lock" if lock_exists else "not_running")
         status_payload = self.state.read_status()
@@ -160,10 +202,12 @@ class MonitorBridge:
                 self._command(),
                 cwd=str(self.config.root_dir),
                 env=self._base_env(),
+                stdin=subprocess.DEVNULL,
                 stdout=stdout,
                 stderr=stderr,
                 creationflags=self._creation_flags(),
             )
+            _register_spawned_process(process)
         finally:
             stdout.close()
             stderr.close()
@@ -200,13 +244,16 @@ class MonitorBridge:
         self.state.request_stop()
         deadline = time.time() + timeout
         while time.time() < deadline:
+            _reap_spawned_process(pid)
             if not is_pid_alive(pid):
                 break
             time.sleep(0.25)
         forced = False
+        _reap_spawned_process(pid)
         if is_pid_alive(pid):
             forced = self._kill_pid(pid)
             time.sleep(0.5)
+            _reap_spawned_process(pid)
         self.state.clear_stop_flag()
         self.state.cleanup_stale_lock()
         result = {

@@ -19,6 +19,11 @@
 - monitor recovery 的每个 Rust 请求和响应必须由 backend-private 32-byte ownership secret、fresh 64 位小写十六进制 challenge 和 HMAC-SHA256 transcript 双向绑定；secret 绝不得发送到固定端口、网页、API 或日志。Python 只为三条固定 bridge route 接受空 body 的完整认证头，拒绝篡改、不完整、非空 body 和进程内 replay；普通未认证页面 bridge 调用保持原语义。Rust 必须要求恰好一个响应 proof 并常量时间验证，同时保留 released owned lifecycle lease 在每次 marker/bridge 操作前后的 revalidation。
 - monitor 暂停仍只接受 `running && ready` 的 owned monitor；已有/损坏/跨 scope marker、ownership loss 或任一失败都必须保留恢复义务并 fail closed。Unix marker 最终操作必须相对 opened-directory descriptor 使用 no-follow `openat`/atomic no-clobber `linkat`/`unlinkat`，整段 `load/publish/clear` 由目录 `flock` 串行化并在最终 link/unlink 后同步目录元数据；Windows 只能使用 handle-relative、no-reparse 操作。Windows updater `2.10.1` 的 `Update::install()` 会在 `on_before_exit` 后启动 installer 并直接退出，因此 callback 必须先调用受管 `BackendHost.shutdown_keep_monitor_or_terminate()`，无法确认终止时以非零状态退出且不得启动 installer。macOS 安装返回后必须先终止 backend、标记 relaunch prepared，再调用 `request_restart()`；对应 `ExitRequested` 只允许该已准备重启跳过重复 shutdown。普通托盘/Menu Quit 仍共用 `app.exit(0)` 和结构化 `keep_monitor` shutdown；API 错误或超时后必须显式 `kill + wait` 并确认 child 已退出，失败时阻止 host 退出。外部 AppleScript quit、Force Quit、SIGKILL、注销或断电不属于有序退出承诺。
 
+## 服务器来源凭据
+
+- 私有凭据四命令依赖现有 owned backend、固定 Origin 与 Bearer 校验。只访问 `InvoiceHub.source.<credential_id>` 命名空间，调用失败只返回固定状态。系统库不可用时返回显式错误，应用不创建明文凭据文件作为存储回退。
+- Tauri 另以同一可执行文件的 askpass 入口为单次密码握手提供管道响应。入口在桌面初始化前退出，凭据请求不会通过 Tauri IPC。应用登记只保存引用，活动来源改用新主机指纹时须重新建立凭据授权。
+
 ## 桌面偏好与构建交接
 
 - 公司资料夹选择使用固定 `pick_company_directory`，与监控目录选择分开，只允许无额外字段的私有 payload；授权仍依赖当前 ownership 和固定 origin，host 异步单目录面板返回的路径只形成待登记草稿，不保存设置或创建目录。
@@ -30,3 +35,9 @@
 监控启停同时遵守 [监控规则](MONITORING.md)，成品输入和发布同时遵守 [发行规则](RELEASE.md)。
 
 - 临时识别原生拖入按固定 origin 与经典首页、`/workspace/temporary`（含尾斜线）校验，允许返回 / 皮肤查询参数；其它工作区模块、详情页和其它来源拒绝。路径扩展只复用原服务，不向网页提供 Host RPC token。启动 OpenAPI 门禁保持分页成本与删除计划 / 查询 / 确认方法。
+
+## 运行图标与未读角标（2026-12-14 / 2026-12-24 更新）
+
+- 窗口、任务栏、软件切换（macOS `⌘+Tab` / Windows `Alt+Tab`）、托盘、macOS Dock、工作区左上角图标块和浏览器标签即时同步，重启从已保存选择恢复。已签名的安装包、应用文件及 Windows 固定到任务栏的快捷方式保留默认 `hi.`。原生外观与软件切换器表现须在对应平台成品验收。
+- `set_app_icon` 与 `set_notification_badge` 共用私有 Host RPC 授权。仅 setup 读取选择文件；`main.rs` 须在 `RunEvent::Ready`（且 setup 成功时）再次执行 `app_icon::apply(..., Change::Restore)` 以覆盖框架启动钩子并刷新系统切换器缓存。主线程取 `AppIconState` 锁，按当前选择和未读数一次合成（零隐藏、1–99 原数、超出显示 99+），原位更新单一托盘。等待上限 5 秒，过期命令不提交，失败尝试恢复上一帧，Python 仅在成功后保存。
+- macOS 菜单栏使用 44×44 非模板图，Dock 与 `⌘+Tab` 使用 `NSApplication.setApplicationIconImage` 并重绘，`restore_window` 在 macOS 上亦须同步刷新 `set_dock_icon`。Windows 大图标下限 `64px`（上限 `256px`）、小图标保持 `SM_CXSMICON`，更新窗口与类图标后调用 `SetWindowPos(..., SWP_FRAMECHANGED)` 并将 `WM_SETICON` 镜像至独立 `GA_ROOTOWNER`（不改写外部类模板），隐藏重显和打印弹窗复用现有句柄。只释放自建 HICON，回滚失败时保留可能被借用的句柄直至恢复或最终退出。

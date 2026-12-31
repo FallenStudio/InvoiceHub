@@ -19,7 +19,6 @@ from invoice_hub.services.document_rendering import (
 )
 from invoice_hub.services.ofd_rendering import OFDPreviewError, OFDRenderer
 
-
 PREVIEW_DPI = 150
 PREVIEW_JOB_TTL_SECONDS = 15 * 60
 MAX_PREVIEW_SELECTION_RECORDS = 100
@@ -651,6 +650,39 @@ class FilePreviewService:
                 status_code=409,
             )
         return self._store_page(job_id, entry, page_number, page)
+
+    def text_layer(self, job_id: str, file_number: int, page_number: int) -> dict:
+        entry = self.get_file(job_id, file_number)
+        if entry.preview_type != "pages" or not 1 <= page_number <= entry.page_count:
+            raise FilePreviewError("预览页面不存在。", code="page_not_found", status_code=404)
+        if entry.path.suffix.casefold() == ".ofd":
+            from invoice_hub.services.ofd_rendering import ofd_text_layer
+            try:
+                data = ofd_text_layer(entry.path, page_number)
+                if len(data["words"]) > 6000 or sum(len(w[4]) for w in data["words"]) > 60000:
+                    raise ValueError
+            except (OFDPreviewError, ValueError, KeyError):
+                raise FilePreviewError("无法读取本页文字。", code="text_unavailable") from None
+            self.get_file(job_id, file_number)
+            return data
+        if entry.path.suffix.casefold() != ".pdf":
+            return {"words": []}
+        try:
+            with open_mupdf_document(entry.path) as doc:
+                page = doc.load_page(page_number - 1)
+                # PDF text uses unrotated coordinates. The browser rotates this same
+                # viewBox with the page, so zoom never changes selection coordinates.
+                rect = page.rect * page.derotation_matrix
+                words = [list(w[:5]) for w in page.get_text("words", sort=True) if w[4]]
+                if len(words) > 6000 or sum(len(w[4]) for w in words) > 60000:
+                    raise FilePreviewError("本页文字过多，请打开原件复制。", code="text_too_large")
+                data = {"width": rect.width, "height": rect.height, "rotation": page.rotation, "words": words}
+        except FilePreviewError:
+            raise
+        except Exception:
+            raise FilePreviewError("无法读取本页文字。", code="text_unavailable") from None
+        self.get_file(job_id, file_number)
+        return data
 
     def get_text(self, job_id: str, file_number: int) -> FilePreviewText:
         entry = self.get_file(job_id, file_number)

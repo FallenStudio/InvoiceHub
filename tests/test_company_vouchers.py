@@ -13,8 +13,18 @@ from fastapi.testclient import TestClient
 from openpyxl import Workbook, load_workbook
 
 from invoice_hub.api.app import create_app
-from invoice_hub.bank.jierui import APPROVE, REVIEW_COLUMNS, REVIEW_SHEET, read_review_xlsx
-from invoice_hub.services.company_vouchers import VoucherDraftError, list_drafts, read_draft, save_draft
+from invoice_hub.bank.jierui import (
+    APPROVE,
+    REVIEW_COLUMNS,
+    REVIEW_SHEET,
+    read_review_xlsx,
+)
+from invoice_hub.services.company_vouchers import (
+    VoucherDraftError,
+    list_drafts,
+    read_draft,
+    save_draft,
+)
 from test_company_views import _company
 
 NAME = "凭证草稿_2026-06_2026-06.xlsx"
@@ -180,7 +190,7 @@ def test_export_writes_the_approved_vouchers_like_the_cli_and_skips_a_repeat(tmp
     [name] = result["files"]
     ws = load_workbook(root / "做账草稿" / name).worksheets[0]
     header = [cell.value for cell in ws[1]]
-    rows = [dict(zip(header, row)) for row in ws.iter_rows(min_row=2, values_only=True)]
+    rows = [dict(zip(header, row, strict=False)) for row in ws.iter_rows(min_row=2, values_only=True)]
     assert {row["凭证号"] for row in rows} == {"006"} and {row["制单人"] for row in rows} == {"张三"}
     # A second export skips the voucher already exported.
     again = export_draft(root, NAME, {"revision": revision, "confirm": True, "preparer": "张三"})
@@ -214,8 +224,8 @@ def test_voucher_draft_api_lists_reads_and_reports_blockers(client, tmp_path: Pa
 
 
 def test_month_index_and_export_preview_are_read_only_and_match_export(tmp_path):
-    from invoice_hub.services.company_vouchers import draft_index, export_draft
     from invoice_hub.bank.jierui import EXPORTED_FILE
+    from invoice_hub.services.company_vouchers import draft_index, export_draft
     root = _company_folder(tmp_path / '甲公司')
     before = {str(path.relative_to(root)): path.read_bytes() for path in root.rglob('*') if path.is_file()}
     index = draft_index(root)
@@ -223,7 +233,8 @@ def test_month_index_and_export_preview_are_read_only_and_match_export(tmp_path)
     body = {'revision': read_draft(root, NAME)['revision'], 'preparer': '合成制单人', 'after': {'2026-06': 5}}
     preview = export_draft(root, NAME, {**body, 'dry_run': True})
     assert preview['sample_rows'] and len(preview['sample_rows']) <= 5
-    assert preview['months'] == [{'month': '2026-06', 'approved': 1, 'blocked_reason': ''}]
+    assert preview['months'] == [{'month': '2026-06', 'approved': 1, 'blocked_reason': '',
+                                  'pending': 1, 'excluded': 0, 'duplicates': 0}]
     assert {str(path.relative_to(root)): path.read_bytes() for path in root.rglob('*') if path.is_file()} == before
     result = export_draft(root, NAME, {**body, 'confirm': True})
     wb = load_workbook(root / '做账草稿' / result['files'][0], data_only=True)
@@ -346,3 +357,14 @@ def test_review_checks_codes_against_the_chart_the_draft_was_generated_with(tmp_
     payload = read_draft(root, NAME)
     assert "科目表_2026-10-01.json" in payload["books_error"]
     assert all(voucher["errors"] for voucher in payload["vouchers"])
+
+
+def test_conflicting_review_rows_cannot_approve_by_last_row(tmp_path):
+    root = _company_folder(tmp_path / "合成公司")
+    path = root / "做账草稿" / NAME
+    workbook = load_workbook(path)
+    sheet = workbook[REVIEW_SHEET]
+    sheet["A2"], sheet["A3"] = "不导入", "通过"
+    workbook.save(path)
+    with pytest.raises(VoucherDraftError, match="审核结论不一致"):
+        read_draft(root, NAME)

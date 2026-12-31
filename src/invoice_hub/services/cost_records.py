@@ -6,7 +6,14 @@ import re
 from datetime import datetime, timezone
 
 from invoice_hub.bank.stock_mapping import unique_object
-from invoice_hub.services.company_costs import PRICING_LOCK, PREVIEW_FIELDS, QUOTE_FIELDS, _body, _conflict, _hash
+from invoice_hub.services.company_costs import (
+    PREVIEW_FIELDS,
+    PRICING_LOCK,
+    QUOTE_FIELDS,
+    _body,
+    _conflict,
+    _hash,
+)
 from invoice_hub.services.company_files import read_relative, write_state
 from invoice_hub.services.cost_pricing import pricing_date
 
@@ -15,14 +22,15 @@ ID = re.compile(r"[A-Za-z0-9_-]{1,64}\Z")
 HASH = re.compile(r"[0-9a-f]{64}\Z")
 
 
-def read_company_state(root, filename, company_id, section):
+def read_company_state(root, filename, company_id, section, *, allow_bindings=False):
     try:
         data = json.loads(read_relative(root, filename, 2 * 1024 * 1024), object_pairs_hook=unique_object)
     except FileNotFoundError:
         return {"version": 1, "revision": 0, "company_id": company_id, section: {}}
     except (UnicodeError, RecursionError) as exc:
         raise ValueError(f"{filename} 无法读取，已保留原文件。") from exc
-    if (not isinstance(data, dict) or set(data) != {"version", "revision", "company_id", section}
+    optional = {"source_bindings"} if allow_bindings else set()
+    if (not isinstance(data, dict) or set(data) - optional != {"version", "revision", "company_id", section}
             or type(data["version"]) is not int or data["version"] != 1
             or type(data["revision"]) is not int or data["revision"] < 0
             or data["company_id"] != company_id or not isinstance(data[section], dict)):
@@ -55,7 +63,9 @@ def validate_content(content, company_id):
                         "name", "spec", "unit", "quantity", "net_unit_price", "gross_unit_price", "net_amount", "tax_amount",
                         "gross_amount", "output_tax_rate_percent", "state", "cost_unit_price"))
                     or row.get("market_reference") is not None and (not isinstance(row["market_reference"], dict)
-                        or any(not isinstance(v, str) for v in row["market_reference"].values()))):
+                        or any(not isinstance(v, str) for v in row["market_reference"].values()))
+                    or row.get("contract_reference") is not None and (not isinstance(row["contract_reference"], dict)
+                        or any(v is not None and not isinstance(v, str) for v in row["contract_reference"].values()))):
                 raise ValueError("报价记录行内容无效。")
     if len(keys) == 2 and [r["key"] for r in content["result"]["before"]] != [r["key"] for r in content["result"]["after"]]:
         raise ValueError("报价试算前后行不一致。")
@@ -112,6 +122,7 @@ class CostRecordService:
             return {"ok": True, "revision": data["revision"], "record": data["records"][record_id]}
 
     def _preview(self, company_id, body):
+        self.pricing.views.require_local_source(company_id)
         if body.get("kind") not in ("quote", "simulation"):
             raise ValueError("记录类型须为 quote 或 simulation。")
         request = body.get("request")

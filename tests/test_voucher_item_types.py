@@ -15,7 +15,12 @@ from invoice_hub.bank.stock_mapping import ledger_hash
 from invoice_hub.bank.voucher_cli import main as voucher_main
 from invoice_hub.projections.cost_analysis import ReferenceTaxProfile
 from invoice_hub.services.company_inventory import BookInputs, build_inventory_check
-from invoice_hub.services.company_vouchers import VoucherDraftError, generate_draft, read_draft, save_draft
+from invoice_hub.services.company_vouchers import (
+    VoucherDraftError,
+    generate_draft,
+    read_draft,
+    save_draft,
+)
 from test_bank_vouchers import OWN, PURCHASE, SALE, SUPPLIER, _company
 from test_company_voucher_generate import BODY, NAME, _rows, _values
 
@@ -80,7 +85,8 @@ def test_mixed_invoice_cli_and_workspace_match_inventory_and_refuse_unresolved_a
     generate_draft(page, BODY)
     cli_values, page_values = _values(cli / "做账草稿" / NAME), _values(page / "做账草稿" / NAME)
     for title in cli_values:
-        strip = lambda rows: [tuple(str(v).replace(str(cli), "<c>").replace(str(page), "<c>") if v else v for v in row) for row in rows]
+        def strip(rows):
+            return [tuple(str(v).replace(str(cli), "<c>").replace(str(page), "<c>") if v else v for v in row) for row in rows]
         assert strip(cli_values[title]) == strip(page_values[title]), title
     assert_split(prepare(page))
     inventory = build_inventory_check([GOODS, FEE], [], [], item_catalog=CATALOG,

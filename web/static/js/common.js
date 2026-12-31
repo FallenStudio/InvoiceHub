@@ -385,6 +385,398 @@ window.app = {
     if (typeof ResizeObserver === "function") new ResizeObserver(update).observe(topbar);
     window.addEventListener("resize", update, { passive: true });
   },
+  // Persistent bottom horizontal scrollbar for wide classic tables (.table-shell,
+  // .document-preview-scroll, .temporary-table-scroll) whose bottom edge sits below the viewport;
+  // hides automatically once the list bottom scrolls into view.
+  bindStickyHorizontalScrollbars() {
+    if (typeof window === "undefined" || typeof document === "undefined") return;
+    if (window.__invoiceHubStickyHScrollBound) return;
+    window.__invoiceHubStickyHScrollBound = true;
+
+    const SELECTOR = ".table-shell, .document-preview-scroll, .temporary-table-scroll, .document-batch__scroll";
+    const BAR_HEIGHT = 22;
+    const MIN_ABOVE = 40;
+    const MIN_WIDTH = 80;
+    const MIN_THUMB = 36;
+    const OVERFLOW_EPS = 2;
+    const BOTTOM_EPS = 2;
+    const OBSTACLE_GAP = 6;
+    const clampVal = (v, lo, hi) => (hi <= lo ? lo : Math.min(hi, Math.max(lo, v)));
+    const isClip = (v) => v === "auto" || v === "scroll" || v === "hidden" || v === "clip";
+
+    let host = document.body;
+    const layer = document.createElement("div");
+    layer.className = "sticky-hscroll-layer";
+    layer.dataset.stickyHscrollRoot = "true";
+    layer.hidden = true;
+    host.appendChild(layer);
+
+    let candidates = [];
+    let dirty = true;
+    let scheduled = false;
+    let rafId = null;
+    let drag = null;
+    const barMap = new Map();
+    const observed = new Set();
+    const resizeObserver = typeof ResizeObserver === "function" ? new ResizeObserver(() => schedule(false)) : null;
+
+    const thumbMetrics = (trackWidth, clientWidth, scrollWidth, scrollLeft) => {
+      const safeTrack = Math.max(0, trackWidth);
+      const maxScroll = Math.max(0, scrollWidth - clientWidth);
+      if (safeTrack <= 0 || scrollWidth <= 0 || maxScroll <= 0) {
+        return { thumbWidth: safeTrack, thumbLeft: 0, travel: 0, percent: 0 };
+      }
+      const ratio = clampVal(clientWidth / scrollWidth, 0.05, 1);
+      const thumbWidth = Math.min(safeTrack, Math.max(MIN_THUMB, Math.round(safeTrack * ratio)));
+      const travel = Math.max(0, safeTrack - thumbWidth);
+      const progress = clampVal(scrollLeft / maxScroll, 0, 1);
+      return { thumbWidth, thumbLeft: Math.round(progress * travel), travel, percent: Math.round(progress * 100) };
+    };
+
+    const syncObserved = (list) => {
+      if (!resizeObserver) return;
+      const next = new Set();
+      if (document.body) next.add(document.body);
+      for (const el of list) {
+        next.add(el);
+        const table = el.querySelector?.("table");
+        if (table) next.add(table);
+      }
+      for (const prev of observed) {
+        if (!next.has(prev)) {
+          resizeObserver.unobserve(prev);
+          observed.delete(prev);
+        }
+      }
+      for (const el of next) {
+        if (!observed.has(el)) {
+          resizeObserver.observe(el);
+          observed.add(el);
+        }
+      }
+    };
+
+    const findTopModal = () => {
+      const dialogs = document.querySelectorAll("dialog[open], .modal-backdrop:not([hidden])");
+      for (let i = dialogs.length - 1; i >= 0; i -= 1) {
+        const node = dialogs[i];
+        const rect = node.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) continue;
+        const st = window.getComputedStyle(node);
+        if (st.display === "none" || st.visibility === "hidden") continue;
+        return node;
+      }
+      return null;
+    };
+
+    const computeClip = (el) => {
+      let left = 0;
+      let top = 0;
+      let right = window.innerWidth;
+      let bottom = window.innerHeight;
+      let parent = el.parentElement;
+      while (parent && parent !== document.documentElement) {
+        const st = window.getComputedStyle(parent);
+        const cx = isClip(st.overflowX || st.overflow);
+        const cy = isClip(st.overflowY || st.overflow);
+        if (cx || cy) {
+          const r = parent.getBoundingClientRect();
+          const cl = r.left + parent.clientLeft;
+          const ct = r.top + parent.clientTop;
+          const cr = parent.clientWidth > 0 ? cl + parent.clientWidth : r.right;
+          const cb = parent.clientHeight > 0 ? ct + parent.clientHeight : r.bottom;
+          if (cx) {
+            left = Math.max(left, cl);
+            right = Math.min(right, cr);
+          }
+          if (cy) {
+            top = Math.max(top, ct);
+            bottom = Math.min(bottom, cb);
+          }
+        }
+        parent = parent.parentElement;
+      }
+      return { left, top, right, bottom, width: Math.max(0, right - left), height: Math.max(0, bottom - top) };
+    };
+
+    const updateEntryThumb = (entry) => {
+      const target = entry.target;
+      const trackWidth = entry.track.clientWidth || Math.max(0, entry.width - 50);
+      const maxScroll = Math.max(0, target.scrollWidth - target.clientWidth);
+      const m = thumbMetrics(trackWidth, target.clientWidth, target.scrollWidth, target.scrollLeft);
+      entry.thumb.style.width = `${m.thumbWidth}px`;
+      entry.thumb.style.transform = `translateX(${m.thumbLeft}px)`;
+      entry.el.setAttribute("aria-valuenow", String(m.percent));
+      entry.prevBtn.disabled = target.scrollLeft <= 1;
+      entry.nextBtn.disabled = target.scrollLeft >= maxScroll - 1;
+    };
+
+    const applyScroll = (entry, nextLeft, smooth) => {
+      const maxScroll = Math.max(0, entry.target.scrollWidth - entry.target.clientWidth);
+      const clamped = clampVal(nextLeft, 0, maxScroll);
+      const reduced = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (smooth && !reduced && typeof entry.target.scrollTo === "function") {
+        entry.target.scrollTo({ left: clamped, behavior: "smooth" });
+      } else {
+        entry.target.scrollLeft = clamped;
+      }
+      updateEntryThumb(entry);
+    };
+
+    const createBarEntry = (target) => {
+      const bar = document.createElement("div");
+      bar.className = "sticky-hscroll";
+      bar.setAttribute("role", "scrollbar");
+      bar.setAttribute("aria-orientation", "horizontal");
+      bar.setAttribute("aria-label", "列表横向滚动条");
+      bar.setAttribute("aria-valuemin", "0");
+      bar.setAttribute("aria-valuemax", "100");
+      bar.setAttribute("aria-valuenow", "0");
+      bar.tabIndex = 0;
+
+      const makeBtn = (label, pathD) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "sticky-hscroll__step";
+        btn.setAttribute("aria-label", label);
+        btn.tabIndex = -1;
+        btn.innerHTML = `<svg viewBox="0 0 12 12" aria-hidden="true"><path d="${pathD}"/></svg>`;
+        btn.addEventListener("pointerdown", (event) => event.stopPropagation());
+        return btn;
+      };
+
+      const prevBtn = makeBtn("向左滚动", "M7.5 2.5L4 6l3.5 3.5");
+      const nextBtn = makeBtn("向右滚动", "M4.5 2.5L8 6l-3.5 3.5");
+      const track = document.createElement("div");
+      track.className = "sticky-hscroll__track";
+      const rail = document.createElement("div");
+      rail.className = "sticky-hscroll__rail";
+      rail.setAttribute("aria-hidden", "true");
+      const thumb = document.createElement("div");
+      thumb.className = "sticky-hscroll__thumb";
+      track.append(rail, thumb);
+      bar.append(prevBtn, track, nextBtn);
+
+      const entry = { target, el: bar, prevBtn, nextBtn, track, thumb, width: 0 };
+
+      prevBtn.addEventListener("click", () => applyScroll(entry, target.scrollLeft - Math.max(140, Math.round(target.clientWidth * 0.45)), true));
+      nextBtn.addEventListener("click", () => applyScroll(entry, target.scrollLeft + Math.max(140, Math.round(target.clientWidth * 0.45)), true));
+
+      thumb.addEventListener("pointerdown", (event) => {
+        if (event.button !== 0) return;
+        event.preventDefault();
+        event.stopPropagation();
+        try {
+          thumb.setPointerCapture?.(event.pointerId);
+        } catch (_error) {
+          // Ignore pointer capture errors.
+        }
+        drag = {
+          entry,
+          pointerId: event.pointerId,
+          captureEl: thumb,
+          startX: event.clientX,
+          startScrollLeft: target.scrollLeft,
+          trackWidth: track.clientWidth || Math.max(0, entry.width - 50),
+        };
+        bar.classList.add("is-dragging");
+      });
+
+      track.addEventListener("pointerdown", (event) => {
+        if (event.button !== 0 || event.target === thumb) return;
+        event.preventDefault();
+        const tr = track.getBoundingClientRect();
+        const tw = tr.width || track.clientWidth;
+        if (tw <= 0) return;
+        const maxScroll = Math.max(0, target.scrollWidth - target.clientWidth);
+        const m = thumbMetrics(tw, target.clientWidth, target.scrollWidth, target.scrollLeft);
+        const desiredThumb = clampVal(event.clientX - tr.left - m.thumbWidth / 2, 0, m.travel);
+        const nextLeft = m.travel > 0 ? clampVal((desiredThumb / m.travel) * maxScroll, 0, maxScroll) : 0;
+        applyScroll(entry, nextLeft, false);
+        try {
+          track.setPointerCapture?.(event.pointerId);
+        } catch (_error) {
+          // Ignore pointer capture errors.
+        }
+        drag = { entry, pointerId: event.pointerId, captureEl: track, startX: event.clientX, startScrollLeft: nextLeft, trackWidth: tw };
+        bar.classList.add("is-dragging");
+      });
+
+      bar.addEventListener("wheel", (event) => {
+        const delta = event.deltaX !== 0 ? event.deltaX : event.shiftKey ? event.deltaY : 0;
+        if (!delta) return;
+        event.preventDefault();
+        applyScroll(entry, target.scrollLeft + delta, false);
+      }, { passive: false });
+
+      bar.addEventListener("keydown", (event) => {
+        const step = 80;
+        const page = Math.max(160, Math.round(target.clientWidth * 0.8));
+        const maxScroll = Math.max(0, target.scrollWidth - target.clientWidth);
+        let next = null;
+        if (event.key === "ArrowLeft") next = target.scrollLeft - step;
+        else if (event.key === "ArrowRight") next = target.scrollLeft + step;
+        else if (event.key === "PageUp") next = target.scrollLeft - page;
+        else if (event.key === "PageDown") next = target.scrollLeft + page;
+        else if (event.key === "Home") next = 0;
+        else if (event.key === "End") next = maxScroll;
+        if (next === null) return;
+        event.preventDefault();
+        applyScroll(entry, next, false);
+      });
+
+      return entry;
+    };
+
+    const recompute = () => {
+      scheduled = false;
+      rafId = null;
+      if (dirty) {
+        candidates = Array.from(document.querySelectorAll(SELECTOR));
+        dirty = false;
+        syncObserved(candidates);
+      }
+
+      const activeModal = findTopModal();
+      const desiredHost = activeModal && activeModal.tagName === "DIALOG" ? activeModal : document.body;
+      if (desiredHost && desiredHost !== host) {
+        host = desiredHost;
+        host.appendChild(layer);
+      }
+      layer.classList.toggle("sticky-hscroll-layer--modal", !!activeModal);
+
+      const obstacles = [];
+      for (const bar of document.querySelectorAll(".cost-action-bar:not([hidden])")) {
+        if (activeModal && !activeModal.contains(bar)) continue;
+        const r = bar.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) obstacles.push(r);
+      }
+
+      const activeTargets = new Set();
+      for (const el of candidates) {
+        if (!el.isConnected || el.closest("[data-sticky-hscroll='off']")) continue;
+        if (activeModal) {
+          if (!activeModal.contains(el)) continue;
+        } else if (el.closest("dialog[open], .modal-backdrop:not([hidden])")) {
+          continue;
+        }
+        const maxScroll = el.scrollWidth - el.clientWidth;
+        if (maxScroll < OVERFLOW_EPS) continue;
+        const st = window.getComputedStyle(el);
+        if (st.display === "none" || st.visibility === "hidden") continue;
+        const ox = st.overflowX || st.overflow;
+        if (ox !== "auto" && ox !== "scroll") continue;
+
+        const rect = el.getBoundingClientRect();
+        if (rect.width < MIN_WIDTH || rect.height < MIN_ABOVE) continue;
+        const clip = computeClip(el);
+        if (clip.width < MIN_WIDTH || clip.height < BAR_HEIGHT + MIN_ABOVE) continue;
+
+        const barLeft = Math.max(rect.left, clip.left);
+        const barRight = Math.min(rect.right, clip.right);
+        const barWidth = Math.round(barRight - barLeft);
+        if (barWidth < MIN_WIDTH) continue;
+
+        let effectiveBottom = clip.bottom;
+        for (const obs of obstacles) {
+          if (obs.right > barLeft && obs.left < barRight && obs.bottom > clip.top && obs.top < effectiveBottom) {
+            effectiveBottom = Math.min(effectiveBottom, obs.top - OBSTACLE_GAP);
+          }
+        }
+        // Hide automatically as soon as the table's real bottom edge enters the visible viewport.
+        if (rect.bottom <= effectiveBottom + BOTTOM_EPS) continue;
+        const top = Math.round(effectiveBottom - BAR_HEIGHT);
+        if (rect.top > top - MIN_ABOVE || top < clip.top) continue;
+
+        activeTargets.add(el);
+        let entry = barMap.get(el);
+        if (!entry) {
+          entry = createBarEntry(el);
+          barMap.set(el, entry);
+          layer.appendChild(entry.el);
+        }
+        entry.width = barWidth;
+        entry.el.style.left = `${Math.round(barLeft)}px`;
+        entry.el.style.top = `${top}px`;
+        entry.el.style.width = `${barWidth}px`;
+        updateEntryThumb(entry);
+      }
+
+      for (const [target, entry] of barMap.entries()) {
+        if (!activeTargets.has(target)) {
+          entry.el.remove();
+          barMap.delete(target);
+        }
+      }
+      layer.hidden = activeTargets.size === 0;
+    };
+
+    const schedule = (markDirty) => {
+      if (markDirty) dirty = true;
+      if (scheduled) return;
+      scheduled = true;
+      const id = window.requestAnimationFrame(recompute);
+      if (scheduled) rafId = id;
+    };
+
+    window.addEventListener("scroll", (event) => {
+      const entry = event.target instanceof HTMLElement ? barMap.get(event.target) : null;
+      if (entry) {
+        if (entry.target.scrollWidth - entry.target.clientWidth < OVERFLOW_EPS) schedule(false);
+        else updateEntryThumb(entry);
+        return;
+      }
+      schedule(false);
+    }, { capture: true, passive: true });
+
+    window.addEventListener("resize", () => schedule(false), { passive: true });
+    window.addEventListener("pointermove", (event) => {
+      if (!drag || event.pointerId !== drag.pointerId) return;
+      const target = drag.entry.target;
+      const maxScroll = Math.max(0, target.scrollWidth - target.clientWidth);
+      const m = thumbMetrics(drag.trackWidth, target.clientWidth, target.scrollWidth, target.scrollLeft);
+      if (m.travel <= 0 || maxScroll <= 0) return;
+      target.scrollLeft = clampVal(drag.startScrollLeft + ((event.clientX - drag.startX) / m.travel) * maxScroll, 0, maxScroll);
+      updateEntryThumb(drag.entry);
+    });
+    const endDrag = (event) => {
+      if (!drag || event.pointerId !== drag.pointerId) return;
+      try {
+        drag.captureEl.releasePointerCapture?.(event.pointerId);
+      } catch (_error) {
+        // Ignore release errors.
+      }
+      drag.entry.el.classList.remove("is-dragging");
+      drag = null;
+    };
+    window.addEventListener("pointerup", endDrag);
+    window.addEventListener("pointercancel", endDrag);
+
+    if (typeof MutationObserver === "function") {
+      const isOwn = (node) => node instanceof Element && (node.hasAttribute("data-sticky-hscroll-root") || !!node.closest("[data-sticky-hscroll-root]"));
+      new MutationObserver((records) => {
+        let relevant = false;
+        let structural = false;
+        for (const record of records) {
+          if (isOwn(record.target)) continue;
+          if (record.type === "childList") {
+            const allOwn =
+              (record.addedNodes.length > 0 || record.removedNodes.length > 0) &&
+              Array.from(record.addedNodes).every(isOwn) &&
+              Array.from(record.removedNodes).every(isOwn);
+            if (allOwn) continue;
+            relevant = true;
+            structural = true;
+            break;
+          }
+          relevant = true;
+        }
+        if (relevant) schedule(structural);
+      }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["style", "class", "hidden", "open"] });
+    }
+
+    schedule(true);
+  },
   shouldAnimateNavigation(event, link) {
     if (event.defaultPrevented || event.button !== 0) return false;
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return false;
@@ -407,10 +799,26 @@ window.app = {
 };
 
 (() => {
+  // Passive guard: if a classic template ever renders inside a workspace .module-frame
+  // without workspace_embed=1, suppress its standalone topbar immediately before paint/heal.
+  const suppressEmbeddedTopbar = () => {
+    try {
+      if (window.parent !== window && window.frameElement?.classList?.contains("module-frame")) {
+        document.documentElement.dataset.workspaceEmbedded = "true";
+        const topbar = document.querySelector(".topbar");
+        if (topbar) topbar.hidden = true;
+      }
+    } catch (_error) {
+      // Ignore inaccessible cross-origin frames.
+    }
+  };
+  suppressEmbeddedTopbar();
   const load = () => {
+    suppressEmbeddedTopbar();
     if (window.app?.loadCurrentSkin) void window.app.loadCurrentSkin({ fetchIfMissing: false });
     if (window.app?.bindNavigationTransitions) window.app.bindNavigationTransitions();
     if (window.app?.bindStickyControls) window.app.bindStickyControls();
+    if (window.app?.bindStickyHorizontalScrollbars) window.app.bindStickyHorizontalScrollbars();
   };
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", load, { once: true });

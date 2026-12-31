@@ -47,6 +47,7 @@ def _build_root(tmp_path: Path) -> Path:
     (tmp_path / "src" / "module.py").write_text("value = 1\n", encoding="utf-8")
     (tmp_path / "web" / "index.html").write_text("<h1>InvoiceHub</h1>\n", encoding="utf-8")
     (tmp_path / "scripts" / "tools" / "jierui_voucher_import.py").write_text("MODE = 'dry-run'\n", encoding="utf-8")
+    (tmp_path / "scripts" / "tools" / "invoicehub.py").write_text("ENTRY_POINT = 'invoicehub.cli:main'\n", encoding="utf-8")
     (tmp_path / "docs" / "jierui" / "voucher-import-template.facts.json").write_text("{}\n", encoding="utf-8")
     (tmp_path / "pyproject.toml").write_text("[project]\nname = 'invoice-hub'\n", encoding="utf-8")
     return tmp_path
@@ -398,7 +399,7 @@ def _run_macos_verify_payloads(
         "python_version": "3.14.6",
         "dependency_lock_sha256": "c" * 64,
         "update_channel": "alpha",
-        "update_feed_url": "https://lyc1126.github.io/InvoiceHub/updates/alpha/latest.json",
+        "update_feed_url": "https://fallenstudio.github.io/InvoiceHub/updates/alpha/latest.json",
         "allowed_update_hosts": [],
         "core_build_id": manifest["build_id"],
         "source_commit": "b" * 40,

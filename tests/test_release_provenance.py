@@ -12,10 +12,21 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 import pytest
 
-from invoice_hub.release.build_manifest import build_manifest_payload, deterministic_build_id
+from invoice_hub.release.build_manifest import (
+    build_manifest_payload,
+    deterministic_build_id,
+)
 from invoice_hub.release.package_manifest import build_package_manifest_payload
-from invoice_hub.release.provenance import MacOSReleaseTrust, ReleaseProvenanceError, finalize_release_provenance
-from invoice_hub.release.source_snapshot import REQUIRED_PATHS, export_source_snapshot, inspect_source_snapshot
+from invoice_hub.release.provenance import (
+    MacOSReleaseTrust,
+    ReleaseProvenanceError,
+    finalize_release_provenance,
+)
+from invoice_hub.release.source_snapshot import (
+    REQUIRED_PATHS,
+    export_source_snapshot,
+    inspect_source_snapshot,
+)
 from invoice_hub.version import (
     MACOS_DMG_PACKAGE_ID,
     MACOS_SPARKLE_PACKAGE_ID,
@@ -23,7 +34,6 @@ from invoice_hub.version import (
     RELEASE_TAG,
     WINDOWS_PACKAGE_ID,
 )
-
 
 TRUSTED_SPARKLE_PUBLIC_KEY = base64.b64encode(b"p" * 32).decode("ascii")
 DEVELOPER_TEAM_ID = "ABCDE12345"
@@ -52,6 +62,7 @@ def _source_repository(tmp_path: Path) -> tuple[Path, str]:
         "src/invoice_hub/__init__.py",
         "web/index.html",
         "scripts/tools/jierui_voucher_import.py",
+        "scripts/tools/invoicehub.py",
         "docs/jierui/facts.json",
     }:
         path = root / name

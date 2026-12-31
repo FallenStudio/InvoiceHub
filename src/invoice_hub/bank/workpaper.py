@@ -20,7 +20,12 @@ from pathlib import Path
 from typing import Any
 
 from . import WORKPAPER_SCHEMA, boc
-from .checks import check_book_opening, check_continuity, check_statement, find_duplicate_rows
+from .checks import (
+    check_book_opening,
+    check_continuity,
+    check_statement,
+    find_duplicate_rows,
+)
 from .classify import ROLE_LABELS, Suggestion, guess_role, suggest
 from .matching import MatchResult, match_receipts
 from .models import BankReceipt, BankStatement, CheckIssue, StatementRow, money
@@ -62,9 +67,12 @@ def discover(paths: list[Path], *, parse_receipts: bool = True, profiles: dict |
     `parse_receipts=False` 供公司账簿（WS-07）只读余额链：回单仍按首页识别并计入来源，但不解析。
     """
     import fitz
-    from .layouts import MAX_BYTES, fingerprint, read_table, statement as table_statement
-    from invoice_hub.services.company_files import read_relative
+
     from invoice_hub.services.company_bank import list_files
+    from invoice_hub.services.company_files import read_relative
+
+    from .layouts import MAX_BYTES, read_table, receipt_records
+    from .layouts import statement as table_statement
 
     files: list[Path] = []
     for path in paths:
@@ -89,6 +97,7 @@ def discover(paths: list[Path], *, parse_receipts: bool = True, profiles: dict |
     issues: list[CheckIssue] = []
     own_accounts: set[str] = set()
     receipt_docs: list[tuple[Path, str, bytes]] = []
+    transfers = []
     for path in files:
         sha, pages = "", []
         try:
@@ -118,15 +127,21 @@ def discover(paths: list[Path], *, parse_receipts: bool = True, profiles: dict |
             statements.append(statement)
             own_accounts.add(statement.account_no)
             sources.append(SourceFile(path, "对账单", sha))
-        elif pages and boc.is_boc_receipt(pages[0]):
+        elif pages and boc.is_boc_receipt(pages[0]) and ("回单验证码：" in pages[0] or "中国银行" in pages[0]):
             receipt_docs.append((path, sha, raw))
             sources.append(SourceFile(path, "回单", sha))
         else:
             try:
                 table = read_table(path, raw)
-                profile = (profiles or {}).get(fingerprint(table.columns))
+                profile = (profiles or {}).get(table.key)
                 if profile is None:
                     raise ValueError("版式未确认，请打开银行版式映射。")
+                if table.kind == "receipt":
+                    records = receipt_records(table, profile["mapping"], source_file=path.name, accounts=set())
+                    if parse_receipts:
+                        transfers.extend(records)
+                    sources.append(SourceFile(path, "回单", sha))
+                    continue
                 parsed = table_statement(table, profile["mapping"], profile["direction"], source_file=path.name,
                                          account_fixed=profile.get("account_fixed", ""))
                 statements.append(parsed)
@@ -136,6 +151,11 @@ def discover(paths: list[Path], *, parse_receipts: bool = True, profiles: dict |
                 sources.append(SourceFile(path, "未识别", sha, str(exc)))
                 issues.append(CheckIssue("错误", "BANK_LAYOUT_UNCONFIRMED", f"{path.name}：{exc}"))
     # 回单方向依赖本公司账号，所以先解析完全部对账单再解析回单。
+    # A transfer slip is evidence only. Never add its amount to statement totals.
+    for transfer in transfers:
+        if (transfer.payer.account in own_accounts) != (transfer.payee.account in own_accounts):
+            transfer.direction = "收入" if transfer.payee.account in own_accounts else "支出"
+        receipts.append(transfer)
     own = sorted(own_accounts)[0] if len(own_accounts) == 1 else ""
     for path, sha, raw in receipt_docs if parse_receipts else ():
         with fitz.open(stream=raw, filetype="pdf") as doc:
@@ -156,6 +176,7 @@ def _assign_statement_id(statement: BankStatement, sid: str) -> None:
     # 中国银行对账单每页序号从 1 重新开始，按 seq 编号会让第 2 页行与第 1 页撞号，
     # 进而在 suggestions/counterparties 字典里互相覆盖；改用整份对账单内的位置序号。
     for index, row in enumerate(statement.rows, start=1):
+        row.own_account = statement.account_no
         row.statement_id = sid
         row.row_id = f"{sid}-{index:03d}"
 

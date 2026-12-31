@@ -20,7 +20,10 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from invoice_hub.release.build_manifest import deterministic_build_id, load_build_manifest
+from invoice_hub.release.build_manifest import (
+    deterministic_build_id,
+    load_build_manifest,
+)
 from invoice_hub.release.package_manifest import SHA256_PATTERN, load_package_manifest
 from invoice_hub.release.runtime_manifest import sha256_file
 from invoice_hub.release.source_snapshot import (
@@ -28,7 +31,10 @@ from invoice_hub.release.source_snapshot import (
     inspect_source_snapshot,
     inspect_tagged_source_tree,
 )
-from invoice_hub.release.verify_portable import PortableVerificationError, verify_windows_portable
+from invoice_hub.release.verify_portable import (
+    PortableVerificationError,
+    verify_windows_portable,
+)
 from invoice_hub.version import (
     MACOS_DMG_PACKAGE_ID,
     MACOS_SPARKLE_KEYCHAIN_ACCOUNT,
@@ -38,7 +44,6 @@ from invoice_hub.version import (
     RELEASE_TAG,
     WINDOWS_PACKAGE_ID,
 )
-
 
 SPARKLE_SIGNATURE_PATTERN = re.compile(r'(?:sparkle:)?edSignature="([^"]+)"')
 DEVELOPER_ID_IDENTITY_PATTERN = re.compile(r"^Developer ID Application: [^\r\n]+ \(([A-Z0-9]{10})\)$")

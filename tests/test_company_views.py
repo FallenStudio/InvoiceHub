@@ -76,7 +76,9 @@ def test_voucher_invoice_source_uses_complete_generation(app, client, tmp_path, 
     (root / '成本发票明细.csv').write_text('legacy stale copy', encoding="utf-8")
     (cost / '成本发票明细.csv').write_text('export copy not authoritative', encoding="utf-8")
     seen = []
-    def generate(folder, body, *, bank_dir=None, invoice_csv=None, reference_status=None):
+    def generate(folder, body, *, company_id, bank_dir=None, invoice_csv=None, reference_status=None, workspace=None):
+        assert company_id == cid
+        assert [(i.role, i.number) for i in workspace.invoices] == [("in", "10000000000000000001")]
         seen.append(invoice_csv)
         assert reference_status == cost / "成本开票状态.json"
         assert 'projection-generations' in invoice_csv.parts
@@ -179,14 +181,15 @@ def test_active_directory_hands_over_to_the_live_invoice_list(app, client, compa
     directories = _by_key(client.get(f"/api/v1/companies/{company_id}/directories").json())
     assert directories["cost_invoice_dir"]["active"] is True
     assert directories["cost_invoice_dir"]["freshness"]["state"] == "monitored"
+    assert "后台监控是否运行" in directories["cost_invoice_dir"]["freshness"]["message"]
     payload = client.get(f"/api/v1/companies/{company_id}/directories/cost_invoice_dir/invoices").json()
     assert payload["read_only"] is False and payload["count"] == 2
     assert payload["items"][0]["detail_url"].startswith("/invoices/")
     homepage = client.get("/api/v1/invoices").json()
-    assert "tags_error" not in homepage and "filter_options" not in homepage and all("tags" not in item for item in homepage["items"])  # no leak back
+    assert "tags_error" not in homepage and "filter_options" not in homepage
+    assert "tag_definitions" in homepage and "active_company" in homepage and all("tags" in item for item in homepage["items"])
     company_keys = ("company_id", "directory_key", "directory", "read_only", "tags_error", "filter_options")
-    stripped = {**payload, "items": [{key: value for key, value in item.items() if key != "tags"} for item in payload["items"]]}
-    assert stripped == {**homepage, **{key: payload[key] for key in company_keys}}
+    assert payload == {**homepage, **{key: payload[key] for key in company_keys}}
 
 
 @pytest.mark.parametrize("active", [False, True])
@@ -386,3 +389,148 @@ def test_cost_identity_lookup_rejects_linked_status_and_directory(client, tmp_pa
     folder.rmdir()
     folder.symlink_to(tmp_path, target_is_directory=True)
     assert client.get(url).status_code == 409
+
+
+def _trace_error(response, code="INVOICE_TRACE_STALE", status=409):
+    assert response.status_code == status, response.text
+    assert response.json()["error"]["code"] == code
+
+
+@pytest.mark.parametrize("active", [False, True])
+def test_ledger_trace_final_projection_overrides_and_identity(app, client, company_root, monkeypatch, active):
+    state = app.state.invoice_hub
+    folder = company_root / "成本发票"
+    cid = _company(client, company_root)
+    if active:
+        state.update_settings({"watch_dir": str(folder)})
+    _sync(app, folder)
+    url = f"/api/v1/companies/{cid}/directories/cost_invoice_dir/invoices"
+    listed = client.get(url).json()
+    row = listed["items"][0]
+    params = {"snapshot_revision": listed["snapshot"]["revision"]}
+    endpoint = f"{url}/{row['invoice_key']}/ledger-trace"
+    profile = target_profile_for(state.config, folder)
+    before = _tree(Path(profile.workspace_dir)), _tree(company_root), state.active_profile.id
+    monkeypatch.setattr("invoice_hub.services.company_views._scan_signatures", lambda *_: pytest.fail("unexpected scan"))
+    response = client.get(endpoint, params=params)
+    assert response.status_code == 200, response.text
+    assert response.json() == {"ok": True, "company_id": cid, "directory_key": "cost_invoice_dir",
+        "invoice_key": row["invoice_key"], **params, "direction": "input", "invoice_month": "2026-06",
+        "status": "included", "included": True, "family_size": 1, "source_files": [row["source_file"]],
+        "reason": None, "amounts": {"total": "226.00", "tax": "26.00", "pretax": "200.00"}}
+    assert before == (_tree(Path(profile.workspace_dir)), _tree(company_root), state.active_profile.id)
+    _trace_error(client.get(endpoint, params={"snapshot_revision": "old"}))
+    _trace_error(client.get(url + "/999/ledger-trace", params=params), "INVOICE_NOT_FOUND", 404)
+
+    overrides = {"items": {row["source_path"]: {"fields": {"开票金额": "999.00"}}}}
+    (Path(profile.state_dir) / "manual_overrides.json").write_text(json.dumps(overrides), encoding="utf-8")
+    _trace_error(client.get(endpoint, params=params))
+    params = {"snapshot_revision": client.get(url).json()["snapshot"]["revision"]}
+    trace = client.get(endpoint, params=params).json()
+    assert trace["status"] == "amount_review" and not trace["included"] and "价税合计" in trace["reason"]
+    folder.rename(company_root / "已移走")
+    _trace_error(client.get(endpoint, params=params), "DIRECTORY_UNAVAILABLE", 404)
+    folder.mkdir()
+    _trace_error(client.get(endpoint, params=params))
+
+
+def test_ledger_trace_family_statuses_and_path_redaction(app, client, company_root):
+    from invoice_hub.projections.summary import SUMMARY_HEADERS
+    from invoice_hub.storage.files import write_csv_rows
+
+    cid = _company(client, company_root)
+    folder = company_root / "开具发票"
+    profile = target_profile_for(app.state.invoice_hub.config, folder)
+    url = f"/api/v1/companies/{cid}/directories/issued_invoice_dir/invoices"
+    rows = []
+    for name, number, day, total in [
+        ("a.xml", "1", "2026-06-02", "113"), ("a.pdf", "1", "2026-06-02", "113"),
+        ("b.pdf", "2", "", "113"), ("c.pdf", "3", "2026-06-02", "113"),
+        ("c.xml", "3", "2026-07-01", "113"), ("d.pdf", "4", "2026-06-02", ""),
+        ("e.xml", "5", "2026-06-02", "113"), ("e.pdf", "5", "2026-06-02", "114"),
+        ("f.xml", "", "2026-06-02", "113"),
+    ]:
+        rows.append({"文件名": str(folder / name) if name.endswith("xml") else "合成子目录\\" + name,
+                     "文件路径": str(folder / name), "发票号码": number, "开票时间": day,
+                     "除税价": "100", "税金": "13", "开票金额": total})
+    write_csv_rows(Path(profile.workspace_dir) / "发票汇总.csv", SUMMARY_HEADERS, rows)
+    params = {"snapshot_revision": client.get(url).json()["snapshot"]["revision"]}
+
+    def trace(index, **period):
+        response = client.get(f"{url}/{index}/ledger-trace", params={**params, **period})
+        assert response.status_code == 200, response.text
+        assert not any(s in response.text for s in (str(company_root), "合成子目录", "family_key", "source:", "number:"))
+        return response.json()
+
+    merged = trace(1)
+    assert merged["direction"] == "output" and merged["family_size"] == 2
+    assert merged["source_files"] == ["a.pdf", "a.xml"] and merged["status"] == "included" and merged["included"]
+    assert trace(0, start="2026-07")["status"] == trace(0, end="2026-05")["status"] == "outside_period"
+    assert trace(2)["status"] == "undated" and trace(2)["included"]
+    assert not trace(2, end="2026-06")["included"]
+    assert trace(3)["status"] == "needs_review" and not trace(4, start="2026-06")["included"]
+    assert trace(5)["status"] == trace(6)["status"] == "amount_review"
+    assert trace(8)["source_files"] == ["f.xml"]
+
+
+def test_ledger_trace_independent_directories(app, client, company_root):
+    cid = _company(client, company_root)
+    base = f"/api/v1/companies/{cid}"
+    for label in ("费用报销", "合成补充"):
+        folder = company_root / label
+        folder.mkdir()
+        _invoice(folder, "合成.xml", "9" * 20)
+        key = "expense_reimbursement_dir"
+        if label == "合成补充":
+            imported = client.post(base + "/folders/import", json={
+                "revision": client.get(base).json()["revision"], "path": str(folder), "role": "cost_invoice_dir"})
+            key = imported.json()["folder_id"]
+        _sync(app, folder)
+        url = f"{base}/directories/{key}/invoices"
+        revision = client.get(url).json()["snapshot"]["revision"]
+        trace = client.get(url + "/0/ledger-trace", params={"snapshot_revision": revision}).json()
+        assert trace["status"] == "independent_directory" and trace["direction"] is None and not trace["included"]
+
+
+def test_ledger_trace_invalid_and_provisional(app, client, company_root, monkeypatch):
+    from invoice_hub.services.invoice_list import InvoiceListService
+
+    cid = _company(client, company_root)
+    url = f"/api/v1/companies/{cid}/directories/cost_invoice_dir/invoices"
+    endpoint = url + "/0/ledger-trace"
+    for params in ({}, {"snapshot_revision": " "}, {"snapshot_revision": "x", "start": "2026-00"},
+                   {"snapshot_revision": "x", "end": "2026-2"},
+                   {"snapshot_revision": "x", "start": "2026-07", "end": "2026-06"}):
+        _trace_error(client.get(endpoint, params=params), "COMPANY_LEDGER_INVALID", 422)
+    _trace_error(client.get(endpoint, params={"snapshot_revision": "partial"}))
+    _sync(app, company_root / "成本发票")
+    params = {"snapshot_revision": client.get(url).json()["snapshot"]["revision"]}
+    original = InvoiceListService.projection_payload
+
+    def provisional(reader, path, **kwargs):
+        payload = original(reader, path, **kwargs)
+        payload["snapshot"]["provisional"] = True
+        return payload
+
+    monkeypatch.setattr(InvoiceListService, "projection_payload", provisional)
+    _trace_error(client.get(endpoint, params=params))
+
+
+def test_trace_refuses_override_change_during_classification(app, client, company_root, monkeypatch):
+    from invoice_hub.services import company_views
+
+    cid = _company(client, company_root)
+    folder = company_root / "成本发票"
+    _sync(app, folder)
+    profile = target_profile_for(app.state.invoice_hub.config, folder)
+    url = f"/api/v1/companies/{cid}/directories/cost_invoice_dir/invoices"
+    revision = client.get(url).json()["snapshot"]["revision"]
+    original = company_views.trace_family
+
+    def changed(*args):
+        result = original(*args)
+        (Path(profile.state_dir) / "manual_overrides.json").write_bytes(b'{"items":{}}')
+        return result
+
+    monkeypatch.setattr(company_views, "trace_family", changed)
+    _trace_error(client.get(url + "/0/ledger-trace", params={"snapshot_revision": revision}))

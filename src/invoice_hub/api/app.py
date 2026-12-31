@@ -15,24 +15,6 @@ from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
-from invoice_hub.api.temporary_recognition import router as temporary_router
-from invoice_hub.api.routes.sources import router as sources_router
-from invoice_hub.services.sources import SourceService
-from invoice_hub.api.routes.feedback import router as feedback_router
-from invoice_hub.services.feedback import FeedbackService
-from invoice_hub.services.file_preview import FilePreviewService
-from invoice_hub.api.workspace import embed_workspace_page, workspace_appearance_policy, workspace_skin_isolated
-from invoice_hub.services.temporary_recognition import TemporaryRecognitionService
-from invoice_hub.platform import host_rpc
-from invoice_hub.services import (
-    AppState,
-    InvoicePrintError,
-    create_state,
-)
-from invoice_hub.services.app_icons import DEFAULT_APP_ICON_ID, AppIconService
-from invoice_hub.version import LOCAL_WEBSITE_PATH, PRODUCT_VERSION
-from invoice_hub.website import website_asset_path
-
 from invoice_hub.api.common import (
     _consume_desktop_host_secret,
     _desktop_host_challenge_response,
@@ -40,23 +22,61 @@ from invoice_hub.api.common import (
     _require_same_origin_write,
     _state,
 )
+
 # Re-exported for callers that imported it from this module before the route split.
-from invoice_hub.api.common import _resolve_event_stream_cursor as _resolve_event_stream_cursor  # noqa: F401
-from invoice_hub.api.routes import settings as settings_routes
-from invoice_hub.api.routes import invoices as invoices_routes
-from invoice_hub.api.routes import costs as costs_routes
-from invoice_hub.api.routes import documents as documents_routes
-from invoice_hub.api.routes import dossier as dossier_routes
+from invoice_hub.api.common import (
+    _resolve_event_stream_cursor as _resolve_event_stream_cursor,  # noqa: F401
+)
+from invoice_hub.api.routes import appearance as appearance_routes
+from invoice_hub.api.routes import bookkeeping as bookkeeping_routes
 from invoice_hub.api.routes import companies as companies_routes
 from invoice_hub.api.routes import company_folders as company_folders_routes
 from invoice_hub.api.routes import company_workspace as company_workspace_routes
+from invoice_hub.api.routes import cost_workbench
+from invoice_hub.api.routes import costs as costs_routes
+from invoice_hub.api.routes import documents as documents_routes
+from invoice_hub.api.routes import dossier as dossier_routes
+from invoice_hub.api.routes import etax as etax_routes
+from invoice_hub.api.routes import invoices as invoices_routes
+from invoice_hub.api.routes import invoicing as invoicing_routes
+from invoice_hub.api.routes import monitor as monitor_routes
+from invoice_hub.api.routes import notifications as notifications_routes
+from invoice_hub.api.routes import ocr as ocr_routes
+from invoice_hub.api.routes import settings as settings_routes
+from invoice_hub.api.routes import system as system_routes
 from invoice_hub.api.routes import workspace_files as workspace_files_routes
 from invoice_hub.api.routes import workspace_search as workspace_search_routes
-from invoice_hub.api.routes import appearance as appearance_routes
-from invoice_hub.api.routes import monitor as monitor_routes
-from invoice_hub.api.routes import bookkeeping as bookkeeping_routes
-from invoice_hub.api.routes import ocr as ocr_routes
-from invoice_hub.api.routes import system as system_routes
+from invoice_hub.api.routes.agents import router as agents_router
+from invoice_hub.api.routes.feedback import router as feedback_router
+from invoice_hub.api.routes.home_tasks import router as home_tasks_router
+from invoice_hub.api.routes.sources import router as sources_router
+from invoice_hub.api.routes.tax_kb import router as tax_kb_router
+from invoice_hub.api.temporary_recognition import router as temporary_router
+from invoice_hub.api.workspace import (
+    embed_workspace_page,
+    workspace_appearance_policy,
+    workspace_skin_isolated,
+)
+from invoice_hub.platform import host_rpc
+from invoice_hub.services import (
+    AppState,
+    InvoicePrintError,
+    create_state,
+)
+from invoice_hub.services.agent_adapters import AgentAdapters
+from invoice_hub.services.agent_gateway import AgentGateway
+from invoice_hub.services.app_icons import DEFAULT_APP_ICON_ID, AppIconService
+from invoice_hub.services.feedback import FeedbackService
+from invoice_hub.services.file_preview import FilePreviewService
+from invoice_hub.services.home_tasks import HomeTaskService
+from invoice_hub.services.notifications import NotificationService
+from invoice_hub.services.sources import SourceService
+from invoice_hub.services.tax_kb import TaxKnowledgeService
+from invoice_hub.services.temporary_recognition import TemporaryRecognitionService
+from invoice_hub.storage.tax_kb_notes import TaxKnowledgeNotes
+from invoice_hub.version import LOCAL_WEBSITE_PATH, PRODUCT_VERSION
+from invoice_hub.website import website_asset_path
+
 ROOT_DIR = Path(os.environ.get("INVOICE_HUB_ROOT") or Path(__file__).resolve().parents[3]).resolve()
 WEB_DIR = ROOT_DIR / "web"
 
@@ -110,6 +130,7 @@ def create_app(
     shutdown_scheduler: Callable[[AppState], None] | None = None,
     *,
     initial_state_dir: Path | None = None,
+    auto_start_monitor: bool = False,
 ) -> FastAPI:
     # Prime the bookkeeping package before FastAPI dispatches sync routes to
     # multiple worker threads. Concurrent first imports can deadlock on Python 3.14.
@@ -133,11 +154,25 @@ def create_app(
     # Separate job namespace prevents old local preview/open-file routes from accepting
     # source-bound jobs. Both pools reuse the same renderer implementation and limits.
     sources = SourceService(state.layout.runtime_dir / "local_state" / "server-sources", previews=FilePreviewService(), companies=state.companies)
+    # Company consumers read the source service's published views; the source
+    # subsystem keeps its own lifecycle and never becomes a TargetProfile.
+    state.company_views.source_bindings = sources.company_bindings
+    state.company_views.bound_source_roles = sources.bound_roles
+    state.company_views.source_binding_write_lock = sources.binding_write_lock
+    gateway = AgentGateway(state)
+    adapters = AgentAdapters(gateway.store.root / "adapters", root, state.layout.runtime_dir)
     @asynccontextmanager
     async def lifespan(_app):
+        await run_in_threadpool(gateway.start)
+        await run_in_threadpool(lambda: notifications.sync_host_badge(force=True))
+        if auto_start_monitor:
+            state.monitor.ensure_monitor_running_async()
         try:
             yield
         finally:
+            await run_in_threadpool(home_tasks.close)
+            await run_in_threadpool(gateway.close)
+            await run_in_threadpool(tax_kb.close)
             await run_in_threadpool(state.company_views.refresh.close)
             await run_in_threadpool(sources.close)
             await run_in_threadpool(temporary.close)
@@ -148,7 +183,29 @@ def create_app(
     app.include_router(sources_router(sources, _require_same_origin_write, _require_native_picker_origin))
     feedback = FeedbackService(state.layout.runtime_dir / "local_state" / "feedback.sqlite3", os.environ.get("INVOICE_HUB_FEEDBACK_URL", ""), state.about.about)
     app.include_router(feedback_router(feedback))
+    # 待办随本机运行目录保存，切换公司或监控档案时继续使用同一份清单。
+    home_tasks = HomeTaskService(state.layout.runtime_dir / "local_state" / "home_tasks.sqlite3")
+    app.include_router(home_tasks_router(home_tasks, _require_same_origin_write))
+    # Independent subsystem: the registry is read only for the outbound no-PII guard and local matching;
+    # company_views enforces the local-source-only write boundary for company-scoped notes.
+    tax_kb = TaxKnowledgeService(
+        state.layout.runtime_dir / "local_state" / "tax_kb" / "cache.sqlite",
+        companies=state.companies,
+        company_views=state.company_views,
+    )
+    app.include_router(tax_kb_router(tax_kb, _require_same_origin_write))
+    gateway.tax_kb = tax_kb
+    gateway.tax_notes = TaxKnowledgeNotes(state.layout.runtime_dir / "local_state" / "tax_kb" / "notes",
+        companies=state.companies, cache=tax_kb.cache)
+    notifications = NotificationService(repo=state.repo)
+    app.include_router(agents_router(gateway, adapters))
+    app.state.agent_gateway = gateway
+    app.state.agent_adapters = adapters
     app.state.feedback = feedback
+    app.state.home_tasks = home_tasks
+    app.state.tax_kb = tax_kb
+    app.state.tax_notes = gateway.tax_notes
+    app.state.notifications = notifications
     app.state.server_sources = sources
     app.state.temporary_recognition = temporary
     app.state.invoice_hub = state
@@ -164,7 +221,7 @@ def create_app(
         response = await call_next(request)
         version = str(request.query_params.get("v") or "").strip()
         path = request.url.path
-        if path.startswith(("/api/v1/temporary-recognition/", "/api/v1/sources", "/api/v1/invoices/trash-jobs")) or request.query_params.get("workspace_embed") == "1":
+        if path.startswith(("/api/v1/temporary-recognition/", "/api/v1/sources", "/api/v1/invoices/trash-jobs", "/api/v1/tax-kb/", "/api/v1/agents", "/api/v1/workspace/tasks")) or request.query_params.get("workspace_embed") == "1":
             response.headers["Cache-Control"] = "private, no-store"
         is_static_asset = path.startswith("/static/")
         is_skin_asset = path.startswith("/api/v1/skins/") and "/files/" in path
@@ -199,21 +256,33 @@ def create_app(
 
     def app_icon_favicon_link(request: Request) -> str:
         # App icons are independent from skins, so backend and ?no_skin pages keep it.
+        # Include icon id + preview_url data attributes so the workspace top-left brand
+        # paints the selected icon on first load without waiting for SSE/API hydration.
+        selected_id = DEFAULT_APP_ICON_ID
         favicon_url = AppIconService.favicon_url(DEFAULT_APP_ICON_ID)
+        preview_url = AppIconService.preview_url(DEFAULT_APP_ICON_ID)
         try:
             payload = _state(request).appearance.app_icon()
             current_icon = str(payload.get("icon") or "").strip()
             for item in payload.get("icons") or []:
                 if isinstance(item, dict) and str(item.get("id") or "") == current_icon:
+                    selected_id = current_icon
                     candidate = str(item.get("favicon_url") or "").strip()
                     if candidate:
                         favicon_url = candidate
+                    preview_candidate = str(item.get("preview_url") or "").strip()
+                    if preview_candidate:
+                        preview_url = preview_candidate
                     break
         except Exception:
+            selected_id = DEFAULT_APP_ICON_ID
             favicon_url = AppIconService.favicon_url(DEFAULT_APP_ICON_ID)
+            preview_url = AppIconService.preview_url(DEFAULT_APP_ICON_ID)
         return (
             '<link id="appIconLink" rel="icon" type="image/png" '
-            f'href="{html.escape(favicon_url, quote=True)}">'
+            f'href="{html.escape(favicon_url, quote=True)}" '
+            f'data-app-icon="{html.escape(selected_id, quote=True)}" '
+            f'data-app-icon-preview="{html.escape(preview_url, quote=True)}">'
         )
 
     def render_page(request: Request, name: str, bootstrap: dict[str, object], skin: bool = True) -> str:
@@ -289,7 +358,7 @@ def create_app(
         try:
             payload = _state(request).preview_print.invoice_print_job(job_id, record_open=True)
         except InvoicePrintError as exc:
-            raise HTTPException(status_code=exc.status_code, detail=str(exc))
+            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from None
         content = _template(
             "invoice_print.html",
             {"PRINT_JOB_JSON": payload},
@@ -323,9 +392,8 @@ def create_app(
         text = workspace_appearance_policy(shell.read_text(encoding="utf-8"))
         # Reuse the classic pages' validated skin and recovery gate before body paint;
         # client-only hydration would flash light surfaces on every dark workspace entry.
-        skin_link = active_skin_link(request)
-        if skin_link:
-            text = text.replace("</head>", f"  {skin_link}\n</head>", 1)
+        links = "\n".join(filter(None, (app_icon_favicon_link(request), active_skin_link(request))))
+        text = text.replace("</head>", f"  {links}\n</head>", 1)
         return HTMLResponse(text, headers={"Cache-Control": "no-store"})
 
     @app.get("/api/v1/health")
@@ -339,6 +407,9 @@ def create_app(
     app.include_router(settings_routes.router())
     app.include_router(invoices_routes.router())
     app.include_router(costs_routes.router())
+    app.include_router(cost_workbench.router())
+    app.include_router(invoicing_routes.router())
+    app.include_router(etax_routes.router())
     app.include_router(documents_routes.router())
     app.include_router(dossier_routes.router())
     app.include_router(companies_routes.router())
@@ -354,6 +425,7 @@ def create_app(
         return Response(status_code=204)
     app.include_router(bookkeeping_routes.router())
     app.include_router(ocr_routes.router())
+    app.include_router(notifications_routes.router())
     app.include_router(system_routes.router())
 
     return app

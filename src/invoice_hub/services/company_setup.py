@@ -17,15 +17,19 @@ import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from invoice_hub.services.company_directory_guard import directory_entry
 from invoice_hub.services.company_folders import (
     MAX_CUSTOM_FOLDERS,
     clean_folder_label,
     clean_folder_role,
 )
 from invoice_hub.services.company_registry import (
-    MAX_COMPANIES, STANDARD_SUBDIRS, CompanyRegistryError, clean_relative_subdir, clean_taxpayer_periods,
+    MAX_COMPANIES,
+    STANDARD_SUBDIRS,
+    CompanyRegistryError,
+    clean_relative_subdir,
+    clean_taxpayer_periods,
 )
-from invoice_hub.services.company_directory_guard import directory_entry
 from invoice_hub.storage import atomic_write_json
 from invoice_hub.targets.companies import is_within
 

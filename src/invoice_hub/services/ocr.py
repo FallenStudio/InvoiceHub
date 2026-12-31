@@ -27,7 +27,13 @@ from invoice_hub.extraction.ocr_client import (
     extract_validated_invoice_fields,
     validate_endpoint_url,
 )
-from invoice_hub.platform import HostRpcCommand, OCR_EXTENSIONS, open_local_path, pick_directory, pick_file
+from invoice_hub.platform import (
+    OCR_EXTENSIONS,
+    HostRpcCommand,
+    open_local_path,
+    pick_directory,
+    pick_file,
+)
 from invoice_hub.storage.files import atomic_write_json
 from invoice_hub.targets import AppConfig
 from invoice_hub.targets.paths import Layout

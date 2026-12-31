@@ -1,0 +1,382 @@
+name: Windows portable ZIP
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Clean Git ref or 40-char commit to package (defaults to branch HEAD)
+        required: false
+        type: string
+  push:
+    branches:
+      - "codex/n3-unified-integration"
+      - "codex/v1.2-ux-redesign"
+    paths:
+      - ".github/workflows/windows-portable-zip.yml"
+      - "src/invoice_hub/**"
+      - "src-tauri/**"
+      - "web/**"
+      - "website/**"
+      - "requirements/windows-x64-py314.lock"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-portable-zip-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  package:
+    name: Build & verify unsigned Windows x64 portable ZIP
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14.6"
+          architecture: x64
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+          package-manager-cache: false
+
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            src-tauri/target
+          key: rust-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'src-tauri/Cargo.lock') }}
+
+      - name: Install locked Tauri CLI via pnpm
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          corepack enable
+          pnpm install --frozen-lockfile
+
+      - name: Prepare locked Windows x64 Python 3.14.6 runtime and OFD preview component
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $runtimeRoot = Join-Path $env:RUNNER_TEMP "invoicehub-windows-portable-runtime"
+          if (Test-Path -LiteralPath $runtimeRoot) {
+            Remove-Item -LiteralPath $runtimeRoot -Recurse -Force
+          }
+          New-Item -ItemType Directory -Path $runtimeRoot -Force | Out-Null
+
+          # Snapshot the clean setup-python 3.14.6 x64 tree as base-python BEFORE
+          # installing anything into the runner Python so prepare_windows_runtime.ps1
+          # rebuilds an isolated product runtime without requiring pymanager.
+          $basePrefix = (python -B -c "import sys; print(sys.base_prefix)").Trim()
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath (Join-Path $basePrefix "python.exe"))) {
+            throw "Could not locate clean setup-python 3.14.6 x64 base prefix: $basePrefix"
+          }
+          $baseRuntimeDir = Join-Path $runtimeRoot "base-python"
+          Copy-Item -LiteralPath $basePrefix -Destination $baseRuntimeDir -Recurse
+
+          ./scripts/dev/prepare_windows_runtime.ps1 -OutputRoot $runtimeRoot -PythonManager pymanager
+
+          $productPythonDir = Join-Path $runtimeRoot "python"
+          $productPython = Join-Path $productPythonDir "python.exe"
+          $ofdCache = Join-Path $env:RUNNER_TEMP "invoicehub-ofd-build-cache"
+          $ofdOutput = Join-Path $productPythonDir "components\ofd-preview"
+          python -B scripts/dev/build_ofd_preview.py --fetch --cache-dir $ofdCache --output $ofdOutput
+          if ($LASTEXITCODE -ne 0) {
+            throw "Failed to build embedded Windows x64 OFD preview component."
+          }
+
+          # Recompute runtime_manifest after adding components/ofd-preview so
+          # runtime_tree_sha256 covers the full embedded runtime tree.
+          $env:PYTHONPATH = Join-Path $PWD "src"
+          $lockPath = Join-Path $PWD "requirements\windows-x64-py314.lock"
+          & $productPython -B -m invoice_hub.release.runtime_manifest write `
+            --runtime-dir $productPythonDir `
+            --dependency-lock $lockPath `
+            --platform windows `
+            --architecture x86_64 `
+            --python-version 3.14.6 `
+            --python-executable python.exe `
+            --source "GitHub Actions windows-latest Python 3.14.6-x64 plus validated windows-x64 OFD component"
+          if ($LASTEXITCODE -ne 0) {
+            throw "Failed to refresh runtime manifest after adding OFD component."
+          }
+
+          $runtimeCaches = @(Get-ChildItem -LiteralPath $productPythonDir -Recurse -Force | Where-Object {
+            ($_.PSIsContainer -and $_.Name -ieq "__pycache__") -or (-not $_.PSIsContainer -and ($_.Extension -ieq ".pyc" -or $_.Extension -ieq ".pyo"))
+          })
+          if ($runtimeCaches.Count -gt 0) {
+            throw "Prepared Windows runtime contains leftover bytecode cache: $($runtimeCaches[0].FullName)"
+          }
+
+          # Install locked dependencies into a disposable builder venv (outside repo)
+          # from the local wheelhouse so tauri_windows_portable.py can import invoice_hub.
+          $builderVenv = Join-Path $env:RUNNER_TEMP "invoicehub-builder-venv"
+          python -B -m venv $builderVenv
+          $builderPython = Join-Path $builderVenv "Scripts\python.exe"
+          $wheelhouse = Join-Path $runtimeRoot "wheelhouse"
+          & $builderPython -B -m pip install --require-hashes --only-binary=:all: --no-index --find-links=$wheelhouse -r $lockPath
+          if ($LASTEXITCODE -ne 0) {
+            throw "Failed to install hash-locked dependencies into builder venv."
+          }
+
+          "IH_WINDOWS_RUNTIME_ROOT=$runtimeRoot" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "IH_BUILDER_PYTHON=$builderPython" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Build and verify unsigned Windows x64 portable ZIP
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $dirty = git status --porcelain=v1 --untracked-files=all
+          if (-not [string]::IsNullOrWhiteSpace(($dirty | Out-String))) {
+            throw "Working tree must be clean before Windows portable ZIP packaging: $($dirty | Out-String)"
+          }
+          $commit = (git rev-parse HEAD).Trim().ToLowerInvariant()
+          $version = (& $env:IH_BUILDER_PYTHON -B -c "import runpy; print(runpy.run_path('src/invoice_hub/version.py')['PRODUCT_VERSION'])").Trim()
+          $pnpmCmd = Get-Command pnpm.cmd -ErrorAction SilentlyContinue
+          if ($null -eq $pnpmCmd) {
+            $pnpmCmd = Get-Command pnpm -ErrorAction Stop
+          }
+          $outDir = Join-Path $env:RUNNER_TEMP "invoicehub-windows-portable-dist"
+          New-Item -ItemType Directory -Path $outDir -Force | Out-Null
+
+          $env:PYTHONPATH = Join-Path $PWD "src"
+          # The builder applies CARGO_ENCODED_RUSTFLAGS to the Tauri child and
+          # scans both the staged host and the ZIP before writing its receipt.
+          & $env:IH_BUILDER_PYTHON -B scripts/dev/tauri_windows_portable.py build `
+            --root $PWD `
+            --python $env:IH_BUILDER_PYTHON `
+            --runtime-dir $env:IH_WINDOWS_RUNTIME_ROOT `
+            --pnpm $pnpmCmd.Source `
+            --output-dir $outDir `
+            --source-commit $commit
+          if ($LASTEXITCODE -ne 0) {
+            throw "tauri_windows_portable.py build failed."
+          }
+
+          $archive = Join-Path $outDir "InvoiceHub-v$version-windows-x64-portable.zip"
+          $receipt = Join-Path $outDir "InvoiceHub-v$version-windows-x64-portable.build-receipt.json"
+          & $env:IH_BUILDER_PYTHON -B scripts/dev/tauri_windows_portable.py verify `
+            --archive $archive `
+            --receipt $receipt
+          if ($LASTEXITCODE -ne 0) {
+            throw "tauri_windows_portable.py live Windows verify failed."
+          }
+
+          "IH_WINDOWS_DIST_DIR=$outDir" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "IH_PRODUCT_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Extract companion SBOMs and run isolated Windows x64 live smoke
+        shell: python
+        run: |
+          import json
+          import os
+          import shutil
+          import socket
+          import subprocess
+          import sys
+          import tempfile
+          import time
+          import urllib.request
+          import zipfile
+          from pathlib import Path
+
+          repo_root = Path.cwd().resolve()
+          out_dir = Path(os.environ["IH_WINDOWS_DIST_DIR"]).resolve()
+          expected_version = os.environ["IH_PRODUCT_VERSION"].strip()
+          archive = out_dir / f"InvoiceHub-v{expected_version}-windows-x64-portable.zip"
+
+          with tempfile.TemporaryDirectory(prefix="invoicehub-win-zip-smoke-") as tmp_name:
+              tmp = Path(tmp_name).resolve()
+              pkg = tmp / "pkg"
+              iso_state = tmp / "state"
+              pkg.mkdir()
+              iso_state.mkdir()
+              with zipfile.ZipFile(archive) as zf:
+                  zf.extractall(pkg)
+
+              shutil.copyfile(pkg / "sbom/InvoiceHub-windows-x64.cdx.json", out_dir / "InvoiceHub-windows-x64.cdx.json")
+              shutil.copyfile(pkg / "python/components/ofd-preview/sbom.cdx.json", out_dir / "InvoiceHub-windows-x64-ofd-preview.cdx.json")
+
+              py = pkg / "python/python.exe"
+              core = pkg / "invoice-hub-core"
+              cfg = iso_state / "config/app.local.json"
+              env = {k: v for k, v in os.environ.items() if not k.startswith("INVOICE_HUB_")}
+              env.update({
+                  "PYTHONPATH": str(core / "src"),
+                  "PYTHONDONTWRITEBYTECODE": "1",
+                  "PYTHONUTF8": "1",
+                  "INVOICE_HUB_DISABLE_OPEN": "1",
+                  "INVOICE_HUB_DISABLE_AUTO_MONITOR": "1",
+                  "USERPROFILE": str(iso_state),
+                  "LOCALAPPDATA": str(iso_state / "LocalAppData"),
+                  "APPDATA": str(iso_state / "AppData"),
+              })
+
+              sample_ofd = iso_state / "sample.ofd"
+              subprocess.check_call(
+                  [
+                      os.environ["IH_BUILDER_PYTHON"], "-B", "-c",
+                      "import sys; from pathlib import Path; "
+                      "sys.path.insert(0, sys.argv[1]); "
+                      "from ofd_preview_fixture import write_ofd; "
+                      "write_ofd(Path(sys.argv[2]))",
+                      str(repo_root / "tests"),
+                      str(sample_ofd),
+                  ],
+                  timeout=60,
+              )
+              ofd_out = subprocess.check_output(
+                  [
+                      str(py), "-B", "-c",
+                      "import json, sys; from pathlib import Path; "
+                      "from invoice_hub.services.ofd_rendering import OFDRenderer; "
+                      "r = OFDRenderer(component_dir=Path(sys.argv[1])); "
+                      "pc = r.page_count(Path(sys.argv[2])); "
+                      "img = r.render(Path(sys.argv[2]), 1); "
+                      "print(json.dumps({'page_count': pc, 'width': img.width_pixels, 'height': img.height_pixels, 'png_bytes': len(img.content)}))",
+                      str(pkg / "python/components/ofd-preview"),
+                      str(sample_ofd),
+                  ],
+                  env=env,
+                  text=True,
+                  timeout=90,
+              ).strip()
+              ofd_info = json.loads(ofd_out.splitlines()[-1])
+              assert ofd_info["page_count"] >= 1 and ofd_info["width"] > 0 and ofd_info["png_bytes"] > 0, ofd_info
+              print("SMOKE_1_OFD_RENDER_OK:", json.dumps(ofd_info, sort_keys=True), flush=True)
+
+              port = 18794
+              stdout_log = tmp / "backend.stdout.log"
+              stderr_log = tmp / "backend.stderr.log"
+              env["NO_PROXY"] = "127.0.0.1,localhost"
+              env["no_proxy"] = "127.0.0.1,localhost"
+              with stdout_log.open("wb") as out_fh, stderr_log.open("wb") as err_fh:
+                  proc = subprocess.Popen(
+                      [
+                          str(py), "-B", "-m", "invoice_hub.api.main",
+                          "--root", str(core),
+                          "--config", str(cfg),
+                          "--initial-state-dir", str(iso_state),
+                          "--host", "127.0.0.1",
+                          "--port", str(port),
+                      ],
+                      cwd=str(core),
+                      env=env,
+                      stdin=subprocess.DEVNULL,
+                      stdout=out_fh,
+                      stderr=err_fh,
+                  )
+              opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+              base = f"http://127.0.0.1:{port}"
+              try:
+                  deadline = time.monotonic() + 90
+                  health = None
+                  last_health = None
+                  last_err = None
+                  while time.monotonic() < deadline:
+                      if proc.poll() is not None:
+                          err = stderr_log.read_text(encoding="utf-8", errors="replace")[-1200:]
+                          out = stdout_log.read_text(encoding="utf-8", errors="replace")[-800:]
+                          raise RuntimeError(f"backend exited early ({proc.returncode}): stderr={err!r} stdout={out!r}")
+                      try:
+                          with opener.open(base + "/api/v1/health", timeout=3) as r:
+                              d = json.loads(r.read().decode("utf-8"))
+                              last_health = d
+                              if d.get("status") == "ready" and d.get("background_status") == "ready":
+                                  health = d
+                                  break
+                      except Exception as exc:
+                          last_err = repr(exc)
+                          time.sleep(0.5)
+                  if not health:
+                      err = stderr_log.read_text(encoding="utf-8", errors="replace")[-1200:]
+                      out = stdout_log.read_text(encoding="utf-8", errors="replace")[-800:]
+                      raise RuntimeError(f"backend not ready within 90s: last_health={last_health!r} last_err={last_err!r} stderr={err!r} stdout={out!r}")
+                  assert health["product_version"] == expected_version, health
+                  assert health["package_id"] == "com.invoicehub.windows.x86_64.portable", health
+                  assert health["build_manifest_valid"] is True and health["package_manifest_valid"] is True, health
+                  print("SMOKE_2_HEALTH_READY:", health["product_version"], health["build_id"], flush=True)
+
+                  endpoints = {}
+                  for path in ("/api/v1/about", "/workspace/", "/", "/website/", "/openapi.json"):
+                      with opener.open(base + path, timeout=15) as r:
+                          body = r.read()
+                          assert r.status == 200 and len(body) > 0, (path, r.status)
+                          endpoints[path] = len(body)
+                  print("SMOKE_3_ENDPOINTS_OK:", endpoints, flush=True)
+
+                  req_start = urllib.request.Request(base + "/api/v1/bridge/start", data=b"", method="POST", headers={"Origin": base})
+                  with opener.open(req_start, timeout=30) as r:
+                      mon_start = json.loads(r.read().decode("utf-8"))
+                  assert mon_start.get("ok") is True and mon_start.get("running") is True, mon_start
+
+                  req_stop = urllib.request.Request(base + "/api/v1/bridge/stop", data=b"", method="POST", headers={"Origin": base})
+                  with opener.open(req_stop, timeout=30) as r:
+                      mon_stop = json.loads(r.read().decode("utf-8"))
+                  assert mon_stop.get("ok") is True and mon_stop.get("running") is False and mon_stop.get("forced") is False, mon_stop
+                  print("SMOKE_4_MONITOR_OK: forced=False", flush=True)
+
+                  sd_body = b'{"shutdown_behavior":"stop_monitor","remember":false}'
+                  req_sd = urllib.request.Request(
+                      base + "/api/v1/server/shutdown",
+                      data=sd_body,
+                      method="POST",
+                      headers={"Content-Type": "application/json", "Content-Length": str(len(sd_body)), "Origin": base},
+                  )
+                  with opener.open(req_sd, timeout=15) as r:
+                      sd = json.loads(r.read().decode("utf-8"))
+                  assert sd.get("ok") is True and sd.get("scheduled") is True, sd
+
+                  proc.wait(timeout=20)
+                  with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+                      s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                      s.bind(("127.0.0.1", port))
+                  print("SMOKE_5_SHUTDOWN_OK: port_released=True", flush=True)
+              finally:
+                  if proc.poll() is None:
+                      proc.kill()
+                      proc.wait(timeout=5)
+
+              summary = {
+                  "ok": True,
+                  "product_version": health["product_version"],
+                  "build_id": health["build_id"],
+                  "package_id": health["package_id"],
+                  "endpoints_bytes": endpoints,
+                  "ofd_render": ofd_info,
+                  "monitor_stop_forced": mon_stop.get("forced"),
+                  "port_released": True,
+              }
+              (out_dir / "windows-portable-smoke.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+              print(json.dumps(summary, ensure_ascii=False, sort_keys=True))
+
+          for item in sorted(out_dir.iterdir()):
+              print(f"{item.name}: {item.stat().st_size} bytes")
+
+      - name: Upload verified Windows x64 portable ZIP release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: InvoiceHub-v${{ env.IH_PRODUCT_VERSION }}-windows-x64-portable
+          path: |
+            ${{ env.IH_WINDOWS_DIST_DIR }}/InvoiceHub-v*-windows-x64-portable.zip
+            ${{ env.IH_WINDOWS_DIST_DIR }}/InvoiceHub-v*-windows-x64-portable.zip.sha256
+            ${{ env.IH_WINDOWS_DIST_DIR }}/InvoiceHub-v*-windows-x64-portable.build-receipt.json
+            ${{ env.IH_WINDOWS_DIST_DIR }}/InvoiceHub-windows-x64.cdx.json
+            ${{ env.IH_WINDOWS_DIST_DIR }}/InvoiceHub-windows-x64-ofd-preview.cdx.json
+            ${{ env.IH_WINDOWS_DIST_DIR }}/windows-portable-smoke.json
+          if-no-files-found: error
+          retention-days: 14

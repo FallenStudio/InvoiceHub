@@ -1,9 +1,9 @@
 [package]
 name = "invoicehub-desktop"
-version = "1.0.0"
+version = "1.2.0"
 description = "InvoiceHub Tauri desktop host"
 license = "AGPL-3.0-or-later"
-repository = "https://github.com/lyc1126/InvoiceHub"
+repository = "https://github.com/FallenStudio/InvoiceHub"
 edition = "2021"
 rust-version = "1.85"
 publish = false
@@ -27,9 +27,16 @@ png = { version = "=0.17.16", features = [] }
 [target.'cfg(unix)'.dependencies]
 libc = { version = "=0.2.189", features = [] }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "=0.6.4"
+objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["NSApplication", "NSDockTile", "NSImage"] }
+objc2-foundation = { version = "=0.3.2", default-features = false, features = ["NSData"] }
+security-framework = { version = "=3.7.0", features = [] }
+
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "=0.61.2", features = [
     "Win32_Foundation",
+    "Win32_Security_Credentials",
     "Win32_Storage_FileSystem",
     "Win32_System_IO",
     "Win32_NetworkManagement_IpHelper",

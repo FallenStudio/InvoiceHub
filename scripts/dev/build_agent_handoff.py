@@ -6,12 +6,12 @@ import argparse
 import hashlib
 import json
 import os
-from pathlib import Path, PurePosixPath
 import re
 import stat
 import tarfile
 import tempfile
 import zipfile
+from pathlib import Path, PurePosixPath
 
 RUNTIMES = {
     "macos-arm64": {
@@ -82,7 +82,8 @@ def unpack_runtime(archive, destination, platform, executables=None):
                 name = safe_name(info.orig_filename)
                 if name.casefold() in seen or (info.flag_bits & 1) or stat.S_ISLNK(info.external_attr >> 16):
                     raise ValueError("duplicate, encrypted or linked runtime member")
-                seen.add(name.casefold()); total += info.file_size
+                seen.add(name.casefold())
+                total += info.file_size
                 if total > MAX_UNPACKED:
                     raise ValueError("runtime exceeds unpacked size limit")
                 if not info.is_dir():
@@ -97,7 +98,8 @@ def unpack_runtime(archive, destination, platform, executables=None):
                 name = safe_name(info.name)
                 if not (name == "python" or name.startswith("python/")) or name in seen:
                     raise ValueError("unexpected runtime root or duplicate")
-                seen.add(name); total += info.size
+                seen.add(name)
+                total += info.size
                 if total > MAX_UNPACKED:
                     raise ValueError("runtime exceeds unpacked size limit")
                 if info.isdir():

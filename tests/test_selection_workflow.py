@@ -64,9 +64,12 @@ def test_trash_confirmation_exact_selection_and_idempotence(selection_env):
 def test_confirmation_revalidates_all_before_any_move(selection_env, change):
     client, state, paths, moved, prepare = selection_env
     job = prepare(("a.xml", "b.xml")).json()
-    if change == "replace": paths[2].write_text("different source", encoding="utf-8")
-    elif change == "remove": paths[2].unlink()
-    elif change == "target": state._active_profile.id = "another-target"
+    if change == "replace":
+        paths[2].write_text("different source", encoding="utf-8")
+    elif change == "remove":
+        paths[2].unlink()
+    elif change == "target":
+        state._active_profile.id = "another-target"
     else:
         raw = state._invoice_trash.get(job["job_id"])
         raw["created_at"] = 0
@@ -99,7 +102,8 @@ def test_partial_failure_stops_and_does_not_replay(selection_env, monkeypatch):
     job = prepare(("a.xml", "a.pdf", "b.xml")).json()
     original_move = __import__('invoice_hub.services.invoice_trash', fromlist=['move_to_trash']).move_to_trash
     def partial(path):
-        if path.name == "a.pdf": raise OSError("synthetic recycle unavailable")
+        if path.name == "a.pdf":
+            raise OSError("synthetic recycle unavailable")
         original_move(path)
     monkeypatch.setattr("invoice_hub.services.invoice_trash.move_to_trash", partial)
     url = f"/api/v1/invoices/trash-jobs/{job['job_id']}/confirm"
@@ -163,6 +167,7 @@ def test_detail_and_preview_reject_switched_target(selection_env):
 def test_windows_com_contract_fails_closed(monkeypatch, tmp_path, transfer_flags, operation_result, aborted, destination, succeeds):
     """Exercise the declared COM ABI and callbacks without requiring a Windows host."""
     import ctypes as c
+
     from invoice_hub.platform.trash import _windows_trash
     ptr, hr, dw = c.c_void_p, c.c_int32, c.c_uint32
     callbacks = []
@@ -170,7 +175,8 @@ def test_windows_com_contract_fails_closed(monkeypatch, tmp_path, transfer_flags
     class Function:
         def __init__(self, fn): self.fn = fn
         def __call__(self, *args): return self.fn(*args)
-    class Library: pass
+    class Library:
+        pass
     ole, shell = Library(), Library()
     def callback(types, fn):
         value = c.CFUNCTYPE(hr, ptr, *types)(fn)
@@ -189,7 +195,8 @@ def test_windows_com_contract_fails_closed(monkeypatch, tmp_path, transfer_flags
         entries = c.cast(observed['sink'], c.POINTER(c.POINTER(ptr))).contents
         before = c.CFUNCTYPE(hr, ptr, dw, ptr)(entries[11])(observed['sink'], transfer_flags, None)
         observed['before'] = before
-        if before < 0: return before
+        if before < 0:
+            return before
         c.CFUNCTYPE(hr, ptr, dw, ptr, hr, ptr)(entries[12])(observed['sink'], transfer_flags, None, operation_result, 1 if destination else None)
         return 0
     def get_aborted(this, value):
@@ -217,7 +224,8 @@ def test_windows_com_contract_fails_closed(monkeypatch, tmp_path, transfer_flags
         _windows_trash(tmp_path / 'synthetic.xml')
         assert observed['before'] == 0
     else:
-        with pytest.raises(OSError): _windows_trash(tmp_path / 'synthetic.xml')
+        with pytest.raises(OSError):
+            _windows_trash(tmp_path / 'synthetic.xml')
     assert observed['flags'] & 0x80000
     assert observed['uninitialized']
 
@@ -229,6 +237,7 @@ def test_confirmed_trash_flows_into_existing_projection_sync_and_keeps_manual_fi
     # This test reaches real projection rebuilding; its sources must be parseable.
     # Other trash-only tests intentionally use arbitrary bytes to isolate recycling.
     import fitz
+
     from test_monitoring import _sample_xml
     for path in (paths[0], paths[2]):
         path.write_text(_sample_xml(), encoding="utf-8")

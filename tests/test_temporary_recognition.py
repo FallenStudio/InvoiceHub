@@ -4,8 +4,11 @@ import time
 
 import pytest
 
-from invoice_hub.services.temporary_recognition import TemporaryRecognitionError, TemporaryRecognitionService
 from invoice_hub.platform import host_rpc
+from invoice_hub.services.temporary_recognition import (
+    TemporaryRecognitionError,
+    TemporaryRecognitionService,
+)
 from test_documents import _client, _cost_xml_text
 
 
@@ -93,7 +96,8 @@ def test_selection_settings_and_identity_guards(tmp_path):
 
 
 def test_restart_marks_partial_job_interrupted(tmp_path):
-    directory = tmp_path / "cache"; directory.mkdir()
+    directory = tmp_path / "cache"
+    directory.mkdir()
     path = directory / ("session-" + "a" * 32 + ".json")
     path.write_text(json.dumps({"status": "running", "completed": 0}), encoding="utf-8")
     TemporaryRecognitionService(directory, tmp_path)
@@ -129,7 +133,7 @@ def test_host_multi_picker_validates_response_and_uses_fixed_command(monkeypatch
     assert host_rpc.pick_temporary_files() == ["/synthetic/a.xml"]
     assert sent == [host_rpc.HostRpcCommand.PICK_TEMPORARY_FILES]
     for payload in (b'{}', b'{"ok":true,"paths":[2]}', b'not json'):
-        monkeypatch.setattr(host_rpc, "_send", lambda command: payload)
+        monkeypatch.setattr(host_rpc, "_send", lambda command: payload)  # noqa: B023 -- called within this iteration
         with pytest.raises(host_rpc.HostRpcError):
             host_rpc.pick_temporary_files()
 
@@ -144,6 +148,7 @@ def test_duplicate_source_grants_rejected(tmp_path):
 
 def test_worker_publishes_first_result_before_second_finishes(tmp_path, monkeypatch):
     import threading
+
     import invoice_hub.services.temporary_recognition as module
     from invoice_hub.storage.files import atomic_write_json
     paths = [source(tmp_path), source(tmp_path, "second.xml")]
@@ -170,7 +175,8 @@ def test_worker_publishes_first_result_before_second_finishes(tmp_path, monkeypa
         assert job["items"][0]["result"]["amount"] == "339.00"
         assert job["items"][1]["status"] == "pending"
     finally:
-        release.set(); thread.join(5)
+        release.set()
+        thread.join(5)
     assert svc.get(session_id)["status"] == "ready"
 
 
@@ -274,7 +280,8 @@ def test_preview_api_opaque_authority_and_safe_content(tmp_path, monkeypatch):
         assert "<script>" in reply.json()["text"]
         assert client.get(prefix, params={"session_id": "f" * 32}).status_code == 404
         assert client.get("/api/v1/temporary-recognition/files/unknown/preview").status_code == 404
-        pdf = tmp_path / "pages.pdf"; _write_pdf(pdf, [(400, 300)])
+        pdf = tmp_path / "pages.pdf"
+        _write_pdf(pdf, [(400, 300)])
         pdf_id = svc.register([str(pdf)])[0]["id"]
         page_url = f"/api/v1/temporary-recognition/files/{pdf_id}/preview/pages/1"
         reply = client.get(page_url)
@@ -295,3 +302,92 @@ def test_temporary_preview_frontend_assets_and_safe_copy_contract():
     script = (root / "web/static/js/temporary-recognition.js").read_text(encoding="utf-8")
     assert "innerHTML" not in script
     assert "[...row.cells].slice(0, 9)" in script  # Preview action must not leak into Excel cells.
+
+
+@pytest.mark.parametrize("winerror,expected_attempts", [(5, 20), (32, 20), (33, 20), (None, 1)])
+def test_session_read_and_write_retry_windows_sharing_without_hiding_permanent_errors(
+    tmp_path, monkeypatch, winerror, expected_attempts
+):
+    from pathlib import Path
+
+    from invoice_hub.services import temporary_recognition as module
+
+    session_path = tmp_path / "session-test.json"
+    session_path.write_text('{"status": "ready"}', encoding="utf-8")
+
+    # Transient sharing conflict on read succeeds once the writer releases the file.
+    read_calls = []
+    original_read_text = Path.read_text
+
+    def transient_read(self, *args, **kwargs):
+        if self == session_path:
+            read_calls.append(1)
+            if len(read_calls) == 1:
+                error = PermissionError("Synthetic Windows read sharing conflict")
+                error.winerror = 32
+                raise error
+        return original_read_text(self, *args, **kwargs)
+
+    delays = []
+    monkeypatch.setattr(Path, "read_text", transient_read)
+    monkeypatch.setattr(module.time, "sleep", delays.append)
+    assert module._read(session_path) == {"status": "ready"}
+    assert len(read_calls) == 2
+    assert len(delays) == 1
+
+    # Persistent read errors stop after bounded retries and fail immediately when winerror is absent.
+    perm_read_calls = []
+    perm_read_delays = []
+
+    def permanent_read(self, *args, **kwargs):
+        if self == session_path:
+            perm_read_calls.append(1)
+            error = PermissionError("Synthetic permanent read denial")
+            if winerror is not None:
+                error.winerror = winerror
+            raise error
+        return original_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", permanent_read)
+    monkeypatch.setattr(module.time, "sleep", perm_read_delays.append)
+    with pytest.raises(PermissionError, match="permanent read"):
+        module._read(session_path)
+    assert len(perm_read_calls) == expected_attempts
+    assert len(perm_read_delays) == expected_attempts - 1
+
+    # Transient and persistent write errors obey the same bounded retry contract.
+    original_atomic = module.atomic_write_json
+    write_calls = []
+    write_delays = []
+
+    def transient_write(path, payload):
+        write_calls.append(1)
+        if len(write_calls) == 1:
+            error = PermissionError("Synthetic Windows write sharing conflict")
+            error.winerror = 5
+            raise error
+        original_atomic(path, payload)
+
+    monkeypatch.setattr(module, "atomic_write_json", transient_write)
+    monkeypatch.setattr(module.time, "sleep", write_delays.append)
+    module._write(session_path, {"status": "ready", "completed": 1})
+    assert len(write_calls) == 2
+    assert len(write_delays) == 1
+
+    perm_write_calls = []
+    perm_write_delays = []
+
+    def permanent_write(path, payload):
+        perm_write_calls.append(1)
+        error = PermissionError("Synthetic permanent write denial")
+        if winerror is not None:
+            error.winerror = winerror
+        raise error
+
+    monkeypatch.setattr(module, "atomic_write_json", permanent_write)
+    monkeypatch.setattr(module.time, "sleep", perm_write_delays.append)
+    with pytest.raises(PermissionError, match="permanent write"):
+        module._write(session_path, {"status": "ready"})
+    assert len(perm_write_calls) == expected_attempts
+    assert len(perm_write_delays) == expected_attempts - 1
+    assert sum(perm_write_delays) < 1

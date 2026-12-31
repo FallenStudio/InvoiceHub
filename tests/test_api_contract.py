@@ -1,7 +1,7 @@
 import asyncio
-import importlib
 import hashlib
 import hmac
+import importlib
 import json
 import multiprocessing
 import os
@@ -16,17 +16,22 @@ from zipfile import ZipFile
 from fastapi.testclient import TestClient
 
 from invoice_hub.api.app import _resolve_event_stream_cursor, create_app
-from invoice_hub.platform import host_rpc
 from invoice_hub.monitoring.state import MonitorState
+from invoice_hub.platform import host_rpc
 from invoice_hub.projections.cost_analysis import DETAIL_HEADERS
 from invoice_hub.projections.summary import SUMMARY_HEADERS
-from invoice_hub.release.build_manifest import API_CAPABILITIES, API_CONTRACT_VERSION, BOOKKEEPING_PROTOCOL_VERSION, write_build_manifest
+from invoice_hub.release.build_manifest import (
+    API_CAPABILITIES,
+    API_CONTRACT_VERSION,
+    BOOKKEEPING_PROTOCOL_VERSION,
+    write_build_manifest,
+)
 from invoice_hub.services.background_sync import BackgroundSyncService
 from invoice_hub.services.skins import MAX_SKIN_FILE_BYTES, MAX_SKIN_FILES
 from invoice_hub.storage.files import write_csv_rows
 from invoice_hub.targets import target_profile_for
+from invoice_hub.version import CHANGELOG_URL, PRODUCT_VERSION, PUBLIC_SOURCE_URL
 from invoice_hub.website import WEBSITE_ASSETS, copy_website
-from invoice_hub.version import CHANGELOG_URL, PUBLIC_SOURCE_URL
 
 
 def _slow_background_sync_worker(
@@ -102,6 +107,7 @@ def fake_run(app, **kwargs):
         "startup_calls": startup_calls,
         "root_dir": str(app.state.invoice_hub.config.root_dir),
         "config_path": str(app.state.invoice_hub.config.config_path),
+        "timeout_graceful_shutdown": kwargs.get("timeout_graceful_shutdown"),
     }))
 
 uvicorn.run = fake_run
@@ -126,6 +132,7 @@ raise SystemExit(main())
     assert payload["startup_calls"] == ["startup_sync"]
     assert payload["root_dir"] == str(tmp_path.resolve())
     assert payload["config_path"] == str(config_path.resolve())
+    assert payload["timeout_graceful_shutdown"] == 5
 
 
 def test_cli_initial_state_dir_bootstraps_user_writable_config_and_runtime(tmp_path: Path) -> None:
@@ -572,7 +579,7 @@ def test_about_api_is_local_only_and_update_check_payload_is_strict(tmp_path: Pa
     about = client.get("/api/v1/about")
     assert about.status_code == 200
     payload = about.json()
-    assert payload["product"]["version"] == "1.0.0"
+    assert payload["product"]["version"] == PRODUCT_VERSION
     assert payload["package"]["manifest_status"] == "missing"
     assert payload["update"]["status"] == "idle"
     assert payload["links"]["website"] == "/website/"
@@ -599,8 +606,24 @@ def test_about_api_is_local_only_and_update_check_payload_is_strict(tmp_path: Pa
     monkeypatch.setattr("invoice_hub.services.about.open_external_url", opened_urls.append)
     assert client.post("/api/v1/about/links/github", json={}).json() == {"ok": True, "link_key": "github"}
     assert client.post("/api/v1/about/links/changelog", json={}).json() == {"ok": True, "link_key": "changelog"}
-    assert opened_urls == [PUBLIC_SOURCE_URL, CHANGELOG_URL]
+    assert client.post("/api/v1/about/links/releases", json={}).json() == {"ok": True, "link_key": "releases"}
+    assert opened_urls[:2] == [PUBLIC_SOURCE_URL, CHANGELOG_URL]
+    assert opened_urls[2].startswith("https://github.com/FallenStudio/InvoiceHub/releases")
     assert client.post("/api/v1/about/links/website", json={}).status_code == 400
+    monkeypatch.setenv("INVOICE_HUB_DISABLE_OPEN", "1")
+    website_open = client.post("/api/v1/settings/open-local-page", json={"page": "website"})
+    assert website_open.status_code == 200
+    assert website_open.json()["url"].endswith("/website/")
+    backend_open = client.post("/api/v1/settings/open-local-page", json={"page": "backend"})
+    assert backend_open.status_code == 200
+    assert backend_open.json()["url"].endswith("/backend")
+    assert client.post("/api/v1/settings/open-local-page", json={"page": "unknown"}).status_code == 400
+    assert client.post("/api/v1/settings/open-local-page", json={"page": "website", "extra": 1}).status_code == 400
+    assert client.post(
+        "/api/v1/settings/open-local-page",
+        headers={"Origin": "https://attacker.example"},
+        json={"page": "website"},
+    ).status_code == 403
     assert client.post("/api/v1/about/links/github", json={"url": "https://example.com"}).status_code == 400
     assert client.post(
         "/api/v1/about/links/github",
@@ -652,7 +675,7 @@ def test_bundled_website_serves_only_packaged_assets_and_keeps_settings_navigati
         response = client.get(route)
         assert response.status_code == 200
         assert 'id="settingsAboutWebsiteLink" class="btn btn--ghost" href="/website/"' in response.text
-        assert "page-settings.js?v=20261124-ocr-settings-1" in response.text
+        assert "page-settings.js?v=20261226-manual-update-1" in response.text
     assert "activeSkinStylesheet" not in client.get("/website/").text
 
 
@@ -970,6 +993,7 @@ def test_health_reads_packaged_build_manifest(tmp_path: Path) -> None:
     (tmp_path / "src" / "a.py").write_text("x = 1\n", encoding="utf-8")
     (tmp_path / "web" / "index.html").write_text("ok\n", encoding="utf-8")
     (tmp_path / "scripts" / "tools" / "jierui_voucher_import.py").write_text("MODE = 'dry-run'\n", encoding="utf-8")
+    (tmp_path / "scripts" / "tools" / "invoicehub.py").write_text("ENTRY_POINT = 'invoicehub.cli:main'\n", encoding="utf-8")
     (tmp_path / "docs" / "jierui" / "voucher-import-template.facts.json").write_text("{}\n", encoding="utf-8")
     (tmp_path / "pyproject.toml").write_text("[project]\n", encoding="utf-8")
     manifest = write_build_manifest(
@@ -998,6 +1022,7 @@ def test_health_uses_capabilities_from_present_build_manifest(tmp_path: Path) ->
     (tmp_path / "src" / "a.py").write_text("x = 1\n", encoding="utf-8")
     (tmp_path / "web" / "index.html").write_text("ok\n", encoding="utf-8")
     (tmp_path / "scripts" / "tools" / "jierui_voucher_import.py").write_text("MODE = 'dry-run'\n", encoding="utf-8")
+    (tmp_path / "scripts" / "tools" / "invoicehub.py").write_text("ENTRY_POINT = 'invoicehub.cli:main'\n", encoding="utf-8")
     (tmp_path / "docs" / "jierui" / "voucher-import-template.facts.json").write_text("{}\n", encoding="utf-8")
     (tmp_path / "pyproject.toml").write_text("[project]\n", encoding="utf-8")
     manifest_path = tmp_path / "invoice-hub-build.json"
@@ -1264,8 +1289,9 @@ def test_skin_api_defaults_to_no_skin_and_enables_builtin(tmp_path: Path, monkey
     assert all(item["read_only"] is True for item in skins["skins"] if item["builtin"])
     builtins = {item["id"]: item for item in skins["skins"] if item["builtin"]}
     assert set(builtins) == {"animal-island", "ink-pulse", "website-dark"}
-    assert builtins["ink-pulse"]["version"] == "1.4.0"
+    assert builtins["ink-pulse"]["version"] == "1.5.0"
     builtin = builtins["animal-island"]
+    assert builtin["version"] == "2.2.0"
 
     css = client.get(builtin["stylesheet_url"])
     assert css.status_code == 200
@@ -1386,8 +1412,9 @@ def test_skin_import_rejects_unsafe_zip_content(tmp_path: Path, monkeypatch) -> 
     too_large = {"skin.css": ".x {}", "assets/large.png": b"0" * (MAX_SKIN_FILE_BYTES + 1)}
     assert client.post("/api/v1/skins/import", content=_make_skin_zip("too-large", too_large), headers={"content-type": "application/zip"}).status_code == 400
 
-    builtin_collision = client.post("/api/v1/skins/import", content=_make_skin_zip("animal-island"), headers={"content-type": "application/zip"})
-    assert builtin_collision.status_code == 409
+    for hidden in ("ink-pulse", "animal-island"):
+        builtin_collision = client.post("/api/v1/skins/import", content=_make_skin_zip(hidden), headers={"content-type": "application/zip"})
+        assert builtin_collision.status_code == 409
 
     multipart = client.post(
         "/api/v1/skins/import",
@@ -1430,11 +1457,11 @@ def test_skin_replace_overwrites_imported_skin(tmp_path: Path, monkeypatch) -> N
 def test_skin_page_injects_active_skin_and_no_skin_bypasses(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr("invoice_hub.services.background_sync.BackgroundSyncService.run_background_diagnostics", lambda self, trigger="startup_sync": None)
     client = TestClient(create_app(tmp_path))
-    assert client.post("/api/v1/skins/animal-island/enable").status_code == 200
+    assert client.post("/api/v1/skins/website-dark/enable").status_code == 200
 
     page = client.get("/").text
     assert 'id="activeSkinStylesheet"' in page
-    assert "/api/v1/skins/animal-island/files/skin.css" in page
+    assert "/api/v1/skins/website-dark/files/skin.css" in page
 
     bypass = client.get("/?no_skin=1").text
     assert 'id="activeSkinStylesheet"' not in bypass
@@ -3658,8 +3685,8 @@ def test_consistency_report_groups_same_invoice_formats(tmp_path: Path) -> None:
             "手改状态": "",
         },
     ]
-    from invoice_hub.storage import write_csv_rows
     from invoice_hub.projections.summary import SUMMARY_HEADERS
+    from invoice_hub.storage import write_csv_rows
 
     write_csv_rows(workspace / "发票汇总.csv", SUMMARY_HEADERS, rows)
     app = create_app(tmp_path)

@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+import fitz
 import uvicorn
 from openpyxl import Workbook
 
@@ -21,6 +22,17 @@ def create_fixture(root: Path):
     csv = "日期,收入,支出,余额\n2026-06-01,10.10,,110.10\n2026-06-02,,20.10,90.00\n2026-06-03,5.25,,95.25\n合计,15.35,20.10,\n"
     (bank / "合成流水.csv").write_text(csv, encoding="utf-8")
     (bank / "断链.csv").write_text(csv.replace("95.25", "95.26"), encoding="utf-8")
+    with fitz.open() as doc:
+        page = doc.new_page(width=800, height=450)
+        for i, text in enumerate(["合成银行对账单", "账号：001234", "账期：2026-07-01至2026-07-31",
+                                  "期初余额：95.25", "期末余额：85.25", "收入合计：10", "支出合计：20", "总笔数：2"]):
+            page.insert_text((30, 20 + i * 24), text, fontsize=10, fontname="china-s")
+        for i, row in enumerate([["交易日", "存入", "支取", "结存数"], ["20260705", "10", "", "105.25"],
+                                 ["20260711", "", "20", "85.25"]]):
+            for j, cell in enumerate(row):
+                if cell:
+                    page.insert_text((30 + j * 160, 250 + i * 28), cell, fontsize=10, fontname="china-s")
+        doc.save(bank / "合成网银.pdf")
     books = company / "凭证"
     books.mkdir()
     (books / "科目表.json").write_text(json.dumps({"accounts": [{"code": "1002", "name": "银行存款", "is_leaf": True}, {"code": "4001", "name": "实收资本", "is_leaf": True}]}), encoding="utf-8")

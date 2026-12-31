@@ -8,7 +8,6 @@ from fastapi.testclient import TestClient
 
 from invoice_hub.api.app import create_app
 
-
 ROOT = Path(__file__).resolve().parents[1]
 FRONTEND = ROOT / "frontend"
 BUILD = ROOT / "web" / "static" / "app"
@@ -22,16 +21,33 @@ def _client(tmp_path: Path, monkeypatch) -> TestClient:
     return TestClient(create_app(tmp_path))
 
 
+def test_company_cost_workspace_is_native_and_classic_page_remains_standalone() -> None:
+    components = FRONTEND / "src" / "components"
+    shell = (components / "CompanyBusinessHost.vue").read_text(encoding="utf-8")
+    assert "<CompanyCostsV2" in shell
+    assert "ClassicModuleView" not in shell and "costSection" not in shell
+    assert (components / "ClassicModuleView.vue").is_file()
+
+
 def test_workspace_shell_serves_every_client_route_uncached(tmp_path: Path, monkeypatch) -> None:
     from invoice_hub.api.workspace import workspace_appearance_policy
+    from invoice_hub.services.app_icons import DEFAULT_APP_ICON_ID, AppIconService
     client = _client(tmp_path, monkeypatch)
     shell = (BUILD / "index.html").read_text(encoding="utf-8")
 
-    for url in ("/workspace", "/workspace/", "/workspace/directory", "/workspace/a/b", "/workspace/temporary", "/workspace/costs", "/workspace/settings"):
+    href = AppIconService.favicon_url(DEFAULT_APP_ICON_ID)
+    preview = AppIconService.preview_url(DEFAULT_APP_ICON_ID)
+    link = (
+        f'  <link id="appIconLink" rel="icon" type="image/png" href="{href}" '
+        f'data-app-icon="{DEFAULT_APP_ICON_ID}" data-app-icon-preview="{preview}">\n'
+    )
+    expected = workspace_appearance_policy(shell).replace("</head>", link + "</head>")
+
+    for url in ("/workspace", "/workspace/", "/workspace/directory", "/workspace/a/b", "/workspace/data", "/workspace/review", "/workspace/business", "/workspace/temporary", "/workspace/costs", "/workspace/settings"):
         response = client.get(url)
         assert response.status_code == 200, url
         assert response.headers["cache-control"] == "no-store"
-        assert response.text == workspace_appearance_policy(shell)
+        assert response.text == expected
 
 
 def test_workspace_shell_stays_out_of_the_openapi_handshake(tmp_path: Path, monkeypatch) -> None:
@@ -50,10 +66,10 @@ def test_classic_embedding_is_explicit_and_keeps_shared_business_controllers(tmp
     embedded = client.get(path + "?workspace_embed=1&workspace_view=synthetic&no_skin=1")
     assert embedded.status_code == 200
     assert embedded.text.count("workspace-embed.js?v=") == 1
-    assert "workspace-embed.js?v=20261119-feedback-1" in embedded.text
+    assert "workspace-embed.js?v=20261201-embed-guard-1" in embedded.text
     assert embedded.text.index("workspace-embed.js?v=") < embedded.text.index("</head>")
     assert 'id="activeSkinStylesheet"' not in embedded.text
-    assert "workspace-embed.css?v=20261116-prototype-3" in embedded.text
+    assert "workspace-embed.css?v=20261224-ui-polish-1" in embedded.text
     assert "workspace-embed.js" not in client.get(path + "?workspace_embed=0").text
     # Presentation wrapping adds no page-provided script/path to an API request.
     assert client.get("/api/v1/settings?workspace_embed=1").headers["content-type"].startswith("application/json")
@@ -61,6 +77,7 @@ def test_classic_embedding_is_explicit_and_keeps_shared_business_controllers(tmp
 
 def test_embed_adapter_rejects_unrelated_routes_and_accepts_invoice_detail_request() -> None:
     from starlette.requests import Request
+
     from invoice_hub.api.workspace import embed_workspace_page
 
     page = "<html><head></head><body>unchanged business controller</body></html>"
@@ -97,24 +114,38 @@ def test_workspace_recovery_bypasses_skin_without_resetting_it(tmp_path: Path, m
     assert 'id="activeSkinStylesheet"' not in page.text
     assert 'dataset.activeSkin' not in page.text
     assert client.get("/api/v1/skins").json()["enabled_skin_id"] == "ink-pulse"
-    assert 'data-skin-id="ink-pulse"' not in client.get("/workspace/").text
+    assert 'data-skin-id="ink-pulse"' in client.get("/workspace/").text
 
 
 @pytest.mark.parametrize("skin_id", ["ink-pulse", "animal-island"])
-def test_workspace_isolation_preserves_classic_preference_and_assets(tmp_path: Path, monkeypatch, skin_id: str) -> None:
+def test_workspace_loads_decorative_skins_and_keeps_isolation_hook(tmp_path: Path, monkeypatch, skin_id: str) -> None:
+    import invoice_hub.api.workspace as workspace_mod
+
     client = _client(tmp_path, monkeypatch)
     active = client.post(f"/api/v1/skins/{skin_id}/enable").json()["active_skin"]
+    # Wave 4: decorative skins are enabled for workspace with harmonization overrides by default.
+    for path in ("/workspace/", "/workspace/settings", "/costs?workspace_embed=1"):
+        page = client.get(path)
+        assert page.status_code == 200
+        assert 'id="activeSkinStylesheet"' in page.text
+        assert f'data-skin-id="{skin_id}"' in page.text
+        assert 'dataset.workspaceIsolatedSkins = ""' in page.text
+    assert client.get(active["stylesheet_url"]).status_code == 200
+
+    # Isolation mechanism stays reversible via WORKSPACE_ISOLATED_SKINS.
+    monkeypatch.setattr(workspace_mod, "WORKSPACE_ISOLATED_SKINS", frozenset({skin_id}))
     for path in ("/workspace/", "/workspace/settings", "/costs?workspace_embed=1", "/skins?workspace_embed=1"):
         page = client.get(path)
         assert page.status_code == 200
         assert 'id="activeSkinStylesheet"' not in page.text
-        assert 'dataset.workspaceIsolatedSkins = "animal-island ink-pulse"' in page.text
+        assert f'dataset.workspaceIsolatedSkins = "{skin_id}"' in page.text
     for path in ("/", "/costs", "/skins"):
         page = client.get(path)
         assert f'data-skin-id="{skin_id}"' in page.text
         assert 'dataset.workspaceIsolatedSkins' not in page.text
     assert "工作区暂停应用" in client.get("/skins?workspace_embed=1").text
-    assert client.get(active["stylesheet_url"]).status_code == 200
+    assert 'id="embeddedSkinsBackLink"' in client.get("/skins?workspace_embed=1").text
+    assert 'id="embeddedSkinsBackLink"' not in client.get("/skins").text
     assert client.get("/api/v1/skins").json()["enabled_skin_id"] == skin_id
     client.post("/api/v1/skins/website-dark/enable")
     assert 'data-skin-id="website-dark"' in client.get("/workspace/").text
@@ -156,3 +187,16 @@ def test_frontend_dependencies_are_exactly_pinned_and_locked() -> None:
     lock = (FRONTEND / "pnpm-lock.yaml").read_text(encoding="utf-8")
     assert "tarball:" not in lock
     assert package["packageManager"].startswith("pnpm@")
+
+
+def test_workspace_internal_checks_are_not_business_labels():
+    # 业务模板可以据版本决定状态，不把校验值、随机批次和会话标识直接当作显示文本。
+    exposed = re.compile(
+        r"\{\{\s*[\w.]+\.(?:\w+_hash|\w*sha256|task_id|job_id|batch)"
+        r"(?:\.slice\([^)]*\))?\s*\}\}"
+    )
+    leaks = []
+    for path in (FRONTEND / "src").rglob("*.vue"):
+        for match in exposed.finditer(path.read_text(encoding="utf-8")):
+            leaks.append((path.name, match.group()))
+    assert not leaks

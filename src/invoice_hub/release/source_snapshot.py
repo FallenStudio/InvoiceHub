@@ -21,7 +21,6 @@ from invoice_hub.release.runtime_manifest import sha256_file
 from invoice_hub.version import PRODUCT_VERSION, RELEASE_TAG
 from invoice_hub.website import WEBSITE_BUILD_INPUTS
 
-
 SOURCE_MANIFEST_NAME = "invoice-hub-source.json"
 SOURCE_ARCHIVE_NAME = f"InvoiceHub-v{PRODUCT_VERSION}-source.tar.gz"
 COMMIT_PATTERN = re.compile(r"^[0-9a-f]{40}$")
@@ -30,6 +29,8 @@ FORBIDDEN_PARTS = {".git", ".venv", "dist", "release-staging", "runtime", "ËøêË°
 REQUIRED_PATHS = {
     *WEBSITE_BUILD_INPUTS,
     "LICENSE",
+    "NOTICE",
+    "PRIVACY.md",
     "THIRD_PARTY_NOTICES.md",
     "pyproject.toml",
     "requirements/windows-x64-py314.lock",

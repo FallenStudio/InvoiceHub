@@ -30,7 +30,6 @@ from pathlib import Path
 from typing import Any
 from urllib import error, request
 
-
 HOST = "127.0.0.1"
 PORT = 8766
 ORIGIN = f"http://{HOST}:{PORT}"

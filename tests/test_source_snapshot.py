@@ -46,6 +46,7 @@ def _repository(tmp_path: Path) -> tuple[Path, str]:
         "src/invoice_hub/__init__.py",
         "web/index.html",
         "scripts/tools/jierui_voucher_import.py",
+        "scripts/tools/invoicehub.py",
         "docs/jierui/facts.json",
         "tests/test_sample.py",
     }:
@@ -116,6 +117,7 @@ def test_tagged_source_tree_uses_the_tagged_git_object_not_checkout_files(tmp_pa
         "src/invoice_hub/__init__.py",
         "web/index.html",
         "scripts/tools/jierui_voucher_import.py",
+        "scripts/tools/invoicehub.py",
         "docs/jierui/facts.json",
         "tests/test_sample.py",
     })

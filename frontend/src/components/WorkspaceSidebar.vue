@@ -8,28 +8,98 @@ import CompanyFolderCreateModal from "./CompanyFolderCreateModal.vue";
 import CompanyFolderEditModal from "./CompanyFolderEditModal.vue";
 import CompanyFolderDeleteModal from "./CompanyFolderDeleteModal.vue";
 import CompanyDeleteModal from "./CompanyDeleteModal.vue";
-import { MODULES, type ModuleId } from "../modules";
-import { useModulesStore } from "../stores/modules";
+import { MENUS, destination } from "../modules";
+import { useAgentsStore } from "../stores/agents";
 import { skinBypassRequested } from "../appearance";
 import { ApiError, request } from "../api/client";
 import type { Company, CompanySubdir, ProjectRenameResult, ProjectSummary, SubdirPlan, WorkspaceProjectIndexPayload } from "../api/types";
-import { errorText } from "../format";
-import { INVOICE_DIRS, SAME_NUMBER, effectiveFolderRole, relationFor } from "../relations";
+import { errorText, SUBDIR_STATUS_LABELS } from "../format";
+import { INVOICE_DIRS, SAME_NUMBER, effectiveFolderRole, relationFor, visibleSubdirs } from "../relations";
 import { companySourceKey, useCompaniesStore } from "../stores/companies";
+import { useNotificationsStore } from "../stores/notifications";
 import { useSystemStore } from "../stores/system";
 import { SIDEBAR_DEFAULT, clampSidebar, useWorkspaceStore } from "../stores/workspace";
 import { toast } from "../toast";
+import { vTooltip } from "../tooltip";
+import { useGuideTour } from "../composables/useGuideTour";
+import { resolveGuideModuleId } from "../guides/guideContext";
 
 // Workspace sidebar (WS-01): 置顶 and 公司 › 项目 / 目录. Clicking a node opens it as a home tab;
 // right click, the row's ⋯ button or Shift+F10 opens the same menu (pin, pick for a comparison).
 // Opening a directory never changes the monitored folder; that stays an explicit action.
 const emit = defineEmits<{ opened: []; server: [] }>();
 const companies = useCompaniesStore();
+const notifications = useNotificationsStore();
 const system = useSystemStore();
 const workspace = useWorkspaceStore();
 const route = useRoute();
 const router = useRouter();
-const modules = useModulesStore();
+const agents = useAgentsStore();
+const guide = useGuideTour();
+function openGuideAtlas(): void {
+  headerMenu.value = notifOpen.value = searchOpen.value = false;
+  const modId = resolveGuideModuleId(String(route.name ?? "home"), route.query, workspace.tabs.length > 0);
+  guide.openAtlas(modId);
+  emit("opened");
+}
+const page = computed(() => destination(String(route.name), route.query));
+const menuItems = computed(() => {
+  const key = page.value.pillar;
+  return key === "review" || key === "business" || key === "bookkeeping" ? MENUS[key] : [];
+});
+const current = computed(() => companies.selected);
+const quick = computed(() => {
+  const ids = new Set([...companies.favoriteCompanyIds, ...companies.recentCompanyIds, ...companies.companies.map(item => item.id)]);
+  return [...ids].map(id => companies.companies.find(item => item.id === id)).filter((item): item is Company => !!item).slice(0, 5);
+});
+const switcher = ref<HTMLElement>();
+const searchField = ref<HTMLInputElement>();
+const cursor = ref(0);
+function toggleSwitcher() {
+  searchOpen.value = !searchOpen.value;
+  search.value = "";
+  cursor.value = 0;
+  if (searchOpen.value) void nextTick(() => searchField.value?.focus());
+}
+function moveCursor(step: number) {
+  const n = visibleCompanies.value.length;
+  if (!n) return;
+  cursor.value = (cursor.value + n + step) % n;
+  switcher.value?.querySelectorAll(".company-option")[cursor.value]?.scrollIntoView?.({ block: "nearest" });
+}
+function go(path: string) {
+  searchOpen.value = notifOpen.value = false;
+  void router.push(path);
+  emit("opened");
+}
+function choose(item?: Company) {
+  if (!item || !companies.selectCompany(item.id)) return;
+  workspace.globalOpen = false;
+  searchOpen.value = false;
+  if (["settings", "tools"].includes(page.value.pillar) || route.query.view === "global") go("/");
+  emit("opened");
+}
+function section(id: string) {
+  if (!current.value) return;
+  workspace.openCompanySection(current.value.id, id);
+  go(id === "overview" || id === "settings" ? "/" : "/data");
+}
+const sameOpen = ref(false);
+const left = ref("");
+const right = ref("");
+const invoiceNodes = computed(() => Array.from(nodesById.value.values()).filter(node =>
+  node.subdir?.status === "present" && INVOICE_DIRS.includes(effectiveFolderRole(node.subdir))));
+function showSameNumber() {
+  left.value = right.value = "";
+  sameOpen.value = true;
+}
+function checkSameNumber() {
+  const a = invoiceNodes.value.find(node => node.id === left.value && node.company.id === current.value?.id);
+  const b = invoiceNodes.value.find(node => node.id === right.value);
+  if (!a || !b || a === b) return;
+  sameOpen.value = false;
+  openHome({ kind: "compare", relation: SAME_NUMBER, companyId: a.company.id, dirKey: a.dirKey, otherCompanyId: b.company.id, otherDirKey: b.dirKey });
+}
 const searchOpen = ref(false);
 const search = ref("");
 const indexedProjects = ref<Record<string, string[]>>({});
@@ -55,12 +125,10 @@ watch(searchOpen, (open) => {
   if (open) void ensureProjectIndex();
 });
 watch(search, (value) => {
+  cursor.value = 0;
   if (value.trim()) void ensureProjectIndex();
 });
 
-function visibleSubdirs(company: Company): CompanySubdir[] {
-  return company.subdirs.filter((item) => !item.hidden);
-}
 function projectNamesFor(companyId: string): string[] {
   const loaded = projects.value[companyId]?.names;
   if (loaded) return loaded;
@@ -104,14 +172,17 @@ function nodeIcon(node: SidebarNode): string {
   return node.kind === "company" ? "building" : node.kind === "project" ? "project" : effectiveFolderRole(node.subdir, node.dirKey) === "bank_flow_dir" ? "bank" : "folder";
 }
 function isCurrent(companyId: string, kind: SidebarNode["kind"], dirKey?: string): boolean {
-  const current = route.name !== "settings" && MODULES.some(item => item.id === route.name)
-    ? modules.selections[route.name as ModuleId] : workspace.active;
+  const current = workspace.active;
   return current?.companyId === companyId && current.kind === kind && (kind !== "directory" || current.dirKey === dirKey);
 }
 function openHome(spec: Parameters<typeof workspace.open>[0]): void {
   workspace.open(spec);
-  if (route.name !== "home") void router.push({ name: "home", query: route.query });
-  emit("opened");
+  if (spec.kind === "tags") go("/?view=global");
+  else if (spec.kind === "compare") go("/review?view=same_number");
+  else go(spec.kind === "company" ? "/" : "/data");
+}
+function openTaxKb(): void {
+  go("/tax-kb");
 }
 const classicHref = computed(() => skinBypassRequested(route.query.no_skin) ? "/?no_skin=1" : "/");
 
@@ -146,7 +217,7 @@ function companyNode(company: Company): SidebarNode {
   const present = visible.filter((item) => item.status === "present").length;
   return {
     id: `company:${company.id}`, kind: "company", company, label: company.name,
-    sub: `${company.current_taxpayer_label} · 资料 ${present}/${visible.length}`, path: company.root_path,
+    sub: `${company.current_taxpayer_label} · 目录已连接 ${present}/${visible.length}`, path: company.root_path,
   };
 }
 
@@ -231,12 +302,10 @@ watch(
 function open(node: SidebarNode): void {
   closeMenu(false);
   const spec = { kind: node.kind, companyId: node.company.id, dirKey: node.dirKey, project: node.project };
-  if (MODULES.some(item => item.id === route.name) && route.name !== "settings") {
-    // Module selections are independent UI contexts. They never change watch_dir;
-    // consumers must check whether their existing API can serve the selected company.
-    modules.select(route.name as ModuleId, spec);
+  if (node.kind === "company") {
+    workspace.openCompanySection(node.company.id, "overview");
+    go("/");
   } else openHome(spec);
-  emit("opened");
 }
 
 // ---- comparison: pick one folder, then compare another folder with it. A related pair of one
@@ -272,7 +341,7 @@ function compareWith(node: SidebarNode): void {
     openHome({ kind: "compare", companyId: base.companyId, dirKey: base.dirKey, relation: SAME_NUMBER,
       otherCompanyId: node.company.id, otherDirKey: node.dirKey });
   } else {
-    openHome({ kind: "compare", companyId: node.company.id, relation: state.relation });
+    go(state.relation === "receivable" ? "/review?view=payable&side=receivable" : "/review?view=" + state.relation);
   }
   workspace.compareBase = null;
   closeMenu(false);
@@ -295,10 +364,8 @@ const companyDeleteModal = ref<Company | null>(null);
 
 function openCompanySettings(company: Company): void {
   closeMenu(false);
-  openHome({ kind: "company", companyId: company.id });
-  void nextTick(() => {
-    window.dispatchEvent(new CustomEvent("workspace:open-company-section", { detail: { companyId: company.id, section: "settings" } }));
-  });
+  workspace.openCompanySection(company.id, "settings");
+  go("/");
 }
 
 async function openCompanyInExplorer(company: Company): Promise<void> {
@@ -398,7 +465,7 @@ async function confirmCreateSubdir(): Promise<void> {
     }
     createModal.value = null;
     window.dispatchEvent(new CustomEvent("workspace:company-refreshed", { detail: { companyId: current.companyId } }));
-    toast(`已创建空文件夹「${current.label}」`, "info", 3000);
+    toast(`已创建空文件夹「${current.label}」`);
   } catch (cause) {
     current.error = cause instanceof ApiError && cause.code === "COMPANY_PLAN_STALE" ? "目录状态已变化，请关闭后重新打开预览。" : errorText(cause);
     current.busy = false;
@@ -452,9 +519,20 @@ function onMenuKey(event: KeyboardEvent): void {
 }
 
 function onDocumentPointer(event: PointerEvent): void {
-  if (menu.value && !menuEl.value?.contains(event.target as Node)) closeMenu(false);
+  const target = event.target as Node | null;
+  if (searchOpen.value && !switcher.value?.contains(target)) searchOpen.value = false;
+  if (menu.value && !menuEl.value?.contains(target)) closeMenu(false);
+  if (headerMenu.value && !sidebarHeadEl.value?.contains(target)) headerMenu.value = false;
+  if (notifOpen.value && !sidebarHeadEl.value?.contains(target)) notifOpen.value = false;
+}
+function onDocumentKeydown(event: KeyboardEvent): void {
+  if (event.key !== "Escape") return;
+  if (notifOpen.value) notifOpen.value = false;
+  if (headerMenu.value) headerMenu.value = false;
+  if (searchOpen.value) searchOpen.value = false;
 }
 document.addEventListener("pointerdown", onDocumentPointer);
+document.addEventListener("keydown", onDocumentKeydown);
 
 // ---- hover card with the full name and path (long names are cut with an ellipsis)
 const card = ref<{ node: SidebarNode; top: number; left: number } | null>(null);
@@ -510,6 +588,18 @@ function onResizeKey(event: KeyboardEvent): void {
 }
 
 const headerMenu = ref(false);
+const notifOpen = ref(false);
+const sidebarHeadEl = ref<HTMLElement | null>(null);
+const bellAriaLabel = computed(() => agents.pendingApprovalCount ? `通知与状态 · ${notifications.unreadCount} 条未读 · ${agents.pendingApprovalCount} 条 Agent 待审批` :
+  notifications.unreadCount > 0
+    ? `通知与状态（${notifications.badgeText} 条未读）`
+    : "通知与状态",
+);
+function toggleNotifMenu(): void {
+  headerMenu.value = false;
+  notifOpen.value = !notifOpen.value;
+  if (notifOpen.value) void notifications.load();
+}
 const renameModal = ref<{
   company: Company;
   fromName: string;
@@ -561,7 +651,7 @@ function onSidebarProjectRenamed(result: ProjectRenameResult): void {
       .filter((pin, idx, list) => list.indexOf(pin) === idx);
   }
   void loadProjects(company);
-  toast(`已将项目「${result.from_name}」重命名为「${result.to_name}」`, "info", 3500);
+  toast(`已将项目「${result.from_name}」重命名为「${result.to_name}」`);
   window.dispatchEvent(new CustomEvent("workspace:company-refreshed", { detail: { companyId: company.id } }));
 }
 
@@ -576,6 +666,7 @@ window.addEventListener("workspace:company-refreshed", onWorkspaceCompanyRefresh
 
 onBeforeUnmount(() => {
   document.removeEventListener("pointerdown", onDocumentPointer);
+  document.removeEventListener("keydown", onDocumentKeydown);
   window.removeEventListener("workspace:company-refreshed", onWorkspaceCompanyRefreshed);
   clearTimeout(cardTimer);
 });
@@ -583,31 +674,115 @@ onBeforeUnmount(() => {
 
 <template>
   <aside class="ws-sidebar" aria-label="工作区">
-    <div class="ws-sidebar__head">
-      <button type="button" class="ws-brand" :aria-expanded="headerMenu" aria-haspopup="menu" @click="headerMenu = !headerMenu">InvoiceHub <WorkspaceIcon name="chev" /></button>
-      <button type="button" class="ws-head-button" aria-label="通知与状态" title="查看当前系统状态" @click="headerMenu = !headerMenu"><WorkspaceIcon name="bell" /></button>
-      <button type="button" class="ws-head-button" aria-label="搜索公司、项目或目录" :aria-expanded="searchOpen" @click="searchOpen = !searchOpen; search = ''"><WorkspaceIcon name="search" /></button>
+    <div ref="sidebarHeadEl" class="ws-sidebar__head">
+      <button type="button" class="ws-brand" v-tooltip="'工作区菜单'" :aria-expanded="headerMenu" aria-haspopup="menu" @click="notifOpen = false; headerMenu = !headerMenu">InvoiceHub <WorkspaceIcon name="chev" /></button>
+      <button type="button" class="ws-head-button" v-tooltip="bellAriaLabel" :aria-label="bellAriaLabel" :aria-expanded="notifOpen" aria-haspopup="dialog" @click="toggleNotifMenu">
+        <WorkspaceIcon name="bell" />
+        <span
+          v-if="notifications.unreadCount + agents.pendingApprovalCount > 0"
+          class="ws-icon-badge"
+          :class="{ 'ws-icon-badge--wide': notifications.unreadCount > 99 }"
+          aria-hidden="true"
+        >{{ agents.pendingApprovalCount ? Math.min(99, agents.pendingApprovalCount + notifications.unreadCount) : notifications.badgeText }}</span>
+      </button>
+      <button type="button" class="ws-head-button" aria-label="全系统功能导览" v-tooltip="'全系统功能导览 (?)'" @click="openGuideAtlas"><WorkspaceIcon name="guide" /></button>
+      <button type="button" class="ws-head-button" aria-label="全局搜索发票 ⌘K" v-tooltip="'全局搜索发票 ⌘K'" @click="workspace.openGlobalSearch(); emit('opened')"><WorkspaceIcon name="search" /></button>
       <div v-if="headerMenu" class="ws-menu ws-menu--head" role="menu" @keydown.escape="headerMenu = false">
         <button type="button" role="menuitem" @click="headerMenu = false; companies.load()">刷新公司清单</button>
         <button type="button" role="menuitem" @click="headerMenu = false; openHome({ kind: 'tags' })">发票标签</button>
         <a role="menuitem" :href="classicHref">返回经典界面</a>
       </div>
+      <div v-if="notifOpen" class="ws-menu ws-menu--head ws-notif-menu" role="dialog" aria-label="通知中心" @keydown.escape="notifOpen = false">
+        <div class="ws-notif-menu__head">
+          <strong>通知<span v-if="notifications.unreadCount > 0" class="muted"> · {{ notifications.badgeText }} 未读</span></strong>
+          <div class="ws-notif-menu__actions">
+            <button v-if="notifications.unreadCount > 0" type="button" class="link" @click="notifications.markRead()">全部已读</button>
+            <button v-if="notifications.items.length > 0" type="button" class="link" @click="notifications.clearAll()">清空</button>
+          </div>
+        </div>
+        <div class="ws-notif-menu__quick">
+          <button v-if="agents.pendingApprovalCount" type="button" class="ws-notif-menu__action ws-notif-menu__action--warn" @click="notifOpen = false; agents.showApprovalsModal()">Agent 待审批 · {{ agents.pendingApprovalCount }}</button>
+          <button type="button" class="ws-notif-menu__action" @click="notifOpen = false; agents.openActivity()">Agent 活动</button>
+          <button type="button" class="ws-notif-menu__action" @click="go('/settings#agent')">Agent 与 MCP 设置</button>
+        </div>
+        <div v-if="notifications.items.length" class="ws-notif-list">
+          <button
+            v-for="item in notifications.items"
+            :key="item.id"
+            type="button"
+            class="ws-notif-item"
+            :class="{ 'ws-notif-item--unread': !item.read }"
+            @click="!item.read && notifications.markRead([item.id])"
+          >
+            <span class="ws-notif-item__top">
+              <span v-if="!item.read" class="ws-notif-item__dot" aria-hidden="true" />
+              <strong>{{ item.title }}</strong>
+              <span class="ws-notif-item__time">{{ item.created_at.slice(5, 16).replace("T", " ") }}</span>
+            </span>
+            <span v-if="item.message" class="ws-notif-item__msg">{{ item.message }}</span>
+          </button>
+        </div>
+        <p v-else class="muted ws-notif-empty">暂无通知</p>
+      </div>
     </div>
-    <div v-if="searchOpen" class="ws-search-wrap">
-      <label class="ws-search"><WorkspaceIcon name="search" /><input v-model="search" aria-label="搜索公司、项目或目录" placeholder="搜索公司、项目或目录"></label>
-      <button v-if="search.trim()" type="button" class="ws-search-global-jump" @click="workspace.openGlobalSearch(search.trim()); emit('opened')">
-        跨公司搜索发票「{{ search.trim() }}」→
+    <div class="ws-pinned-tools" data-guide-anchor="sidebar-pinned-tools">
+      <button type="button" class="ws-add" aria-haspopup="dialog" @click="workspace.openGlobalSearch(search.trim()); emit('opened')"><WorkspaceIcon name="search" />全局搜索发票 <kbd class="ws-kbd">⌘K</kbd></button>
+      <button type="button" class="ws-add" @click="emit('server')"><svg class="hub-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M12 15v4m-6 2h12M4 18h3m10 0h3" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>服务器链接（试验版）</button>
+      <button type="button" class="ws-add" :class="{ 'ws-add--active': route.name === 'tax-kb' }" @click="openTaxKb"><WorkspaceIcon name="book" />税务知识库 · 办税日历</button>
+    </div>
+    <div class="company-switch" ref="switcher" @keydown.esc.stop="searchOpen = false">
+      <button type="button" class="company-trigger" aria-haspopup="dialog" :aria-expanded="searchOpen" @click="toggleSwitcher">
+        <span class="ws-label">{{ current?.name || "选择公司" }}</span>
+        <span v-if="current?.current_taxpayer_label" class="tag">{{ current.current_taxpayer_label }}</span>
+        <WorkspaceIcon name="chev" />
       </button>
+      <div v-if="searchOpen" class="company-popover" role="dialog" aria-label="切换公司">
+        <input ref="searchField" v-model="search" aria-label="搜索公司、项目或目录" placeholder="搜索公司、项目或目录"
+          @keydown.down.prevent="moveCursor(1)" @keydown.up.prevent="moveCursor(-1)" @keydown.enter.prevent="choose(visibleCompanies[cursor])">
+        <div class="company-options">
+          <div v-for="(item,index) in visibleCompanies" :key="item.id" class="company-option" :class="{ highlighted: cursor === index }">
+            <button type="button" @click="choose(item)" :title="item.name">{{ item.name }}</button>
+            <button type="button" :aria-label="'常用公司 ' + item.name" :aria-pressed="companies.favoriteCompanyIds.includes(item.id)" @click="companies.toggleFavoriteCompany(item.id)">{{ companies.favoriteCompanyIds.includes(item.id) ? '★' : '☆' }}</button>
+          </div>
+          <p v-if="!visibleCompanies.length" class="muted">没有匹配的公司</p>
+        </div>
+        <button v-if="search.trim()" type="button" class="ws-search-global-jump" @click="searchOpen = false; workspace.openGlobalSearch(search.trim()); emit('opened')">跨公司搜索发票「{{ search.trim() }}」→</button>
+        <button type="button" class="ws-add" @click="searchOpen = false; workspace.createOpen = true; emit('opened')">＋ 添加公司资料夹</button>
+        <button type="button" :disabled="!current" @click="section('settings')">公司设置</button>
+      </div>
     </div>
-    <button type="button" class="ws-add" aria-haspopup="dialog" @click="workspace.createOpen = true; emit('opened')"><WorkspaceIcon name="building" />添加公司资料夹</button>
-    <button type="button" class="ws-add" aria-haspopup="dialog" @click="workspace.openGlobalSearch(search.trim()); emit('opened')"><WorkspaceIcon name="search" />全局搜索发票 <kbd class="ws-kbd">⌘K</kbd></button>
-    <button type="button" class="ws-add" @click="emit('server')"><svg class="hub-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M12 15v4m-6 2h12M4 18h3m10 0h3" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>服务器链接（试验版）</button>
+    <button v-if="agents.pendingApprovalCount" type="button" class="ws-add" @click="agents.showApprovalsModal()">Agent 待审批 · {{ agents.pendingApprovalCount }}</button>
     <p v-if="workspace.compareBase" class="ws-compare-hint" role="status">
       已选 {{ nodesById.get(`dir:${workspace.compareBase.companyId}:${workspace.compareBase.dirKey}`)?.label ?? "目录" }} 进行核对，请到另一个目录点“与已选项进行比较”（关联资料核对账目，其他发票目录检查重复票号）。
       <button type="button" class="link" @click="workspace.compareBase = null">取消</button>
     </p>
 
     <nav class="ws-tree" aria-label="公司与目录">
+      <p v-if="companies.error" class="banner banner--error" role="alert">{{ companies.error }}</p>
+      <template v-if="companies.companies.length > 1">
+        <button type="button" class="ws-section favorites-toggle" :aria-expanded="!companies.favoritesCollapsed" @click="companies.favoritesCollapsed = !companies.favoritesCollapsed">常用公司 {{ companies.favoritesCollapsed ? '▸' : '▾' }}</button>
+        <div v-if="!companies.favoritesCollapsed" class="favorites">
+          <div v-for="item in quick" :key="item.id" class="ws-row ws-row--company">
+            <button type="button" class="ws-node" :aria-label="item.name" :aria-pressed="current?.id === item.id" @click="choose(item)" @contextmenu.prevent="openMenu(companyNode(item), $event)" @keydown="onRowKey(companyNode(item), $event)">
+              <WorkspaceIcon :name="companies.favoriteCompanyIds.includes(item.id) ? 'pin' : 'building'" /><span class="ws-label">{{ item.name }}</span>
+            </button>
+          </div>
+        </div>
+      </template>
+      <div v-if="menuItems.length" class="pillar-menu">
+        <button v-for="[id,label,path] in menuItems" :key="id" type="button" :aria-current="page.view === id ? 'page' : undefined"
+          :disabled="!current && id === 'same_number'" @click="id === 'same_number' ? showSameNumber() : go(path)">{{ label }}</button>
+      </div>
+      <template v-else-if="current">
+      <div class="pillar-menu" data-guide-anchor="sidebar-data">
+        <button type="button" @click="section('overview')" :aria-current="page.view === 'home' && !workspace.globalOpen ? 'page' : undefined">公司总览</button>
+        <button v-if="page.view !== 'data'" type="button" @click="section('directories')">全部资料</button>
+        <template v-else>
+          <button type="button" @click="section('ledger')">发票账簿</button>
+          <button type="button" @click="section('projects')">项目</button>
+        </template>
+      </div>
+      <template v-if="page.view !== 'data'">
       <h3 class="ws-section">置顶</h3>
       <p v-if="!pinned.length" class="ws-empty-pin">右键任意公司 / 项目 / 目录 →「置顶」</p>
       <template v-else>
@@ -627,20 +802,20 @@ onBeforeUnmount(() => {
               <WorkspaceIcon :name="nodeIcon(node)" />
               <span class="ws-text"><span class="ws-label">{{ node.label }}</span><span class="ws-sub">{{ node.sub }}</span></span>
             </button>
-            <button type="button" class="ws-more" :aria-label="`${node.label} 的操作`" @click="openMenu(node, $event)">⋯</button>
+            <button type="button" class="ws-more" v-tooltip="`${node.label} 的操作`" :aria-label="`${node.label} 的操作`" @click="openMenu(node, $event)">⋯</button>
           </li>
         </ul>
       </template>
 
-      <h3 class="ws-section">公司 <span class="muted">{{ companies.companies.length }}</span></h3>
-      <p v-if="companies.error" class="banner banner--error" role="alert">{{ companies.error }}</p>
-      <p v-else-if="companies.list && !companies.companies.length" class="muted ws-empty">还没有登记公司。</p>
+      </template>
+      <h3 class="ws-section">{{ page.view === 'data' ? '资料目录' : '常用目录' }}</h3>
       <ul>
-        <li v-for="company in visibleCompanies" :key="company.id">
+        <li v-for="company in [current]" :key="company.id">
           <div class="ws-row ws-row--company">
             <button
               type="button"
               class="ws-toggle"
+              v-tooltip="`${workspace.expanded.includes(company.id) ? '折叠' : '展开'} ${company.name}`"
               :aria-expanded="workspace.expanded.includes(company.id)"
               :aria-label="`展开 ${company.name}`"
               @click="toggle(company)"
@@ -663,9 +838,10 @@ onBeforeUnmount(() => {
                 <span class="ws-sub">{{ companyNode(company).sub }}<template v-if="company.root_status !== 'present'"> · 资料夹不可用</template></span>
               </span>
             </button>
-            <button type="button" class="ws-more" :aria-label="`${company.name} 的操作`" @click="openMenu(companyNode(company), $event)">⋯</button>
+            <button type="button" class="ws-more" v-tooltip="`${company.name} 的操作`" :aria-label="`${company.name} 的操作`" @click="openMenu(companyNode(company), $event)">⋯</button>
           </div>
-          <ul v-if="isCompanyExpanded(company)" class="ws-children">
+          <ul class="ws-children">
+            <template v-if="isCompanyExpanded(company)">
             <li v-if="projects[company.id]?.loading" class="muted ws-empty">读取项目…</li>
             <li v-else-if="projects[company.id]?.error" class="muted ws-empty" :title="projects[company.id]?.error">项目读取失败</li>
             <li v-for="name in filteredProjects(company)" :key="`p:${name}`" class="ws-row">
@@ -683,10 +859,11 @@ onBeforeUnmount(() => {
                 <WorkspaceIcon name="project" />
                 <span class="ws-text"><span class="ws-label">{{ name }}</span></span>
               </button>
-              <button type="button" class="ws-more" :aria-label="`项目 ${name} 的操作`" @click="openMenu(projectNode(company, name), $event)">⋯</button>
+              <button type="button" class="ws-more" v-tooltip="`项目 ${name} 的操作`" :aria-label="`项目 ${name} 的操作`" @click="openMenu(projectNode(company, name), $event)">⋯</button>
             </li>
+            </template>
             <li
-              v-for="subdir in filteredSubdirs(company)"
+              v-for="subdir in visibleSubdirs(company).slice(0, page.view === 'data' || isCompanyExpanded(company) ? undefined : 3)"
               :key="subdir.key"
               class="ws-row"
               :class="{ 'ws-row--missing': subdir.status !== 'present', 'ws-row--base': isBase(directoryNode(company, subdir)) }"
@@ -694,7 +871,7 @@ onBeforeUnmount(() => {
               <button
                 type="button"
                 class="ws-node"
-                :aria-label="`${subdir.label}${subdir.status !== 'present' ? '（缺失）' : ''}${company.monitored_subdir_key === subdir.key ? '（当前监控目录）' : ''}`"
+                :aria-label="`${subdir.label}${subdir.source_kind === 'server_source' ? '（服务器只读）' : subdir.status !== 'present' ? '（' + SUBDIR_STATUS_LABELS[subdir.status] + '）' : company.monitored_subdir_key === subdir.key ? '（当前监控目录）' : ''}`"
                 :aria-current="isCurrent(company.id, 'directory', subdir.key) ? 'page' : undefined"
                 @click="open(directoryNode(company, subdir))"
                 @contextmenu.prevent="openMenu(directoryNode(company, subdir), $event)"
@@ -705,22 +882,30 @@ onBeforeUnmount(() => {
               >
                 <WorkspaceIcon :name="effectiveFolderRole(subdir) === 'bank_flow_dir' ? 'bank' : 'folder'" />
                 <span class="ws-text"><span class="ws-label">{{ subdir.label }}</span></span>
-                <span v-if="company.monitored_subdir_key === subdir.key" class="ws-live" title="当前监控目录" />
-                <span class="ws-kind">{{ subdir.status === "present" ? KIND_TAGS[effectiveFolderRole(subdir)] ?? "" : "缺失" }}</span>
+                <span v-if="company.monitored_subdir_key === subdir.key && subdir.source_kind !== 'server_source'" class="ws-live" v-tooltip="'当前监控目录'" />
+                <span class="ws-kind">{{ subdir.source_kind === "server_source" ? "只读" : subdir.status === "present" ? KIND_TAGS[effectiveFolderRole(subdir)] ?? "" : "缺失" }}</span>
               </button>
               <button
                 v-if="compareState(directoryNode(company, subdir)).ok"
                 type="button"
                 class="ws-compare"
-                :title="compareState(directoryNode(company, subdir)).reason"
+                v-tooltip="compareState(directoryNode(company, subdir)).reason"
                 @click="compareWith(directoryNode(company, subdir))"
               >⇄ 比较</button>
-              <button type="button" class="ws-more" :aria-label="`${subdir.label} 的操作`" @click="openMenu(directoryNode(company, subdir), $event)">⋯</button>
+              <button type="button" class="ws-more" v-tooltip="`${subdir.label} 的操作`" :aria-label="`${subdir.label} 的操作`" @click="openMenu(directoryNode(company, subdir), $event)">⋯</button>
             </li>
           </ul>
         </li>
       </ul>
+      </template>
     </nav>
+    <WsModal v-if="sameOpen" title="跨目录同号检查" @close="sameOpen = false">
+      <div class="filters">
+        <label class="field">本公司目录<select v-model="left"><option value="">请选择</option><option v-for="node in invoiceNodes.filter(n => n.company.id === current?.id)" :key="node.id" :value="node.id">{{ node.label }}</option></select></label>
+        <label class="field">对照目录<select v-model="right"><option value="">请选择</option><option v-for="node in invoiceNodes" :key="node.id" :disabled="node.id === left" :value="node.id">{{ node.company.name }} · {{ node.label }}</option></select></label>
+        <button type="button" class="primary" :disabled="!left || !right || left === right" @click="checkSameNumber">检查同号</button>
+      </div>
+    </WsModal>
 
     <p class="ws-status" :title="system.settings?.watch_dir || ''">
       <span class="ws-live" :class="{ 'ws-live--off': !watchLabel }" aria-hidden="true" />
@@ -787,34 +972,37 @@ onBeforeUnmount(() => {
         >移除或删除公司…</button>
       </template>
       <button
-        v-if="menu.node.kind === 'project'"
+        v-if="menu.node.kind === 'project' && !menu.node.company.bound_source_roles?.length"
         type="button"
         role="menuitem"
         @click="startRenameProject(menu.node)"
       >重命名项目…</button>
       <template v-if="menu.node.kind === 'directory'">
-        <button
-          v-if="menu.node.subdir?.status === 'missing' && menu.node.subdir?.kind !== 'custom'"
-          type="button"
-          role="menuitem"
-          @click="startCreateSubdir(menu.node)"
-        >创建此文件夹…</button>
-        <button
-          type="button"
-          role="menuitem"
-          :disabled="menu.node.subdir?.status !== 'present'"
-          @click="openSubdirInExplorer(menu.node)"
-        >在文件管理器中打开</button>
-        <button
-          type="button"
-          role="menuitem"
-          @click="openFolderEdit(menu.node)"
-        >重命名 / 功能指向…</button>
-        <button
-          type="button"
-          role="menuitem"
-          @click="openFolderDelete(menu.node)"
-        >移除或移入回收站…</button>
+        <button type="button" role="menuitem" @click="openFolderCreate(menu.node.company)">新建 / 导入文件夹…</button>
+        <template v-if="menu.node.subdir?.source_kind !== 'server_source'">
+          <button
+            v-if="menu.node.subdir?.status === 'missing' && menu.node.subdir?.kind !== 'custom'"
+            type="button"
+            role="menuitem"
+            @click="startCreateSubdir(menu.node)"
+          >创建此文件夹…</button>
+          <button
+            type="button"
+            role="menuitem"
+            :disabled="menu.node.subdir?.status !== 'present'"
+            @click="openSubdirInExplorer(menu.node)"
+          >在文件管理器中打开</button>
+          <button
+            type="button"
+            role="menuitem"
+            @click="openFolderEdit(menu.node)"
+          >重命名 / 功能指向…</button>
+          <button
+            type="button"
+            role="menuitem"
+            @click="openFolderDelete(menu.node)"
+          >移除或移入回收站…</button>
+        </template>
         <button
           v-if="!isBase(menu.node)"
           type="button"
@@ -828,7 +1016,7 @@ onBeforeUnmount(() => {
           type="button"
           role="menuitem"
           :disabled="!compareState(menu.node).ok"
-          :title="compareState(menu.node).reason"
+          v-tooltip="compareState(menu.node).reason"
           @click="compareWith(menu.node)"
         >与已选项进行比较</button>
         <p v-if="workspace.compareBase && !isBase(menu.node) && !compareState(menu.node).ok" class="muted ws-menu__note">{{ compareState(menu.node).reason }}</p>

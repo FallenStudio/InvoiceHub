@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response
+from starlette.concurrency import run_in_threadpool
 
 from invoice_hub.api.common import (
     _monitor_recovery_response,
@@ -35,10 +36,19 @@ def router() -> APIRouter:
         return _state(request).monitor.bridge_health_check()
 
     @routes.post("/api/v1/bridge/rebuild")
-    def bridge_rebuild(request: Request, mode: str = "incremental") -> dict:
-        if mode not in {"incremental", "full", "verify"}:
+    async def bridge_rebuild(request: Request, mode: str = "incremental") -> dict:
+        selected_mode = mode
+        if "mode" not in request.query_params:
+            try:
+                body = await request.json()
+            except Exception:
+                body = None
+            if isinstance(body, dict) and isinstance(body.get("mode"), str) and body.get("mode").strip():
+                selected_mode = body["mode"].strip()
+        if selected_mode not in {"incremental", "full", "verify"}:
             raise HTTPException(status_code=422, detail="mode 只能是 incremental/full/verify。")
-        return _state(request).monitor.bridge_rebuild() if mode == "incremental" else _state(request).monitor.bridge_rebuild(mode)
+        action = _state(request).monitor.bridge_rebuild
+        return await run_in_threadpool(action) if selected_mode == "incremental" else await run_in_threadpool(action, selected_mode)
 
     @routes.post("/api/v1/bridge/start")
     def bridge_start(request: Request) -> Response:

@@ -19,6 +19,7 @@ use tauri_plugin_updater::{Update, UpdaterExt};
 
 use crate::app_icon::{self, AppIconId};
 use crate::backend::{BackendHost, BackendLifecycleAuthority};
+use crate::credentials;
 use crate::monitor_bridge::PythonMonitorRecoveryBridge;
 use crate::monitor_recovery::{
     open_platform_marker_store, MonitorRecoveryTransaction, RecoveryMarkerStore,
@@ -37,7 +38,7 @@ const PICKER_TIMEOUT: Duration = Duration::from_secs(120);
 const UPDATE_HTTP_TIMEOUT: Duration = Duration::from_secs(5);
 const UPDATE_CANDIDATE_TTL: Duration = Duration::from_secs(300);
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum HostRpcCommand {
     PickWatchDirectory,
     PickCompanyDirectory,
@@ -48,6 +49,8 @@ pub enum HostRpcCommand {
     UpdateCheck,
     UpdateInstall,
     SetAppIcon(AppIconId),
+    SetNotificationBadge(u32),
+    Credential(credentials::Action),
 }
 
 impl HostRpcCommand {
@@ -75,6 +78,11 @@ impl HostRpcCommand {
             .get("command")
             .and_then(Value::as_str)
             .ok_or(HostRpcAuthorizationError::CommandRejected)?;
+        if command.starts_with("credential_") {
+            return credentials::Action::parse(command, object)
+                .map(Self::Credential)
+                .ok_or(HostRpcAuthorizationError::CommandRejected);
+        }
         if command == "set_app_icon" {
             if object.len() != 2 {
                 return Err(HostRpcAuthorizationError::CommandRejected);
@@ -85,6 +93,20 @@ impl HostRpcCommand {
                 .and_then(AppIconId::parse)
                 .ok_or(HostRpcAuthorizationError::CommandRejected)?;
             return Ok(Self::SetAppIcon(icon));
+        }
+        if command == "set_notification_badge" {
+            if object.len() != 2 {
+                return Err(HostRpcAuthorizationError::CommandRejected);
+            }
+            let raw_count = object
+                .get("count")
+                .and_then(Value::as_u64)
+                .ok_or(HostRpcAuthorizationError::CommandRejected)?;
+            let count = u32::try_from(raw_count)
+                .ok()
+                .filter(|value| *value <= 9999)
+                .ok_or(HostRpcAuthorizationError::CommandRejected)?;
+            return Ok(Self::SetNotificationBadge(count));
         }
         if object.len() != 1 {
             return Err(HostRpcAuthorizationError::CommandRejected);
@@ -166,6 +188,11 @@ impl HostRpcAuthorizer {
                 | "update_check"
                 | "update_install"
                 | "set_app_icon"
+                | "set_notification_badge"
+                | "credential_put"
+                | "credential_get"
+                | "credential_has"
+                | "credential_delete"
         )
         .then_some(())
         .ok_or(HostRpcAuthorizationError::CommandRejected)
@@ -890,7 +917,7 @@ fn handle_request(
     let command = HostRpcCommand::from_payload(&request.body)?;
     let token = parse_bearer_token(&request.authorization)
         .ok_or(HostRpcAuthorizationError::TokenRejected)?;
-    authorizer.authorize(&request.origin, &token, command_name(command))?;
+    authorizer.authorize(&request.origin, &token, command_name(&command))?;
     match command {
         HostRpcCommand::PickWatchDirectory
         | HostRpcCommand::PickCompanyDirectory
@@ -911,13 +938,17 @@ fn handle_request(
         HostRpcCommand::UpdateInstall => updater
             .install()
             .map_err(|_| HostRpcAuthorizationError::CommandRejected),
+        HostRpcCommand::Credential(action) => Ok(HostRpcReply::immediate(
+            HostRpcResponse::Credential(action.execute()),
+        )),
         HostRpcCommand::SetAppIcon(icon) => {
-            let backend = app_handle
-                .try_state::<BackendHost>()
-                .ok_or(HostRpcAuthorizationError::CommandRejected)?;
-            let previous_icon = app_icon::load_selected(backend.runtime_dir());
-            app_icon::apply(app_handle, icon, previous_icon)
+            app_icon::apply(app_handle, app_icon::Change::Select(icon))
                 .map(|_| HostRpcReply::immediate(HostRpcResponse::AppIconUpdated))
+                .map_err(|_| HostRpcAuthorizationError::CommandRejected)
+        }
+        HostRpcCommand::SetNotificationBadge(count) => {
+            app_icon::apply(app_handle, app_icon::Change::Badge(count))
+                .map(|_| HostRpcReply::immediate(HostRpcResponse::NotificationBadgeUpdated))
                 .map_err(|_| HostRpcAuthorizationError::CommandRejected)
         }
     }
@@ -1055,7 +1086,11 @@ fn select_path(
         HostRpcCommand::PickTemporaryFiles
         | HostRpcCommand::UpdateCheck
         | HostRpcCommand::UpdateInstall
-        | HostRpcCommand::SetAppIcon(_) => return Err(HostRpcServerError::PickerUnavailable),
+        | HostRpcCommand::Credential(_)
+        | HostRpcCommand::SetAppIcon(_)
+        | HostRpcCommand::SetNotificationBadge(_) => {
+            return Err(HostRpcServerError::PickerUnavailable)
+        }
     };
     let (sender, receiver) = mpsc::sync_channel(1);
     let respond = move |selection: Option<tauri_plugin_dialog::FilePath>| {
@@ -1186,6 +1221,8 @@ enum HostRpcResponse {
     UpdateCheck { available: bool, version: String },
     UpdateInstall,
     AppIconUpdated,
+    NotificationBadgeUpdated,
+    Credential(Value),
 }
 
 fn write_rpc_reply<W: Write>(writer: &mut W, mut reply: HostRpcReply) -> std::io::Result<()> {
@@ -1229,6 +1266,10 @@ fn write_response<W: Write>(writer: &mut W, response: HostRpcResponse) -> std::i
         HostRpcResponse::AppIconUpdated => json!({
             "ok": true,
         }),
+        HostRpcResponse::NotificationBadgeUpdated => json!({
+            "ok": true,
+        }),
+        HostRpcResponse::Credential(value) => value,
     }
     .to_string();
     let header = format!(
@@ -1250,7 +1291,7 @@ fn write_rejected_response(stream: &mut TcpStream) -> std::io::Result<()> {
     )
 }
 
-fn command_name(command: HostRpcCommand) -> &'static str {
+fn command_name(command: &HostRpcCommand) -> &'static str {
     match command {
         HostRpcCommand::PickWatchDirectory => "pick_watch_dir",
         HostRpcCommand::PickCompanyDirectory => "pick_company_directory",
@@ -1261,6 +1302,8 @@ fn command_name(command: HostRpcCommand) -> &'static str {
         HostRpcCommand::UpdateCheck => "update_check",
         HostRpcCommand::UpdateInstall => "update_install",
         HostRpcCommand::SetAppIcon(_) => "set_app_icon",
+        HostRpcCommand::SetNotificationBadge(_) => "set_notification_badge",
+        HostRpcCommand::Credential(action) => action.name(),
     }
 }
 
@@ -1440,6 +1483,49 @@ mod tests {
                 Err(HostRpcAuthorizationError::CommandRejected)
             );
         }
+    }
+
+    #[test]
+    fn credential_commands_accept_only_exact_payloads_and_owned_authority() {
+        use serde_json::json;
+
+        let id = "d".repeat(32);
+        let secret = "synthetic fixture";
+        let put = json!({"command": "credential_put", "credential_id": id, "secret": secret});
+        let cmd = HostRpcCommand::from_payload(put.to_string().as_bytes()).unwrap();
+        assert_eq!(super::command_name(&cmd), "credential_put");
+        assert!(!format!("{cmd:?}").contains(secret));
+        for invalid in [
+            json!({"command": "credential_get", "credential_id": "../../outside"}),
+            json!({"command": "credential_has", "credential_id": id, "secret": secret}),
+            json!({"command": "credential_delete", "credential_id": id, "url": "https://example.invalid"}),
+            json!({"command": "credential_put", "credential_id": id}),
+            json!({"command": "credential_put", "credential_id": id, "secret": "x".repeat(8193)}),
+        ] {
+            assert!(HostRpcCommand::from_payload(invalid.to_string().as_bytes()).is_err());
+        }
+        let owned = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let auth = super::HostRpcAuthorizer::from_test_token([7; 32], owned.clone());
+        for name in [
+            "credential_put",
+            "credential_get",
+            "credential_has",
+            "credential_delete",
+        ] {
+            assert!(auth
+                .authorize(super::HOST_RPC_ORIGIN, &[7; 32], name)
+                .is_ok());
+            assert!(auth
+                .authorize("https://example.invalid", &[7; 32], name)
+                .is_err());
+            assert!(auth
+                .authorize(super::HOST_RPC_ORIGIN, &[8; 32], name)
+                .is_err());
+        }
+        owned.store(false, std::sync::atomic::Ordering::Release);
+        assert!(auth
+            .authorize(super::HOST_RPC_ORIGIN, &[7; 32], "credential_get")
+            .is_err());
     }
 
     #[test]
@@ -1671,6 +1757,30 @@ mod company_picker_tests {
         );
         assert!(HostRpcCommand::from_payload(
             br#"{"command":"pick_company_directory","path":"/untrusted"}"#
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn notification_badge_command_validates_bounded_count() {
+        assert_eq!(
+            HostRpcCommand::from_payload(br#"{"command":"set_notification_badge","count":0}"#),
+            Ok(HostRpcCommand::SetNotificationBadge(0))
+        );
+        assert_eq!(
+            HostRpcCommand::from_payload(br#"{"command":"set_notification_badge","count":125}"#),
+            Ok(HostRpcCommand::SetNotificationBadge(125))
+        );
+        assert!(HostRpcCommand::from_payload(
+            br#"{"command":"set_notification_badge","count":10000}"#
+        )
+        .is_err());
+        assert!(HostRpcCommand::from_payload(
+            br#"{"command":"set_notification_badge","count":-1}"#
+        )
+        .is_err());
+        assert!(HostRpcCommand::from_payload(
+            br#"{"command":"set_notification_badge","count":1,"extra":true}"#
         )
         .is_err());
     }

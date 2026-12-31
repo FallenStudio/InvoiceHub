@@ -11,15 +11,28 @@ from collections import OrderedDict
 from pathlib import Path
 
 from invoice_hub.bank.matching import match_receipts
-from invoice_hub.bank.workpaper import discover, file_sha256
+from invoice_hub.bank.workpaper import file_sha256
 from invoice_hub.services.company_bank import CachedFolderReader
-from invoice_hub.services.file_preview import FilePreviewError, FilePreviewService, FilePreviewSource, PREVIEW_JOB_TTL_SECONDS
+from invoice_hub.services.file_preview import (
+    PREVIEW_JOB_TTL_SECONDS,
+    FilePreviewError,
+    FilePreviewService,
+    FilePreviewSource,
+)
 
 
 class CompanyReceiptService:
     def __init__(self, registry) -> None:
         self.registry = registry
-        self.reader = CachedFolderReader(discover, (".pdf",), "银行回单")
+        from invoice_hub.services.company_bank_layouts import (
+            SUFFIXES,
+            BankLayoutService,
+        )
+
+        # Row numbers depend on the entire sorted statement set, including mapped tables.
+        layouts = BankLayoutService(registry)
+        self.reader = CachedFolderReader(lambda paths: layouts.discover(paths, parse_receipts=True), SUFFIXES, "银行回单",
+                                         cache_context=layouts.cache_revision)
         self.renderer = FilePreviewService()
         self._secret = secrets.token_bytes(32)
         self._lock = threading.RLock()
@@ -109,7 +122,8 @@ class CompanyReceiptService:
                                    f"付款方：{receipt.payer.name or '未识别'}；收款方：{receipt.payee.name or '未识别'}",
                                    f"用途：{receipt.purpose or '未识别'}", f"来源：{receipt.source_file} 第 {receipt.page} 页",
                                    "匹配流水：" + ("、".join(flow_ids) or "未唯一匹配，不猜测对应关系。") ]})
-        return {"records": rows, "issues": [{"code": item.code, "message": "银行回单存在未识别内容，请核对来源文件。"} for item in data.issues]}
+        return {"records": rows, "statements": data.statements,
+                "issues": [{"code": item.code, "message": "银行回单存在未识别内容，请核对来源文件。"} for item in data.issues]}
 
     def create(self, company_id: str, payload: object) -> dict:
         if (not isinstance(payload, dict) or set(payload) != {"kind", "company_id", "receipt_id", "token", "page"}
@@ -163,6 +177,13 @@ class CompanyReceiptService:
         with self._lock:
             self._validate(company_id, job_id)
             result = self.renderer.get_page(job_id, 1, page)
+            self._validate(company_id, job_id)
+            return result
+
+    def text_layer(self, company_id: str, job_id: str, page: int) -> dict:
+        with self._lock:
+            self._validate(company_id, job_id)
+            result = self.renderer.text_layer(job_id, 1, page)
             self._validate(company_id, job_id)
             return result
 

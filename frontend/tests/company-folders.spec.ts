@@ -88,6 +88,16 @@ function stubBackend(handler: Handler = () => undefined) {
       if (url.includes("/invoices?")) return new Response(JSON.stringify({ ok: true, count: 0, page: 1, page_size: 50, read_only: true, directory: DIRECTORIES[0], items: [] }), { status: 200 });
       if (url.includes("/period-folders")) return new Response(JSON.stringify({ ok: true, folders: [], items: [], mismatched: 0 }), { status: 200 });
       if (url.includes("/bank-layouts")) return new Response(JSON.stringify({ ok: true, revision: 1, layouts: [], files: [], fields: [] }), { status: 200 });
+      if (url.includes("/bank/transactions")) {
+        return new Response(JSON.stringify({
+          ok: true, company_id: "co_1", dir_key: "cf_bank_ext", snapshot_id: "s1", state: "empty",
+          scope: { start: null, end: null, latest_month: null, complete: true, balance_chain_ok: true, period_coverage_ok: true, month_controls_verified: true, receipt_read_complete: true, source_conflict: false },
+          accounts: [], periods: [], summary: { scope_totals: { opening: null, inflow: null, outflow: null, closing: null, row_count: 0, currencies: [], multi_currency: false, complete: true, trusted: false }, filtered_totals: { inflow: null, outflow: null, row_count: 0, currencies: [], multi_currency: false } },
+          coverage: { total_flows: 0, matched: 0, unmatched: 0, ambiguous: 0, standalone_receipts: 0, undated_receipts: 0, complete: true },
+          rows: [], receipts: [], sources: [], issues: [], pagination: { page: 1, page_size: 100, total: 0, has_next: false },
+        }), { status: 200 });
+      }
+      if (url.includes("/files?")) return new Response(JSON.stringify({ ok: true, company_id: "co_1", dir_key: "cf_bank_ext", subpath: "", breadcrumbs: [], folders: [], files: [], extensions: [], total_folders: 0, total_files: 0, truncated: false }), { status: 200 });
       if (url.includes("/payroll")) {
         return new Response(JSON.stringify({
           ok: true,
@@ -203,7 +213,7 @@ describe("company custom folders & role dispatch", () => {
     const monitoredDialog = new DOMWrapper(document.body.querySelector('[role="dialog"]')!);
     const monitoredDiskCheck = monitoredDialog.get('input[type="checkbox"]').element as HTMLInputElement;
     expect(monitoredDiskCheck.disabled).toBe(true);
-    expect(monitoredDialog.text()).toContain("当前正在监控此文件夹");
+    expect(monitoredDialog.text()).toContain("此文件夹是当前监控目录");
     monitoredWrapper.unmount();
     document.body.innerHTML = "";
 
@@ -288,7 +298,7 @@ describe("company custom folders & role dispatch", () => {
 
     // Expand company in sidebar and verify hidden expense_reimbursement_dir is not listed, while custom dirs show role tags
     expect(app.text()).toContain("已隐藏默认目录（1）");
-    expect(app.get("aside.ws-sidebar").text()).toContain("资料 5/5");
+    expect(app.get("aside.ws-sidebar").text()).toContain("目录已连接 5/5");
     await app.get(".ws-row--company .ws-toggle").trigger("click");
     await flushPromises();
     const expandedSidebarText = app.get("aside.ws-sidebar").text();
@@ -299,10 +309,14 @@ describe("company custom folders & role dispatch", () => {
     app.unmount();
     document.body.innerHTML = "";
 
-    // DirectoryPanel with custom bank_flow_dir passes dir_key to /bank-layouts and /period-folders
+    // DirectoryPanel with custom bank_flow_dir renders M2 BankWorkspace with dir_key first,
+    // and loads /bank-layouts and /period-folders inside the 文件与导入 tab.
     const bankPanel = mount(DirectoryPanel, { props: { company: COMPANY, dirKey: "cf_bank_ext" } });
     await flushPromises();
     expect(bankPanel.text()).toContain("外部导入 · 银行流水");
+    expect(calls.some((c) => c.url.includes("/bank/transactions") && c.url.includes("dir_key=cf_bank_ext"))).toBe(true);
+    await bankPanel.findAll('.bank-workspace-tabs [role="tab"]')[3]!.trigger("click");
+    await flushPromises();
     expect(calls.some((c) => c.url.includes("/period-folders?key=cf_bank_ext"))).toBe(true);
     expect(calls.some((c) => c.url.includes("/bank-layouts?files=1&dir_key=cf_bank_ext"))).toBe(true);
     bankPanel.unmount();
@@ -344,7 +358,7 @@ describe("company custom folders & role dispatch", () => {
 
     setActivePinia(createPinia());
     const workspace = useWorkspaceStore();
-    const openedTab = workspace.open({ kind: "directory", companyId: "co_1", dirKey: "cf_cost_01" });
+    const openedTab = workspace.open({ kind: "directory", companyId: "co_1", dirKey: "cf_cost_01" })!;
     workspace.open({ kind: "compare", companyId: "co_1", dirKey: "cf_cost_01", otherCompanyId: "co_1", otherDirKey: "issued_invoice_dir", relation: "input_output" });
     workspace.pins = ["dir:co_1:cf_cost_01"];
     workspace.compareBase = { companyId: "co_1", dirKey: "cf_cost_01" };
@@ -403,7 +417,7 @@ describe("company custom folders & role dispatch", () => {
     await wrapper.get('form[aria-label="公司设置"]').trigger("submit");
     await flushPromises();
     const patch = calls.find((c) => c.method === "PATCH" && c.url === "/api/v1/companies/co_1")!;
-    expect(patch.body).toEqual({ name: "甲公司改名", taxpayer_periods: [], revision: 5 });
+    expect(patch.body).toEqual({ name: "甲公司改名", taxpayer_periods: [], region_code: "", accounting_standard: "", industry: "", revision: 5 });
 
     // If the user DID edit cost_invoice_dir AND it then changes externally, preserve draft & block silent overwrite.
     calls = [];

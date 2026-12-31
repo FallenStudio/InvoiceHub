@@ -47,14 +47,13 @@ afterEach(() => {
 });
 
 describe("workspace appearance", () => {
-  it.each(["ink-pulse", "animal-island"])("isolates %s without writing preferences or loading its CSS on read-back", async (id) => {
-    document.documentElement.dataset.workspaceIsolatedSkins = "animal-island ink-pulse";
-    const original = savedSkin(id);
-    vi.stubGlobal("fetch", vi.fn(async () => response(payload(id))));
+  it.each(["ink-pulse", "animal-island"])("removes stale %s CSS when the server hides it without resetting preferences", async (id) => {
     const view = mountToggle();
+    vi.stubGlobal("fetch", vi.fn(async () => response(payload())));
+    const original = savedSkin(id);
+    await (view.vm as unknown as { syncFromServer: () => Promise<void> }).syncFromServer();
     expect(original.isConnected).toBe(false);
     expect(document.documentElement.dataset.activeSkin).toBeUndefined();
-    await (view.vm as unknown as { syncFromServer: () => Promise<void> }).syncFromServer();
     expect(pendingStyle()).toBeNull();
     expect(writes()).toHaveLength(0);
     expect(view.get(".appearance-toggle").attributes("disabled")).toBeUndefined();

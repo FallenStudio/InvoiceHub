@@ -5,7 +5,6 @@ import json
 import sys
 from pathlib import Path
 
-
 OCR_FILE_TYPES = [
     ("OCR 支持文件", "*.pdf *.ofd *.png *.jpg *.jpeg *.bmp *.tif *.tiff *.webp"),
     ("PDF 文件", "*.pdf"),

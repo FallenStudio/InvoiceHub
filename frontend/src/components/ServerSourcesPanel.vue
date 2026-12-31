@@ -15,6 +15,9 @@ import {
   type ServerSummaryPayload,
   useSourcesStore,
 } from "../stores/sources";
+import InvoicePreviewZoomStage from "./InvoicePreviewZoomStage.vue";
+import SourceBindingStatus from "./SourceBindingStatus.vue";
+import SourceCredentialEditor from "./SourceCredentialEditor.vue";
 import WorkspaceIcon from "./WorkspaceIcon.vue";
 
 const props = defineProps<{ open: boolean }>();
@@ -41,9 +44,14 @@ const previewPage = ref(1);
 const tabs = ref<ServerEntry[]>([]);
 const activeTab = ref<"directory" | string>("directory");
 const pendingPreview = ref("");
+const activePreviewName = computed(() =>
+  tabs.value.find((item) => item.id === activeTab.value)?.name ?? preview.value?.files?.[0]?.name ?? "",
+);
 const company = ref("");
 const role = ref("cost_invoice_dir");
 const budget = ref(1024);
+const bindingScope = ref("");
+const settingsUnknown = ref(false);
 
 const selected = computed({
   get: () => store.selectedId,
@@ -56,6 +64,11 @@ const running = computed(() => isSourceRunning(source.value));
 const progress = computed(() => source.value?.progress);
 const currentDirName = computed(() => listing.value?.breadcrumbs.at(-1)?.name ?? source.value?.name ?? "服务器目录");
 const directSubdirs = computed(() => (listing.value?.items ?? []).filter((item) => item.kind === "directory"));
+const needsCredentialSetup = computed(
+  () =>
+    source.value?.protocol === "sftp" &&
+    (source.value.connection === "auth_required" || source.value.error_code === "auth_required"),
+);
 const progressPercent = computed(() => {
   if (!running.value) return 0;
   const p = progress.value;
@@ -86,6 +99,14 @@ function syncSettingsForm(current: ServerSource | null): void {
   company.value = current?.binding?.company_id ?? "";
   role.value = current?.binding?.role ?? "cost_invoice_dir";
   budget.value = Math.round((current?.cache_budget ?? 1024 ** 3) / 1024 ** 2);
+  bindingScope.value = current?.binding?.scope_parent_id ?? "";
+}
+
+function onSourceUpdated(updated: ServerSource): void {
+  store.upsert(updated);
+  store.notifyUpdated();
+  syncSettingsForm(updated);
+  void companies.load();
 }
 
 async function load(): Promise<void> {
@@ -121,6 +142,10 @@ async function refresh(): Promise<void> {
     if (id !== selected.value || epoch !== turn) return;
     listing.value = data;
     store.upsert(data.source);
+    if (settingsUnknown.value) {
+      syncSettingsForm(data.source);
+      settingsUnknown.value = false;
+    }
     summary.value = totals;
     const nowRunning = isSourceRunning(data.source);
     if (wasRunning && !nowRunning) store.notifyUpdated();
@@ -254,19 +279,49 @@ async function showPreview(id: string, stale: boolean): Promise<void> {
 }
 
 async function saveSettings(): Promise<void> {
+  const sid = selected.value;
+  const current = source.value;
+  if (!sid || !current || settingsUnknown.value) return;
+  const payload = {
+    revision: current.revision,
+    cache_budget: Math.round(budget.value * 1024 ** 2),
+    binding: company.value ? {
+      company_id: company.value, role: role.value, scope_parent_id: bindingScope.value,
+      binding_revision: current.binding?.binding_revision ?? 0,
+    } : null,
+  };
+  const url = `/api/v1/sources/${sid}`;
   await action(async () => {
-    const result = await request<{ source: ServerSource }>(`/api/v1/sources/${selected.value}`, {
-      method: "PATCH",
-      body: {
-        revision: source.value?.revision,
-        cache_budget: Math.round(budget.value * 1024 ** 2),
-        binding: company.value ? { company_id: company.value, role: role.value } : null,
-      },
-    });
-    store.upsert(result.source);
-    store.notifyUpdated();
-    await closePreview();
-    await refresh();
+    const plan = await request<{ preview_hash: string }>(`${url}/settings/preview`, { method: "POST", body: payload });
+    if (sid !== selected.value || !props.open) return;
+    try {
+      const result = await request<{ source: ServerSource }>(url, {
+        method: "PATCH",
+        body: { ...payload, preview_hash: plan.preview_hash, confirm: true },
+      });
+      store.upsert(result.source);
+      store.notifyUpdated();
+      void companies.load();
+      if (sid !== selected.value) return;
+      syncSettingsForm(result.source);
+      await closePreview();
+      await refresh();
+    } catch (cause) {
+      if (sid === selected.value) settingsUnknown.value = true;
+      try {
+        const status = await request<{ source: ServerSource }>(url);
+        store.upsert(status.source);
+        store.notifyUpdated();
+        void companies.load();
+        if (sid === selected.value) {
+          syncSettingsForm(status.source);
+          settingsUnknown.value = false;
+        }
+      } catch {
+        if (sid === selected.value) throw new Error("保存结果待核对，请重新打开服务器来源读取当前设置。");
+      }
+      if (sid === selected.value) throw cause;
+    }
   });
 }
 
@@ -315,6 +370,7 @@ async function forget(): Promise<void> {
     await closePreview();
     await request(`/api/v1/sources/${removedId}?revision=${source.value?.revision}`, { method: "DELETE" });
     store.remove(removedId);
+    void companies.load();
     listing.value = undefined;
     summary.value = undefined;
     await load();
@@ -497,6 +553,8 @@ onBeforeUnmount(() => {
       <template v-else>
         <p v-if="source.error" class="banner banner--error" role="alert">{{ source.error }}</p>
 
+        <SourceBindingStatus :source="source" :capabilities="store.capabilities" compact />
+
         <div v-if="running" class="source-progress" role="status">
           <div class="source-progress__row">
             <span>
@@ -512,6 +570,7 @@ onBeforeUnmount(() => {
 
         <div v-if="source.fingerprints.length" class="fingerprints">
           <p>请通过管理员提供的独立渠道核对指纹；确认后方可连接。</p>
+          <p v-if="source.protocol === 'sftp'" class="muted">确认新主机指纹后，如之前保存过系统凭据，请重新保存一次以绑定新指纹。</p>
           <div v-for="fp in source.fingerprints" :key="fp" class="fingerprint-row">
             <code>{{ fp }}</code>
             <button
@@ -521,6 +580,15 @@ onBeforeUnmount(() => {
             >{{ source.fingerprint === fp ? "已确认" : "已核对，信任此指纹" }}</button>
           </div>
         </div>
+
+        <SourceCredentialEditor
+          v-if="needsCredentialSetup && source"
+          :source="source"
+          :capabilities="store.capabilities"
+          :disabled="busy"
+          compact
+          @updated="onSourceUpdated"
+        />
 
         <!-- Directory browsing tab -->
         <template v-if="activeTab === 'directory'">
@@ -630,34 +698,50 @@ onBeforeUnmount(() => {
 
           <details class="source-settings">
             <summary>公司归属、缓存与高级操作</summary>
-            <p class="muted">归属仅作来源标注；公司、做账、税费等模块尚未接入，不计入其统计。</p>
+            <p class="muted">确认绑定后，所选角色的公司账簿、项目、成本与勾稽读取该目录的完整汇总代际。</p>
             <p class="muted path">服务器源目录：{{ source.root }}</p>
             <p class="muted">本机缓存与汇总位于应用私有目录 `server-sources/`，共 {{ source.entry_count }} 项，已缓存 {{ source.cached_count }} 个文件。</p>
             <label class="field">
               公司
-              <select v-model="company">
+              <select v-model="company" :disabled="busy">
                 <option value="">未归属</option>
                 <option v-for="c in companies.companies" :key="c.id" :value="c.id">{{ c.name }}</option>
               </select>
             </label>
             <label class="field">
               角色
-              <select v-model="role">
+              <select v-model="role" :disabled="busy">
                 <option value="cost_invoice_dir">进项发票</option>
                 <option value="issued_invoice_dir">销项发票</option>
               </select>
             </label>
+            <label v-if="company" class="field">
+              汇总范围
+              <select v-model="bindingScope" :disabled="busy">
+                <option value="">来源根目录</option>
+                <option v-if="parent" :value="parent">当前目录</option>
+                <option v-if="bindingScope && bindingScope !== parent" :value="bindingScope">已选子目录</option>
+              </select>
+            </label>
             <label class="field">
               副本预算（MiB）
-              <input v-model.number="budget" type="number" min="64" max="10240">
+              <input v-model.number="budget" type="number" min="64" max="10240" :disabled="busy">
             </label>
             <div class="actions">
-              <button type="button" :disabled="!!running || busy" @click="saveSettings">保存设置</button>
+              <button type="button" :disabled="!!running || busy || settingsUnknown" @click="saveSettings">保存设置</button>
               <button type="button" :disabled="!!running || busy" @click="clearCache">清除离线副本</button>
               <button type="button" class="ghost" :disabled="!!running || source.connection !== 'online' || busy" @click="start('summary', { parent_id: parent, verify: true })">校验内容</button>
               <button type="button" class="ghost" :disabled="!!running || source.connection !== 'online' || busy" @click="start('summary', { parent_id: parent, full: true })">完整重建</button>
               <button type="button" class="ghost" :disabled="!!running || busy" @click="forget">移除收藏</button>
             </div>
+            <SourceCredentialEditor
+              v-if="source.protocol === 'sftp' && !needsCredentialSetup"
+              :source="source"
+              :capabilities="store.capabilities"
+              :disabled="busy"
+              compact
+              @updated="onSourceUpdated"
+            />
           </details>
         </template>
 
@@ -673,17 +757,20 @@ onBeforeUnmount(() => {
           <template v-else-if="preview">
             <pre v-if="preview.preview_type === 'text'" class="source-preview-tab__text">{{ text }}</pre>
             <template v-else-if="preview.preview_type === 'pages'">
+              <div class="source-preview-tab__stage">
+                <InvoicePreviewZoomStage
+                  :src="`/api/v1/sources/${selected}/previews/${preview.job_id}/pages/${previewPage}`"
+                  :layer-url="/\.(pdf|ofd)$/i.test(activePreviewName) ? `/api/v1/sources/${selected}/previews/${preview.job_id}/pages/${previewPage}/layer` : undefined"
+                  :alt="`${activePreviewName || '服务器文件'} 第 ${previewPage} 页`"
+                  :reset-key="`${preview.job_id}-${previewPage}`"
+                  @error="onPreviewImageError"
+                />
+              </div>
               <div v-if="preview.page_count > 1" class="actions">
                 <button type="button" :disabled="previewPage <= 1" @click="error = ''; --previewPage">上一页</button>
                 <span class="muted">{{ previewPage }} / {{ preview.page_count }}</span>
                 <button type="button" :disabled="previewPage >= preview.page_count" @click="error = ''; ++previewPage">下一页</button>
               </div>
-              <img
-                class="source-preview-tab__img"
-                :src="`/api/v1/sources/${selected}/previews/${preview.job_id}/pages/${previewPage}`"
-                alt="服务器文件预览"
-                @error="onPreviewImageError"
-              >
             </template>
             <p v-else class="muted">{{ preview.reason }}</p>
           </template>
@@ -694,6 +781,7 @@ onBeforeUnmount(() => {
     <footer v-if="source" class="server-panel__footer muted">
       <span>{{ PHASE_LABELS[source.sync] ?? source.sync }}</span>
       <span v-if="source.snapshot !== 'none'"> · 清单截至 {{ source.last_complete_at }}</span>
+      <span v-if="source.last_verified_at"> · 最后核验 {{ source.last_verified_at }}</span>
       <span> · 只读不写服务器</span>
     </footer>
   </aside>
@@ -846,6 +934,7 @@ onBeforeUnmount(() => {
 .source-preview-tab { display: flex; flex-direction: column; gap: 10px; }
 .source-preview-tab__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .source-preview-tab__head p { margin: 0; font-size: 12px; }
+.source-preview-tab__stage { display: flex; flex-direction: column; height: min(64vh, 620px); min-height: 360px; }
 .source-preview-tab__img { max-width: 100%; background: #fff; border: 1px solid var(--line); border-radius: 4px; }
 .source-preview-tab__text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface-2); margin: 0; }
 .server-panel__footer { padding: 8px 14px; border-top: 1px solid var(--line); background: var(--surface-2); font-size: 12px; flex: none; }

@@ -10,17 +10,35 @@ import { runBrowserScenario } from './browser_e2e_support.mjs';
 
 const issues = [], styles = [];
 await runBrowserScenario({ name: 'workspace-p3', fixture: 'workspace_p3_fixture.py', prefix: 'P3_E2E',
-  run: async ({ page, base, output }) => {
+  run: async ({ page, base, output, python }) => {
   page.on('pageerror', error => issues.push(error.message));
   page.on('response', response => { if (response.status() >= 400) issues.push(`HTTP ${response.status()} ${response.url()}`); });
   page.on('console', message => { if (message.type() === 'error') issues.push(message.text()); });
   await page.goto(`${base}/workspace/`);
-  const company = page.getByRole('button', { name: /P3 合成公司（/ });
-  await company.waitFor();
-  const expander = page.getByRole('button', { name: '展开 P3 合成公司', exact: true });
-  if (await expander.getAttribute('aria-expanded') !== 'true') await expander.click();
-  await page.getByRole('button', { name: '银行流水', exact: true }).click();
+  const openBankFiles = async () => {
+    await page.locator('.company-trigger', { hasText: 'P3 合成公司' }).waitFor();
+    await page.locator('.rail').getByRole('link', { name: '资料', exact: true }).click();
+    await page.locator('.ws-sidebar').getByRole('button', { name: '银行流水', exact: true }).click();
+    await page.getByRole('tab', { name: /文件与导入/ }).click();
+    const mapping = page.locator('.bank-files-tab details', { hasText: '银行版式与自定义列映射' });
+    await mapping.waitFor();
+    if (!await mapping.evaluate(el => el.open)) await mapping.locator('summary').click();
+  };
+  await openBankFiles();
+  await page.locator('section[aria-label="银行版式"]').getByRole("row").filter({hasText:"合成流水.csv"}).first().waitFor();
+  const selection = page.waitForEvent("filechooser");
+  await page.getByRole("button", {name:"选择文件导入…"}).click();
+  const chooser = await selection;
+  assert(chooser.isMultiple());
+  const {execFileSync} = await import("node:child_process");
+  const workbook = execFileSync(python,["-c",
+    "import sys,openpyxl; b=openpyxl.Workbook(); b.active.append(['合成汇总']); b.save(sys.stdout.buffer)"]);
+  await chooser.setFiles(["汇总一.xlsx","汇总二.xlsx"].map(name=>({name,buffer:workbook,
+    mimeType:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"})));
+  await page.getByRole("button",{name:/确认导入（写入 2 个/}).click();
+  await page.getByText(/最近导入结果.*汇总二.xlsx/).waitFor();
   const bank = page.locator('section[aria-label="银行版式"]');
+  await bank.getByRole("row").filter({hasText:"汇总二.xlsx"}).waitFor();
   await bank.getByRole('button', { name: '确认列映射', exact: true }).first().waitFor();
   const file = bank.getByRole('row').filter({ hasText: '合成流水.csv' });
   await file.getByRole('button', { name: '确认列映射' }).click();
@@ -67,8 +85,23 @@ await runBrowserScenario({ name: 'workspace-p3', fixture: 'workspace_p3_fixture.
   assert(await modal.getByRole('button', { name: '确认并保存为版式档案' }).isDisabled());
   await modal.getByRole('button', { name: '关闭', exact: true }).click();
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.getByRole('link', { name: '做账', exact: true }).click();
-  await company.click();
+  const pdf = bank.getByRole('row').filter({hasText: '合成网银.pdf'});
+  await pdf.getByRole('button', {name:'确认列映射'}).click();
+  modal = page.getByRole('dialog').filter({hasText:'确认列映射 · 合成网银.pdf'});
+  await modal.getByLabel('结存数 映射').selectOption('balance');
+  assert(await confirm().isDisabled());
+  await modal.getByRole('button', {name:'校验映射'}).click();
+  await modal.getByText('整月金额与笔数相符 · 2 笔').waitFor();
+  assert.match(await modal.locator('dl').innerText(), /85.25/);
+  await capture('bank-month');
+  await page.setViewportSize({width:390,height:844});
+  await capture('bank-month-mobile');
+  assert(await modal.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  await confirm().click();
+  await pdf.getByText('已确认版式').waitFor();
+  await pdf.getByText('整月金额与笔数相符').waitFor();
+  await page.setViewportSize({width:1440,height:900});
+  await page.locator('.rail a[href$="/bookkeeping"]').click();
   const voucher = page.locator('article[aria-label="2026-06 第 001 号凭证"]');
   await voucher.waitFor();
   await voucher.getByRole('button', { name: '加一行', exact: true }).click();
@@ -106,7 +139,7 @@ await runBrowserScenario({ name: 'workspace-p3', fixture: 'workspace_p3_fixture.
   await voucher.locator('tfoot').scrollIntoViewIfNeeded();
   await page.screenshot({ path: resolve(output, 'voucher-mobile.png'), fullPage: true });
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.getByRole('tab', { name: '税费', exact: true }).click();
+  await page.locator('.pillar-menu').getByRole('button', { name: '税费记录', exact: true }).click();
   const tax = page.locator('section[aria-label="税费记录"]:visible');
   await tax.getByRole('row').filter({ hasText: '2026-06 · 增值税' }).click();
   await tax.getByText(/怎么算的：手工假设/).waitFor();
@@ -125,8 +158,7 @@ await runBrowserScenario({ name: 'workspace-p3', fixture: 'workspace_p3_fixture.
   await page.screenshot({ path: resolve(output, 'tax-mobile.png'), fullPage: true });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`${base}/workspace/?no_skin=1`);
-  await page.getByRole('button', { name: /P3 合成公司（/ }).waitFor();
-  await page.getByRole('button', { name: '银行流水', exact: true }).click();
+  await openBankFiles();
   await bank.getByRole('row').filter({ hasText: '断链.csv' }).getByRole('button', { name: '确认列映射' }).click();
   modal = page.getByRole('dialog').filter({ hasText: '确认列映射 · 断链.csv' });
   await modal.waitFor();

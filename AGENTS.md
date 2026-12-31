@@ -12,7 +12,7 @@
 
 ## 开工规则
 
-- 每个线程任务开始时，在分析、改代码、跑测试或给结论前，必须显式读取本文件，并按本文档和相关真值文档的约束执行；不得只凭对话记忆、上轮状态或单条测试结果继续施工。
+- 每个新任务和接手线程在分析、编辑、测试或给结论前必须显式完整读取本文件，按[开工步骤](docs/architecture/AGENT_TASK_MAP.md#task-start)核对工作树、真值与未完事项。
 - 涉及发票识别、汇总稳定性、localhost、OCR、成本分析、启动脚本、发布验收或旧项目行为对照时，除本文件外还必须读取相关真值文档：
   - `CHANGELOG.md`
   - `IMPLEMENTATION_STATUS.md`
@@ -22,7 +22,7 @@
 - 如需引用旧项目行为，只读旧项目文档和代码；没有用户明确授权，不得修改、恢复、格式化或清理旧项目。
 - 如果目录结构、入口、运行状态或 `git` 状态已经先于文档发生变化，必须在同一任务内回填文档，再允许收尾。
 
-功能细则已移入架构地图的 `docs/architecture/rules/`。**先在 [任务快速索引](docs/architecture/AGENT_TASK_MAP.md#quick-lookup) 按问题定位，再完整读取命中的规则页和对应任务行；涉及多个功能时读取全部命中项。** 搜索摘要不能替代规则正文；无需通读不相关功能。
+按[任务快速索引](docs/architecture/AGENT_TASK_MAP.md#quick-lookup)定位，完整读取所有命中的规则页与任务行。范围变化时补读新增项。搜索摘要不能替代正文，无需通读无关专题。
 
 ## 项目边界
 
@@ -30,6 +30,7 @@
 - 当前运行模型：`单活动监控目录 + TargetProfile 独立档案`
 - 公开基线：本仓库以一个脱敏根提交建立新的 `main`。旧私有提交图、Tag、构建包、receipt 和验证叙述不属于公开图或 Release 输入；详情见 `docs/release/HISTORY_SANITIZATION_EXECUTION.md`。
 - 当前不做：多用户、权限、授权、云部署、MSI、Windows ARM64、macOS Intel/Universal、App Store、本地 OCR 正式打包版、SQLite 发票主存储。
+- 本机 Agent 授权是上述权限/授权边界的明确例外：只支持当前用户配对的 L0 只读网关，不引入多用户权限。MCP、CLI、配对、规则与适配器任务须读[Agent 接入规则](docs/architecture/rules/AGENT_ACCESS.md)；真实账套、L1/L2 写入与系统操作仍不开放。
 - 本文件已整合旧项目仓库根 `AGENTS.md` 与 `发票处理脚本/AGENTS.md` 中仍适配重构版的约束。旧项目特有的目录名、版本号、旧 `web_localhost` 布局和旧包名只作为历史基线，不作为新项目结构要求。
 - 共享业务核心为 Python/FastAPI/Web 与独立 monitor，当前桌面宿主为 `src-tauri/`；SwiftUI/WKWebView 保留为开发与迁移参考。版本与契约以 `src/invoice_hub/version.py`、`src/invoice_hub/release/build_manifest.py` 为准。
 - 税务工作台完整政策引擎仍为设计；工作区 B8 已有公司税费记录与显式假设的手工测算基础，不代表已复核政策自动计算或申报能力。后续按 [税务规则](docs/architecture/rules/TAX_WORKBENCH.md) 进入；设计文件和旧草稿不能当作已实现产品能力。
@@ -109,9 +110,9 @@
 
 ## 收尾规则
 
-- 任何项目变更都必须更新 `CHANGELOG.md` 的 `Unreleased`。
-- 后续变更记录必须按时间写入，优先使用 `YYYY-MM-DD 任务标题` 小节；记录内容必须实事求是写清任务需求、执行过程、采用方案、任务结果、验证范围和未覆盖项，不得只写“优化/修复/已完成”这类无法复盘的空泛描述。
-- 行为、结构、入口、验收口径变化时必须同步更新 `IMPLEMENTATION_STATUS.md` 与相关真值文档；`README.md` 按首页维护约定，只在大型产品内容更新后定点修改，或执行用户明确要求的修改。
+- 凡有项目变更，Agent 在标记完成和最终回复前主动按[收尾清单](docs/architecture/AGENT_TASK_MAP.md#task-closeout)回填[变更日志的「未发布」](CHANGELOG.md#未发布)及受影响文档，执行漏项检查与验证。中断接手先补未完项。只读问答不写盘。
+- 变更记录按时间写入，优先使用 `YYYY-MM-DD 任务标题` 小节，如实写明需求、过程、方案、结果、验证范围和未覆盖项。
+- 行为、结构、入口或验收口径变化时，同步 `IMPLEMENTATION_STATUS.md` 与相关真值文档。首页遵守上文维护约定。
 - 涉及旧功能迁移、缺口修复或验收口径变化时必须同步更新 `docs/MIGRATION_GAP_CHECKLIST.md`。
 - 如果本轮修复触发新模式或新风险，必须写回所属功能规则；跨功能的长期不变量再回写本文件。
 - 确认值得做但本轮不做的优化、新功能或已确认缺陷，登记到 [未来工作总览](docs/PRODUCT_BACKLOG.md)（编号、优先级、证据、验收标准、影响范围），新增设计稿或原型同时登记到其索引；不要只留在聊天或 CHANGELOG 里。

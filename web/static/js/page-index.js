@@ -46,6 +46,8 @@ const state = {
   syncProgressDismissTimer: 0,
   syncProgressHideTimer: 0,
   syncProgressResultKey: "",
+  activeCompany: null,
+  tagDefinitions: [],
 };
 const FILE_PREVIEW_KEEP_ALIVE_RETRY_MS = 15 * 1000;
 const FILE_PREVIEW_NETWORK_RETRY_MS = 700;
@@ -96,6 +98,19 @@ const refs = {
   previewSelectedInvoicesBtn: document.getElementById("previewSelectedInvoicesBtn"),
   printSelectedInvoicesBtn: document.getElementById("printSelectedInvoicesBtn"),
   batchInboundDocumentsBtn: document.getElementById("batchInboundDocumentsBtn"),
+  tagSelectedInvoicesBtn: document.getElementById("tagSelectedInvoicesBtn"),
+  batchProjectInvoicesBtn: document.getElementById("batchProjectInvoicesBtn"),
+  tagFilter: document.getElementById("tagFilter"),
+  classicTagMenu: document.getElementById("classicTagMenu"),
+  invoiceProjectDialog: document.getElementById("invoiceProjectDialog"),
+  invoiceProjectForm: document.getElementById("invoiceProjectForm"),
+  invoiceProjectDialogSummary: document.getElementById("invoiceProjectDialogSummary"),
+  invoiceProjectInputWrap: document.getElementById("invoiceProjectInputWrap"),
+  invoiceProjectInput: document.getElementById("invoiceProjectInput"),
+  classicProjectSuggestions: document.getElementById("classicProjectSuggestions"),
+  invoiceProjectDialogStatus: document.getElementById("invoiceProjectDialogStatus"),
+  invoiceProjectCancelBtn: document.getElementById("invoiceProjectCancelBtn"),
+  invoiceProjectSaveBtn: document.getElementById("invoiceProjectSaveBtn"),
   filePreviewModal: document.getElementById("filePreviewModal"),
   filePreviewDialog: document.getElementById("filePreviewDialog"),
   filePreviewSubtitle: document.getElementById("filePreviewSubtitle"),
@@ -885,9 +900,16 @@ function rowHtml(item) {
   const fileName = showFileName
     ? `<div class="path-cell" tabindex="0" title="${app.escapeHtml(item.source_file || "")}">${app.escapeHtml(item.source_file || "")}</div>`
     : "";
+  const tagMap = new Map((state.tagDefinitions || []).map((tag) => [tag.id, tag]));
+  const tagDots = (Array.isArray(item.tags) ? item.tags : [])
+    .map((id) => tagMap.get(id))
+    .filter(Boolean)
+    .map((tag) => `<span class="classic-tag-dot" style="background:${app.escapeHtml(tag.color || "#999")}" title="${app.escapeHtml(tag.name)}${tag.meaning ? ` · ${app.escapeHtml(tag.meaning)}` : ""}"></span>`)
+    .join("");
+  const tagDotsHtml = tagDots ? `<span class="classic-tag-dots">${tagDots}</span>` : "";
   return `
-    <tr>
-      <td class="table__seller" title="${app.escapeHtml(item.seller || "--")}">${app.escapeHtml(app.text(item.seller))}${fileName}</td>
+    <tr data-invoice-key="${app.escapeHtml(invoiceKey)}" data-invoice-number="${app.escapeHtml(item.invoice_number || "")}">
+      <td class="table__seller" title="${app.escapeHtml(item.seller || "--")}"><div class="classic-seller-cell">${tagDotsHtml}<span>${app.escapeHtml(app.text(item.seller))}</span></div>${fileName}</td>
       <td class="table__format"><span class="format-badge format-badge--${app.escapeHtml(fileFormatTone)}">${app.escapeHtml(fileFormat)}</span></td>
       <td class="table__number">${app.escapeHtml(app.text(item.invoice_number))}</td>
       <td title="${app.escapeHtml(({ manual: '人工指定', remark: '发票备注', conflict: '备注项目不一致，请到公司项目页指定', unavailable: '项目归属无法读取，请到公司项目页核对' })[item.project_source] || '未归属')}">${app.escapeHtml(item.project || (item.project_source === 'unavailable' ? '无法读取' : '未归属'))}</td>
@@ -1281,7 +1303,10 @@ function syncInvoiceModalOpenState() {
   document.body.classList.toggle("selection-summary-modal-open", modalOpen);
 }
 
+let fileLayerObserver;
 function clearFilePreviewObjectUrl() {
+  fileLayerObserver?.disconnect();
+  document.getElementById("filePreviewTextLayer")?.remove();
   if (!state.filePreviewObjectUrl) return;
   URL.revokeObjectURL(state.filePreviewObjectUrl);
   state.filePreviewObjectUrl = "";
@@ -1442,6 +1467,46 @@ function updateFilePreviewControls() {
   applyFilePreviewZoom();
 }
 
+async function loadFilePreviewLayer(pageUrl, requestId) {
+  const image = refs.filePreviewImage;
+  const stage = refs.filePreviewImageStage;
+  if (!image || !stage) return;
+  try {
+    const response = await filePreviewFetch(pageUrl + "/layer", "application/json");
+    const {width, height, rotation, words} = await response.json();
+    if (requestId !== state.filePreviewContentRequestId || refs.filePreviewModal?.hidden || !words?.length) return;
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.id = "filePreviewTextLayer";
+    svg.setAttribute("viewBox", rotation % 180 ? `0 0 ${height} ${width}` : `0 0 ${width} ${height}`);
+    svg.setAttribute("preserveAspectRatio", "none");
+    Object.assign(svg.style, {position:"absolute", fill:"transparent", cursor:"text", userSelect:"text"});
+    const group = document.createElementNS(svg.namespaceURI, "g");
+    group.setAttribute("transform", `translate(${rotation===90 ? height : rotation===180 ? width : 0},${rotation===270 ? width : rotation===180 ? height : 0}) rotate(${rotation})`);
+    for (const [x,y,right,bottom,value] of words) {
+      const text = document.createElementNS(svg.namespaceURI, "text");
+      text.setAttribute("x", x);
+      text.setAttribute("y", bottom - (bottom-y)*0.18);
+      text.setAttribute("font-size", (bottom-y)*0.86);
+      text.setAttribute("textLength", right-x);
+      text.setAttribute("lengthAdjust", "spacingAndGlyphs");
+      text.textContent = value;
+      group.append(text);
+    }
+    svg.append(group);
+    stage.style.position = "relative";
+    stage.append(svg);
+    // Fit-width may recenter the image without resizing it, so observe both boxes.
+    const align = () => Object.assign(svg.style, {left:image.offsetLeft+"px",top:image.offsetTop+"px",
+      width:image.offsetWidth+"px",height:image.offsetHeight+"px"});
+    fileLayerObserver = new ResizeObserver(align);
+    fileLayerObserver.observe(stage);
+    fileLayerObserver.observe(image);
+    align();
+  } catch {
+    // Text is optional. A missing layer must not cause a PNG retry or a job rebuild.
+  }
+}
+
 async function filePreviewFetch(url, accept) {
   const response = await fetch(url, { cache: "no-store", headers: { Accept: accept } });
   if (response.ok) return response;
@@ -1518,6 +1583,7 @@ async function loadFilePreviewContent(options = {}) {
     if (requestId !== state.filePreviewContentRequestId || refs.filePreviewModal?.hidden) return;
     applyFilePreviewZoom();
     setFilePreviewState("image");
+    if (/\.(pdf|ofd)$/i.test(file.file_name || file.name)) void loadFilePreviewLayer(pageUrl, requestId);
     return true;
   } catch (error) {
     if (requestId !== state.filePreviewContentRequestId || refs.filePreviewModal?.hidden) return false;
@@ -1811,6 +1877,9 @@ async function loadInvoices(generation) {
   }
   state.invoiceItems = payload.items || [];
   state.targetId = payload.target_id || "";
+  state.activeCompany = payload.active_company || null;
+  state.tagDefinitions = Array.isArray(payload.tag_definitions) ? payload.tag_definitions : [];
+  if (typeof renderTagFilterOptions === "function") renderTagFilterOptions();
   state.hasInvoiceSnapshot = true;
   state.invoiceCount = payload.count || 0;
   state.invoicePage = payload.page || 1;
@@ -2351,6 +2420,229 @@ for (const [id, delta] of [["invoiceTrashPrevious", -1], ["invoiceTrashNext", 1]
 }
 trashUi.dialog?.addEventListener("close", () => { trashUi.request += 1; refs.invoiceSelectionMoreBtn?.focus(); });
 trashUi.dialog?.addEventListener("cancel", (event) => { if (trashUi.busy) event.preventDefault(); else trashUi.request += 1; });
+
+function renderTagFilterOptions() {
+  if (!refs.tagFilter) return;
+  const current = refs.tagFilter.value || state.filters.tag || "";
+  const options = ['<option value="">全部</option>', '<option value="__untagged__">无标签</option>'];
+  for (const tag of state.tagDefinitions || []) {
+    options.push(`<option value="${app.escapeHtml(tag.id)}">${app.escapeHtml(tag.name)}</option>`);
+  }
+  refs.tagFilter.innerHTML = options.join("");
+  if ([...refs.tagFilter.options].some((opt) => opt.value === current)) refs.tagFilter.value = current;
+}
+
+function closeClassicTagMenu() {
+  if (!refs.classicTagMenu) return;
+  refs.classicTagMenu.hidden = true;
+  refs.classicTagMenu.replaceChildren();
+}
+
+function selectedFamilyNumbers() {
+  const numbers = new Set();
+  let skipped = 0;
+  for (const item of state.selectedInvoices.values()) {
+    const number = String(item.invoice_number || "").trim() || invoiceFilenameNumber(item);
+    if (number) numbers.add(number);
+    else skipped += 1;
+  }
+  return { numbers: Array.from(numbers), skipped };
+}
+
+async function openClassicTagMenu(numbers, skipped, anchorX, anchorY) {
+  if (!refs.classicTagMenu) return;
+  if (!state.activeCompany?.id) {
+    showOperationNotice("warning", "无法打标签", "当前监控目录尚未登记到公司清单，请到工作区添加公司后再管理标签。");
+    return;
+  }
+  if (!numbers.length) {
+    showOperationNotice("warning", "无法打标签", "所选发票均缺少发票号码，无法写入标签。");
+    return;
+  }
+  refs.classicTagMenu.innerHTML = `<div class="classic-tag-menu__head">正在读取 ${numbers.length} 张发票标签…</div>`;
+  refs.classicTagMenu.hidden = false;
+  refs.classicTagMenu.style.left = `${Math.max(8, Math.min(window.innerWidth - 260, anchorX))}px`;
+  refs.classicTagMenu.style.top = `${Math.max(8, Math.min(window.innerHeight - 240, anchorY))}px`;
+  try {
+    const marksPayload = await app.api(`/api/v1/companies/${encodeURIComponent(state.activeCompany.id)}/invoice-tags`);
+    const marks = marksPayload.invoices || {};
+    const revision = Number(marksPayload.revision ?? 0);
+    const defs = state.tagDefinitions || [];
+    if (!defs.length) {
+      refs.classicTagMenu.innerHTML = '<div class="classic-tag-menu__empty">尚未配置标签，请前往 设置 › 发票标签 添加。</div>';
+      return;
+    }
+    const header = `<div class="classic-tag-menu__head">为 ${numbers.length} 张发票打标签${skipped ? `（跳过 ${skipped} 张无号发票）` : ""}</div>`;
+    refs.classicTagMenu.innerHTML = header + defs.map((tag) => {
+      const hasCount = numbers.filter((num) => (marks[num] || []).includes(tag.id)).length;
+      const allHas = hasCount === numbers.length;
+      const partial = hasCount > 0 && hasCount < numbers.length;
+      return `<button type="button" class="classic-tag-menu__item" role="menuitemcheckbox" aria-checked="${allHas ? "true" : partial ? "mixed" : "false"}" data-classic-tag-id="${app.escapeHtml(tag.id)}">
+        <input type="checkbox" tabindex="-1" ${allHas ? "checked" : ""}>
+        <span class="classic-tag-menu__dot" style="background:${app.escapeHtml(tag.color || "#999")}"></span>
+        <span>${app.escapeHtml(tag.name)}</span>
+      </button>`;
+    }).join("");
+    refs.classicTagMenu.querySelectorAll("[data-classic-tag-id]").forEach((btn, idx) => {
+      const tag = defs[idx];
+      const hasCount = numbers.filter((num) => (marks[num] || []).includes(tag.id)).length;
+      const cb = btn.querySelector("input");
+      if (cb) cb.indeterminate = hasCount > 0 && hasCount < numbers.length;
+      btn.addEventListener("click", async () => {
+        const allHas = hasCount === numbers.length;
+        const changes = {};
+        for (const num of numbers) {
+          const current = Array.isArray(marks[num]) ? marks[num] : [];
+          if (allHas) {
+            changes[num] = current.filter((id) => id !== tag.id);
+          } else {
+            changes[num] = current.includes(tag.id) ? current : [...current, tag.id];
+          }
+        }
+        const payload = { revision, changes };
+        closeClassicTagMenu();
+        try {
+          await app.api(`/api/v1/companies/${encodeURIComponent(state.activeCompany.id)}/invoice-tags`, { method: "PUT", body: payload });
+          await refreshAll("已更新发票标签");
+        } catch (error) {
+          if (error?.status === 409) {
+            await refreshAll();
+            showOperationNotice("warning", "标签版本冲突", "发票标签已被其它操作修改，已自动刷新，请重新打标签。");
+          } else {
+            showOperationNotice("danger", "保存标签失败", error.message || "更新发票标签失败");
+          }
+        }
+      });
+    });
+  } catch (error) {
+    closeClassicTagMenu();
+    showOperationNotice("danger", "读取标签失败", error.message || "无法读取公司发票标签");
+  }
+}
+
+refs.tagSelectedInvoicesBtn?.addEventListener("click", () => {
+  setInvoiceActionMenuOpen(false);
+  const { numbers, skipped } = selectedFamilyNumbers();
+  const rect = refs.invoiceSelectionMoreBtn?.getBoundingClientRect();
+  void openClassicTagMenu(numbers, skipped, rect ? rect.left : 40, rect ? rect.top - 120 : 80);
+});
+
+refs.invoiceBody.addEventListener("contextmenu", (event) => {
+  const row = event.target.closest("tr[data-invoice-key]");
+  if (!row || state.invoiceProvisional) return;
+  event.preventDefault();
+  const key = row.dataset.invoiceKey || "";
+  if (state.selectedInvoices.has(key) && state.selectedInvoices.size > 1) {
+    const { numbers, skipped } = selectedFamilyNumbers();
+    void openClassicTagMenu(numbers, skipped, event.clientX, event.clientY);
+  } else {
+    const item = state.invoiceItems.find((candidate) => String(candidate.invoice_key ?? "") === key);
+    const num = String(item?.invoice_number || "").trim() || (item ? invoiceFilenameNumber(item) : "");
+    void openClassicTagMenu(num ? [num] : [], num ? 0 : 1, event.clientX, event.clientY);
+  }
+});
+
+refs.invoiceBody.addEventListener("keydown", (event) => {
+  if (!(event.shiftKey && event.key === "F10") && event.key !== "ContextMenu") return;
+  const row = event.target.closest("tr[data-invoice-key]");
+  if (!row || state.invoiceProvisional) return;
+  event.preventDefault();
+  const rect = row.getBoundingClientRect();
+  const key = row.dataset.invoiceKey || "";
+  if (state.selectedInvoices.has(key) && state.selectedInvoices.size > 1) {
+    const { numbers, skipped } = selectedFamilyNumbers();
+    void openClassicTagMenu(numbers, skipped, rect.left + 80, rect.top + 16);
+  } else {
+    const item = state.invoiceItems.find((candidate) => String(candidate.invoice_key ?? "") === key);
+    const num = String(item?.invoice_number || "").trim() || (item ? invoiceFilenameNumber(item) : "");
+    void openClassicTagMenu(num ? [num] : [], num ? 0 : 1, rect.left + 80, rect.top + 16);
+  }
+});
+
+document.addEventListener("click", (event) => {
+  if (refs.classicTagMenu && !refs.classicTagMenu.hidden && !refs.classicTagMenu.contains(event.target)) {
+    closeClassicTagMenu();
+  }
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && refs.classicTagMenu && !refs.classicTagMenu.hidden) closeClassicTagMenu();
+});
+
+function syncProjectDialogMode() {
+  const mode = refs.invoiceProjectForm?.querySelector('input[name="projectActionMode"]:checked')?.value || "assign";
+  if (refs.invoiceProjectInputWrap) refs.invoiceProjectInputWrap.hidden = mode !== "assign";
+}
+
+refs.invoiceProjectForm?.addEventListener("change", (event) => {
+  if (event.target?.name === "projectActionMode") syncProjectDialogMode();
+});
+
+refs.batchProjectInvoicesBtn?.addEventListener("click", () => {
+  setInvoiceActionMenuOpen(false);
+  if (!state.activeCompany?.id) {
+    showOperationNotice("warning", "无法调整项目", "当前监控目录尚未登记到公司清单，请到工作区添加公司后再指定项目。");
+    return;
+  }
+  const { numbers, skipped } = selectedFamilyNumbers();
+  if (!numbers.length) {
+    showOperationNotice("warning", "无法调整项目", "所选发票均缺少发票号码，无法指定项目归属。");
+    return;
+  }
+  if (refs.invoiceProjectDialogSummary) {
+    refs.invoiceProjectDialogSummary.textContent = `已选 ${numbers.length} 张发票${skipped ? `（跳过 ${skipped} 张无号发票）` : ""}，仅写入公司「${state.activeCompany.name}」的项目归属，不改动源发票文件。`;
+  }
+  if (refs.classicProjectSuggestions) {
+    refs.classicProjectSuggestions.innerHTML = (state.activeCompany.project_names || [])
+      .map((name) => `<option value="${app.escapeHtml(name)}"></option>`)
+      .join("");
+  }
+  if (refs.invoiceProjectInput) refs.invoiceProjectInput.value = "";
+  if (refs.invoiceProjectDialogStatus) refs.invoiceProjectDialogStatus.textContent = "";
+  const assignRadio = refs.invoiceProjectForm?.querySelector('input[name="projectActionMode"][value="assign"]');
+  if (assignRadio) assignRadio.checked = true;
+  syncProjectDialogMode();
+  refs.invoiceProjectDialog?.showModal();
+  refs.invoiceProjectInput?.focus();
+});
+
+refs.invoiceProjectCancelBtn?.addEventListener("click", () => {
+  refs.invoiceProjectDialog?.close();
+  refs.invoiceSelectionMoreBtn?.focus();
+});
+
+refs.invoiceProjectForm?.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!state.activeCompany?.id) return;
+  const { numbers } = selectedFamilyNumbers();
+  if (!numbers.length) return;
+  const mode = refs.invoiceProjectForm?.querySelector('input[name="projectActionMode"]:checked')?.value || "assign";
+  const projectName = String(refs.invoiceProjectInput?.value || "").trim();
+  if (mode === "assign" && !projectName) {
+    if (refs.invoiceProjectDialogStatus) refs.invoiceProjectDialogStatus.textContent = "请输入要指定的项目名称。";
+    return;
+  }
+  const body = { revision: Number(state.activeCompany.assignments_revision ?? 0) };
+  if (mode === "unassign") body.unassigned = numbers;
+  else if (mode === "restore") body.assignments = Object.fromEntries(numbers.map((num) => [num, ""]));
+  else body.assignments = Object.fromEntries(numbers.map((num) => [num, projectName]));
+
+  app.setBusy(refs.invoiceProjectSaveBtn, true, "保存中");
+  if (refs.invoiceProjectDialogStatus) refs.invoiceProjectDialogStatus.textContent = "";
+  try {
+    await app.api(`/api/v1/companies/${encodeURIComponent(state.activeCompany.id)}/projects/assignments`, { method: "PUT", body });
+    refs.invoiceProjectDialog?.close();
+    await refreshAll(`已调整 ${numbers.length} 张发票项目`);
+  } catch (error) {
+    if (error?.status === 409) {
+      await refreshAll();
+      if (refs.invoiceProjectDialogStatus) refs.invoiceProjectDialogStatus.textContent = "项目归属已被其它操作修改，已刷新列表，请重新保存。";
+    } else if (refs.invoiceProjectDialogStatus) {
+      refs.invoiceProjectDialogStatus.textContent = error.message || "保存项目归属失败";
+    }
+  } finally {
+    app.setBusy(refs.invoiceProjectSaveBtn, false);
+  }
+});
 
 function handleUnexpectedRefreshFailure(error) {
   console.error("InvoiceHub refresh failed unexpectedly", error);

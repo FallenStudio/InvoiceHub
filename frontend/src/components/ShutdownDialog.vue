@@ -7,11 +7,14 @@ import WsModal from "./WsModal.vue";
 // Same contract as the classic settings dialog (web/static/js/system-controls.js): read the
 // saved preference, confirm, POST /api/v1/server/shutdown once. A failed or unknown response
 // is shown and only the user may retry; the shell never re-posts by itself.
+// When Settings Runtime triggers a remembered non-ask preference, directBehavior runs the
+// single POST inside the same modal and falls back to decision mode on any error.
 type Behavior = "keep_monitor" | "stop_monitor";
-const emit = defineEmits<{ close: [] }>();
-const behavior = ref<Behavior>("keep_monitor");
+const props = defineProps<{ directBehavior?: Behavior }>();
+const emit = defineEmits<{ close: []; remembered: [behavior: Behavior] }>();
+const behavior = ref<Behavior>(props.directBehavior ?? "keep_monitor");
 const remember = ref(false);
-const phase = ref<"loading" | "decide" | "busy" | "done">("loading");
+const phase = ref<"loading" | "decide" | "busy" | "done">(props.directBehavior ? "decide" : "loading");
 const error = ref("");
 const result = ref("");
 const bridge = (window as unknown as { invoiceHubMac?: { backendOwnership?: string; canManageBackend?: boolean } }).invoiceHubMac;
@@ -19,6 +22,11 @@ const bridge = (window as unknown as { invoiceHubMac?: { backendOwnership?: stri
 const external = computed(() => !!bridge && (bridge.backendOwnership === "externalCompatible" || bridge.canManageBackend !== true));
 
 onMounted(async () => {
+  if (props.directBehavior) {
+    behavior.value = props.directBehavior;
+    if (!external.value) void confirm();
+    return;
+  }
   try {
     const payload = await request<{ preferences?: { system_shutdown_behavior?: string }; system_shutdown_behavior?: string }>("/api/v1/preferences");
     const saved = (payload.preferences ?? payload).system_shutdown_behavior;
@@ -40,6 +48,7 @@ async function confirm(): Promise<void> {
     if (!(payload.ok === true && (payload.scheduled === true || payload.idempotent === true) && payload.shutdown_behavior === chosen)) {
       throw new Error(payload.message || "后端未确认关闭请求，请重试。");
     }
+    if (remember.value) emit("remembered", chosen);
     result.value = `${payload.message || "关闭命令已提交。"} 可关闭此浏览器页面；重新使用时请运行启动入口。`;
     phase.value = "done";
   } catch (cause) {
@@ -50,8 +59,9 @@ async function confirm(): Promise<void> {
 </script>
 
 <template>
-  <WsModal :title="phase === 'done' ? '关闭命令已提交' : '关闭本系统？'" :closable="phase !== 'busy' && phase !== 'done'" @close="emit('close')">
+  <WsModal :title="phase === 'done' ? '关闭命令已提交' : phase === 'busy' ? '正在关闭本系统…' : '关闭本系统？'" :closable="phase !== 'busy' && phase !== 'done'" @close="emit('close')">
     <p v-if="phase === 'done'" role="status">{{ result }}</p>
+    <p v-else-if="phase === 'busy'" role="status" aria-busy="true">{{ behavior === "stop_monitor" ? "正在先停止独立监控，再关闭 localhost WebUI，请稍候…" : "正在关闭 localhost WebUI，独立监控保持当前状态，请稍候…" }}</p>
     <template v-else>
       <p class="muted">关闭 WebUI 后，当前页面将无法继续操作。请选择是否让独立监控继续运行。</p>
       <p v-if="external" class="overview-notice overview-notice--warn"><span>本系统由桌面应用管理，请在应用菜单中退出。</span></p>
@@ -63,8 +73,8 @@ async function confirm(): Promise<void> {
       <label class="shutdown-remember"><input v-model="remember" type="checkbox" :disabled="phase !== 'decide' || external">记住本次选择</label>
       <p v-if="error" class="banner banner--error" role="alert">{{ error }}</p>
       <div class="actions">
-        <button type="button" class="danger-fill" :disabled="phase !== 'decide' || external" :aria-busy="phase === 'busy'" @click="confirm">{{ phase === "busy" ? "正在关闭…" : "确认关闭" }}</button>
-        <button type="button" :disabled="phase === 'busy'" @click="emit('close')">取消</button>
+        <button type="button" class="danger-fill" :disabled="phase !== 'decide' || external" @click="confirm">确认关闭</button>
+        <button type="button" @click="emit('close')">取消</button>
       </div>
     </template>
   </WsModal>

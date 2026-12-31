@@ -4,25 +4,29 @@
       "family": "Nunito",
       "file": "fonts/nunito-ui.woff2",
       "source": "Google Fonts subset API",
-      "license": "SIL Open Font License 1.1"
+      "license": "SIL Open Font License 1.1",
+      "license_file": "fonts/OFL-Nunito.txt"
     },
     {
       "family": "Zen Maru Gothic",
       "file": "fonts/zen-maru-ui-400.woff2",
       "source": "Google Fonts subset API",
-      "license": "SIL Open Font License 1.1"
+      "license": "SIL Open Font License 1.1",
+      "license_file": "fonts/OFL-ZenMaruGothic.txt"
     },
     {
       "family": "Zen Maru Gothic",
       "file": "fonts/zen-maru-ui-700.woff2",
       "source": "Google Fonts subset API",
-      "license": "SIL Open Font License 1.1"
+      "license": "SIL Open Font License 1.1",
+      "license_file": "fonts/OFL-ZenMaruGothic.txt"
     },
     {
       "family": "Noto Sans SC",
       "file": "fonts/noto-sans-sc-ui.woff2",
       "source": "Google Fonts subset API",
-      "license": "SIL Open Font License 1.1"
+      "license": "SIL Open Font License 1.1",
+      "license_file": "fonts/OFL-NotoSansSC.txt"
     }
   ],
   "textures": [

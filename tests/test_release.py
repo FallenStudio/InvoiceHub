@@ -11,11 +11,13 @@ from zipfile import ZipFile
 
 import pytest
 
+from invoice_hub.extraction import extract_invoice_record, parsers
 from invoice_hub.release.build_core import (
     CORE_PROVENANCE_INPUTS,
     INCLUDE_DIRS,
     INCLUDE_FILES,
     CoreBuildError,
+    _collect_source_files,
     build_core,
 )
 from invoice_hub.release.build_manifest import (
@@ -32,11 +34,15 @@ from invoice_hub.release.runtime_manifest import (
     normalize_windows_runtime,
     write_runtime_manifest,
 )
-from invoice_hub.release.verify_portable import PortableVerificationError, verify_windows_portable
-from invoice_hub.extraction import extract_invoice_record
-from invoice_hub.extraction import parsers
-from invoice_hub.version import PRODUCT_VERSION, RELEASE_PYTHON_VERSION, WINDOWS_PACKAGE_ID
-
+from invoice_hub.release.verify_portable import (
+    PortableVerificationError,
+    verify_windows_portable,
+)
+from invoice_hub.version import (
+    PRODUCT_VERSION,
+    RELEASE_PYTHON_VERSION,
+    WINDOWS_PACKAGE_ID,
+)
 
 COMMIT = "a" * 40
 SOURCE_TIMESTAMP = "2026-08-02T12:34:56Z"
@@ -81,6 +87,29 @@ def _runtime(root: Path, lock: Path) -> Path:
         execute_probe=False,
     )
     return runtime
+
+
+def test_core_tracks_and_ships_mcp_with_the_application(tmp_path):
+    source, runtime, lock = _inputs(tmp_path)
+    paths = ["scripts/tools/invoicehub.py", "src/invoice_hub/mcp/client.py",
+             "src/invoice_hub/mcp/protocol.py", "src/invoice_hub/mcp/presets.py",
+             "src/invoice_hub/services/agent_gateway.py", "src/invoice_hub/services/agent_adapters.py"]
+    repo = Path(__file__).resolve().parents[1]
+    previous = deterministic_build_id(source)
+    # Each change must affect release identity, even when the product version
+    # is unchanged. Verify the archive carries the same launcher and gateway.
+    for name in paths:
+        target = source / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes((repo / name).read_bytes())
+        changed = deterministic_build_id(source)
+        assert changed != previous, name
+        previous = changed
+    built = build_core(source, tmp_path / "dist-mcp", runtime_dir=runtime,
+                       dependency_lock=lock, source_commit=COMMIT, source_timestamp=SOURCE_TIMESTAMP)
+    with ZipFile(built.archive_path) as archive:
+        for name in paths:
+            assert archive.read(name) == (repo / name).read_bytes()
 
 
 def test_core_identity_ignores_editable_install_metadata_but_tracks_source(tmp_path):
@@ -242,12 +271,17 @@ def test_normalize_windows_runtime_removes_console_scripts_and_record_rows(tmp_p
         csv.writer(handle, lineterminator="\n").writerow(["other-1.0.dist-info/RECORD", "", ""])
     other_before = other_record.read_bytes()
 
+    test_egg = runtime / "Lib" / "test" / "test_importlib" / "metadata" / "data" / "example-21.12-py3.6.egg"
+    test_egg.parent.mkdir(parents=True)
+    test_egg.write_bytes(b"synthetic-egg")
     result = normalize_windows_runtime(runtime)
 
     assert not scripts.exists()
+    assert not (runtime / "Lib" / "test").exists()
     assert result == {
         "removed_script_files": ["sCrIpTs/sample.exe"],
         "removed_stdlib_script_files": [],
+        "removed_stdlib_test_files": ["Lib/test/test_importlib/metadata/data/example-21.12-py3.6.egg"],
         "removed_record_entries": ["sample-1.0.dist-info:../../SCRIPTS/sample.exe"],
         "rewritten_records": ["Lib/site-packages/sample-1.0.dist-info/RECORD"],
         "removed_bytecode_files": [
@@ -263,6 +297,7 @@ def test_normalize_windows_runtime_removes_console_scripts_and_record_rows(tmp_p
     assert normalize_windows_runtime(runtime) == {
         "removed_script_files": [],
         "removed_stdlib_script_files": [],
+        "removed_stdlib_test_files": [],
         "removed_record_entries": [],
         "rewritten_records": [],
         "removed_bytecode_files": [],
@@ -764,3 +799,13 @@ def test_core_provenance_inputs_cover_every_packaged_repository_source() -> None
     assert set(INCLUDE_DIRS) <= provenance
     assert set(INCLUDE_FILES) <= provenance
     assert "config" not in provenance
+
+
+def test_current_core_inputs_pass_release_scan() -> None:
+    # Synthetic fixtures cannot catch secret markers introduced by a bundled UI example.
+    files = _collect_source_files(Path(__file__).resolve().parents[1])
+    bundle = "web/static/app/assets/app.js"
+    for name in (bundle, "scripts/tools/invoicehub.py", "PRIVACY.md", "THIRD_PARTY_NOTICES.md", "website/index.html"):
+        assert files[name]
+    with pytest.raises(ReleaseContentError):
+        scan_release_text(bundle, b"-----BEGIN " + b"OPENSSH PRIVATE KEY-----")

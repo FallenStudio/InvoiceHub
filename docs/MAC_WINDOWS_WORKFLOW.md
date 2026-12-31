@@ -8,7 +8,7 @@ Windows验收需覆盖中文/空格路径、多文件选择与拖动排序、超
 
 ## 当前公开基线
 
-脱敏根提交已发布到独立的公开仓库。候选树、保留 Git 对象、聚焦回归和托管面验证已通过；退休的预公开包、验证记录和本机验证目录只留在私有归档中，不能复用。`codex/tauri2-unified-desktop` 已建立；其 schema-3 development assembly 已构建并隔离烟测一个本地 macOS arm64 `.app`，但尚未创建公开 Tag、Release 或 Feed。
+脱敏根提交已发布到独立的公开仓库。候选树、保留 Git 对象、聚焦回归和托管面验证已通过；退休的预公开包、验证记录和本机验证目录只留在私有归档中，不能复用。`codex/tauri2-unified-desktop` 已建立；其 schema-3 development assembly 已构建并隔离烟测一个本地 macOS arm64 `.app`，后续已通过 GitHub Releases 发布 v1.0.0 的 Windows 便携 ZIP 和 macOS 预览 DMG。公开更新 Feed 未启用。下一版按[升级与平台验收表](release/RELEASE_READINESS.md)复核。两端 Tauri 换包复用当前用户状态，须配对备份旧状态和资料；独立 Windows core 的白名单导入单测，不可相互替代。
 
 ## 共享与平台边界
 

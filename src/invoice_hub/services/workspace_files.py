@@ -30,7 +30,7 @@ from typing import TYPE_CHECKING, Iterator
 from invoice_hub.domain.models import TargetProfile, utc_now_text
 from invoice_hub.extraction.parsers import SUPPORTED_EXTS as INVOICE_EXTS
 from invoice_hub.monitoring.state import MonitorState
-from invoice_hub.platform.trash import move_to_trash
+from invoice_hub.platform.trash import move_to_trash, restore_from_trash
 from invoice_hub.platform.windows import open_local_path
 from invoice_hub.services.company_directory_guard import (
     CompanyDirectoryChanged,
@@ -459,6 +459,7 @@ class WorkspaceFileService:
         self._job_lock = threading.RLock()
 
     def _resolve_dir(self, company_id: str, key: str) -> tuple[dict, dict, TargetProfile, Path, bool, str]:
+        self._views.require_local_source(company_id, key)
         company = self._views._registry.get_company(company_id)["company"]
         subdir, profile = self._views._directory(company, key)
         if subdir.get("status") != "present":
@@ -1312,10 +1313,21 @@ class WorkspaceFileService:
         self._trash_root.mkdir(parents=True, exist_ok=True)
         atomic_write_json(self._trash_job_path(job["job_id"]), job)
 
-    def _append_trash_journal(self, job_id: str, index: int, status: str, message: str) -> None:
+    def _append_trash_journal(
+        self,
+        job_id: str,
+        index: int,
+        status: str,
+        message: str,
+        *,
+        trashed_path: str | None = None,
+    ) -> None:
         """Append and fsync one per-file intent/observation before and after ``move_to_trash``."""
         self._trash_root.mkdir(parents=True, exist_ok=True)
-        entry = {"index": index, "result": {"status": status, "message": message}}
+        result_payload: dict[str, object] = {"status": status, "message": message}
+        if trashed_path is not None:
+            result_payload["trashed_path"] = trashed_path
+        entry = {"index": index, "result": result_payload}
         with self._trash_journal_path(job_id).open("a", encoding="utf-8") as stream:
             stream.write(json.dumps(entry, ensure_ascii=False) + "\n")
             stream.flush()
@@ -1339,6 +1351,8 @@ class WorkspaceFileService:
                                 items[idx]["status"] = str(result["status"])
                             if "message" in result:
                                 items[idx]["message"] = str(result["message"])
+                            if "trashed_path" in result:
+                                items[idx]["trashed_path"] = str(result["trashed_path"])
                     except (ValueError, KeyError, TypeError, IndexError):
                         break  # An interrupted trailing journal write is never treated as completion.
         return job
@@ -1348,9 +1362,11 @@ class WorkspaceFileService:
         raw_items = job.get("items") if isinstance(job.get("items"), list) else []
         status = str(job.get("status") or "prepared")
         trashed = 0
+        restored = 0
         failed = 0
         unknown = 0
         pending = 0
+        restorable = False
         public_items: list[dict] = []
         results: list[dict] = []
         for item in raw_items:
@@ -1358,6 +1374,10 @@ class WorkspaceFileService:
             item_message = str(item.get("message") or "")
             if item_status == "trashed":
                 trashed += 1
+                if item.get("trashed_path"):
+                    restorable = True
+            elif item_status == "restored":
+                restored += 1
             elif item_status == "failed":
                 failed += 1
             elif item_status in {"unknown", "moving"}:
@@ -1376,7 +1396,7 @@ class WorkspaceFileService:
             public_items.append(entry)
             if status != "prepared":
                 results.append(entry)
-        ok_flag = lookup_ok if lookup_ok is not None else (status in {"prepared", "completed"} and failed == 0 and unknown == 0)
+        ok_flag = lookup_ok if lookup_ok is not None else (status in {"prepared", "completed", "restored"} and failed == 0 and unknown == 0)
         return {
             "ok": ok_flag,
             "job_id": str(job.get("job_id") or ""),
@@ -1392,6 +1412,8 @@ class WorkspaceFileService:
             "created_at": job.get("created_at"),
             "expires_at": job.get("expires_at"),
             "trashed": trashed,
+            "restored": restored,
+            "restorable": restorable,
             "failed": failed,
             "unknown": unknown,
             "pending": pending,
@@ -1545,11 +1567,19 @@ class WorkspaceFileService:
                     item["message"] = "正在移入系统回收站…"
                     self._append_trash_journal(job_id, idx, "moving", item["message"])
 
-                    move_to_trash(target)
+                    trashed_dest = move_to_trash(target)
 
                     item["status"] = "trashed"
                     item["message"] = "已移入系统回收站。"
-                    self._append_trash_journal(job_id, idx, "trashed", item["message"])
+                    if trashed_dest is not None:
+                        item["trashed_path"] = str(trashed_dest)
+                    self._append_trash_journal(
+                        job_id,
+                        idx,
+                        "trashed",
+                        item["message"],
+                        trashed_path=str(trashed_dest) if trashed_dest is not None else None,
+                    )
                 except (CompanyRegistryError, OSError) as exc:
                     # Native trash failure can be ambiguous: record failed vs unknown and stop immediately
                     # without continuing or falling back to permanent deletion.
@@ -1585,5 +1615,51 @@ class WorkspaceFileService:
                 "unknown": public["unknown"],
                 "pending": public["pending"],
             },
+        )
+        return public
+
+    def restore_trash(self, company_id: str, key: str, job_id: str) -> dict:
+        _, _, profile, dir_path, is_monitored, eff_role = self._resolve_dir(company_id, key)
+        self._assert_mutate_allowed(eff_role, is_monitored, "撤销删除")
+        with _try_profile_locks([profile], self._views._db_path):
+            with self._job_lock:
+                job = self._load_trash_job(company_id, key, job_id)
+                if job.get("status") == "restored":
+                    return self._public_trash_job(job, lookup_ok=True)
+                if job.get("status") not in {"completed", "partial"}:
+                    raise CompanyRegistryError("WORKSPACE_TRASH_CONFLICT", "当前回收站任务状态不支持撤销。", status_code=409)
+                if _dir_binding(dir_path) != job.get("source_binding"):
+                    raise CompanyRegistryError("WORKSPACE_PLAN_STALE", "目录身份已变化，无法自动撤销恢复。", status_code=409)
+                items = job.get("items") if isinstance(job.get("items"), list) else []
+                targets = [
+                    (idx, item)
+                    for idx, item in enumerate(items)
+                    if item.get("status") == "trashed" and item.get("trashed_path")
+                ]
+                if not targets:
+                    raise CompanyRegistryError("WORKSPACE_TRASH_NOT_RESTORABLE", "本次删除没有可从系统回收站自动撤销的文件。", status_code=409)
+                for idx, item in targets:
+                    rel_parts = _clean_rel_parts(item["relative_path"], allow_empty=False, label="文件路径")
+                    if len(rel_parts) > 1:
+                        _check_chain_no_links(dir_path, rel_parts[:-1], expect_file=False)
+                    target = dir_path.joinpath(*rel_parts)
+                    try:
+                        restore_from_trash(Path(str(item["trashed_path"])), target)
+                    except (OSError, FileExistsError) as exc:
+                        item["message"] = str(exc)
+                        self._save_trash_job(job)
+                        raise CompanyRegistryError("WORKSPACE_TRASH_RESTORE_FAILED", str(exc), status_code=409) from exc
+                    item["status"] = "restored"
+                    item.pop("trashed_path", None)
+                    item["message"] = "已从回收站恢复"
+                    self._append_trash_journal(job_id, idx, "restored", item["message"])
+                if not any(item.get("status") == "trashed" for item in items):
+                    job["status"] = "restored"
+                self._save_trash_job(job)
+        self._clear_active_cache_if_monitored(profile)
+        public = self._public_trash_job(job, lookup_ok=True)
+        self._views.repo.append_event(
+            "workspace.files.restored",
+            {"company_id": company_id, "dir_key": key, "job_id": job_id, "restored": public["restored"]},
         )
         return public

@@ -349,6 +349,9 @@ class InvoicePreviewPrintService:
     def invoice_preview_page(self, job_id: str, file_number: int, page_number: int):
         return self._file_preview_service.get_page(job_id, file_number, page_number)
 
+    def invoice_preview_layer(self, job_id: str, file_number: int, page_number: int):
+        return self._file_preview_service.text_layer(job_id, file_number, page_number)
+
     def invoice_preview_text(self, job_id: str, file_number: int):
         return self._file_preview_service.get_text(job_id, file_number)
 

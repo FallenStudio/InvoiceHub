@@ -6,7 +6,7 @@ material; they cannot change review_status or publish an applicable rate to a co
 from __future__ import annotations
 
 import re
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import ROUND_HALF_UP, Decimal
 
 SOURCES = {
     "city": "https://fgk.chinatax.gov.cn/zcfgk/c100009/c5193055/content.html",

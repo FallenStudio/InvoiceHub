@@ -14,11 +14,18 @@ from typing import Iterable
 from invoice_hub.release.build_manifest import BUILD_INPUTS, build_manifest_payload
 from invoice_hub.release.content_scan import ReleaseContentError, scan_release_text
 from invoice_hub.release.package_manifest import build_package_manifest_payload
-from invoice_hub.release.runtime_manifest import RUNTIME_MANIFEST_NAME, sha256_file, validate_runtime_manifest
+from invoice_hub.release.runtime_manifest import (
+    RUNTIME_MANIFEST_NAME,
+    sha256_file,
+    validate_runtime_manifest,
+)
 from invoice_hub.release.sbom import build_sbom_payload
-from invoice_hub.version import PRODUCT_VERSION, RELEASE_PYTHON_VERSION, WINDOWS_PACKAGE_ID
+from invoice_hub.version import (
+    PRODUCT_VERSION,
+    RELEASE_PYTHON_VERSION,
+    WINDOWS_PACKAGE_ID,
+)
 from invoice_hub.website import WEBSITE_BUILD_INPUTS
-
 
 INCLUDE_DIRS = ("src", "web", "scripts/windows", "docs/jierui")
 INCLUDE_FILES = (
@@ -27,12 +34,15 @@ INCLUDE_FILES = (
     "IMPLEMENTATION_STATUS.md",
     "pyproject.toml",
     "scripts/tools/jierui_voucher_import.py",
+    "scripts/tools/invoicehub.py",
     "requirements/windows-x64-py314.lock",
     "启动一站式发票汇总系统.bat",
     "停止一站式发票汇总系统.bat",
     "停止一站式发票汇总系统并停止监控.bat",
     "导入旧版设置.bat",
     "LICENSE",
+    "NOTICE",
+    "PRIVACY.md",
     "THIRD_PARTY_NOTICES.md",
     "docs/release/UPDATE_SYSTEM.md",
     *WEBSITE_BUILD_INPUTS,

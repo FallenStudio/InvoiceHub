@@ -139,7 +139,7 @@ body::after {
   backdrop-filter: blur(12px);
 }
 
-.brand {
+:where(body:not([data-page="workspace"])) .brand {
   min-width: 276px;
 }
 
@@ -200,7 +200,7 @@ body::after {
   transform: rotate(-1deg);
 }
 
-.shell {
+:where(body:not([data-page="workspace"])) .shell {
   position: relative;
   z-index: 1;
   margin-top: 30px;
@@ -244,8 +244,9 @@ body::after {
   font-weight: 800;
 }
 
-button,
-.btn {
+/* Classic pages only. Zero-specificity :where keeps classic cascade unchanged while
+   preventing bare button/input/panel/tab rules from bleeding into the Vue workspace. */
+:where(body:not([data-page="workspace"])) :is(button, .btn) {
   min-height: 44px;
   border: 2px solid #05060a;
   border-radius: 9px 13px 8px 12px;
@@ -258,8 +259,8 @@ button,
   transition: color 160ms ease, background 160ms ease, border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease, filter 160ms ease;
 }
 
-button:hover:not(:disabled),
-.btn:hover {
+:where(body:not([data-page="workspace"])) button:hover:not(:disabled),
+:where(body:not([data-page="workspace"])) .btn:hover {
   border-color: #05060a;
   color: #10111a;
   background: var(--ink-cyan);
@@ -267,13 +268,13 @@ button:hover:not(:disabled),
   transform: translateY(-1px) rotate(-0.3deg);
 }
 
-button:active:not(:disabled),
-.btn:active {
+:where(body:not([data-page="workspace"])) button:active:not(:disabled),
+:where(body:not([data-page="workspace"])) .btn:active {
   box-shadow: 2px 2px 0 #05060a;
   transform: translate(2px, 3px);
 }
 
-button:disabled {
+:where(body:not([data-page="workspace"])) button:disabled {
   border-color: #3b3f50;
   color: #80869a;
   background: #242632;
@@ -281,7 +282,7 @@ button:disabled {
   cursor: default;
 }
 
-button[data-busy="true"] {
+:where(body:not([data-page="workspace"])) button[data-busy="true"] {
   color: #10111a;
   background: repeating-linear-gradient(-35deg, var(--ink-lime) 0 12px, #b7dc18 12px 24px);
   cursor: wait;
@@ -314,14 +315,7 @@ button[data-busy="true"] {
   background: var(--ink-red);
 }
 
-.panel,
-.banner,
-.inline-panel,
-.empty-state,
-.stat-card,
-.summary-card,
-.sync-card,
-.business-dossier {
+:where(body:not([data-page="workspace"])) :is(.panel, .banner, .inline-panel, .empty-state, .stat-card, .summary-card, .sync-card, .business-dossier) {
   --ink-panel-texture-position: 17% 23%;
   border: 2px solid #4a4f62;
   border-radius: var(--ink-radius);
@@ -334,24 +328,15 @@ button[data-busy="true"] {
   box-shadow: var(--ink-hard-shadow), var(--ink-soft-shadow);
 }
 
-.panel:nth-of-type(3n + 2),
-.stat-card:nth-child(4n + 2),
-.summary-card:nth-child(4n + 2),
-.sync-card:nth-child(4n + 2) {
+:where(body:not([data-page="workspace"])) :is(.panel:nth-of-type(3n + 2), .stat-card:nth-child(4n + 2), .summary-card:nth-child(4n + 2), .sync-card:nth-child(4n + 2)) {
   --ink-panel-texture-position: 71% 18%;
 }
 
-.panel:nth-of-type(3n),
-.stat-card:nth-child(4n + 3),
-.summary-card:nth-child(4n + 3),
-.sync-card:nth-child(4n + 3) {
+:where(body:not([data-page="workspace"])) :is(.panel:nth-of-type(3n), .stat-card:nth-child(4n + 3), .summary-card:nth-child(4n + 3), .sync-card:nth-child(4n + 3)) {
   --ink-panel-texture-position: 34% 78%;
 }
 
-.panel:nth-of-type(3n + 1),
-.stat-card:nth-child(4n),
-.summary-card:nth-child(4n),
-.sync-card:nth-child(4n) {
+:where(body:not([data-page="workspace"])) :is(.panel:nth-of-type(3n + 1), .stat-card:nth-child(4n), .summary-card:nth-child(4n), .sync-card:nth-child(4n)) {
   --ink-panel-texture-position: 86% 67%;
 }
 
@@ -445,7 +430,7 @@ button[data-busy="true"] {
 }
 
 body[data-page="index"] .business-dossier--wide {
-  grid-template-columns: minmax(360px, 0.75fr) minmax(0, 1.25fr);
+  grid-template-columns: minmax(min(100%, 420px), 0.9fr) minmax(0, 1.1fr);
   align-items: center;
   gap: 16px 24px;
   margin-top: 0;
@@ -453,20 +438,22 @@ body[data-page="index"] .business-dossier--wide {
 
 body[data-page="index"] .business-dossier--wide .business-dossier__head {
   align-items: center;
+  min-width: 0;
 }
 
 body[data-page="index"] .business-dossier--wide .business-dossier__links {
   position: relative;
   z-index: 1;
+  min-width: 0;
   justify-content: flex-end;
 }
 
-.panel {
+:where(body:not([data-page="workspace"])) .panel {
   position: relative;
   overflow: visible;
 }
 
-.panel::before {
+:where(body:not([data-page="workspace"])) .panel::before {
   content: "";
   position: absolute;
   top: -5px;
@@ -477,57 +464,51 @@ body[data-page="index"] .business-dossier--wide .business-dossier__links {
   clip-path: polygon(4% 30%, 100% 0, 94% 100%, 0 76%);
 }
 
-.panel:nth-of-type(2n)::before {
+:where(body:not([data-page="workspace"])) .panel:nth-of-type(2n)::before {
   width: 96px;
   background: var(--ink-pink);
 }
 
-.panel__head h3,
-.stat-card strong,
-.summary-card strong,
-.sync-card strong {
+:where(body:not([data-page="workspace"])) :is(.panel__head h3, .stat-card strong, .summary-card strong, .sync-card strong) {
   color: var(--ink-white);
   font-family: var(--ink-font-display);
   letter-spacing: 0.035em;
 }
 
-.banner {
+:where(body:not([data-page="workspace"])) .banner {
   border-left: 8px solid var(--ink-cyan);
   box-shadow: 4px 5px 0 #05060a;
 }
 
-.banner--success {
+:where(body:not([data-page="workspace"])) .banner--success {
   border-color: var(--ink-green);
   background:
     linear-gradient(rgba(20, 56, 46, 0.84), rgba(16, 45, 38, 0.9)),
     url("textures/panel-print-v1.webp") 73% 31% / 620px 620px;
 }
 
-.banner--warning {
+:where(body:not([data-page="workspace"])) .banner--warning {
   border-color: var(--ink-orange);
   background:
     linear-gradient(rgba(62, 45, 22, 0.84), rgba(49, 35, 19, 0.9)),
     url("textures/panel-print-v1.webp") 38% 72% / 620px 620px;
 }
 
-.banner--danger {
+:where(body:not([data-page="workspace"])) .banner--danger {
   border-color: var(--ink-red);
   background:
     linear-gradient(rgba(62, 28, 41, 0.84), rgba(48, 23, 33, 0.9)),
     url("textures/panel-print-v1.webp") 84% 54% / 620px 620px;
 }
 
-.banner--muted {
+:where(body:not([data-page="workspace"])) .banner--muted {
   border-color: #747b92;
   background:
     linear-gradient(rgba(38, 41, 55, 0.84), rgba(31, 34, 47, 0.9)),
     url("textures/panel-print-v1.webp") 12% 63% / 620px 620px;
 }
 
-.input,
-input,
-select,
-textarea {
+:where(body:not([data-page="workspace"])) :is(.input, input, select, textarea) {
   min-height: 44px;
   border: 2px solid #555b70;
   border-radius: var(--ink-radius-sm);
@@ -538,29 +519,21 @@ textarea {
   transition: border-color 160ms ease, box-shadow 160ms ease, background 160ms ease;
 }
 
-.input:hover,
-input:hover,
-select:hover,
-textarea:hover {
+:where(body:not([data-page="workspace"])) :is(.input:hover, input:hover, select:hover, textarea:hover) {
   border-color: #858da6;
 }
 
-.input:focus,
-input:focus,
-select:focus,
-textarea:focus {
+:where(body:not([data-page="workspace"])) :is(.input:focus, input:focus, select:focus, textarea:focus) {
   border-color: var(--ink-cyan);
   background: #171a26;
   box-shadow: 0 0 0 4px rgba(66, 232, 212, 0.17), inset 0 -3px 0 rgba(0, 0, 0, 0.25);
 }
 
-input::placeholder,
-textarea::placeholder {
+:where(body:not([data-page="workspace"])) :is(input::placeholder, textarea::placeholder) {
   color: #888fa4;
 }
 
-input[type="checkbox"],
-.invoice-checkbox {
+:where(body:not([data-page="workspace"])) :is(input[type="checkbox"], .invoice-checkbox) {
   width: 19px;
   height: 19px;
   min-height: 19px;
@@ -715,7 +688,7 @@ body[data-page="settings"] .watch-dir-option__remove:hover:not(:disabled) {
   background: var(--ink-red);
 }
 
-.tabs {
+:where(body:not([data-page="workspace"])) .tabs {
   gap: 8px;
   padding: 6px;
   border: 2px solid #4a4f62;
@@ -723,7 +696,7 @@ body[data-page="settings"] .watch-dir-option__remove:hover:not(:disabled) {
   background: #11131d;
 }
 
-.tab {
+:where(body:not([data-page="workspace"])) .tab {
   min-height: 44px;
   border: 2px solid transparent;
   border-radius: 8px 12px 7px 11px;
@@ -735,15 +708,14 @@ body[data-page="settings"] .watch-dir-option__remove:hover:not(:disabled) {
   letter-spacing: 0.025em;
 }
 
-.tab:hover:not(:disabled) {
+:where(body:not([data-page="workspace"])) .tab:hover:not(:disabled) {
   border-color: var(--ink-cyan);
   color: var(--ink-white);
   background: #252836;
   box-shadow: none;
 }
 
-.tab[aria-selected="true"],
-.tab.is-active {
+:where(body:not([data-page="workspace"])) :is(.tab[aria-selected="true"], .tab.is-active) {
   border-color: #05060a;
   color: #10111a;
   background: var(--ink-pink);
@@ -753,6 +725,7 @@ body[data-page="settings"] .watch-dir-option__remove:hover:not(:disabled) {
 
 .table-shell,
 .document-preview-scroll {
+  max-width: 100%;
   border: 2px solid #05060a;
   border-radius: 13px;
   background:
@@ -1056,18 +1029,19 @@ body[data-page="costs"] .reference-markup-input[readonly] {
 }
 
 body[data-page="costs"] .cost-formula-help {
-  border-color: #05060a;
-  color: var(--ink-white);
-  background: var(--ink-violet-dark);
-  box-shadow: 3px 4px 0 #05060a;
+  min-height: 24px;
+  border: 0;
+  color: var(--ink-muted);
+  background: transparent;
+  box-shadow: none;
 }
 
 body[data-page="costs"] .cost-formula-help:hover,
 body[data-page="costs"] .cost-formula-help:focus-visible {
-  border-color: #05060a;
-  color: var(--ink-white);
-  background: #7046e2;
-  box-shadow: 4px 5px 0 #05060a;
+  border-color: transparent;
+  color: var(--ink-cyan);
+  background: rgba(66, 232, 212, 0.14);
+  box-shadow: none;
   transform: none;
 }
 
@@ -1545,8 +1519,8 @@ body[data-page] .topbar :is(.appearance-toggle, .system-power) {
   box-shadow: none;
   letter-spacing: 0;
 }
-body[data-page] .appearance-toggle { color: var(--ink-cyan); }
-body[data-page] .appearance-toggle:hover:not(:disabled) { color: var(--ink-white); background: var(--ink-panel-raised); }
+body[data-page]:where(:not([data-page="workspace"])) .appearance-toggle { color: var(--ink-cyan); }
+body[data-page]:where(:not([data-page="workspace"])) .appearance-toggle:hover:not(:disabled) { color: var(--ink-white); background: var(--ink-panel-raised); }
 .topbar .brand h1, .topbar .brand p { letter-spacing: 0; }
 .document-batch { border-color: var(--ink-cyan); }
 .document-batch__scroll { background: var(--ink-panel); scrollbar-color: var(--ink-cyan) var(--ink-night); }
@@ -1613,7 +1587,7 @@ body[data-page] .appearance-toggle:hover:not(:disabled) { color: var(--ink-white
     background: rgba(18, 19, 29, 0.97);
   }
 
-  .brand {
+  :where(body:not([data-page="workspace"])) .brand {
     min-width: 0;
   }
 
@@ -1622,9 +1596,7 @@ body[data-page] .appearance-toggle:hover:not(:disabled) { color: var(--ink-white
     justify-content: center;
   }
 
-  .panel,
-  .banner,
-  .skin-card {
+  :where(body:not([data-page="workspace"])) :is(.panel, .banner, .skin-card) {
     box-shadow: 4px 5px 0 #05060a, 0 14px 26px rgba(0, 0, 0, 0.28);
   }
 
@@ -1642,17 +1614,16 @@ body[data-page] .appearance-toggle:hover:not(:disabled) { color: var(--ink-white
     font-size: 28px;
   }
 
-  .tabs {
+  :where(body:not([data-page="workspace"])) .tabs {
     display: grid;
     grid-template-columns: 1fr 1fr;
   }
 
-  .tab {
+  :where(body:not([data-page="workspace"])) .tab {
     width: 100%;
   }
 
-  button,
-  .btn {
+  :where(body:not([data-page="workspace"])) :is(button, .btn) {
     min-height: 46px;
   }
 }
@@ -1685,4 +1656,236 @@ body[data-page] .appearance-toggle:hover:not(:disabled) { color: var(--ink-white
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
   }
+}
+
+/* Classic decorations use the viewport. Isolate their negative layer on the body
+   so Vue overlays keep their original stacking order, including teleported dialogs. */
+html[data-active-skin="ink-pulse"]:has(body[data-page="workspace"]) {
+  overflow-x: clip;
+}
+
+html[data-active-skin="ink-pulse"] body[data-page="workspace"] {
+  isolation: isolate;
+  overflow-x: clip;
+  overflow-y: hidden;
+  font-family: var(--ws-font-family, "Segoe UI", "PingFang SC", "Microsoft YaHei", Arial, sans-serif);
+  font-size: var(--ws-font-size, 14px);
+  animation: none;
+  background-color: var(--bg);
+  background-image:
+    linear-gradient(rgba(12, 13, 22, .83), rgba(12, 13, 22, .87)),
+    url("textures/ink-field-v1.webp");
+}
+
+html[data-active-skin="ink-pulse"] body[data-page="workspace"]::before,
+html[data-active-skin="ink-pulse"] body[data-page="workspace"]::after {
+  z-index: -1;
+  opacity: 0.38;
+}
+
+:where(html[data-active-skin="ink-pulse"] body[data-page="workspace"]) :is(.rail, .ws-sidebar, .ws-tabbar) {
+  background-image:
+    linear-gradient(rgba(27, 29, 40, .78), rgba(27, 29, 40, .78)),
+    url("textures/panel-print-v1.webp");
+  background-size: auto, 480px 480px;
+}
+
+:where(html[data-active-skin="ink-pulse"] body[data-page="workspace"]) .ws-sidebar {
+  background-position: center, 38% 72%;
+}
+
+:where(html[data-active-skin="ink-pulse"] body[data-page="workspace"]) :is(.module-context h2, .home-tasks__title-group h1, .module-empty h2, .company-masthead h2) {
+  font-family: var(--ink-font-display);
+  font-synthesis: none;
+}
+
+/* The home start workbench (Notion Markdown tasks + 12366 calendar). Keep subtle
+   splatter accents strictly inside the upper corners behind interactive content. */
+:where(html[data-active-skin="ink-pulse"] body[data-page="workspace"]) .home-workbench {
+  position: relative;
+  isolation: isolate;
+  border-color: color-mix(in srgb, var(--ink-violet) 42%, var(--line));
+  background-image: linear-gradient(rgba(27, 29, 40, .82), rgba(24, 26, 36, .94)),
+    url("textures/panel-print-v1.webp");
+  background-size: auto, 480px 480px;
+}
+
+:where(html[data-active-skin="ink-pulse"] body[data-page="workspace"]) .home-workbench > * {
+  position: relative;
+  z-index: 1;
+}
+
+:where(html[data-active-skin="ink-pulse"] body[data-page="workspace"]) .home-workbench::before,
+:where(html[data-active-skin="ink-pulse"] body[data-page="workspace"]) .home-workbench::after {
+  content: "";
+  position: absolute;
+  top: 6px;
+  z-index: 0;
+  width: min(22%, 168px);
+  height: 62px;
+  opacity: 0.32;
+  pointer-events: none;
+  -webkit-mask: url("textures/ink-splatter-atlas-v1.png") 0 0 / 200% 200% no-repeat;
+  mask: url("textures/ink-splatter-atlas-v1.png") 0 0 / 200% 200% no-repeat;
+}
+
+:where(html[data-active-skin="ink-pulse"] body[data-page="workspace"]) .home-workbench::before {
+  left: 6px;
+  background: linear-gradient(110deg, var(--ink-violet), var(--ink-pink));
+  mask-position: 0 100%;
+}
+
+:where(html[data-active-skin="ink-pulse"] body[data-page="workspace"]) .home-workbench::after {
+  right: 6px;
+  background: linear-gradient(110deg, var(--ink-cyan), var(--ink-lime));
+  mask-position: 100% 0;
+}
+
+:where(html[data-active-skin="ink-pulse"] body[data-page="workspace"]) .home-scope-tabs {
+  background: color-mix(in srgb, var(--ink-panel-raised) 86%, #0c0d14);
+  border-color: color-mix(in srgb, var(--ink-violet) 38%, var(--line));
+}
+
+/* Workspace dialogs, drawers and menus inherit the ink-print texture and corner splatter
+   masks without altering modal button shadows, contrast, or white invoice/table surfaces. */
+:where(html[data-active-skin="ink-pulse"] body[data-page="workspace"]) :is(.ws-modal-back, .source-preview__backdrop) {
+  background: rgba(8, 9, 16, 0.72);
+  backdrop-filter: blur(5px);
+}
+
+:where(html[data-active-skin="ink-pulse"] body[data-page="workspace"]) .ws-modal {
+  position: relative;
+  isolation: isolate;
+  border: 1.5px solid color-mix(in srgb, var(--ink-violet) 52%, var(--line));
+  background-color: var(--ink-panel);
+  background-image:
+    linear-gradient(155deg, rgba(28, 31, 45, 0.8), rgba(15, 17, 26, 0.89)),
+    url("textures/panel-print-v1.webp");
+  background-position: center, 24% 34%;
+  background-size: auto, 520px 520px;
+  box-shadow: 6px 7px 0 #05060a, 0 26px 64px rgba(0, 0, 0, 0.56);
+}
+
+:where(html[data-active-skin="ink-pulse"] body[data-page="workspace"]) :is(.source-preview-layer > .compare-drawer.source-preview, .compare-drawer, .server-panel) {
+  isolation: isolate;
+  background-color: var(--ink-panel);
+  background-image:
+    linear-gradient(155deg, rgba(29, 32, 46, 0.88), rgba(16, 18, 28, 0.94)),
+    url("textures/panel-print-v1.webp");
+  background-position: center, 62% 28%;
+  background-size: auto, 520px 520px;
+}
+
+:where(html[data-active-skin="ink-pulse"] body[data-page="workspace"]) :is(.ws-modal-back--drawer > .ws-modal, .source-preview-layer > .compare-drawer.source-preview, .compare-drawer, .server-panel) {
+  border-top: 0;
+  border-right: 0;
+  border-bottom: 0;
+  border-left: 2px solid color-mix(in srgb, var(--ink-violet) 58%, var(--line));
+  box-shadow: -14px 0 44px rgba(0, 0, 0, 0.52);
+}
+
+:where(html[data-active-skin="ink-pulse"] body[data-page="workspace"]) :is(.ws-modal, .source-preview-layer > .compare-drawer.source-preview, .server-panel)::before,
+:where(html[data-active-skin="ink-pulse"] body[data-page="workspace"]) .ws-modal::after {
+  content: "";
+  position: absolute;
+  z-index: 0;
+  pointer-events: none;
+  -webkit-mask: url("textures/ink-splatter-atlas-v1.png") 0 0 / 200% 200% no-repeat;
+  mask: url("textures/ink-splatter-atlas-v1.png") 0 0 / 200% 200% no-repeat;
+}
+
+:where(html[data-active-skin="ink-pulse"] body[data-page="workspace"]) :is(.ws-modal, .source-preview-layer > .compare-drawer.source-preview, .server-panel)::before {
+  top: 0;
+  right: 0;
+  width: min(38%, 240px);
+  height: 108px;
+  opacity: 0.28;
+  background: linear-gradient(120deg, var(--ink-cyan), var(--ink-lime));
+  -webkit-mask-position: 100% 0;
+  mask-position: 100% 0;
+}
+
+:where(html[data-active-skin="ink-pulse"] body[data-page="workspace"]) .ws-modal::after {
+  bottom: 0;
+  left: 0;
+  width: min(36%, 220px);
+  height: 96px;
+  opacity: 0.24;
+  background: linear-gradient(110deg, var(--ink-violet), var(--ink-pink));
+  -webkit-mask-position: 0 100%;
+  mask-position: 0 100%;
+}
+
+:where(html[data-active-skin="ink-pulse"] body[data-page="workspace"]) :is(.ws-modal > *, .source-preview-layer > .compare-drawer.source-preview > *, .server-panel > *) {
+  position: relative;
+  z-index: 1;
+}
+
+:where(html[data-active-skin="ink-pulse"] body[data-page="workspace"]) :is(.ws-modal__head, .compare-drawer__head, .server-panel__head) {
+  background: linear-gradient(105deg, rgba(22, 24, 36, 0.72) 0 58%, rgba(56, 36, 108, 0.52) 100%);
+  border-bottom-color: color-mix(in srgb, var(--ink-violet) 38%, var(--line));
+}
+
+:where(html[data-active-skin="ink-pulse"] body[data-page="workspace"]) .ws-modal__body :is(.temporary-dropzone, .overview-notice, .settings-subblock) {
+  background: color-mix(in srgb, var(--ink-panel-raised) 82%, transparent);
+}
+
+:where(html[data-active-skin="ink-pulse"] body[data-page="workspace"]) :is(.ws-menu, .month-picker__popover, .col-picker__menu, .rail-tools-menu, .company-popover, .dir-sync-menu__list, .home-layout-menu) {
+  border-color: color-mix(in srgb, var(--ink-violet) 46%, var(--line));
+  background-color: var(--ink-panel);
+  background-image:
+    linear-gradient(155deg, rgba(29, 32, 46, 0.92), rgba(16, 18, 28, 0.96)),
+    url("textures/panel-print-v1.webp");
+  background-size: auto, 420px 420px;
+}
+
+:where(html[data-active-skin="ink-pulse"] body[data-page="workspace"]) .bank-drawer {
+  border-left: 2px solid color-mix(in srgb, var(--ink-violet) 58%, var(--line));
+  background-color: var(--ink-panel);
+  background-image:
+    linear-gradient(155deg, rgba(29, 32, 46, 0.9), rgba(16, 18, 28, 0.95)),
+    url("textures/panel-print-v1.webp");
+  background-size: auto, 520px 520px;
+}
+
+:where(html[data-active-skin="ink-pulse"] body[data-page="workspace"]) .rail-power {
+  border-color: color-mix(in srgb, var(--ink-violet) 50%, var(--line));
+  background: color-mix(in srgb, var(--ink-panel-raised) 88%, #0c0d14);
+  box-shadow: 2px 3px 0 #05060a;
+}
+
+:where(html[data-active-skin="ink-pulse"] body[data-page="workspace"]) :is(.overview-bank-nums, .settings-font-preview) {
+  background: color-mix(in srgb, var(--ink-panel-raised) 84%, transparent);
+  border-color: color-mix(in srgb, var(--ink-violet) 36%, var(--line));
+}
+
+@media (max-width: 640px) {
+  html[data-active-skin="ink-pulse"] body[data-page="workspace"]::before,
+  html[data-active-skin="ink-pulse"] body[data-page="workspace"]::after {
+    opacity: 0.12;
+  }
+
+  :where(html[data-active-skin="ink-pulse"] body[data-page="workspace"]) .home-workbench::before,
+  :where(html[data-active-skin="ink-pulse"] body[data-page="workspace"]) .home-workbench::after {
+    height: 44px;
+    opacity: 0.2;
+  }
+
+  :where(html[data-active-skin="ink-pulse"] body[data-page="workspace"]) :is(.ws-modal, .source-preview-layer > .compare-drawer.source-preview, .server-panel)::before,
+  :where(html[data-active-skin="ink-pulse"] body[data-page="workspace"]) .ws-modal::after {
+    height: 68px;
+    opacity: 0.14;
+  }
+}
+
+html[data-active-skin="ink-pulse"] body[data-page="workspace"] input:is([type="checkbox"], [type="radio"]) {
+  accent-color: var(--primary);
+}
+
+html[data-active-skin="ink-pulse"] body[data-page="workspace"] .document-table,
+html[data-active-skin="ink-pulse"] body[data-page="workspace"] .document-table th,
+html[data-active-skin="ink-pulse"] body[data-page="workspace"] .document-table td {
+  background: #ffffff;
+  color: #1f2328;
+  border-color: #cfd6dc;
 }

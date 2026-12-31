@@ -10,7 +10,6 @@ from typing import Any
 
 from invoice_hub.domain import RuntimePaths, TargetProfile
 
-
 DEFAULT_CONFIG_NAME = "config/app.local.json"
 
 

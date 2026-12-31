@@ -203,7 +203,7 @@ function renderOverview(data) {
   settingsRefs.overviewMonitorMeta.textContent = bridge?.running
     ? "PID " + (bridge.pid || "--") + " · " + (bridge.ready === false ? "等待就绪" : bridge.observer_active === false ? "周期兜底" : "文件事件已就绪")
     : app.text(bridge?.reason);
-  settingsRefs.overviewTarget.textContent = app.text(settings?.active_target_id || health?.target_id);
+  settingsRefs.overviewTarget.textContent = (settings?.active_target_id || health?.target_id) ? "已加载" : "未加载";
   settingsRefs.overviewMode.textContent = settings?.mode?.label || "重构版 localhost";
   settingsRefs.overviewLocalhost.textContent = localhost;
   settingsRefs.overviewHealth.innerHTML = health?.ok ? statusValue(`健康：${health.status || "ready"}`, "success") : statusValue("健康状态未读取", "warning");
@@ -2116,6 +2116,7 @@ app.connectEvents(settingsRefs.eventState, () => loadSettings("event"), { refres
     status: document.getElementById("settingsUpdateStatusText"),
     details: document.getElementById("settingsUpdateDetails"),
     checkBtn: document.getElementById("settingsCheckUpdateBtn"),
+    directDownloadBtn: document.getElementById("settingsDirectDownloadUpdateBtn"),
     downloadLink: document.getElementById("settingsDownloadUpdateLink"),
     installBtn: document.getElementById("settingsInstallUpdateBtn"),
   };
@@ -2166,21 +2167,44 @@ app.connectEvents(settingsRefs.eventState, () => loadSettings("event"), { refres
         { label: "最新版本", value: update.latest_version || "--" },
         { label: "发布时间", value: update.published_at || "--" },
         { label: "安装包大小", value: formatBytes(artifact?.size_bytes) },
-        { label: "SHA-256", html: `<code class="about-hash">${app.escapeHtml(artifact?.sha256 || "--")}</code>` },
+        ...(artifact?.sha256 ? [{ label: "安装包校验", html: '<button type="button" class="btn btn--ghost" data-copy-checksum>复制安装包校验值</button>' }] : []),
       ] : [];
       refs.details.hidden = rows.length === 0;
-      if (rows.length) renderRows(refs.details, rows);
+      if (rows.length) {
+        renderRows(refs.details, rows);
+        refs.details.querySelector("[data-copy-checksum]")?.addEventListener("click", async () => {
+          try {
+            await navigator.clipboard.writeText(artifact.sha256);
+            app.setBanner(settingsRefs.banner, "success", "已复制安装包校验值。");
+          } catch {
+            app.setBanner(settingsRefs.banner, "danger", "无法写入剪贴板，请检查权限。");
+          }
+        });
+      }
     }
 
     const platform = String(packageInfo?.platform || "");
-    if (refs.downloadLink) {
-      // Portable Windows releases are manually installed from a new ZIP. Link
-      // to the prerelease page, never directly to an asset or installer flow.
-      const releasePage = safeExternalHref(update?.release_notes_url);
-      refs.downloadLink.hidden = !(available && platform === "windows" && releasePage !== "#");
-      refs.downloadLink.href = releasePage;
+    const releasePage = safeExternalHref(update?.release_notes_url);
+    const canDirectDownload = available && (
+      typeof update?.can_direct_download === "boolean"
+        ? update.can_direct_download
+        : safeExternalHref(artifact?.url) !== "#"
+    );
+    const macBridge = typeof window !== "undefined" ? window.invoiceHubMac : null;
+    const canAutoInstall = available && (
+      update?.can_auto_install === true
+      || (platform === "macos" && Boolean(macBridge && typeof macBridge.installUpdate === "function") && Boolean(update?.sparkle_artifact))
+    );
+    if (refs.directDownloadBtn) {
+      // Hand the validated GitHub Release artifact URL to the OS default browser; never run installers in-app.
+      refs.directDownloadBtn.hidden = !canDirectDownload;
     }
-    if (refs.installBtn) refs.installBtn.hidden = !(available && platform === "macos");
+    if (refs.downloadLink) {
+      refs.downloadLink.hidden = !(available && releasePage !== "#");
+      refs.downloadLink.href = releasePage;
+      refs.downloadLink.textContent = canDirectDownload ? "查看发布页" : "前往下载";
+    }
+    if (refs.installBtn) refs.installBtn.hidden = !canAutoInstall;
   }
 
   function renderAbout(payload) {
@@ -2220,11 +2244,22 @@ app.connectEvents(settingsRefs.eventState, () => loadSettings("event"), { refres
       const update = payload?.update || {};
       aboutPayload = { ...(aboutPayload || {}), update };
       renderUpdate(update, aboutPayload.package);
+      const message = update.message || statusLabels[update.status] || "更新检查完成。";
       const tone = update.status === "available" ? "success" : (["offline", "invalid"].includes(update.status) ? "warning" : "info");
-      app.setBanner(settingsRefs.banner, tone, update.message || statusLabels[update.status] || "更新检查完成。");
+      app.setBanner(settingsRefs.banner, tone, message);
+      if (typeof showSettingsOperationNotice === "function") {
+        const noticeTitle = update.status === "available"
+          ? `发现新版本 v${update.latest_version || ""}`.trim()
+          : (update.status === "up_to_date" ? "当前已是最新版" : "更新检查已完成");
+        showSettingsOperationNotice(tone, noticeTitle, message);
+      }
     } catch (error) {
-      renderUpdate({ status: "offline", message: error.message || statusLabels.offline }, aboutPayload?.package);
-      app.setBanner(settingsRefs.banner, "warning", error.message || statusLabels.offline);
+      const message = error.message || statusLabels.offline;
+      renderUpdate({ status: "offline", message }, aboutPayload?.package);
+      app.setBanner(settingsRefs.banner, "warning", message);
+      if (typeof showSettingsOperationNotice === "function") {
+        showSettingsOperationNotice("warning", "更新检查未完成", message);
+      }
     } finally {
       busy = false;
       app.setBusy(refs.checkBtn, false);
@@ -2233,17 +2268,30 @@ app.connectEvents(settingsRefs.eventState, () => loadSettings("event"), { refres
 
   async function installMacUpdate() {
     if (busy || !refs.installBtn) return;
-    const bridge = window.invoiceHubMac;
-    if (!bridge || typeof bridge.installUpdate !== "function") {
-      app.setBanner(settingsRefs.banner, "warning", "当前窗口没有可用的 macOS 原生更新能力，请从官方网站下载。 ");
-      return;
-    }
+    const bridge = typeof window !== "undefined" ? window.invoiceHubMac : null;
     busy = true;
     app.setBusy(refs.installBtn, true, "准备中...");
     try {
-      await bridge.installUpdate();
+      if (bridge && typeof bridge.installUpdate === "function") {
+        await bridge.installUpdate();
+      } else {
+        // Delegate to the owned Tauri host updater endpoint when running in the desktop shell.
+        await app.api("/api/v1/update/install", { method: "POST", body: {} });
+        const message = "已提交安装更新请求，应用将验证安装包并自动重启。";
+        app.setBanner(settingsRefs.banner, "success", message);
+        if (typeof showSettingsOperationNotice === "function") {
+          showSettingsOperationNotice("success", "正在准备更新", message);
+        }
+      }
     } catch (error) {
-      app.setBanner(settingsRefs.banner, "danger", error.message || "无法启动 macOS 更新程序。");
+      const raw = String(error?.message || "");
+      const message = raw === "Update installation unavailable"
+        ? "当前窗口未启用自动安装更新，请点击“前往下载”从发行页获取安装包。"
+        : (raw || "无法启动更新安装程序。");
+      app.setBanner(settingsRefs.banner, "warning", message);
+      if (typeof showSettingsOperationNotice === "function") {
+        showSettingsOperationNotice("warning", "无法自动安装更新", message);
+      }
     } finally {
       busy = false;
       app.setBusy(refs.installBtn, false);
@@ -2255,16 +2303,51 @@ app.connectEvents(settingsRefs.eventState, () => loadSettings("event"), { refres
     app.setBusy(button, true, "打开中...");
     try {
       await app.api(`/api/v1/about/links/${encodeURIComponent(linkKey)}`, { method: "POST", body: {} });
-      app.setBanner(settingsRefs.banner, "success", "已交由系统默认浏览器打开。");
+      const message = linkKey === "download"
+        ? "安装包下载已交由系统默认浏览器打开。"
+        : "已交由系统默认浏览器打开。";
+      app.setBanner(settingsRefs.banner, "success", message);
+      if (typeof showSettingsOperationNotice === "function") {
+        showSettingsOperationNotice("info", linkKey === "download" ? "已开始下载" : "已在浏览器打开", message);
+      }
     } catch (error) {
-      app.setBanner(settingsRefs.banner, "warning", error.message || "无法打开系统默认浏览器。");
+      const message = error.message || "无法打开系统默认浏览器。";
+      app.setBanner(settingsRefs.banner, "warning", message);
+      if (typeof showSettingsOperationNotice === "function") {
+        showSettingsOperationNotice("warning", "打开链接失败", message);
+      }
     } finally {
       app.setBusy(button, false);
     }
   }
 
-  // Remote links use the host opener; the bundled website keeps same-tab navigation.
+  async function openLocalSettingsPage(pageKey, button, label) {
+    if (!button || button.disabled) return;
+    app.setBusy(button, true, "打开中...");
+    try {
+      await app.api("/api/v1/settings/open-local-page", { method: "POST", body: { page: pageKey } });
+      const message = `${label}已交由系统默认浏览器打开。`;
+      app.setBanner(settingsRefs.banner, "success", message);
+      if (typeof showSettingsOperationNotice === "function") {
+        showSettingsOperationNotice("info", `已打开${label}`, message);
+      }
+    } catch (error) {
+      const message = error.message || "无法打开系统默认浏览器。";
+      app.setBanner(settingsRefs.banner, "warning", message);
+      if (typeof showSettingsOperationNotice === "function") {
+        showSettingsOperationNotice("warning", "打开失败", message);
+      }
+    } finally {
+      app.setBusy(button, false);
+    }
+  }
+
+  // Remote links and bundled website open via the OS browser so embedded iframes never nest.
   if (refs.feedback && app.skinBypassRequested()) refs.feedback.href = "/workspace/settings?feedback=1&no_skin=1#about";
+  refs.website?.addEventListener("click", (event) => {
+    event.preventDefault();
+    openLocalSettingsPage("website", refs.website, "官方网站");
+  });
   refs.github?.addEventListener("click", (event) => {
     event.preventDefault();
     openAboutLink("github", refs.github);
@@ -2272,6 +2355,13 @@ app.connectEvents(settingsRefs.eventState, () => loadSettings("event"), { refres
   refs.changelog?.addEventListener("click", (event) => {
     event.preventDefault();
     openAboutLink("changelog", refs.changelog);
+  });
+  refs.directDownloadBtn?.addEventListener("click", () => {
+    openAboutLink("download", refs.directDownloadBtn);
+  });
+  refs.downloadLink?.addEventListener("click", (event) => {
+    event.preventDefault();
+    openAboutLink("releases", refs.downloadLink);
   });
   refs.checkBtn?.addEventListener("click", checkForUpdates);
   refs.installBtn?.addEventListener("click", installMacUpdate);
@@ -2444,6 +2534,26 @@ app.connectEvents(settingsRefs.eventState, () => loadSettings("event"), { refres
   refs.copySummaryBtn?.addEventListener("click", copyDiagnosticSummary);
   refs.healthBtn?.addEventListener("click", runConfigHealth);
   refs.exportBtn?.addEventListener("click", exportSupportPackage);
+  document.addEventListener("click", async (event) => {
+    const link = event.target?.closest?.('a[href="/backend"]');
+    if (!link || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    app.setBusy(link, true, "打开中...");
+    try {
+      await app.api("/api/v1/settings/open-local-page", { method: "POST", body: { page: "backend" } });
+      const message = "高级诊断页面已交由系统默认浏览器打开。";
+      setDiagnosticStatus("success", message);
+      app.setBanner(settingsRefs.banner, "success", message);
+      showSettingsOperationNotice("info", "已打开高级诊断", message);
+    } catch (error) {
+      const message = error.message || "无法打开系统默认浏览器。";
+      setDiagnosticStatus("warning", message);
+      app.setBanner(settingsRefs.banner, "warning", message);
+      showSettingsOperationNotice("warning", "打开失败", message);
+    } finally {
+      app.setBusy(link, false);
+    }
+  });
 
   const previousLoadSettings = loadSettings;
   loadSettings = async (reason = "initial") => {

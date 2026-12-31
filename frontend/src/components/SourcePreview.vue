@@ -5,17 +5,20 @@ import { ApiError, request } from "../api/client";
 import type { PreviewRef } from "../api/types";
 import { createPreviewJob } from "../api/preview";
 import { errorText } from "../format";
+import { acquireModalScrollLock } from "../scrollLock";
+import { vTooltip } from "../tooltip";
+import InvoicePreviewZoomStage from "./InvoicePreviewZoomStage.vue";
 
 // Directory selections and compare records share the homepage preview pipeline. Every source
 // format is preserved; preview-jobs re-validates target_id + invoice_key + source_path. Jobs
 // stay alive only while this panel is mounted, and recovery keeps the selected file/page.
 interface PreviewFile {
-  file_number: number; name: string; preview_type: string; page_count: number;
+  file_number: number; file_name?: string; name: string; preview_type: string; page_count: number;
   reason: string; page_url_template: string; text_url: string;
 }
 interface PreviewJob { job_id: string; keep_alive_url: string; idle_timeout_seconds: number; files: PreviewFile[] }
 
-const props = defineProps<{ label: string; preview: PreviewRef }>();
+const props = defineProps<{ label: string; preview: PreviewRef | { kind: "cost"; company_id: string; pricing_date: string; preview_ref: string } }>();
 const emit = defineEmits<{ close: [] }>();
 const viewActive = inject(VIEW_ACTIVE, ref(true));
 watch(viewActive, (active) => { if (!active) emit("close"); });
@@ -38,8 +41,16 @@ let imageRebuilds = 0;
 let textRebuilds = 0;
 let textController: AbortController | undefined;
 let keepAlive: ReturnType<typeof setInterval> | undefined;
+let releaseScrollLock: (() => void) | null = null;
 
 const file = computed(() => job.value?.files[fileIndex.value] ?? null);
+const kindLabel = computed(() => {
+  if ("kind" in props.preview) {
+    if (props.preview.kind === "bank_statement") return "对账单原件";
+    if (props.preview.kind === "receipt") return "回单原件";
+  }
+  return "原票";
+});
 const isOfd = computed(() => (file.value?.name || "").toLowerCase().endsWith(".ofd"));
 const visibleFiles = computed(() => (job.value?.files ?? []).slice(fileGroup.value * FILE_WINDOW, (fileGroup.value + 1) * FILE_WINDOW)
   .map((item, index) => ({ item, index: fileGroup.value * FILE_WINDOW + index })));
@@ -66,7 +77,12 @@ async function createJob(): Promise<void> {
   loading.value = true;
   error.value = "";
   try {
-    const created = await createPreviewJob<PreviewJob>(props.preview);
+    const ref = props.preview;
+    // Re-resolve the opaque capability on recovery too. The client never derives a file path.
+    const created = "kind" in ref && ref.kind === "cost"
+      ? await request<PreviewJob>(`/api/v1/companies/${encodeURIComponent(ref.company_id)}/cost-analysis/v2/ledger/preview-jobs`,
+        { method: "POST", body: { pricing_date: ref.pricing_date, preview_ref: ref.preview_ref }, timeoutMs: 60000 })
+      : await createPreviewJob<PreviewJob>(ref);
     if (mine !== generation) return;
     job.value = created;
     fileIndex.value = Math.max(0, Math.min(fileIndex.value, created.files.length - 1));
@@ -179,7 +195,7 @@ async function onImageError(): Promise<void> {
 
 watch(() => JSON.stringify(props.preview), () => {
   fileIndex.value = 0;
-  page.value = "kind" in props.preview ? props.preview.page : 1;
+  page.value = "page" in props.preview ? props.preview.page : 1;
   imageRebuilds = 0;
   textRebuilds = 0;
   job.value = null;
@@ -197,8 +213,13 @@ function onEscape(event: KeyboardEvent): void {
   }
 }
 
-onMounted(() => window.addEventListener("keydown", onEscape));
+onMounted(() => {
+  releaseScrollLock = acquireModalScrollLock();
+  window.addEventListener("keydown", onEscape);
+});
 onBeforeUnmount(() => {
+  releaseScrollLock?.();
+  releaseScrollLock = null;
   window.removeEventListener("keydown", onEscape);
   generation += 1;
   cancelText();
@@ -207,13 +228,20 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <aside ref="panel" class="compare-drawer source-preview" role="dialog" aria-modal="false" :aria-label="`${label} 原票`" @keydown.escape.stop.prevent="emit('close')">
-    <header class="compare-drawer__head">
-      <h3>原票 · {{ label }}</h3>
-      <button ref="closeButton" type="button" class="ws-tab__close" aria-label="关闭原票" @click="emit('close')">×</button>
-    </header>
+  <div class="source-preview-layer">
+    <div
+      class="source-preview__backdrop"
+      role="presentation"
+      aria-label="点击左侧遮罩关闭预览"
+      @click="emit('close')"
+    />
+    <aside ref="panel" class="compare-drawer source-preview" role="dialog" aria-modal="true" :aria-label="`${label} ${kindLabel}`" @keydown.escape.stop.prevent="emit('close')">
+      <header class="compare-drawer__head">
+        <h3>{{ kindLabel }} · {{ label }}</h3>
+        <button ref="closeButton" type="button" class="source-preview__close" :data-tooltip="`关闭${kindLabel}（Esc / 点击左侧遮罩）`" :aria-label="`关闭${kindLabel}`" @click="emit('close')">×</button>
+      </header>
     <p v-if="error" class="banner banner--error" role="alert">{{ error }}</p>
-    <p v-if="loading && !job" class="muted" aria-busy="true">正在准备原票…</p>
+    <p v-if="loading && !job" class="muted" aria-busy="true">正在准备{{ kindLabel }}…</p>
     <template v-if="job && file">
       <p class="muted">第 {{ fileIndex + 1 }} / {{ job.files.length }} 个源文件 · {{ file.name }}</p>
       <template v-if="job.files.length > 1">
@@ -238,8 +266,14 @@ onBeforeUnmount(() => {
         <button v-for="thumb in thumbnails" :key="`${fileIndex}-${thumb.page}`" type="button" :aria-pressed="thumb.page === page" :class="{ primary: thumb.page === page }" @click="choose(fileIndex, thumb.page)">第 {{ thumb.page }} 页</button>
       </div>
       <template v-if="file.preview_type === 'pages'">
-        <img class="source-preview__page" :src="pageUrl(file, page)" :alt="`${file.name} 第 ${page} 页`" @error="onImageError">
-        <div v-if="file.page_count > 1" class="actions">
+        <InvoicePreviewZoomStage
+          :src="pageUrl(file, page)"
+          :layer-url="/\.(pdf|ofd)$/i.test(file.file_name || file.name) && (file.page_url_template.startsWith('/api/v1/invoices/') || file.page_url_template.includes('/receipt-preview-jobs/') || file.page_url_template.includes('/bank/statement-preview-jobs/')) ? pageUrl(file, page) + '/layer' : undefined"
+          :alt="`${file.name} 第 ${page} 页`"
+          :reset-key="`${fileIndex}-${page}`"
+          @error="onImageError"
+        />
+        <div v-if="file.page_count > 1" class="actions source-preview__pager">
           <button type="button" :disabled="page <= 1" @click="choose(fileIndex, page - 1)">上一页</button>
           <span class="muted">{{ page }} / {{ file.page_count }}</span>
           <button type="button" :disabled="page >= file.page_count" @click="choose(fileIndex, page + 1)">下一页</button>
@@ -248,5 +282,6 @@ onBeforeUnmount(() => {
       <pre v-else-if="file.preview_type === 'text'" class="source-preview__text">{{ textLoading ? "正在读取…" : text || "原文为空。" }}</pre>
       <p v-else class="muted">{{ file.reason || "这个文件不能在页面里预览。" }}</p>
     </template>
-  </aside>
+    </aside>
+  </div>
 </template>

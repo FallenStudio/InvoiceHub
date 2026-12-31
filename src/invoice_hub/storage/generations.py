@@ -9,8 +9,8 @@ import shutil
 import threading
 import time
 import uuid
-from functools import lru_cache
 from contextlib import contextmanager
+from functools import lru_cache
 from pathlib import Path
 
 from invoice_hub.domain.models import utc_now_text
@@ -133,7 +133,7 @@ def parser_versions_stale(workspace: Path, source: Path, expected: dict[str, str
     return any(stored.get(key) != value for key, value in expected.items())
 
 
-def resolve(workspace: Path, source: Path, name: str, manifest: dict | None = None) -> Path:
+def resolve(workspace: Path, source: Path, name: str, manifest: dict | None = None, *, touch: bool = True) -> Path:
     if name not in FILES:
         raise ValueError("未知投影。")
     data = current(workspace, source) if manifest is None else manifest
@@ -148,11 +148,12 @@ def resolve(workspace: Path, source: Path, name: str, manifest: dict | None = No
         stamp = path.stat()
         if _digest(str(path), stamp.st_size, stamp.st_mtime_ns, stamp.st_ctime_ns) != data["files"][name]:
             raise ValueError("完整代际内容损坏。")
-        try:
-            # Refresh parent generation directory mtime as a lightweight last-used signal for LRU pruning.
-            os.utime(path.parent, None)
-        except OSError:
-            pass
+        if touch:
+            # Refresh the LRU signal for ordinary readers. A trace must leave even directory times alone.
+            try:
+                os.utime(path.parent, None)
+            except OSError:
+                pass
         return path
     return (Path(workspace) if name in SUMMARY + OPTIONAL else Path(source)) / name
 
@@ -407,15 +408,33 @@ def generation_usage(workspace: Path) -> dict:
     }
 
 
-def publish_exports(workspace: Path, source: Path, changed: tuple = COST + OPTIONAL) -> dict:
-    """Called under the profile lock after a deliberate manual edit of derived outputs."""
+def publish_exports(
+    workspace: Path,
+    source: Path,
+    changed: tuple = COST + OPTIONAL,
+    *,
+    stage_overrides: dict[str, Path] | None = None,
+    export_to_source: bool | None = None,
+) -> dict:
+    """Called under the profile lock after a deliberate manual edit of derived outputs.
+
+    Preserves ``previous["source_exported"]`` unless explicitly overridden so manual edits on
+    non-monitored local company folders publish a new workspace generation without writing
+    CSV/XLSX back into the unmonitored source directory.
+    """
     previous = current(workspace, source)
     if not previous:
         return {}
+    should_export = bool(previous.get("source_exported", True)) if export_to_source is None else bool(export_to_source)
+    overrides = stage_overrides or {}
     with candidate(workspace) as stage:
         for name in FILES:
-            path = ((Path(workspace) if name in SUMMARY + OPTIONAL else Path(source)) / name
-                    if name in changed else resolve(workspace, source, name, previous))
+            if name in overrides:
+                path = Path(overrides[name])
+            elif name in changed:
+                path = (Path(workspace) if name in SUMMARY + OPTIONAL else Path(source)) / name
+            else:
+                path = resolve(workspace, source, name, previous)
             if path.exists():
                 shutil.copyfile(path, stage / name)
         return publish(
@@ -424,5 +443,6 @@ def publish_exports(workspace: Path, source: Path, changed: tuple = COST + OPTIO
             stage,
             expected=previous["generation"],
             coverage=previous["coverage"],
+            export_to_source=should_export,
             parser_versions=previous.get("parser_versions") if isinstance(previous.get("parser_versions"), dict) else None,
         )

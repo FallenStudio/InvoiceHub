@@ -18,7 +18,11 @@ jobs:
   windows:
     name: Windows Python and release contracts
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
+    env:
+      PYTHONUNBUFFERED: "1"
+      INVOICE_HUB_PYTEST_TEST_TIMEOUT_SECONDS: "180"
+      INVOICE_HUB_PYTEST_SESSION_TIMEOUT_SECONDS: "2700"
     steps:
       - uses: actions/checkout@v7
         with:
@@ -132,6 +136,8 @@ jobs:
           -r requirements/lint-tools-py314.lock
       - name: Run ruff
         run: ruff check src tests scripts
+      - name: Run mypy on the scoped service modules
+        run: mypy
 
   rust:
     name: Tauri host Rust (${{ matrix.os }})

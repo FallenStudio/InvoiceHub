@@ -31,7 +31,7 @@ describe("opt-in public feedback", () => {
     api.mockResolvedValueOnce({ request_id: "job", state: "submitted", issue_number: 5, message: "已提交" });
     await view.get("form").trigger("submit"); await flushPromises();
     expect(api).toHaveBeenCalledWith("/api/v1/feedback", expect.objectContaining({ method: "POST", body: expect.objectContaining({ title: "合成建议", description: "合成描述", public_consent: true, include_environment: false }) }));
-    expect(dialog().querySelector("a")?.getAttribute("href")).toBe("https://github.com/lyc1126/InvoiceHub/issues/5");
+    expect(dialog().querySelector("a")?.getAttribute("href")).toBe("https://github.com/FallenStudio/InvoiceHub/issues/5");
   });
 
   it("keeps an unknown write locked and only queries its existing receipt", async () => {
@@ -67,11 +67,11 @@ describe("opt-in public feedback", () => {
     expect(button("确认公开并提交").disabled).toBe(true);
     expect(dialog().textContent).toContain("GitHub Issue");
     expect(dialog().querySelector("img")).toBeNull();
-    const issueLink = dialog().querySelector<HTMLAnchorElement>('a[href="https://github.com/lyc1126/InvoiceHub/issues/new"]');
+    const issueLink = dialog().querySelector<HTMLAnchorElement>('a[href="https://github.com/FallenStudio/InvoiceHub/issues/new"]');
     expect(issueLink).not.toBeNull();
     button("复制脱敏信息并打开 GitHub Issue").click(); await flushPromises();
     expect(writeText).toHaveBeenCalledWith(expect.stringContaining("系统架构：arm64"));
-    expect(openSpy).toHaveBeenCalledWith("https://github.com/lyc1126/InvoiceHub/issues/new", "_blank", "noopener,noreferrer");
+    expect(openSpy).toHaveBeenCalledWith("https://github.com/FallenStudio/InvoiceHub/issues/new", "_blank", "noopener,noreferrer");
     await view.findAll('input[type="checkbox"]')[0]!.setValue(true);
     expect(dialog().textContent).toContain("系统架构");
     expect(dialog().querySelector("pre")?.textContent).toContain("arm64");

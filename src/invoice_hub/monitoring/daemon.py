@@ -29,6 +29,29 @@ def _event_kind(path: Path, state: MonitorState) -> str | None:
     return None
 
 
+def _wait_for_stable_paths(paths: list[str], *, max_wait: float = 3.0, poll: float = 0.25) -> None:
+    """Wait briefly for newly created/written source files to stop changing size/mtime."""
+    targets = [Path(raw) for raw in paths if raw]
+    if not targets:
+        return
+    deadline = time.monotonic() + max_wait
+    previous: dict[str, tuple[int, int]] = {}
+    while time.monotonic() < deadline:
+        current: dict[str, tuple[int, int]] = {}
+        for path in targets:
+            try:
+                stat = path.stat()
+            except OSError:
+                continue
+            current[str(path)] = (int(stat.st_size), int(stat.st_mtime_ns))
+        if not current:
+            return
+        if previous and current == previous:
+            return
+        previous = current
+        time.sleep(poll)
+
+
 def _update_daemon_status(state: MonitorState, **updates) -> dict:
     """Keep each daemon status read/modify/write inside the profile lock."""
     with state.sync_write_lock():
@@ -89,17 +112,29 @@ def run_monitor(root_dir: Path, config_path: str | None, sync_interval_seconds: 
         observer_active = False
         try:
             if sys.platform == "darwin":
-                from invoice_hub.monitoring.polling_observer import PollingObserver as Observer
+                from invoice_hub.monitoring.polling_observer import (
+                    PollingObserver as Observer,
+                )
 
                 observer_name = "polling"
 
                 class FileSystemEventHandler:
                     pass
             else:
-                from watchdog.events import FileSystemEventHandler
-                from watchdog.observers import Observer
+                try:
+                    from watchdog.events import FileSystemEventHandler
+                    from watchdog.observers import Observer
 
-                observer_name = "native"
+                    observer_name = "native"
+                except ImportError:
+                    from invoice_hub.monitoring.polling_observer import (
+                        PollingObserver as Observer,
+                    )
+
+                    observer_name = "polling_fallback"
+
+                    class FileSystemEventHandler:
+                        pass
 
             class Handler(FileSystemEventHandler):
                 def on_any_event(self, event):  # type: ignore[no-untyped-def]
@@ -112,8 +147,8 @@ def run_monitor(root_dir: Path, config_path: str | None, sync_interval_seconds: 
                         path = Path(raw)
                         kind = _event_kind(path, state)
                         if kind:
+                            # Keep observer callbacks lock-free so sync_write_lock contention never blocks filesystem events.
                             event_queue.put((kind, str(path)))
-                            _update_daemon_status(state, last_event_at=utc_now_text(), last_event_path=str(path), last_event_kind=kind)
 
             observer = Observer()
             observer.schedule(Handler(), str(state.watch_dir), recursive=True)
@@ -131,6 +166,9 @@ def run_monitor(root_dir: Path, config_path: str | None, sync_interval_seconds: 
 
         next_periodic = time.time() + max(5, int(sync_interval_seconds))
         next_heartbeat = time.time() + 30
+        retry_delays = (2.0, 4.0, 8.0)
+        pending_retry_at: float | None = None
+        retry_attempt = 0
         while not stop_requested and not state.stop_requested():
             drained: list[tuple[str, str]] = []
             try:
@@ -143,11 +181,35 @@ def run_monitor(root_dir: Path, config_path: str | None, sync_interval_seconds: 
             if drained:
                 kinds = {kind for kind, _path in drained}
                 paths = sorted({path for _kind, path in drained})
+                last_kind, last_path = drained[-1]
+                _update_daemon_status(state, last_event_at=utc_now_text(), last_event_path=last_path, last_event_kind=last_kind)
+                _wait_for_stable_paths(paths)
                 trigger = "manual_edit" if kinds == {"manual_edit"} else "event_sync"
-                synchronizer.run_sync(trigger, force=False, event_paths=paths)
+                sync_result = synchronizer.run_sync(trigger, force=False, event_paths=paths)
+                if sync_result.get("ok"):
+                    pending_retry_at = None
+                    retry_attempt = 0
+                elif retry_attempt < len(retry_delays):
+                    pending_retry_at = time.monotonic() + retry_delays[retry_attempt]
+                    retry_attempt += 1
+                else:
+                    pending_retry_at = None
+            elif pending_retry_at is not None and time.monotonic() >= pending_retry_at:
+                sync_result = synchronizer.run_sync("event_sync", force=False)
+                if sync_result.get("ok"):
+                    pending_retry_at = None
+                    retry_attempt = 0
+                elif retry_attempt < len(retry_delays):
+                    pending_retry_at = time.monotonic() + retry_delays[retry_attempt]
+                    retry_attempt += 1
+                else:
+                    pending_retry_at = None
             now = time.time()
             if now >= next_periodic:
-                synchronizer.run_sync("periodic_sync", force=False)
+                sync_result = synchronizer.run_sync("periodic_sync", force=False)
+                if sync_result.get("ok"):
+                    pending_retry_at = None
+                    retry_attempt = 0
                 next_periodic = now + max(5, int(sync_interval_seconds))
             if now >= next_heartbeat:
                 repo.append_event("monitor.heartbeat", {"target_id": profile.id, "pid": state.lock_pid()})

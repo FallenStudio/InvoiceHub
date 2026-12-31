@@ -278,3 +278,50 @@ def test_company_refresh_close_records_cancellation_without_deadlock(env):
     closer.join(timeout=5.0)
     status = refresh.status(company_id)
     assert status["directories"]["issued_invoice_dir"]["status"] == "cancelled"
+
+
+def test_company_refresh_incremental_vs_full_mode_and_bridge_rebuild_body(env):
+    def _wait_refresh(client: TestClient, company_id: str) -> dict:
+        final = client.get(f"/api/v1/companies/{company_id}/refresh-data").json()
+        deadline = time.monotonic() + 15.0
+        while final["status"] in ("queued", "running") and time.monotonic() < deadline:
+            time.sleep(0.05)
+            final = client.get(f"/api/v1/companies/{company_id}/refresh-data").json()
+        return final
+
+    app, client, tmp_path = env
+    root = tmp_path / "客户资料" / "全量测试公司"
+    (root / "成本发票").mkdir(parents=True)
+    (root / "成本发票" / "one.xml").write_text(
+        _xml_invoice("10000000000000000088", "供应全量", "全量测试公司", [("12E", "1", "100.00", "13.00", "钢筋")]),
+        encoding="utf-8",
+    )
+    company_id = _register_company(client, root)
+    _wait_refresh(client, company_id)
+
+    # First explicit incremental refresh on a fresh dir reports done cleanly, and another incremental stays fresh.
+    inc1 = client.post(
+        f"/api/v1/companies/{company_id}/refresh-data",
+        json={"keys": ["cost_invoice_dir"], "mode": "incremental"},
+        headers=SAME_ORIGIN,
+    ).json()
+    assert inc1["status"] in {"queued", "running", "completed"}
+    inc_done = _wait_refresh(client, company_id)
+    assert inc_done["status"] == "completed"
+    assert inc_done["directories"]["cost_invoice_dir"]["status"] in {"done", "fresh"}
+
+    # Full rebuild mode forces re-parse even when directory is already fresh.
+    full = client.post(
+        f"/api/v1/companies/{company_id}/refresh-data",
+        json={"keys": ["cost_invoice_dir"], "mode": "full"},
+        headers=SAME_ORIGIN,
+    ).json()
+    assert full["status"] in {"queued", "running", "completed"}
+    full_done = _wait_refresh(client, company_id)
+    assert full_done["status"] == "completed"
+    assert full_done["directories"]["cost_invoice_dir"]["status"] == "done"
+
+    # Active monitored rebuild also accepts JSON body {"mode": "full"}.
+    rebuild = client.post("/api/v1/bridge/rebuild", json={"mode": "full"}, headers=SAME_ORIGIN)
+    assert rebuild.status_code == 200
+    assert rebuild.json()["ok"] is True

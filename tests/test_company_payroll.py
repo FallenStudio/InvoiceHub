@@ -11,7 +11,13 @@ from pathlib import Path
 import pytest
 from openpyxl import Workbook
 
-from invoice_hub.services.company_payroll import PayrollError, mask_id, mask_name, read_payroll, save_confirmed
+from invoice_hub.services.company_payroll import (
+    PayrollError,
+    mask_id,
+    mask_name,
+    read_payroll,
+    save_confirmed,
+)
 from test_company_views import _company, _tree, app, client  # noqa: F401  (fixtures)
 
 TOP = ["费款所属期", "险种", "应缴费额合计", "单位部分", None, None, None, None, "个人部分", None, None, None, None]
@@ -172,7 +178,8 @@ def test_a_confirmed_month_is_accrued_by_the_generated_draft(tmp_path: Path):
     from openpyxl import load_workbook
 
     from invoice_hub.services.company_vouchers import generate_draft
-    from test_bank_vouchers import PURCHASE, SALE, _company as bank_company
+    from test_bank_vouchers import PURCHASE, SALE
+    from test_bank_vouchers import _company as bank_company
 
     company = bank_company(tmp_path, invoices=[PURCHASE, SALE])
     body = {"from": "2026-07", "to": "2026-08", "month_end": False, "confirm": True}
@@ -183,7 +190,7 @@ def test_a_confirmed_month_is_accrued_by_the_generated_draft(tmp_path: Path):
     generate_draft(company, body)
     ws = load_workbook(company / "做账草稿" / "凭证草稿_2026-07_2026-08.xlsx")["凭证审核"]
     header = [cell.value for cell in ws[1]]
-    rows = [dict(zip(header, row)) for row in ws.iter_rows(min_row=2, values_only=True)]
+    rows = [dict(zip(header, row, strict=False)) for row in ws.iter_rows(min_row=2, values_only=True)]
     accrual = [row for row in rows if "社保" in str(row["摘要"] or "") and row["月份"] == "2026-08"]
     assert accrual and sum(float(row["贷方金额"] or 0) for row in accrual) == pytest.approx(1812.53)
 
@@ -252,6 +259,7 @@ def test_payroll_refuses_linked_tax_inputs_without_touching_target(tmp_path, lin
 def test_payroll_confirmation_waits_for_draft_generation_lock(tmp_path, monkeypatch):
     from concurrent.futures import ThreadPoolExecutor
     from threading import Event
+
     from invoice_hub.services import company_payroll
     from invoice_hub.services.company_vouchers import _EXPORT_LOCK
 
