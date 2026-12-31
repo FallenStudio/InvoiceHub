@@ -852,7 +852,7 @@ Windows验包测试中的假凭据在运行时拼接：保持生成文件的扫�
 | `Preview.java::checkGlyphs`、`StaticLoggerBinder` | OFDRW 会吞掉局部绘制异常或省略 null cmap 字形；`getAllLayer()` 已含模板；预检查使用与上游 AWTMaker 相同的 UTF-16/CGTransform 索引，拒绝未映射补充平面字符并阻断绘制告警，避免已知残缺 PNG 冒充成功 | 缺失字形负向、分区中文/金额/图形像素检查 |
 | `build_ofd_preview.py`、`COMPONENT_SOURCE_FINGERPRINT` | Java 代码/依赖不在 Python wheel 内，但需要进入核心构建身份；固定输入 SHA、核心源码指纹、组件文件哈希与外层 runtime manifest 分层绑定 | 源码指纹与篡改 JAR 契约，完整/精简 PNG 对比 |
 
-2026-09-08 本附录与开发架构总入口统一以 `main` 的 PR #20 合并提交为产品实现及后续发行源码基线，精确身份见 [分支记录](../BRANCH_STATUS.md)；下文旧分支名只记录来源，不能再作为并行真值。源码 CI 不替代平台成品验收。
+本附录与[架构总图](../DEVELOPMENT_ARCHITECTURE.md)统一以 `main` 的 PR #39 合并提交为开发实现与稳定发布基线。旧分支名只记录来源。构建提交与合并提交的关系见[分支记录](../BRANCH_STATUS.md)。
 
 2026-09-08 `MonitorState.read_status` 不得持完整 sync 锁，否则 `MonitorBridge.stop` 在请求停止与开始超时前就被长汇总阻断；改为独立状态文件短锁，写入固定 sync -> status 顺序，保留 Windows 原子替换互斥。`test_monitoring.py` 覆盖长锁下状态读取、停止请求与超时可达，以及原有跨进程同步写入串行化。
 

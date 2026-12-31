@@ -26,7 +26,7 @@ InvoiceHub 是一个开源的本地优先多公司发票与财务工作台。登
 
 **源文件始终留在自己的电脑里，整理出来的结果随时拿得走。**
 
-> **版本边界说明：** 当前 GitHub Releases 公开下载版本仍为 [`v1.0.0`](https://github.com/FallenStudio/InvoiceHub/releases/tag/v1.0.0)。下方 `v1.2.0` 功能说明与新界面截图来自当前 `v1.2.0` 候选分支的隔离合成预览，正在等待隐私与二进制路径收口及双平台成品重打验收，尚未发布 `v1.2.0` 正式安装包。
+> **下载版本**　当前公开下载为 [v1.0.0](https://github.com/FallenStudio/InvoiceHub/releases/tag/v1.0.0)。下方介绍已合入主线的 v1.2.0，截图使用隔离的合成数据。新版下载开放前，请继续使用下方的 v1.0.0 链接。
 
 <p align="center">
   <img src="docs/screenshots/invoicehub-workspace-home.png" alt="InvoiceHub v1.2.0 极简细线公司总览与五柱工作区导航（脱敏示例预览）" width="100%" />

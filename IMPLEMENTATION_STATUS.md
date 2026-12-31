@@ -1,6 +1,6 @@
 # InvoiceHub 实现状态
 
-**2026-12-31 银行流水跨期核对**　逐笔流水接口将期初差异传给账户、后一期起始月与范围合计。跨月对账单的其他月份继续单独核对。已用合成 PDF 验证，双端候选须重建。详见[发版验收](docs/release/RELEASE_READINESS.md)。
+**2026-12-31 银行流水跨期核对**　逐笔流水接口将期初差异传给账户、后一期起始月与范围合计。跨月对账单的其他月份继续单独核对。已用合成 PDF 验证，并对重建的两端成品分别复核了包内银行流水逻辑。详见[发版验收](docs/release/RELEASE_READINESS.md)。
 
 **2026-12-30 打包二进制路径脱敏门禁、全仓迁至 `FallenStudio` 与 README/13 图刷新**　在[候选分支](docs/BRANCH_STATUS.md)按所有者授权协同 Codex 完成 [REL-PRIVACY-01](docs/PRODUCT_BACKLOG.md#rel-privacy-01) 核心代码收口：① 扩展 `src/invoice_hub/release/content_scan.py` 支持 `CARGO_ENCODED_RUSTFLAGS` 路径重映射与项目可执行文件（含 UTF-16LE）/字节码/ZIP 二进制宿主路径扫描，接入 macOS 与 Windows 打包、验包脚本及双端 Workflows，强制 `-B` 禁止生成内嵌 Python `.pyc` 并在验包期 fail closed；② 将全部 42 个活跃源码、更新白名单、反馈中继、官网、前端、macOS、测试及 `NOTICE` 迁至 `FallenStudio/InvoiceHub` 与 `fallenstudio.github.io` 并重建 `web/static/app/`，确认保留 `WS-18` 自愿赞赏离线资源；③ 重写 `README.md` 并刷新/新增共 13 张 `2880×1800` 零元数据脱敏截图，随后清理本地 staging 并净化未推送重构历史。全新双平台成品重打与真机验收仍待执行，候选继续冻结。
 
@@ -12,7 +12,7 @@
 
 **2026-12-30 候选版三方走查**　在[本地工作区重构分支](docs/BRANCH_STATUS.md)上，首页跨期提醒按原清单定位，日历默认地区跟随当前公司。总览按所选期间末月打开独立月度核对，抵扣情况直达清单。一致性页分列错放文件、待核实目录和银行提示，缺资料不显示通过。电税区分缺少清单和明确零异常，回执说明本机影响，知识库显示政策候选。五种外观原色、接口版本与业务计算不变。见[三方评审及后续验收](docs/PRODUCT_BACKLOG.md#ux-review-120)。候选继续冻结。
 
-**开发线版本**　[版本源](src/invoice_hub/version.py)已于 2026-12-29 独立升版至 `1.2.0 / stable`。公开下载仍为 v1.0.0，双端成品、手工更新源与 Pages 状态见[发版准备](docs/release/RELEASE_READINESS.md)。
+**主线版本**　[版本源](src/invoice_hub/version.py)为 `1.2.0 / stable`。开发实现与稳定发布基线同为 [`main` 的 PR #39 合并提交](docs/BRANCH_STATUS.md#v120-baseline)。详见[发版记录](docs/release/RELEASE_READINESS.md)。
 
 **2026-12-30 视觉去 AI 味升级、脱敏收口、银行回单分页/409 全锁与首页多布局日程/截止工作台**　在 `codex/v1.2-ux-redesign`（精确提交见[分支与提交](docs/BRANCH_STATUS.md)）继续落地：① 保持 5 套皮肤原色不变，重构公司总览与银行摘要为极简细线台账，新增「设置 › 界面与偏好」系统正文字体/字号调节、重设计左下角硬件风格电源开关、全站显式属性动效与桌面左栏 `v-tooltip` 右侧防遮挡定位；② 彻底清除已跟踪源码/测试/构建产物中的真实示例字样（旧未推送历史提交与忽略暂存目录待授权净化），补齐银行回单服务端分页（支持超 100/200 条与按月独立计数）、`409 BANK_SNAPSHOT_STALE` 全入口锁死及 `390px/786px` 窄屏容器边界；③ 上线左上角 `hi.` 单击清空标签页（带 7 秒撤销）与双击刷新协同，移除旧公司启动卡并重构首页工作台——支持空标签顶栏 4 款单实例保草稿布局（`待办在左 / 日历在左 / 上下排列 / 周历嵌入`）、可拖拽 12px 分割条，以及协同 Codex `gpt-6.3-astra (max)` 落地的独立 SQLite（`home_tasks.sqlite3`）日/周/月/年 Notion 风格 Markdown 待办、渐进式日程确认与截止日期/时刻、精确本地划去时刻、跨周期「截止提醒」细线区、一键「延至明天」、`restore_token` 原记录撤销及 12366 办税日历三态标记与多行征期自动清洗。已通过 `vue-tsc`、45 组 339 项 Vitest、169 项后端/契约/文档 pytest、Ruff、隔离实机 Chrome E2E 与 `18769` 多轮实屏走查；下一步交由 Codex Desktop 开展多角色产品/财税评审，确认并授权历史净化后推进合入 `main` 与双平台重打包。
 
@@ -28,7 +28,7 @@
 
 [文档导航](docs/README.md) · [开发顺序](docs/PRODUCT_BACKLOG.md#next-delivery) · [分支与提交](docs/BRANCH_STATUS.md) · [验收缺口](docs/MIGRATION_GAP_CHECKLIST.md) · [变更日志](CHANGELOG.md)
 
-**截至 2026-12-29，公开下载版本仍为 v1.0.0；开发线 [版本源](src/invoice_hub/version.py) 已升版至 `1.2.0 / stable`。** 下表按代码所在位置区分进度。目标版本见[开发顺序](docs/PRODUCT_BACKLOG.md#next-delivery)，提交与工作区见[分支记录](docs/BRANCH_STATUS.md)，历次验证见[变更日志](CHANGELOG.md)。
+下表区分各版已包含的功能。目标版本见[开发顺序](docs/PRODUCT_BACKLOG.md#next-delivery)，提交与工作区见[分支记录](docs/BRANCH_STATUS.md)，历次验证见[变更日志](CHANGELOG.md)。
 
 <a id="agent-status"></a>
 
@@ -36,13 +36,15 @@
 
 | 所在版本 | 可用范围 |
 |---|---|
-| v1.0.0 与本地 `main` | 不含网关和「Agent 与 MCP」设置 |
-| 本地集成线 N2（含 N0、N1） | 已实现本机 MCP 与 CLI、配对与吊销、读取授权、脱敏、三客户端配置、事件订阅与审计。工作区有设置、全局审批和活动面板。税务工具包括六项查询和两项需人工批准的提案 |
-| 统一集成线 N3（合流 `month-review-import`、`fix-deduction-dimensions`、`agent-preset-tasks` 与 `TAX-06`） | 汇合 29 项工具（15 项基础查询含 `bank_layout_preview`、1 项事件等待、9 项税务工具含 `invoicehub.get_tax_calendar`、[4 项只读预制任务](docs/AGENT_ACCESS_DESIGN.md#presets)）、设置页发起与回执、客户端配置检测/更新（`refresh`）、网关重启后工具目录刷新，以及 [TAX-06](docs/TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md#tax-06-prompts-and-qa-design) 5 个只读财税 MCP Prompts、双路检索 `SKILL.md` 三代兼容与「试试这样用」一键复制引导 |
+| v1.0.0 | 不含网关和「Agent 与 MCP」设置 |
+| v1.2.0 主线（源于 N0 至 N2） | 已实现本机 MCP 与 CLI、配对与吊销、读取授权、脱敏、三客户端配置、事件订阅与审计。工作区有设置、全局审批和活动面板。税务工具包括六项查询和两项需人工批准的提案 |
+| v1.2.0 主线（源于 N3） | 汇合 29 项工具（15 项基础查询含 `bank_layout_preview`、1 项事件等待、9 项税务工具含 `invoicehub.get_tax_calendar`、[4 项只读预制任务](docs/AGENT_ACCESS_DESIGN.md#presets)）、设置页发起与回执、客户端配置检测/更新（`refresh`）、网关重启后工具目录刷新，以及 [TAX-06](docs/TAX_KNOWLEDGE_BASE_AND_MCP_DESIGN.md#tax-06-prompts-and-qa-design) 5 个只读财税 MCP Prompts、双路检索 `SKILL.md` 三代兼容与「试试这样用」一键复制引导 |
 
 [如何配对](docs/AGENT_ACCESS_DESIGN.md#connect) · [三款客户端各测到哪一步](docs/AGENT_ACCESS_DESIGN.md#client-acceptance) · [待验场景](docs/MIGRATION_GAP_CHECKLIST.md#agent-gaps)。通用 L1/L2 写工具、真实账套与系统操作均未开放。
 
 ## v1.0.0 之后的开发增量
+
+下列日期记录保留开发时的分支和验收范围。各项合入状态以[分支记录](docs/BRANCH_STATUS.md)为准。
 
 2026-12-24 [WS-17](docs/PRODUCT_BACKLOG.md#ws-17) 在统一集成线 `codex/n3-unified-integration` 落地发票 10 字段待核对核对闭环与公司级「一致性」中心：全本地公司发票目录开放宽屏左右分栏核对弹窗（原票对照 + 10 字段补录 + 任意两项金额自动推算 + 法定税率采纳 + 三项守恒校验 + 轻量同步成本校验表 + 一键恢复原始识别，非监控目录零写源目录、远程来源保持只读，Excel 自动同步继续维持 3 字段边界）；「一致性」模块面向任意已登记公司开放，聚合全目录待核对发票、银行流水一致性（余额断链/跨月连续性/页脚/重复/未识别版式）、同票多格式差异与属期目录状态。仅隔离合成数据与本机联调预览验证，尚未重启外部常驻 `18766` 后端进程，未推远端或合入 `main`。
 
