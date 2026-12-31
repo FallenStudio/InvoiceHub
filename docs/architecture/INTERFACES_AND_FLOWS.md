@@ -1705,6 +1705,8 @@ sequenceDiagram
 
 ### 6.13 About、更新检查与安装
 
+v1.2.0 客户端检查 `updates/stable/manual.json`，按平台选择 ZIP 或 DMG，由用户确认后在系统浏览器中手工下载。`latest.json` 同步提供 Windows 旧格式。旧版 v1.0.0 固定使用原域名，需直接访问发布页。下图中的安装分支仅适用于启用宿主安装的配置。详见[更新体系](../release/UPDATE_SYSTEM.md)。
+
 ```mermaid
 sequenceDiagram
     participant UI as 设置/About
@@ -1716,12 +1718,12 @@ sequenceDiagram
     API-->>UI: 本地版本、包、构建和缓存状态
     UI->>API: POST /api/v1/update/check {force}
     API->>Feed: 公共检查可 If-None-Match；Tauri approval 不带该头，3s connect/5s total，最多 256KB
-    Feed-->>API: 公共检查可 304/latest.json；Tauri approval 仅接受 fresh 200 latest.json
+    Feed-->>API: 公共检查可用 304 或 manual.json，安装授权要求最新 200 响应
     API->>API: 白名单、schema、版本、契约、受影响平台 package ID/core build 校验
     API-->>UI: up_to_date / available / offline / invalid / unsupported
-    alt Windows
-        UI->>Platform: 用户下载并校验 ZIP，另解压，桌面沿用用户状态，独立 core 可导入设置
-    else Tauri host
+    alt 手工下载
+        UI->>Platform: 通过浏览器下载并校验 ZIP 或 DMG，用户备份后手工替换
+    else 启用安装的 Tauri host
         API->>Platform: `update_check` 取得 host 验证候选（只回传版本）
         API->>API: 仅版本完全一致时授予内存 approval
         UI->>API: `POST /api/v1/update/install` `{}`

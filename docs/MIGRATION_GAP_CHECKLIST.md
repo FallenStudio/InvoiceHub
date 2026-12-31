@@ -478,7 +478,7 @@ WS-01—07 登记这份清单时仅有合成资料验证。验收后逐项勾选
 - [ ] 含官网入口的新安装包与 Windows/macOS 桌面壳交互验收：本轮已产生 Mac 候选但尚未完成壳交互 smoke，Windows 同源候选由用户交付、本机仅做静态验包；不能把候选构建替代双平台成品验收。
 - [x] 官网内容补充：预览/打印/项目明细、自适应单据、OCR/做账状态与概念税率换算；五层票据展开和功能动效，仅使用合成数据。13 项 Node 检查通过。
 - [ ] 浏览器实际 DOM 交互、桌面/手机截图和画布像素验收：本轮浏览器访问未获许可，未执行。
-- [ ] 官网部署：本轮未请求上线，不修改 GitHub Pages、Release 或 `updates/` Feed。
+- [x] [官网](https://fallenstudio.github.io/InvoiceHub/)已部署。2026-12-31 在 macOS 无头 Chrome 从「开始使用」进入 GitHub，确认 Windows ZIP 和 macOS DMG 的下载入口。
 
 ## 公开历史净化
 
@@ -527,7 +527,7 @@ WS-01—07 登记这份清单时仅有合成资料验证。验收后逐项勾选
 
 ## 发布缺口
 
-2026-12-31 维护者确认 [v1.2.0 候选](BRANCH_STATUS.md#v120-baseline)的 Windows ZIP 和 macOS DMG 实机点验通过。详细覆盖范围见[发版验收](release/RELEASE_READINESS.md)。下列签名、自动更新和分项实测仍各自跟踪，[22 项业务复核](release/RELEASE_READINESS.md#open-22)仍需按授权副本逐项留证。
+2026-12-31 维护者确认 [v1.2.0](BRANCH_STATUS.md#v120-baseline)的 Windows ZIP 和 macOS DMG 实机点验通过。详细覆盖范围见[发版验收](release/RELEASE_READINESS.md)。下列签名、自动更新和分项实测仍各自跟踪，[22 项业务复核](release/RELEASE_READINESS.md#open-22)仍需按授权副本逐项留证。
 
 v1.0.0 的离线验包通过。2026-12-03 的带 quarantine 样本被 Gatekeeper 拒绝，LaunchServices 返回 0，未得到隔离 health 或启动探针。monitor 与结构化退出仍待验证，历史缺口保持未勾选。
 
@@ -536,7 +536,8 @@ v1.0.0 的离线验包通过。2026-12-03 的带 quarantine 样本被 Gatekeeper
 
 - [ ] Windows 10/11 x64 NSIS 安装器与新的公开构建/签名证据。
 - [ ] macOS 13+ arm64 DMG、更新归档、Developer ID、Hardened Runtime、公证、staple、quarantine 与升级证据。
-- [ ] 同仓库 GitHub Pages 更新 Feed、真实资产签名、源码归档、SBOM、收据与最终 provenance 闭环。
+- [x] [v1.2.0 公开下载复验](release/RELEASE_READINESS.md)覆盖双端、对应源码、校验文件、SBOM 和收据。两份手工更新元数据成对校验。
+- [ ] Windows 原生浏览器直下复核。签名安装更新仍需真实签名、平台验签及安装恢复证据。
 - [ ] 每个平台最终 RC 一次安装、启动、目录选择、托盘、合法/篡改更新与 monitor 停止烟测。
 
 ## 不在当前范围

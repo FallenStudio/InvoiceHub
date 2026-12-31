@@ -20,7 +20,7 @@
 
 ## 想接入 WorkBuddy、Codex 或 Claude Code
 
-**下载的 v1.0.0 没有「Agent 与 MCP」设置。** 使用开发版时，先查[当前版本支持哪些功能](../IMPLEMENTATION_STATUS.md#agent-status)。有该设置即可看[配对与自检](AGENT_ACCESS_DESIGN.md#connect)，有「预制任务」再试[四项只读任务](AGENT_ACCESS_DESIGN.md#presets)。
+v1.2.0 在「设置 → 连接与识别 → Agent 与 MCP」提供[配对与自检](AGENT_ACCESS_DESIGN.md#connect)和[四项只读任务](AGENT_ACCESS_DESIGN.md#presets)。v1.0.0 没有该入口。详见[版本范围](../IMPLEMENTATION_STATUS.md#agent-status)。
 
 已配对但没收到结果？查看[连接排障](AGENT_ACCESS_DESIGN.md#client-troubleshooting)和[升级后重连](AGENT_ACCESS_DESIGN.md#client-update)。
 

@@ -2,7 +2,7 @@
 
 [文档导航](README.md) · [配对](#connect) · [四项任务](#presets) · [升级](#client-update) · [排障](#client-troubleshooting) · [客户端实测](#client-acceptance) · [技术说明](#technical)
 
-**先确认版本。** v1.0.0 安装包没有此入口。开发版提供本机配对和只读查询，四项预制任务与配置更新只在[独立联调工作树](../IMPLEMENTATION_STATUS.md#agent-status)中提供。客户端和它使用的模型会收到你授权的内容。
+**先确认版本。** v1.2.0 包含本机配对、只读查询、四项预制任务和配置更新。v1.0.0 安装包没有此入口。请先核对[版本支持范围](../IMPLEMENTATION_STATUS.md#agent-status)。客户端和它使用的模型会收到你授权的内容。
 
 <a id="connect"></a>
 

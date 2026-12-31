@@ -1,0 +1,30 @@
+{
+  "artifacts": {
+    "windows-x86_64-portable": {
+      "core_build_id": "2caf2dd74c8bd0ebfde170855ef208a32c7e3dfc4a5381d901abfe581860af6c",
+      "package_id": "com.invoicehub.windows.x86_64.portable",
+      "receipt": {
+        "sha256": "7af344a7682c77523d7a8cd7f9b8ebb55f8613c4667647da5416293f0ed64c40",
+        "url": "https://github.com/FallenStudio/InvoiceHub/releases/download/v1.2.0/InvoiceHub-v1.2.0-windows-x64-portable.build-receipt.json"
+      },
+      "sha256": "7e027188d16a69cc49cf639e9d9535f1a3580397010d280e0fc031bdb4bc98e6",
+      "size_bytes": 148399171,
+      "source_commit": "a9387a02f182e79dc374ea1e333b489ba7b844db",
+      "url": "https://github.com/FallenStudio/InvoiceHub/releases/download/v1.2.0/InvoiceHub-v1.2.0-windows-x64-portable.zip"
+    }
+  },
+  "channel": "stable",
+  "latest_version": "1.2.0",
+  "minimum_api_contract": "2026-08-02-release-update-v1",
+  "published_at": "2026-12-31T07:58:45Z",
+  "release_notes_url": "https://github.com/FallenStudio/InvoiceHub/releases/tag/v1.2.0",
+  "schema_version": 1,
+  "scope": "windows-only",
+  "source": {
+    "core_build_id": "2caf2dd74c8bd0ebfde170855ef208a32c7e3dfc4a5381d901abfe581860af6c",
+    "sha256": "e8fa6e7f7d8f0e77d0be3d64e58afa0cd87cac47667992ce783bb488e1f5f5da",
+    "source_commit": "a9387a02f182e79dc374ea1e333b489ba7b844db",
+    "tag": "v1.2.0",
+    "url": "https://github.com/FallenStudio/InvoiceHub/releases/download/v1.2.0/InvoiceHub-v1.2.0-source.tar.gz"
+  }
+}

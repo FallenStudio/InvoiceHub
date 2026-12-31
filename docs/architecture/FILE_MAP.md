@@ -868,6 +868,7 @@
 - `src/invoice_hub/storage`：文件真值读写与 SQLite 任务/事件
 - `src/invoice_hub/bank`：银行对账单/回单适配器、勾稽、回单匹配、建议分录、脱敏底稿，以及参考凭证草稿与捷锐导入文件（只读源文件与 `凭证/`，命令行入口）
 - `src/invoice_hub/release`：发布构建与验收辅助
+- `updates/stable/` 保存成对生成的手工下载元数据。安装包只放在 GitHub Releases。
 - `web`：模板与静态资源；`web/static/app/` 只放 `frontend/` 的提交构建产物，不手改
 - `frontend`：Vue 3 工作区前端源码（Vite/TypeScript/Pinia/Vue Router/Vitest），新界面功能在这里实现，构建到 `web/static/app/`
 - `scripts/windows`：正式 Windows 用户入口
@@ -889,6 +890,8 @@
 | `.gitignore` | 排除 runtime、dist、缓存、快捷方式和投影。 | 与发布构建排除规则、工作区状态分类共同保护本机数据。 |
 | `.github/workflows/ci.yml` | Windows x64 与 macOS arm64 非发布 CI，另含 ruff、Rust（macOS/Windows）与 Vue 前端作业。 | 默认浅 checkout，运行源码/发行/文档/脚本、Node 交互测试、`cargo fmt/clippy/test` 和前端类型检查/组件测试/提交构建可复现门禁；Windows clippy 暂只报告（ENG-01）；发布 Git 夹具必须自行兼容浅边界；`contents: read`，不签名、不上传 Release。 |
 | `.github/workflows/pages.yml` | GitHub Pages 静态部署工作流（官网 + 已校验 `updates/` 更新源）。 | 使用哈希锁安装依赖，调用 `scripts/dev/stage_pages_site.py --require-paired-feeds` 仅打包白名单官网资源并强制先校验成对 `manual.json`/`latest.json` 一致性，校验失败即阻断部署。 |
+| `updates/stable/manual.json` | Windows 便携 ZIP 与 macOS 预览 DMG 的手工下载信息。 | 从公开下载、收据及源码生成，使用实际发布时间。见[更新体系](../release/UPDATE_SYSTEM.md)。 |
+| `updates/stable/latest.json` | Windows 旧格式兼容信息。 | 从同一份双端信息派生。部署前核对版本、来源与 Windows 包一致。 |
 | `.github/workflows/windows-portable-zip.yml` | 无签名 Windows x64 便携 ZIP 自动构建与实测验包工作流（`workflow_dispatch` 与发版分支定向触发）。 | 在 `windows-latest`（x64）上准备锁定 Python 3.14.6 与 Java 21 OFD 组件、调用 `scripts/dev/tauri_windows_portable.py build/verify` 并在隔离环境下执行包内后端、监控与原生 OFD 渲染烟测，仅上传 Actions 产物，不签名、不创建 Release、不改动 Pages。 |
 | `.github/workflows/macos-reference-shell.yml` | SwiftUI 参考壳的 `swift test`。 | 仅在 `macos/**`、`version.py`、`build_manifest.py` 或本文件变化时触发；参考壳已冻结，Tauri 是发行宿主。 |
 | `.github/workflows/dco.yml` | 拉取请求的 DCO sign-off 检查。 | 遍历 PR 中的非 merge commits，缺少 `Signed-off-by` 即失败；合并前将其配置为 `main` 的 required check。 |
